@@ -12,7 +12,7 @@
             <li v-for="(item, index) in steps" :key="item.id"
               :aria-current="item.id === step ? 'step' : undefined" :class="{ reached: index <= stepIndex }">
               <DuoNestIcon :name="item.icon" tile />
-              <span>{{ item.label }}</span>
+              <span class="setup-progress-label">{{ item.label }}</span>
             </li>
           </ol>
 
@@ -439,11 +439,13 @@ async function goNext() {
 .setup-count { color: var(--dn-accent-ink); font-size: 13px; font-weight: 750; }
 .setup-progress {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(max-content, 1fr));
   gap: 4px;
+  min-width: 0;
   margin: 0;
   padding: 0;
   list-style: none;
+  overflow-x: auto;
 }
 .setup-progress li {
   display: grid;
@@ -463,6 +465,11 @@ async function goNext() {
   background: var(--dn-accent);
 }
 .setup-progress .nest-icon { font-size: 16px; }
+.setup-progress-label {
+  white-space: nowrap;
+  overflow-wrap: normal;
+  word-break: normal;
+}
 .setup-step, .setup-card { display: grid; gap: 12px; }
 .setup-step:focus { outline: none; }
 @media (prefers-reduced-motion: no-preference) {
