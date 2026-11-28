@@ -1,14 +1,11 @@
 <template>
-  <ion-page>
-    <ion-header :translucent="true">
+  <ion-page class="section-page section-page--movies">
+    <ion-header class="ion-no-border" :translucent="true">
       <DuoSectionBack to="/tabs/leisure" label="Wróć do rozrywki" />
       <ion-toolbar>
         <div class="dn-page-header">
           <div class="header-action-row">
-            <div class="dn-header-title">
-              <span>Filmy</span>
-              <span class="count-chip" v-if="plannedCount > 0">{{ plannedCount }}</span>
-            </div>
+            <h1 class="dn-header-title">Filmy i seriale</h1>
             <button
               type="button"
               class="dn-header-btn dn-header-btn--icon"
@@ -44,25 +41,13 @@
       </div>
 
       <!-- 2. PAIRED VIEW -->
-      <div v-else class="movies-main-wrapper">
-        <!-- CINEMA HUB CARD -->
-        <div class="cinema-hub-card">
-          <!-- Main Search Trigger Bar -->
-          <div class="cinema-search-trigger" @click="openSearchModal" role="button" tabindex="0">
-            <div class="search-trigger-content">
-              <div class="search-trigger-icon">
-                <ion-icon :icon="ioniconsSearchOutline" />
-              </div>
-              <div class="search-trigger-text">
-                <span class="trigger-label">Szukaj filmów, seriali, anime...</span>
-                <span class="trigger-hint">Baza TMDB, trendy i rekomendacje</span>
-              </div>
-            </div>
-            <div class="trigger-action-pill">
-              <ion-icon :icon="ioniconsSparkles" />
-              <span>Odkryj</span>
-            </div>
-          </div>
+      <main v-else class="movies-main-wrapper">
+        <div class="dn-card cinema-hub-card">
+          <button type="button" class="cinema-search-trigger" @click="openSearchModal">
+            <span class="search-trigger-icon"><DuoNestIcon name="movies" tile /></span>
+            <span>Szukaj filmów i seriali</span>
+            <ion-icon :icon="ioniconsSearchOutline" aria-hidden="true" />
+          </button>
 
           <!-- Secondary Quick Tools -->
           <div class="cinema-quick-tools">
@@ -77,37 +62,35 @@
           </div>
         </div>
 
-        <!-- FILTER TABS & SEARCH -->
         <div class="filters-container">
-          <!-- Status Filters -->
-          <div class="filter-scroll" data-no-swipe="true">
-            <button
-              v-for="st in statusFilters"
-              :key="st.id"
-              type="button"
-              class="filter-pill"
-              :class="{ active: activeStatusFilter === st.id }"
-              @click="activeStatusFilter = st.id"
-            >
-              <ion-icon :icon="st.icon" />
-              <span>{{ st.label }}</span>
-              <span class="filter-badge" v-if="getStatusCount(st.id) > 0">
-                {{ getStatusCount(st.id) }}
-              </span>
-            </button>
-          </div>
-
-          <!-- Media Type Chips -->
-          <div class="media-type-chips-row" data-no-swipe="true">
+          <div class="media-type-chips-row" role="group" aria-label="Rodzaj tytułu">
             <button
               v-for="mt in mediaTypeFilters"
               :key="mt.id"
               type="button"
               class="media-chip"
-              :class="{ active: activeMediaTypeFilter === mt.id }"
+              :data-media="mt.id"
+              :aria-pressed="activeMediaTypeFilter === mt.id"
               @click="activeMediaTypeFilter = mt.id"
             >
+              <ion-icon :icon="mt.icon" aria-hidden="true" />
               <span>{{ mt.label }}</span>
+            </button>
+          </div>
+
+          <div class="movie-status-filters" role="group" aria-label="Status oglądania" data-no-swipe>
+            <button
+              v-for="st in statusFilters"
+              :key="st.id"
+              type="button"
+              class="filter-pill"
+              :aria-pressed="activeStatusFilter === st.id"
+              @click="activeStatusFilter = st.id"
+            >
+              <span>{{ st.label }}</span>
+              <span class="filter-badge" v-if="getStatusCount(st.id) > 0">
+                {{ getStatusCount(st.id) }}
+              </span>
             </button>
           </div>
 
@@ -117,13 +100,15 @@
             <input
               v-model="collectionSearchQuery"
               type="text"
-              placeholder="Filtruj Waszą listę..."
+              aria-label="Szukaj na liście"
+              placeholder="Szukaj na liście"
               class="collection-search-input"
             />
             <button
               v-if="collectionSearchQuery"
               type="button"
               class="clear-search-btn"
+              aria-label="Wyczyść wyszukiwanie na liście"
               @click="collectionSearchQuery = ''"
             >
               <ion-icon :icon="ioniconsCloseCircleOutline" />
@@ -138,7 +123,7 @@
           v-if="filteredMovies.length > 0"
           class="movies-grid"
         >
-          <div
+          <article
             v-for="movie in filteredMovies"
             :key="movie.id"
             class="mv-row"
@@ -149,13 +134,13 @@
               'dn-item-deleting': deletingMovieIds.has(movie.id)
             }"
           >
-            <button type="button" class="mv-poster" @click="openMovieDetailsModal(movie)" :aria-label="movie.title">
-              <img v-if="movie.poster_path" :src="movie.poster_path" :alt="movie.title" loading="lazy" />
-              <ion-icon v-else :icon="ioniconsFilmOutline" />
+            <button type="button" class="mv-poster dn-button-preview" @click="openMovieDetailsModal(movie)" :aria-label="movie.title">
+              <img v-if="movie.poster_path" :src="movie.poster_path" alt="" loading="lazy" />
+              <ion-icon v-else :icon="mediaTypeFilters.find(type => type.id === movie.media_type)?.icon || ioniconsFilmOutline" />
             </button>
 
             <div class="mv-body">
-              <button type="button" class="mv-title" @click="openMovieDetailsModal(movie)">{{ movie.title }}</button>
+              <h2 class="mv-title-heading"><button type="button" class="mv-title" @click="openMovieDetailsModal(movie)">{{ movie.title }}</button></h2>
               <span class="mv-meta">
                 {{ getMediaTypeLabel(movie.media_type) }}<template v-if="movie.release_year"> · {{ movie.release_year }}</template><template v-if="movie.genres && movie.genres.length"> · {{ movie.genres.slice(0, 2).join(', ') }}</template>
               </span>
@@ -222,11 +207,11 @@
               >
                 <ion-icon :icon="ioniconsCheckmarkOutline" />
               </button>
-              <button type="button" class="mv-more" aria-label="Więcej" @click="openMovieActions(movie)">
+              <button type="button" class="mv-more" :aria-label="`Opcje: ${movie.title}`" @click="openMovieActions(movie)">
                 <ion-icon :icon="ioniconsEllipsisHorizontal" />
               </button>
             </div>
-          </div>
+          </article>
         </TransitionGroup>
 
         <!-- EMPTY STATE (WHEN NO MOVIES IN CURRENT FILTER) -->
@@ -246,7 +231,7 @@
             </button>
           </div>
         </div>
-      </div>
+      </main>
 
       <!-- ========================================================== -->
       <!-- MODAL 1: SEARCH & RECOMMENDATIONS MODAL -->
@@ -257,24 +242,15 @@
         :breakpoints="[0, 0.92, 1]"
         :initial-breakpoint="0.92"
         handle-behavior="cycle"
-        class="dn-movies-search-modal"
+        class="dn-form-sheet-modal cinema-sheet"
         @didDismiss="onSearchDismiss"
       >
         <div class="dn-modal-container search-modal-layout">
           <!-- Premium Header -->
           <div class="search-modal-header">
             <div class="search-header-branding">
-              <div class="header-glyph-box">
-                <ion-icon :icon="ioniconsVideocamOutline" />
-              </div>
+              <DuoNestIcon name="movies" tile />
               <div class="header-text-block">
-                <div class="branding-tag-row">
-                  <span class="tmdb-pill">Kino</span>
-                  <span class="catalog-live-pill">
-                    <span class="live-dot"></span>
-                    Katalog online
-                  </span>
-                </div>
                 <h3 class="search-modal-heading">Wyszukaj seans</h3>
               </div>
             </div>
@@ -301,7 +277,8 @@
               <input
                 v-model="tmdbSearchQuery"
                 type="text"
-                placeholder="Wpisz np. Incepcja, The Last of Us, Spirited Away..."
+                aria-label="Tytuł w katalogu"
+                placeholder="Wpisz tytuł"
                 class="tmdb-input"
                 @focus="isSearchFocused = true"
                 @blur="isSearchFocused = false"
@@ -583,6 +560,7 @@
         :breakpoints="[0, 0.92, 1]"
         :initial-breakpoint="0.92"
         handle-behavior="cycle"
+        class="dn-form-sheet-modal cinema-sheet"
         @didDismiss="closeReviewModal"
       >
         <div class="dn-modal-container review-modal-content" v-if="selectedMovieForReview">
@@ -591,7 +569,7 @@
               <h3>Wasza recenzja seansu</h3>
               <p>{{ selectedMovieForReview.title }}</p>
             </div>
-            <button type="button" class="modal-close-btn" @click="closeReviewModal">
+            <button type="button" class="modal-close-btn" aria-label="Zamknij" @click="closeReviewModal">
               <ion-icon :icon="ioniconsCloseOutline" />
             </button>
           </div>
@@ -697,18 +675,17 @@
         :breakpoints="[0, 0.95, 1]"
         :initial-breakpoint="0.95"
         handle-behavior="cycle"
-        class="dn-movies-random-modal"
+        class="dn-form-sheet-modal cinema-sheet"
         @didDismiss="onRandomDismiss"
       >
         <div class="dn-modal-container random-modal-layout">
           <!-- Header -->
           <div class="random-modal-header">
             <div class="random-header-branding">
-              <div class="header-glyph-box glyph-amber">
-                <ion-icon :icon="ioniconsDice" />
+              <div class="random-header-icon">
+                <ion-icon :icon="ioniconsDice" aria-hidden="true" />
               </div>
               <div class="header-text-block">
-                <span class="random-brand-badge">Ruletka filmowa</span>
                 <h3 class="random-modal-heading">Co oglądamy dzisiaj?</h3>
               </div>
             </div>
@@ -998,15 +975,15 @@
         :breakpoints="[0, 0.88, 1]"
         :initial-breakpoint="0.88"
         handle-behavior="cycle"
+        class="dn-form-sheet-modal cinema-sheet"
         @didDismiss="closeManualModal"
       >
         <div class="dn-modal-container manual-modal-content">
           <div class="dn-modal-header">
             <div class="modal-title-col">
-              <h3>Dodaj film ręcznie</h3>
-              <p>Wpisz własne dane bez korzystania z bazy TMDB</p>
+              <h3>Dodaj tytuł ręcznie</h3>
             </div>
-            <button type="button" class="modal-close-btn" @click="closeManualModal">
+            <button type="button" class="modal-close-btn" aria-label="Zamknij" @click="closeManualModal">
               <ion-icon :icon="ioniconsCloseOutline" />
             </button>
           </div>
@@ -1156,7 +1133,7 @@
         :breakpoints="[0, 0.9, 1]"
         :initial-breakpoint="0.9"
         handle-behavior="cycle"
-        class="dn-movies-details-modal"
+        class="dn-form-sheet-modal cinema-sheet"
         @didDismiss="onDetailsDismiss"
       >
         <div class="dn-modal-container details-modal-layout" v-if="selectedMovieForDetails">
@@ -1164,10 +1141,10 @@
           <div class="dn-modal-header details-modal-header">
             <div class="modal-title-col">
               <span class="details-top-badge badge-saved" v-if="savedMovieInList">
-                ✓ Na liście: {{ getStatusLabel(savedMovieInList.status) }}
+                <ion-icon :icon="ioniconsCheckmarkOutline" aria-hidden="true" /> {{ getStatusLabel(savedMovieInList.status) }}
               </span>
               <span class="details-top-badge badge-tmdb" v-else>
-                Katalog TMDB (Podgląd)
+                Katalog TMDB
               </span>
               <h3 class="details-header-title">{{ selectedMovieForDetails.title }}</h3>
             </div>
@@ -1460,16 +1437,15 @@
         :breakpoints="[0, 0.65, 0.95]"
         :initial-breakpoint="0.65"
         handle-behavior="cycle"
-        class="dn-movies-episode-modal"
+        class="dn-form-sheet-modal cinema-sheet"
         @didDismiss="closeEpisodeModal"
       >
         <div class="dn-modal-container ep-modal-container" v-if="selectedMovieForEpisode">
           <div class="dn-modal-header">
             <div class="modal-title-col">
-              <h3>Postęp seansu serialu</h3>
-              <p>Na którym odcinku skończyliście?</p>
+              <h3>Postęp serialu</h3>
             </div>
-            <button type="button" class="modal-close-btn" @click="closeEpisodeModal">
+            <button type="button" class="modal-close-btn" aria-label="Zamknij" @click="closeEpisodeModal">
               <ion-icon :icon="ioniconsCloseOutline" />
             </button>
           </div>
@@ -1636,12 +1612,12 @@ import {
   filmOutline as ioniconsFilmOutline,
   informationCircleOutline as ioniconsInformationCircleOutline,
   playCircleOutline as ioniconsPlayCircleOutline,
-  playOutline as ioniconsPlayOutline,
   starOutline as ioniconsStarOutline,
   timeOutline as ioniconsTimeOutline,
   trashOutline as ioniconsTrashOutline
 } from 'ionicons/icons'
 import DuoActionSheet, { type DuoActionSheetButton } from '~/components/DuoActionSheet.vue'
+import DuoNestIcon from '~/components/DuoNestIcon.vue'
 import { useDuoState } from '~/composables/useDuoState'
 import type { MovieItem } from '~/types/duo'
 import { useConfirm } from '~/composables/useConfirm'
@@ -1680,10 +1656,10 @@ const activeMediaTypeFilter = ref<'all' | 'movie' | 'tv' | 'anime'>('all')
 const collectionSearchQuery = ref('')
 
 const statusFilters = [
-  { id: 'all', label: 'Wszystkie', icon: ioniconsFilmOutline },
-  { id: 'planned', label: 'Do obejrzenia', icon: ioniconsTimeOutline },
-  { id: 'watching', label: 'W trakcie', icon: ioniconsPlayOutline },
-  { id: 'watched', label: 'Obejrzane', icon: ioniconsCheckmarkCircleOutline }
+  { id: 'all', label: 'Wszystkie' },
+  { id: 'planned', label: 'Do obejrzenia' },
+  { id: 'watching', label: 'W trakcie' },
+  { id: 'watched', label: 'Obejrzane' }
 ] as const
 
 const mediaTypeFilters = [
@@ -1698,10 +1674,6 @@ const movieStatusOrder: Record<MovieItem['status'], number> = {
   planned: 1,
   watched: 2
 }
-
-const plannedCount = computed(() => {
-  return moviesList.value.filter(m => m.status === 'planned').length
-})
 
 const getStatusCount = (statusId: string) => {
   if (statusId === 'all') return moviesList.value.length
@@ -2367,7 +2339,7 @@ const submitManualAdd = async () => {
     if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
       navigator.vibrate(40)
     }
-    triggerToast('Wpisz tytuł filmu lub serialu przed dodaniem', { type: 'warning' })
+    triggerToast('Wpisz tytuł', { type: 'warning' })
     return
   }
 
@@ -2674,243 +2646,108 @@ onMounted(() => {
 </script>
 
 <style scoped>
-/* MAIN TABS TOOLBAR & PILLS (Rozrywka: Filmy & Seriale | Wishlista) */
-
-/* PAGE HEADER & GENERAL WRAPPERS */
-.movies-main-wrapper {
-  padding: 12px 14px 40px;
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
+.dn-page-header,.movies-main-wrapper {
+  max-width: 880px;
+  margin-inline: auto;
+  padding-inline: clamp(12px, 4vw, 24px);
 }
+.dn-page-header h1 { margin: 0; font-size: clamp(25px, 7vw, 32px); }
+.dn-page-header .dn-header-btn { width: 44px; min-height: 44px; border-radius: 50%; flex: none; }
+.movies-main-wrapper { display: grid; gap: 14px; padding-block: 12px 20px; }
 
-/* CINEMA HUB CARD */
 .cinema-hub-card {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.cinema-search-trigger {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  min-height: 52px;
-  padding: 6px 6px 6px 16px;
-  border-radius: 999px;
-  background: var(--dn-field);
-  border: 1px solid var(--dn-field-line);
-  color: var(--dn-ink);
-  cursor: pointer;
-  -webkit-tap-highlight-color: transparent;
-}
-
-.cinema-search-trigger:active {
-  transform: scale(0.985);
-  opacity: 0.96;
-}
-
-.search-trigger-content {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-}
-
-.search-trigger-icon {
-  display: flex;
-  font-size: 20px;
-  color: var(--dn-muted);
-  flex-shrink: 0;
-}
-
-.search-trigger-text {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-
-.trigger-label {
-  font-size: 15px;
-  font-weight: 500;
-  color: var(--dn-muted);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.trigger-hint {
-  display: none;
-}
-
-.trigger-action-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  min-height: 40px;
-  padding: 0 14px;
-  border-radius: 999px;
-  background: var(--dn-ink);
-  color: #ffffff;
-  font-size: 13px;
-  font-weight: 600;
-  flex-shrink: 0;
-}
-
-.trigger-action-pill ion-icon {
-  font-size: 14px;
-  color: #ffffff;
-}
-
-/* Secondary Quick Tools */
-.cinema-quick-tools {
   display: grid;
-  grid-template-columns: 1fr 1fr;
   gap: 8px;
+  margin: 0;
+  padding: 10px;
+  border-radius: 28px;
+  background: var(--dn-bg);
 }
-
+.cinema-search-trigger {
+  --dn-button-surface: var(--dn-button-state, var(--dn-accent));
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  min-height: 56px;
+  padding: 6px 12px;
+  border-radius: 19px;
+  color: var(--dn-ink);
+  font-size: 15px;
+  font-weight: 750;
+  text-align: start;
+}
+.search-trigger-icon { display: grid; place-items: center; font-size: 17px; }
+.cinema-search-trigger > ion-icon { color: var(--dn-accent-ink); font-size: 19px; }
+.cinema-quick-tools { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .tool-btn {
-  display: inline-flex;
+  --dn-button-surface: var(--dn-button-state, var(--dn-canvas));
+  display: flex;
   align-items: center;
   justify-content: center;
-  gap: 7px;
-  padding: 9px 12px;
-  border-radius: 12px;
+  gap: 5px;
+  min-height: 44px;
+  padding: 4px;
+  border: 1px solid var(--dn-line);
+  border-radius: 15px;
   font-size: 12px;
   font-weight: 700;
-  cursor: pointer;
-  transition: all 0.15s ease;
-  border: 1px solid #e5e6e8;
-  background: #f8f9fb;
-  color: #1c1b19;
-  -webkit-tap-highlight-color: transparent;
 }
+.tool-btn ion-icon { flex: none; font-size: 16px; color: var(--dn-accent-ink); }
 
-.tool-btn:active {
-  transform: scale(0.97);
-  background: #f2f3f5;
-}
-
-.tool-btn ion-icon {
-  font-size: 16px;
-}
-
-.tool-random ion-icon {
-  color: #b1b1b1;
-}
-
-.tool-manual ion-icon {
-  color: #9b9b9b;
-}
-
-/* FILTERS CONTAINER */
-.filters-container {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.filter-scroll {
-  display: flex;
-  gap: 8px;
-  overflow-x: auto;
-  padding: 2px 2px 4px;
-  -webkit-overflow-scrolling: touch;
-  scrollbar-width: none;
-}
-
-.filter-scroll::-webkit-scrollbar {
-  display: none;
-}
-
-.filter-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 8px 14px;
-  background: var(--dn-soft);
-  border: none;
-  border-radius: 999px;
-  font-size: 12.5px;
-  font-weight: 500;
-  color: var(--dn-ink);
-  white-space: nowrap;
-  cursor: pointer;
-  transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
-  box-shadow: none;
-  -webkit-tap-highlight-color: transparent;
-}
-
-.filter-pill:active {
-  transform: scale(0.96);
-}
-
-.filter-pill ion-icon {
-  font-size: 15px;
-  color: #a2a2a2;
-  transition: color 0.15s ease;
-}
-
-.filter-pill.active {
-  background: #1c1b19;
-  color: #ffffff;
-  border-color: #1c1b19;
-  box-shadow: none;
-}
-
-.filter-pill.active ion-icon {
-  color: #ffffff;
-}
-
-.filter-badge {
-  font-size: 10px;
-  font-weight: 500;
-  background: var(--dn-soft);
-  color: #545454;
-  padding: 1.5px 6.5px;
-  border-radius: 999px;
-  line-height: 1.2;
-}
-
-.filter-pill.active .filter-badge {
-  background: rgba(255, 255, 255, 0.22);
-  color: #ffffff;
-}
-
-/* Media Type Chips Row */
-.media-type-chips-row {
-  display: flex;
-  gap: 6px;
-  overflow-x: auto;
-  padding: 1px 2px 2px;
-  scrollbar-width: none;
-}
-
-.media-type-chips-row::-webkit-scrollbar {
-  display: none;
-}
-
+.filters-container { display: grid; gap: 8px; min-width: 0; }
+.media-type-chips-row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; }
 .media-chip {
-  padding: 5px 12px;
-  background: var(--dn-soft);
-  border: 1px solid transparent;
-  border-radius: 999px;
-  font-size: 11.5px;
-  font-weight: 500;
-  color: var(--dn-ink);
+  --media-tone: var(--dn-icon-lilac);
+  --dn-button-surface: var(--dn-button-state, transparent);
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: 3px;
+  min-height: 60px;
+  padding: 4px;
+  border-radius: 16px;
+  font-size: 12px;
+  font-weight: 700;
+}
+.media-chip[data-media="movie"] { --media-tone: var(--dn-icon-rose); }
+.media-chip[data-media="tv"] { --media-tone: var(--dn-icon-sky); }
+.media-chip[data-media="anime"] { --media-tone: var(--dn-icon-honey); }
+.media-chip ion-icon {
+  box-sizing: content-box;
+  padding: 7px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--media-tone) 19%, var(--dn-bg));
+  color: color-mix(in srgb, var(--media-tone) 59%, var(--dn-ink));
+  font-size: 18px;
+}
+.movie-status-filters {
+  display: flex;
+  gap: 3px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--dn-accent-press) transparent;
+  padding: 3px;
+  border-radius: 18px;
+  background: var(--dn-accent);
+}
+.filter-pill {
+  --dn-button-surface: var(--dn-button-state, transparent);
+  display: inline-flex;
+  flex: 1 0 auto;
+  justify-content: center;
+  align-items: center;
+  gap: 4px;
+  min-height: 44px;
+  padding: 3px;
+  border-radius: 14px;
+  font-size: clamp(11px, 2.8vw, 13px);
+  font-weight: 700;
   white-space: nowrap;
-  cursor: pointer;
-  transition: all 0.15s ease;
-  -webkit-tap-highlight-color: transparent;
 }
-
-.media-chip.active {
-  background: #1c1b19;
-  color: #ffffff;
-  box-shadow: none;
-}
+.filter-pill[aria-pressed="true"] { --dn-button-surface: var(--dn-bg); }
+.filter-badge { padding: 1px 5px; border-radius: 999px; background: var(--dn-accent); color: var(--dn-accent-ink); font-size: 10px; font-variant-numeric: tabular-nums; }
 
 /* Collection Search Input */
 .collection-search-wrap {
@@ -2930,21 +2767,21 @@ onMounted(() => {
 
 .collection-search-input {
   width: 100%;
+  min-height: 44px;
   padding: 9px 34px 9px 36px;
-  border-radius: 12px;
-  border: 1px solid var(--dn-line);
-  background: #ffffff;
-  font-size: 12.5px;
-  color: #1c1b19;
+  border-radius: 16px;
+  border: 1px solid var(--dn-field-line);
+  background: var(--dn-field);
+  font-size: 16px;
+  color: var(--dn-ink);
   outline: none;
   box-shadow: none;
   transition: all 0.15s ease;
 }
 
 .collection-search-input:focus {
-  border-color: #1c1b19;
-  background: #ffffff;
-  box-shadow: 0 0 0 3px rgba(28, 27, 25, 0.05);
+  border-color: var(--dn-accent-ink);
+  box-shadow: 0 0 0 2px var(--dn-accent-deep);
 }
 
 .collection-search-input::placeholder {
@@ -2952,6 +2789,7 @@ onMounted(() => {
 }
 
 .clear-search-btn {
+  --dn-button-surface: var(--dn-button-state, transparent);
   position: absolute;
   right: 10px;
   background: none;
@@ -2964,12 +2802,6 @@ onMounted(() => {
 }
 
 /* MOVIES GRID & CARDS */
-.movies-grid {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
 .movie-card {
   background: #ffffff;
   border-radius: 20px;
@@ -3495,9 +3327,10 @@ onMounted(() => {
 
 /* EMPTY STATE */
 .empty-movies-box {
-  padding: 32px 20px;
-  background: #ffffff;
-  border-radius: 20px;
+  margin: 0;
+  padding: 24px 16px;
+  background: var(--dn-bg);
+  border-radius: 28px;
   text-align: center;
   display: flex;
   flex-direction: column;
@@ -3548,6 +3381,8 @@ onMounted(() => {
   color: #737373;
   font-size: 12px;
   font-weight: 600;
+  min-height: 44px;
+  border-radius: 999px;
   padding: 6px;
   cursor: pointer;
   text-decoration: underline;
@@ -3599,186 +3434,77 @@ onMounted(() => {
 /* ========================================================== */
 /* MODALS STYLING */
 /* ========================================================== */
+ion-modal.cinema-sheet {
+  --border-radius: 28px 28px 0 0;
+  --background: var(--dn-canvas);
+  --box-shadow: 0 -12px 40px color-mix(in srgb, var(--dn-ink) 13%, transparent);
+}
+@media (min-width: 768px) {
+  ion-modal.cinema-sheet { --border-radius: 28px; }
+}
 .dn-modal-container {
   display: flex;
   flex-direction: column;
   height: 100%;
-  background: #ffffff;
-  padding-bottom: env(safe-area-inset-bottom, 16px);
+  overflow: hidden;
+  background: var(--dn-canvas);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
 }
-
-.dn-modal-header {
-  padding: 16px 18px 12px;
+.dn-modal-header,.search-modal-header,.random-modal-header {
   display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  border-bottom: 1px solid #f2f3f5;
-}
-
-.modal-title-col h3 {
-  margin: 0;
-  font-size: 18px;
-  font-weight: 700;
-  color: #1c1b19;
-}
-
-.modal-title-col p {
-  margin: 2px 0 0;
-  font-size: 12px;
-  color: #737373;
-}
-
-.modal-close-btn {
-  background: var(--dn-soft);
-  border: none;
-  width: 32px;
-  height: 32px;
-  border-radius: 50%;
-  color: var(--dn-ink);
-  font-size: 18px;
-  display: flex;
+  flex: none;
   align-items: center;
-  justify-content: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 14px clamp(12px, 4vw, 20px) 10px;
+  border-bottom: 1px solid var(--dn-line);
+  background: var(--dn-bg);
+}
+.modal-title-col { min-width: 0; }
+.modal-title-col h3,.search-modal-heading,.random-modal-heading {
+  margin: 0;
+  color: var(--dn-ink);
+  font-size: clamp(16px, 4.8vw, 20px);
+  font-weight: 750;
+  overflow-wrap: anywhere;
+}
+.modal-title-col p { margin: 2px 0 0; color: var(--dn-muted); font-size: 12px; }
+.modal-close-btn,.modal-circle-close-btn {
+  --dn-button-ink: var(--dn-accent-ink);
+  flex: 0 0 44px;
+  display: grid;
+  place-items: center;
+  height: 44px;
+  border-radius: 50%;
+  font-size: 20px;
   cursor: pointer;
 }
-
+.search-header-branding,.random-header-branding { display: flex; align-items: center; gap: 9px; min-width: 0; }
+.search-header-branding .nest-icon { font-size: 22px; }
+.random-header-icon {
+  display: grid;
+  place-items: center;
+  flex: 0 0 40px;
+  height: 40px;
+  border-radius: 14px;
+  background: var(--dn-accent);
+  color: var(--dn-accent-ink);
+  font-size: 21px;
+}
 .modal-scrollable-content {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  -webkit-overflow-scrolling: touch;
-  padding: 14px 18px;
   display: flex;
+  flex: 1;
   flex-direction: column;
   gap: 14px;
+  min-height: 0;
+  padding: 14px clamp(12px, 4vw, 20px);
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
 }
-
-/* ========================================================== */
-/* TMDB SEARCH MODAL (PREMIUM IOS BOTTOM SHEET) */
-/* ========================================================== */
-ion-modal.dn-movies-search-modal {
-  --border-radius: 28px 28px 0 0;
-  --background: #ffffff;
-  --box-shadow: 0 -12px 40px rgba(28, 27, 25, 0.16);
-}
-
-.search-modal-layout {
-  display: flex;
-  flex-direction: column;
-  height: 100%;
-  background: #ffffff;
-  overflow: hidden;
-}
-
-.search-modal-header {
-  padding: 16px 18px 12px;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  background: #ffffff;
-  border-bottom: 1px solid rgba(242, 243, 245, 0.9);
-}
-
-.search-header-branding {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-
-.header-glyph-box {
-  width: 40px;
-  height: 40px;
-  border-radius: 12px;
-  background: #1c1b19;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: #ffffff;
-  font-size: 20px;
-  box-shadow: none;
-  flex-shrink: 0;
-}
-
-.header-text-block {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.branding-tag-row {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.tmdb-pill {
-  background: #a6a6a6;
-  color: #ffffff;
-  font-size: 9px;
-  font-weight: 700;
-  padding: 1px 5px;
-  border-radius: 4px;
-  letter-spacing: 0.5px;
-  line-height: 1.3;
-}
-
-.catalog-live-pill {
-  background: var(--dn-soft);
-  color: #545454;
-  font-size: 10.5px;
-  font-weight: 500;
-  padding: 1px 7px;
-  border-radius: 999px;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-}
-
-.live-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: #a3a3a3;
-}
-
-.search-modal-heading {
-  margin: 0;
-  font-size: 17px;
-  font-weight: 700;
-  color: #1c1b19;
-  letter-spacing: -0.2px;
-}
-
-.modal-circle-close-btn {
-  width: 36px;
-  height: 36px;
-  border-radius: 50%;
-  background: var(--dn-soft);
-  border: none;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--dn-ink);
-  font-size: 20px;
-  cursor: pointer;
-  transition: all 0.15s ease;
-  touch-action: manipulation;
-}
-
-.modal-circle-close-btn:hover {
-  background: #e5e6e8;
-  color: #1c1b19;
-}
-
-.modal-circle-close-btn:active {
-  transform: scale(0.92);
-}
-
-/* Sticky Search Bar & Segment Controls */
 .search-controls-wrapper {
-  padding: 12px 18px 10px;
-  background: #ffffff;
-  border-bottom: 1px solid #f8f9fb;
+  padding: 12px clamp(12px, 4vw, 20px) 10px;
+  background: var(--dn-canvas);
+  border-bottom: 1px solid var(--dn-line);
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -3789,16 +3515,16 @@ ion-modal.dn-movies-search-modal {
   position: relative;
   display: flex;
   align-items: center;
-  background: #f8f9fb;
-  border: 1.5px solid #e5e6e8;
-  border-radius: 16px;
+  background: var(--dn-field);
+  border: 1px solid var(--dn-field-line);
+  border-radius: 18px;
   transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
   box-shadow: inset 0 1px 2px rgba(28, 27, 25, 0.02);
 }
 
 .tmdb-search-input-box.is-active {
-  border-color: #1c1b19;
-  background: #ffffff;
+  border-color: var(--dn-accent-ink);
+  background: var(--dn-bg);
   box-shadow: none;
 }
 
@@ -3818,7 +3544,7 @@ ion-modal.dn-movies-search-modal {
   padding: 13px 40px 13px 44px;
   border: none;
   background: transparent;
-  font-size: 14.5px;
+  font-size: 16px;
   font-weight: 600;
   color: #1c1b19;
   outline: none;
@@ -3866,9 +3592,11 @@ ion-modal.dn-movies-search-modal {
 }
 
 .search-tab-pill {
+  --dn-button-surface: var(--dn-button-state, var(--dn-bg));
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  min-height: 40px;
   padding: 7px 14px;
   border-radius: 999px;
   background: var(--dn-soft);
@@ -3892,9 +3620,9 @@ ion-modal.dn-movies-search-modal {
 }
 
 .search-tab-pill.active {
-  background: #1c1b19;
-  color: #ffffff;
-  border-color: #1c1b19;
+  background: var(--dn-accent);
+  color: var(--dn-accent-ink);
+  border-color: var(--dn-accent-deep);
   box-shadow: none;
 }
 
@@ -4737,9 +4465,9 @@ ion-modal.dn-movies-search-modal {
 }
 
 .rating-chip-btn.active {
-  background: #1c1b19;
-  color: #ffffff;
-  border-color: #1c1b19;
+  background: var(--dn-accent);
+  color: var(--dn-accent-ink);
+  border-color: var(--dn-accent-deep);
 }
 
 .review-textarea-section {
@@ -4812,63 +4540,6 @@ ion-modal.dn-movies-search-modal {
 /* ========================================================== */
 /* RANDOM PICKER MODAL (CO OGLĄDAMY DZIŚ?) */
 /* ========================================================== */
-ion-modal.dn-movies-random-modal {
-  --border-radius: 28px 28px 0 0;
-  --background: #ffffff;
-  --box-shadow: 0 -12px 40px rgba(28, 27, 25, 0.16);
-}
-
-.random-modal-layout {
-  display: flex;
-  flex-direction: column;
-  height: 100%;
-  background: #ffffff;
-  overflow: hidden;
-}
-
-.random-modal-header {
-  padding: 16px 18px 12px;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  background: #ffffff;
-  border-bottom: 1px solid rgba(242, 243, 245, 0.9);
-}
-
-.random-header-branding {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-
-.glyph-amber {
-  background: #f1f2f4 !important;
-  color: #909090 !important;
-  border: 1px solid #e4e5e7 !important;
-  box-shadow: none !important;
-}
-
-.random-brand-badge {
-  background: var(--dn-soft);
-  color: #545454;
-  font-size: 10px;
-  font-weight: 500;
-  padding: 2px 7px;
-  border-radius: 999px;
-  text-transform: uppercase;
-  letter-spacing: 0.4px;
-  display: inline-block;
-  line-height: 1.2;
-}
-
-.random-modal-heading {
-  margin: 2px 0 0;
-  font-size: 17px;
-  font-weight: 700;
-  color: #1c1b19;
-  letter-spacing: -0.2px;
-}
-
 .random-picker-scroll {
   flex: 1;
   overflow-y: auto;
@@ -4911,8 +4582,8 @@ ion-modal.dn-movies-random-modal {
 }
 
 .source-tab-pill.active {
-  background: #ffffff;
-  color: #1c1b19;
+  background: var(--dn-accent);
+  color: var(--dn-accent-ink);
   box-shadow: none;
   font-weight: 700;
 }
@@ -4927,15 +4598,15 @@ ion-modal.dn-movies-random-modal {
 }
 
 .source-tab-pill.active .source-count-tag {
-  background: #f2f3f5;
-  color: #1c1b19;
+  background: var(--dn-accent-deep);
+  color: var(--dn-accent-ink);
 }
 
 /* Filters Containers */
 .source-filters-box {
-  background: #f8f9fb;
-  border: 1px solid #e5e6e8;
-  border-radius: 14px;
+  background: var(--dn-bg);
+  border: 1px solid var(--dn-line);
+  border-radius: 20px;
   padding: 10px 12px;
   display: flex;
   flex-direction: column;
@@ -4982,9 +4653,9 @@ ion-modal.dn-movies-random-modal {
 }
 
 .random-filter-pill.active {
-  background: #1c1b19;
-  color: #ffffff;
-  border-color: #1c1b19;
+  background: var(--dn-accent);
+  color: var(--dn-accent-ink);
+  border-color: var(--dn-accent-deep);
   box-shadow: none;
 }
 
@@ -5038,9 +4709,9 @@ ion-modal.dn-movies-random-modal {
 }
 
 .genre-chip-btn.active {
-  background: #1c1b19;
-  color: #ffffff;
-  border-color: #1c1b19;
+  background: var(--dn-accent);
+  color: var(--dn-accent-ink);
+  border-color: var(--dn-accent-deep);
   box-shadow: none;
 }
 
@@ -5075,9 +4746,9 @@ ion-modal.dn-movies-random-modal {
 }
 
 .rating-filter-pill.active {
-  background: #1c1b19;
-  color: #ffffff;
-  border-color: #1c1b19;
+  background: var(--dn-accent);
+  color: var(--dn-accent-ink);
+  border-color: var(--dn-accent-deep);
   box-shadow: none;
 }
 
@@ -5512,16 +5183,16 @@ ion-modal.dn-movies-random-modal {
 .form-input {
   width: 100%;
   padding: 12px;
-  border-radius: 12px;
-  border: 1px solid var(--dn-line);
-  font-size: 13.5px;
+  border-radius: 16px;
+  border: 1px solid var(--dn-field-line);
+  font-size: 16px;
   color: #1c1b19;
   outline: none;
-  background: #ffffff;
+  background: var(--dn-field);
 }
 
 .form-input:focus {
-  border-color: #1c1b19;
+  border-color: var(--dn-accent-ink);
 }
 
 .form-textarea {
@@ -5565,9 +5236,9 @@ ion-modal.dn-movies-random-modal {
 }
 
 .choice-pill.active {
-  background: #1c1b19;
-  color: #ffffff;
-  border-color: #1c1b19;
+  background: var(--dn-accent);
+  color: var(--dn-accent-ink);
+  border-color: var(--dn-accent-deep);
 }
 
 .submit-manual-btn {
@@ -5580,28 +5251,6 @@ ion-modal.dn-movies-random-modal {
 /* ========================================================== */
 /* DETAILS MODAL (PODGLĄD FILMU / SZCZEGÓŁY) */
 /* ========================================================== */
-ion-modal.dn-movies-details-modal {
-  --border-radius: 28px 28px 0 0;
-  --background: #ffffff;
-  --box-shadow: 0 -12px 40px rgba(28, 27, 25, 0.16);
-}
-
-.details-modal-layout {
-  display: flex;
-  flex-direction: column;
-  height: 100%;
-  background: #ffffff;
-  overflow: hidden;
-}
-
-.details-modal-header {
-  padding: 14px 18px 12px;
-  border-bottom: 1px solid rgba(242, 243, 245, 0.9);
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
-
 .details-top-badge {
   font-size: 10px;
   font-weight: 700;
@@ -5609,13 +5258,15 @@ ion-modal.dn-movies-details-modal {
   border-radius: 999px;
   text-transform: uppercase;
   letter-spacing: 0.4px;
-  display: inline-block;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   margin-bottom: 2px;
 }
 
 .badge-saved {
-  background: #f2f3f5;
-  color: #6f6f6f;
+  background: var(--dn-accent);
+  color: var(--dn-accent-ink);
 }
 
 .badge-tmdb {
@@ -5981,8 +5632,8 @@ ion-modal.dn-movies-details-modal {
 }
 
 .status-toggle-pill.active {
-  background: #ffffff;
-  color: #1c1b19;
+  background: var(--dn-accent);
+  color: var(--dn-accent-ink);
   font-weight: 700;
   box-shadow: none;
 }
@@ -6014,8 +5665,6 @@ ion-modal.dn-movies-details-modal {
 
 /* BUTTONS */
 .dn-button-primary {
-  background: #1c1b19;
-  color: #ffffff;
   border: none;
   border-radius: 14px;
   padding: 12px 18px;
@@ -6032,7 +5681,6 @@ ion-modal.dn-movies-details-modal {
 
 .dn-button-primary:active {
   transform: scale(0.97);
-  background: #1c1b19;
 }
 
 /* SERIES EPISODE BADGE (IN STATUS ROW) */
@@ -6299,17 +5947,6 @@ ion-modal.dn-movies-details-modal {
 }
 
 /* MODAL 6: EPISODE PROGRESS MODAL */
-ion-modal.dn-movies-episode-modal {
-  --border-radius: 24px 24px 0 0;
-}
-
-.ep-modal-container {
-  display: flex;
-  flex-direction: column;
-  height: 100%;
-  background: #ffffff;
-}
-
 .ep-modal-scroll {
   padding: 16px 20px 24px;
   display: flex;
@@ -6322,9 +5959,9 @@ ion-modal.dn-movies-episode-modal {
   display: flex;
   align-items: center;
   gap: 12px;
-  background: #f8f9fb;
-  border: 1px solid #e5e6e8;
-  border-radius: 14px;
+  background: var(--dn-bg);
+  border: 1px solid var(--dn-line);
+  border-radius: 20px;
   padding: 10px 12px;
 }
 
@@ -6524,80 +6161,50 @@ ion-modal.dn-movies-episode-modal {
    MOVIE LIST – compact rows (mv-*)
    ========================================================= */
 .movies-grid {
-  display: flex !important;
-  flex-direction: column !important;
-  gap: 0 !important;
-  margin: 4px 0 0 !important;
-  padding: 0 !important;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 370px), 1fr));
+  gap: 10px;
 }
-
 .mv-row {
-  display: flex;
-  align-items: flex-start;
-  gap: 14px;
-  padding: 14px 0;
-  border-bottom: 1px solid var(--dn-line);
-}
-
-.mv-row:last-child {
-  border-bottom: none;
-}
-
-.mv-poster {
-  width: 64px;
-  height: 92px;
-  padding: 0;
-  border: none;
-  border-radius: 12px;
-  overflow: hidden;
-  background: var(--dn-cream);
-  color: var(--dn-cream-ink);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 22px;
-  flex-shrink: 0;
-  cursor: pointer;
-}
-
-.mv-poster img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-
-.mv-row.is-watched .mv-poster {
-  opacity: 0.72;
-}
-
-.mv-body {
-  flex: 1;
+  display: grid;
+  grid-template-columns: clamp(54px, 18vw, 86px) minmax(0, 1fr) 42px;
+  align-items: start;
+  gap: clamp(6px, 2vw, 12px);
   min-width: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 4px;
-  padding-top: 2px;
+  padding: clamp(8px, 2.7vw, 12px);
+  border: 1px solid var(--dn-line);
+  border-radius: 24px;
+  background: var(--dn-bg);
 }
-
-.mv-title {
-  max-width: 100%;
+.mv-row.is-watching { background: color-mix(in srgb, var(--dn-accent) 46%, var(--dn-bg)); }
+.mv-poster {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  aspect-ratio: 2 / 3;
   padding: 0;
-  border: none;
-  background: transparent;
-  font-family: inherit;
-  font-size: 16px;
-  font-weight: 600;
-  line-height: 1.3;
-  color: var(--dn-ink);
-  text-align: left;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
+  border-radius: 14px;
   overflow: hidden;
+  background: var(--dn-accent);
+  color: var(--dn-accent-ink);
+  font-size: 25px;
   cursor: pointer;
 }
-
+.mv-poster img { width: 100%; height: 100%; object-fit: cover; }
+.mv-body { display: grid; justify-items: start; gap: 5px; min-width: 0; padding-top: 3px; }
+.mv-title-heading { width: 100%; margin: 0; min-width: 0; }
+.mv-title {
+  --dn-button-surface: var(--dn-button-state, transparent);
+  display: block;
+  max-width: 100%;
+  padding: 1px 0;
+  border-radius: 5px;
+  font-size: 16px;
+  font-weight: 750;
+  line-height: 1.2;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
 .mv-meta {
   max-width: 100%;
   font-size: 13px;
@@ -6621,20 +6228,20 @@ ion-modal.dn-movies-episode-modal {
   height: 24px;
   padding: 0 10px;
   border-radius: 999px;
-  background: var(--dn-soft);
+  background: var(--dn-accent);
   font-size: 12px;
   font-weight: 500;
   color: var(--dn-muted);
 }
 
 .mv-status.is-watching {
-  background: var(--dn-cream);
-  color: var(--dn-cream-ink);
+  background: color-mix(in srgb, var(--dn-icon-sky) 18%, var(--dn-bg));
+  color: var(--dn-ink);
 }
 
 .mv-status.is-watched {
-  background: var(--dn-ink);
-  color: #ffffff;
+  background: color-mix(in srgb, var(--dn-icon-mint) 18%, var(--dn-bg));
+  color: var(--dn-ink);
 }
 
 .mv-score,
@@ -6654,13 +6261,14 @@ ion-modal.dn-movies-episode-modal {
 .mv-episode {
   display: flex;
   align-items: center;
-  gap: 6px;
+  flex-wrap: wrap;
+  gap: 4px;
   margin-top: 6px;
 }
 
 .mv-ep-label {
   height: 30px;
-  padding: 0 12px;
+  padding: 0 8px;
   border: none;
   border-radius: 999px;
   background: var(--dn-cream);
@@ -6695,6 +6303,7 @@ ion-modal.dn-movies-episode-modal {
 }
 
 .mv-ratings {
+  --dn-button-surface: var(--dn-button-state, transparent);
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -6758,41 +6367,22 @@ ion-modal.dn-movies-episode-modal {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 8px;
+  gap: 4px;
   flex-shrink: 0;
 }
 
-.mv-check {
-  width: 30px;
-  height: 30px;
-  border: 1.5px solid #c9ccd2;
+.mv-check,.mv-more {
+  --dn-button-surface: var(--dn-button-state, var(--dn-accent));
+  --dn-button-ink: var(--dn-accent-ink);
+  width: 42px;
+  height: 42px;
+  border: 1px solid var(--dn-line);
   border-radius: 50%;
-  background: transparent;
-  color: transparent;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 16px;
-  cursor: pointer;
-}
-
-.mv-check.done {
-  background: var(--dn-ink);
-  border-color: var(--dn-ink);
-  color: #ffffff;
-}
-
-.mv-more {
-  width: 32px;
-  height: 32px;
-  border: none;
-  border-radius: 50%;
-  background: transparent;
-  color: var(--dn-muted);
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  display: grid;
+  place-items: center;
   font-size: 18px;
   cursor: pointer;
 }
+.mv-check.done { --dn-button-state: var(--dn-accent-deep); border-color: var(--dn-accent-ink); }
+.mv-more { --dn-button-surface: var(--dn-button-state, var(--dn-bg)); }
 </style>

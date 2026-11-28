@@ -1,136 +1,86 @@
 <template>
-  <ion-page>
-    <ion-header :translucent="true">
+  <ion-page class="section-page section-page--savings">
+    <ion-header class="ion-no-border" :translucent="true">
       <DuoSectionBack />
-      <ion-toolbar>
-        <div class="dn-page-header">
-          <div class="header-action-row">
-            <div class="dn-header-title">Skarbonki</div>
-            <button
-              type="button"
-              class="dn-header-btn"
-              @click="openAddModal"
-            >
-              <ion-icon :icon="ioniconsAddOutline" aria-hidden="true" />
-              <span>Nowy cel</span>
-            </button>
-          </div>
-        </div>
-      </ion-toolbar>
     </ion-header>
 
-    <ion-content :fullscreen="true">
+    <ion-content class="savings-content">
       <!-- Native Pull-To-Refresh -->
       <ion-refresher slot="fixed" @ionRefresh="handleRefresh($event)">
         <ion-refresher-content pulling-text="Przeciągnij, aby odświeżyć..." refreshing-spinner="crescent" />
       </ion-refresher>
 
-      <div class="savings-container">
-        <!-- TOTAL SAVINGS HERO DASHBOARD CARD (Deep Slate DuoNest Aesthetic) -->
-        <div class="dn-card savings-summary-hero">
-          <div class="hero-top-row">
-            <div>
-              <span class="hero-section-tag">WSPÓLNY PORTFEL</span>
-              <h2 class="hero-balance-val">{{ formatMoney(totalCurrentSaved) }} <small>PLN</small></h2>
-              <p class="hero-balance-sub">Łącznie odłożone w skarbonkach</p>
-            </div>
-            <div class="hero-icon-circle">
-              <ion-icon :icon="ioniconsWalletOutline" />
-            </div>
+      <main class="savings-container">
+        <header class="savings-summary-hero">
+          <div class="hero-title-row">
+            <DuoNestIcon name="savings" tile />
+            <h1>Skarbonki</h1>
           </div>
-
-          <!-- Total Progress Bar -->
           <div class="hero-progress-section">
+            <span class="hero-balance-sub">Łącznie odłożone</span>
+            <p class="hero-balance-val">{{ formatMoney(totalCurrentSaved) }} <small>PLN</small></p>
+            <progress class="savings-progress" :value="overallProgressPct" max="100" aria-label="Łączny postęp skarbonek" />
             <div class="hero-progress-header">
-              <span>Wspólny cel: <strong>{{ formatMoney(totalTargetAmount) }} PLN</strong></span>
+              <span>Suma celów <strong>{{ formatMoney(totalTargetAmount) }} PLN</strong></span>
               <span class="hero-pct-pill">{{ overallProgressPct }}%</span>
             </div>
-            <div class="hero-progress-track">
-              <div
-                class="hero-progress-fill"
-                :style="{ width: `${overallProgressPct}%` }"
-              ></div>
-            </div>
           </div>
-        </div>
+          <button type="button" class="dn-button-primary new-goal-btn" @click="openAddModal">
+            <ion-icon :icon="ioniconsAddOutline" aria-hidden="true" />
+            Nowa skarbonka
+          </button>
+        </header>
 
-        <div class="dn-subtabs savings-status" role="group" aria-label="Status skarbonek" data-no-swipe>
+        <div class="savings-status" role="group" aria-label="Status skarbonek" data-no-swipe>
           <button
             type="button"
-            class="dn-subtab"
-            :class="{ active: statusFilter === 'active' }"
+            class="status-pill"
             :aria-pressed="statusFilter === 'active'"
             @click="statusFilter = 'active'"
           >
             <span>W trakcie</span>
-            <span class="dn-subtab-count" v-if="activeGoalsCount > 0">{{ activeGoalsCount }}</span>
           </button>
 
           <button
             type="button"
-            class="dn-subtab"
-            :class="{ active: statusFilter === 'completed' }"
+            class="status-pill"
             :aria-pressed="statusFilter === 'completed'"
             @click="statusFilter = 'completed'"
           >
             <span>Zrealizowane</span>
-            <span class="dn-subtab-count" v-if="completedGoalsCount > 0">{{ completedGoalsCount }}</span>
           </button>
 
           <button
             type="button"
-            class="dn-subtab"
-            :class="{ active: statusFilter === 'all' }"
+            class="status-pill"
             :aria-pressed="statusFilter === 'all'"
             @click="statusFilter = 'all'"
           >
             <span>Wszystkie</span>
-            <span class="dn-subtab-count" v-if="savingsGoals.length > 0">{{ savingsGoals.length }}</span>
           </button>
         </div>
 
         <!-- CATEGORY FILTER CHIPS -->
-        <div class="filter-scroll" data-no-swipe>
+        <div class="filter-scroll" role="group" aria-label="Kategoria skarbonki" data-no-swipe v-if="savingsGoals.length">
           <button
             type="button"
             v-for="cat in categoryFilters"
             :key="cat.key"
             class="filter-pill"
-            :class="{ active: selectedCategoryFilter === cat.key }"
+            :aria-pressed="selectedCategoryFilter === cat.key"
             @click="selectedCategoryFilter = cat.key"
           >
-            <ion-icon :icon="cat.icon" />
+            <ion-icon :icon="cat.icon" aria-hidden="true" />
             <span>{{ cat.label }}</span>
-            <span class="filter-badge" v-if="getCategoryGoalCount(cat.key) > 0">
-              {{ getCategoryGoalCount(cat.key) }}
-            </span>
           </button>
         </div>
 
         <!-- EMPTY STATE -->
         <div v-if="filteredGoals.length === 0" class="dn-card empty-state-card">
-          <div class="empty-icon-wrap">
-            <ion-icon :icon="ioniconsWalletOutline" />
-          </div>
-          <h3 class="empty-title">
-            {{ statusFilter === 'completed' ? 'Brak zrealizowanych celów' : 'Brak skarbonek' }}
-          </h3>
-          <p class="empty-desc">
-            {{
-              statusFilter === 'completed'
-                ? 'Gdy uzbieracie 100% na któryś cel, pojawi się on w tym miejscu jako trofeum!'
-                : 'Załóżcie pierwszą skarbonkę na wspólne wakacje, prezent lub wyposażenie domu!'
-            }}
-          </p>
-          <button
-            v-if="statusFilter !== 'completed'"
-            type="button"
-            class="dn-button-primary empty-action-btn"
-            @click="openAddModal"
-          >
-            <ion-icon :icon="ioniconsAddOutline" />
-            <span>Utwórz cel</span>
-          </button>
+          <DuoNestIcon name="savings" tile class="empty-icon-wrap" />
+          <h2 class="empty-title">
+            {{ selectedCategoryFilter !== 'all' ? 'Brak skarbonek w tej kategorii' : statusFilter === 'completed' ? 'Brak zrealizowanych celów' : 'Brak skarbonek' }}
+          </h2>
         </div>
 
         <!-- GOALS LIST -->
@@ -140,10 +90,11 @@
           v-else
           class="goals-grid"
         >
-          <div
+          <article
             v-for="goal in filteredGoals"
             :key="goal.id"
             class="dn-card goal-card"
+            :style="{ '--goal-color': goal.color || defaultGoalColor }"
             :class="{
               'is-completed': goal.is_completed,
               'dn-item-deleting': deletingGoalIds.has(goal.id)
@@ -151,12 +102,12 @@
           >
             <!-- Goal Header -->
             <div class="goal-header">
-              <div class="goal-icon-box" :style="{ background: hexToRgba(goal.color || '#0f172a', 0.1), color: goal.color || '#0f172a' }">
-                <ion-icon :icon="getIconComponent(goal.icon || 'airplane')" />
+              <div class="goal-icon-box">
+                <ion-icon :icon="getIconComponent(goal.icon || 'airplane')" aria-hidden="true" />
               </div>
               <div class="goal-info">
                 <div class="goal-title-row">
-                  <h4 class="goal-title">{{ goal.title }}</h4>
+                  <h2 class="goal-title">{{ goal.title }}</h2>
                   <span v-if="goal.is_completed" class="badge-completed">
                     <ion-icon :icon="ioniconsCheckmarkCircle" />
                     Zrealizowany
@@ -202,25 +153,12 @@
               </div>
 
               <!-- Progress Bar -->
-              <div class="goal-track">
-                <div
-                  class="goal-fill"
-                  :style="{
-                    width: `${calculateGoalPct(goal)}%`,
-                    background: goal.is_completed
-                      ? 'linear-gradient(90deg, #10b981, #059669)'
-                      : (goal.color ? goal.color : '#0f172a')
-                  }"
-                ></div>
-              </div>
+              <progress class="savings-progress" :value="calculateGoalPct(goal)" max="100" :aria-label="`Postęp celu ${goal.title}`" />
 
               <div class="goal-progress-sub">
                 <span class="pct-text">{{ calculateGoalPct(goal) }}% osiągnięto</span>
                 <span v-if="!goal.is_completed" class="missing-text">
                   Brakuje {{ formatMoney(Math.max(0, goal.target_amount - goal.current_amount)) }} {{ goal.currency || 'PLN' }}
-                </span>
-                <span v-else class="success-text">
-                  Cel zrealizowany!
                 </span>
               </div>
             </div>
@@ -256,37 +194,34 @@
                 <span>Historia ({{ getGoalContributionsCount(goal.id) }})</span>
               </button>
             </div>
-          </div>
+          </article>
         </TransitionGroup>
-      </div>
-
-      <!-- Floating bottom tab bar spacer -->
-      <div class="tab-bottom-spacer" style="height: 105px;" aria-hidden="true"></div>
+      </main>
     </ion-content>
 
     <!-- 1. MODAL: NOWY CEL / EDYTUJ CEL -->
     <ion-modal
       :is-open="isGoalModalOpen"
       @didDismiss="closeGoalModal"
-      class="dn-savings-modal"
+      class="dn-form-sheet-modal dn-pastel-sheet section-page section-page--savings"
       :expand-to-scroll="false"
       :breakpoints="[0, 0.88, 1]"
       :initial-breakpoint="0.88"
       :handle="true"
       data-no-swipe="true"
     >
-      <ion-header class="modal-custom-header">
+      <ion-header class="dn-form-sheet-header ion-no-border">
         <div class="dn-form-sheet-handle-spacer" aria-hidden="true"></div>
         <ion-toolbar>
-          <div class="modal-header-inner">
-            <div class="modal-title-wrap">
-              <ion-icon :icon="isEditingGoal ? ioniconsCreateOutline : ioniconsWalletOutline" class="modal-title-icon" />
-              <h2 class="modal-main-title">{{ isEditingGoal ? 'Edytuj skarbonkę' : 'Nowa skarbonka' }}</h2>
+          <div class="dn-form-sheet-heading">
+            <div class="dn-form-sheet-title-row">
+              <DuoNestIcon name="savings" tile />
+              <h2 class="dn-form-sheet-title">{{ isEditingGoal ? 'Edytuj skarbonkę' : 'Nowa skarbonka' }}</h2>
             </div>
             <div class="modal-header-actions">
               <button
                 type="button"
-                class="modal-close-icon-btn"
+                class="dn-form-sheet-close"
                 @click="closeGoalModal"
                 aria-label="Zamknij"
               >
@@ -300,12 +235,12 @@
       <ion-content class="ion-padding modal-form-content">
         <form @submit.prevent="handleSaveGoal" class="goal-form">
           <div class="form-group">
-            <label class="form-label" for="goal-title">Nazwa celu / skarbonki *</label>
+            <label class="form-label" for="goal-title">Nazwa skarbonki *</label>
             <ion-input aria-label="Nazwa skarbonki"
               id="goal-title"
               v-model="goalFormTitle"
               maxlength="100"
-              placeholder="np. Wyjazd do Rzymu, Nowy narożnik, Poduszka..."
+              placeholder="np. Wyjazd do Rzymu"
               class="custom-ion-input"
               :clear-input="true"
               required
@@ -345,13 +280,13 @@
           <!-- Category Selection -->
           <div class="form-group">
             <span class="form-label">Kategoria</span>
-            <div class="category-select-scroll">
+            <div class="category-select-scroll" role="group" aria-label="Kategoria nowej skarbonki">
               <button
                 v-for="cat in categoryFilters.slice(1)"
                 :key="cat.key"
                 type="button"
                 class="cat-chip"
-                :class="{ active: goalFormCategory === cat.key }"
+                :aria-pressed="goalFormCategory === cat.key"
                 @click="handleSelectCategory(cat.key)"
               >
                 <ion-icon :icon="cat.icon" />
@@ -363,13 +298,14 @@
           <!-- Icon Selection -->
           <div class="form-group">
             <span class="form-label">Ikona</span>
-            <div class="icon-selector-grid">
+            <div class="icon-selector-grid" role="group" aria-label="Ikona skarbonki">
               <button
                 v-for="ico in availableIcons"
                 :key="ico.key"
                 type="button"
                 class="icon-pick-btn"
-                :class="{ active: goalFormIcon === ico.key }"
+                :aria-label="ico.label"
+                :aria-pressed="goalFormIcon === ico.key"
                 @click="goalFormIcon = ico.key"
               >
                 <ion-icon :icon="ico.component" />
@@ -380,17 +316,18 @@
           <!-- Color Preset -->
           <div class="form-group">
             <span class="form-label">Kolor skarbonki</span>
-            <div class="color-picker-row">
+            <div class="color-picker-row" role="group" aria-label="Kolor skarbonki">
               <button
-                v-for="col in availableColors"
-                :key="col"
+                v-for="color in goalColors"
+                :key="color.value"
                 type="button"
-                class="color-circle"
-                :style="{ background: col }"
-                :class="{ active: goalFormColor === col }"
-                @click="goalFormColor = col"
+                class="color-circle dn-button-preview"
+                :style="{ '--swatch': color.value }"
+                :aria-label="color.label"
+                :aria-pressed="goalFormColor === color.value"
+                @click="goalFormColor = color.value"
               >
-                <ion-icon v-if="goalFormColor === col" :icon="ioniconsCheckmarkOutline" />
+                <ion-icon v-if="goalFormColor === color.value" :icon="ioniconsCheckmarkOutline" aria-hidden="true" />
               </button>
             </div>
           </div>
@@ -423,25 +360,25 @@
     <ion-modal
       :is-open="isDepositModalOpen"
       @didDismiss="closeDepositModal"
-      class="dn-savings-modal"
+      class="dn-form-sheet-modal dn-pastel-sheet section-page section-page--savings"
       :expand-to-scroll="false"
       :breakpoints="[0, 0.78, 1]"
       :initial-breakpoint="0.78"
       :handle="true"
       data-no-swipe="true"
     >
-      <ion-header class="modal-custom-header">
+      <ion-header class="dn-form-sheet-header ion-no-border">
         <div class="dn-form-sheet-handle-spacer" aria-hidden="true"></div>
         <ion-toolbar>
-          <div class="modal-header-inner">
-            <div class="modal-title-wrap">
-              <ion-icon :icon="ioniconsCashOutline" class="modal-title-icon" />
-              <h2 class="modal-main-title">Wpłata do skarbonki</h2>
+          <div class="dn-form-sheet-heading">
+            <div class="dn-form-sheet-title-row">
+              <DuoNestIcon name="savings" tile />
+              <h2 class="dn-form-sheet-title">{{ isWithdrawal ? 'Wypłata ze skarbonki' : 'Wpłata do skarbonki' }}</h2>
             </div>
             <div class="modal-header-actions">
               <button
                 type="button"
-                class="modal-close-icon-btn"
+                class="dn-form-sheet-close"
                 @click="closeDepositModal"
                 aria-label="Zamknij"
               >
@@ -459,17 +396,17 @@
           </div>
 
           <!-- Current Status Snapshot -->
-          <div class="deposit-status-box">
+          <div class="deposit-status-box" :class="{ 'is-withdraw': isWithdrawal }">
             <div class="deposit-status-item">
               <span class="box-label">Obecny stan</span>
               <span class="box-val">{{ formatMoney(activeGoalForAction.current_amount) }} zł</span>
             </div>
             <div class="deposit-status-arrow">
-              <ion-icon :icon="isWithdrawal ? ioniconsArrowDownOutline : ioniconsArrowUpOutline" :style="{ color: isWithdrawal ? '#f59e0b' : '#10b981' }" />
+              <ion-icon :icon="isWithdrawal ? ioniconsArrowDownOutline : ioniconsArrowUpOutline" aria-hidden="true" />
             </div>
             <div class="deposit-status-item text-right">
               <span class="box-label">Po operacji</span>
-              <span class="box-val highlighted" :style="{ color: isWithdrawal ? '#f59e0b' : '#10b981' }">
+              <span class="box-val highlighted">
                 {{ formatMoney(projectedAmount) }} zł
               </span>
             </div>
@@ -477,17 +414,17 @@
 
           <!-- Quick presets pills -->
           <div class="deposit-quick-row">
-            <span class="quick-title">Szybkie kwoty:</span>
+            <span class="quick-title">Szybkie kwoty</span>
             <div class="quick-chips">
               <button
                 type="button"
                 v-for="preset in [20, 50, 100, 200, 500]"
                 :key="preset"
                 class="quick-preset-btn"
-                :class="{ active: depositAmount === preset.toString() }"
+                :aria-pressed="depositAmount === preset.toString()"
                 @click="depositAmount = preset.toString()"
               >
-                +{{ preset }} zł
+                {{ preset }} zł
               </button>
             </div>
           </div>
@@ -517,7 +454,7 @@
               id="deposit-note"
               v-model="depositNote"
               maxlength="150"
-              placeholder="np. Ze sprzedaży na Vinted, Premia, Zaoszczędzone na kawie..."
+              placeholder="np. Premia"
               class="custom-ion-input"
               :clear-input="true"
             />
@@ -553,24 +490,24 @@
     <ion-modal
       :is-open="isHistoryModalOpen"
       @didDismiss="closeHistoryModal"
-      class="dn-savings-modal"
+      class="dn-form-sheet-modal dn-pastel-sheet section-page section-page--savings"
       :breakpoints="[0, 0.82, 1]"
       :initial-breakpoint="0.82"
       :handle="true"
       data-no-swipe="true"
     >
-      <ion-header class="modal-custom-header">
+      <ion-header class="dn-form-sheet-header ion-no-border">
         <div class="dn-form-sheet-handle-spacer" aria-hidden="true"></div>
         <ion-toolbar>
-          <div class="modal-header-inner">
-            <div class="modal-title-wrap">
-              <ion-icon :icon="ioniconsTimeOutline" class="modal-title-icon" />
-              <h2 class="modal-main-title">Historia skarbonki</h2>
+          <div class="dn-form-sheet-heading">
+            <div class="dn-form-sheet-title-row">
+              <DuoNestIcon name="savings" tile />
+              <h2 class="dn-form-sheet-title">Historia skarbonki</h2>
             </div>
             <div class="modal-header-actions">
               <button
                 type="button"
-                class="modal-close-icon-btn"
+                class="dn-form-sheet-close"
                 @click="closeHistoryModal"
                 aria-label="Zamknij"
               >
@@ -584,7 +521,6 @@
       <ion-content class="ion-padding history-content">
         <div class="history-goal-header" v-if="activeGoalForAction">
           <span class="history-goal-badge">{{ activeGoalForAction.title }}</span>
-          <span class="history-total-sub">Wszystkie operacje w tej skarbonce</span>
         </div>
 
         <div v-if="activeGoalContributions.length === 0" class="empty-history">
@@ -634,7 +570,9 @@
 
     <!-- 4. ACTION SHEET: OPCJE CELU -->
     <DuoActionSheet
+      section="savings"
       :is-open="isActionSheetOpen"
+      plain-buttons
       :title="activeGoalForAction?.title || 'Opcje skarbonki'"
       subtitle="Zarządzaj tą skarbonką lub zmień jej stan"
       :buttons="goalActionButtons"
@@ -653,11 +591,7 @@ import { playNotificationChime } from '~/composables/usePushNotifications'
 // Icons from ionicons/icons
 import {
   addOutline as ioniconsAddOutline,
-  cartOutline as ioniconsCartOutline,
-  checkboxOutline as ioniconsCheckboxOutline,
-  restaurantOutline as ioniconsRestaurantOutline,
   walletOutline as ioniconsWalletOutline,
-  pawOutline as ioniconsPawOutline,
   checkmarkCircle as ioniconsCheckmarkCircle,
   timeOutline as ioniconsTimeOutline,
   ellipsisHorizontalOutline as ioniconsEllipsisHorizontalOutline,
@@ -692,7 +626,6 @@ const {
   addSavingsContribution,
   deleteSavingsContribution,
   getUserAccentColor,
-  hexToRgba,
   triggerToast
 } = useDuoState()
 
@@ -711,38 +644,29 @@ const categoryFilters = [
 ]
 
 const availableIcons = [
-  { key: 'airplane', component: ioniconsAirplaneOutline },
-  { key: 'home', component: ioniconsHomeOutline },
-  { key: 'gadget', component: ioniconsLaptopOutline },
-  { key: 'date', component: ioniconsHeartOutline },
-  { key: 'shield', component: ioniconsShieldCheckmarkOutline },
-  { key: 'sparkles', component: ioniconsSparklesOutline },
-  { key: 'car', component: ioniconsCarOutline },
-  { key: 'gift', component: ioniconsGiftOutline }
+  { key: 'airplane', label: 'Samolot', component: ioniconsAirplaneOutline },
+  { key: 'home', label: 'Dom', component: ioniconsHomeOutline },
+  { key: 'gadget', label: 'Laptop', component: ioniconsLaptopOutline },
+  { key: 'date', label: 'Serce', component: ioniconsHeartOutline },
+  { key: 'shield', label: 'Tarcza', component: ioniconsShieldCheckmarkOutline },
+  { key: 'sparkles', label: 'Iskierki', component: ioniconsSparklesOutline },
+  { key: 'car', label: 'Samochód', component: ioniconsCarOutline },
+  { key: 'gift', label: 'Prezent', component: ioniconsGiftOutline }
 ]
 
+const defaultGoalColor = '#8999e5'
 const availableColors = [
-  '#0f172a', // Slate-900 Signature Black
-  '#334155', // Slate-700
-  '#0d9488', // Teal
-  '#10b981', // Emerald
-  '#8b5cf6', // Violet
-  '#ec4899', // Pink
-  '#f59e0b', // Amber
-  '#e11d48'  // Rose
+  { value: defaultGoalColor, label: 'Lawendowo-niebieski' },
+  { value: '#66b9eb', label: 'Błękitny' },
+  { value: '#b395ed', label: 'Lawendowy' },
+  { value: '#f080b3', label: 'Różowy' },
+  { value: '#fa9976', label: 'Brzoskwiniowy' },
+  { value: '#e9a934', label: 'Miodowy' }
 ]
 
 // State filters
 const selectedCategoryFilter = ref('all')
 const statusFilter = ref<'active' | 'completed' | 'all'>('active')
-
-const activeGoalsCount = computed(() => {
-  return savingsGoals.value.filter(g => !g.is_completed).length
-})
-
-const completedGoalsCount = computed(() => {
-  return savingsGoals.value.filter(g => g.is_completed).length
-})
 
 const totalCurrentSaved = computed(() => {
   return savingsGoals.value.reduce((sum, g) => sum + (Number(g.current_amount) || 0), 0)
@@ -757,11 +681,6 @@ const overallProgressPct = computed(() => {
   const pct = Math.round((totalCurrentSaved.value / totalTargetAmount.value) * 100)
   return Math.min(100, Math.max(0, pct))
 })
-
-const getCategoryGoalCount = (catKey: string) => {
-  if (catKey === 'all') return savingsGoals.value.length
-  return savingsGoals.value.filter(g => g.category === catKey).length
-}
 
 const filteredGoals = computed(() => {
   return savingsGoals.value.filter(goal => {
@@ -862,7 +781,13 @@ const goalFormTargetAmount = ref('')
 const goalFormInitialDeposit = ref('')
 const goalFormCategory = ref<SavingsGoal['category']>('travel')
 const goalFormIcon = ref('airplane')
-const goalFormColor = ref('#0f172a')
+const goalFormColor = ref(defaultGoalColor)
+const goalColors = computed(() => {
+  const savedColor = savingsGoals.value.find(goal => goal.id === editingGoalId.value)?.color
+  return savedColor && !availableColors.some(color => color.value === savedColor)
+    ? [...availableColors, { value: savedColor, label: 'Dotychczasowy kolor' }]
+    : availableColors
+})
 const goalFormTargetDate = ref('')
 const isSavingGoal = ref(false)
 
@@ -874,7 +799,7 @@ const openAddModal = () => {
   goalFormInitialDeposit.value = ''
   goalFormCategory.value = 'travel'
   goalFormIcon.value = 'airplane'
-  goalFormColor.value = '#0f172a'
+  goalFormColor.value = defaultGoalColor
   goalFormTargetDate.value = ''
   isGoalModalOpen.value = true
 }
@@ -887,7 +812,7 @@ const openEditModal = (goal: SavingsGoal) => {
   goalFormInitialDeposit.value = ''
   goalFormCategory.value = goal.category
   goalFormIcon.value = goal.icon || 'airplane'
-  goalFormColor.value = goal.color || '#0f172a'
+  goalFormColor.value = goal.color || defaultGoalColor
   goalFormTargetDate.value = goal.target_date || ''
   isGoalModalOpen.value = true
 }
@@ -1137,1013 +1062,379 @@ const handleRefresh = async (event: any) => {
 </script>
 
 <style scoped>
+.savings-content {
+  --background: var(--dn-canvas);
+  --padding-bottom: calc(110px + env(safe-area-inset-bottom, 0px));
+}
+
 .savings-container {
-  padding: 12px 16px 24px 16px;
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
+  display: grid;
+  gap: 12px;
+  max-width: 740px;
+  margin-inline: auto;
+  padding: 14px clamp(12px, 4vw, 24px) 20px;
 }
 
-/* Header Action Button (Exact DuoNest Style) */
-.new-chore-btn {
-  height: 34px;
-  padding: 0 14px;
-  border-radius: 10px;
-  background: #1c1b19;
-  color: #ffffff;
-  font-size: 12.5px;
-  font-weight: 700;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  border: none;
-  cursor: pointer;
-  flex-shrink: 0;
-  touch-action: manipulation;
-  box-shadow: none;
-  transition: transform 0.15s ease, background 0.15s ease;
-}
-
-.new-chore-btn:active {
-  transform: scale(0.96);
-  background: #1c1b19;
-}
-
-/* Main tabs toolbar styling */
-
-/* SUBVIEW TOOLBAR (Identical to meals.vue / tasks.vue) */
-
-/* TOTAL SAVINGS HERO DASHBOARD CARD (Signature DuoNest Dark Slate) */
 .savings-summary-hero {
-  background: linear-gradient(135deg, #1c1b19 0%, #1c1b19 45%, #1c1b19 100%);
-  color: #ffffff;
-  border-radius: 20px;
-  padding: 14px 16px;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  box-shadow: none;
+  display: grid;
+  gap: 14px;
+  justify-items: start;
+  padding: clamp(16px, 5vw, 24px);
+  border: 1px solid color-mix(in srgb, var(--dn-icon-periwinkle) 26%, var(--dn-bg));
+  border-radius: 30px 30px 22px 30px;
+  background: linear-gradient(135deg, color-mix(in srgb, var(--dn-icon-periwinkle) 16%, var(--dn-bg)), var(--dn-bg));
+}
+
+.hero-title-row { display: flex; align-items: center; gap: 12px; }
+.hero-title-row .nest-icon { font-size: 23px; background: var(--dn-bg); }
+.hero-title-row h1 {
   margin: 0;
-}
-
-.hero-top-row {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-}
-
-.hero-section-tag {
-  font-size: 10.5px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  color: #a2a2a2;
-  display: block;
-  margin-bottom: 4px;
-}
-
-.hero-balance-val {
-  font-size: 30px;
-  font-weight: 700;
-  letter-spacing: -0.02em;
-  color: #ffffff;
-  margin: 0;
-  line-height: 1.15;
-}
-
-.hero-balance-val small {
-  font-size: 14px;
-  font-weight: 700;
-  color: #a2a2a2;
-  margin-left: 2px;
-}
-
-.hero-balance-sub {
-  font-size: 12.5px;
-  color: #d4d4d4;
-  margin: 4px 0 0 0;
-  font-weight: 500;
-}
-
-.hero-icon-circle {
-  width: 44px;
-  height: 44px;
-  border-radius: 14px;
-  background: rgba(255, 255, 255, 0.1);
-  border: 1px solid rgba(255, 255, 255, 0.15);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 22px;
-  color: #ffffff;
-  flex-shrink: 0;
+  font: 600 clamp(30px, 8vw, 42px)/1.08 var(--dn-serif);
+  letter-spacing: -0.035em;
 }
 
 .hero-progress-section {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
+  justify-self: stretch;
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--dn-line);
+  border-radius: 18px;
+  background: var(--dn-bg);
 }
 
-.hero-progress-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  font-size: 12px;
-  color: #a2a2a2;
-}
-
-.hero-progress-header strong {
-  color: #ffffff;
-}
-
-.hero-pct-pill {
-  font-size: 11px;
-  font-weight: 700;
-  background: rgba(255, 255, 255, 0.15);
-  color: #ffffff;
-  padding: 2px 8px;
-  border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.2);
-}
-
-.hero-progress-track {
-  width: 100%;
-  height: 8px;
-  background: rgba(255, 255, 255, 0.15);
-  border-radius: 999px;
-  overflow: hidden;
-}
-
-.hero-progress-fill {
-  height: 100%;
-  border-radius: 999px;
-  background: linear-gradient(90deg, #ffffff 0%, #d4d4d4 100%);
-  transition: width 0.4s ease;
-}
-
-.savings-status {
-  flex-wrap: wrap;
-  gap: 0 clamp(8px, 2vw, 22px);
+.hero-balance-sub,
+.hero-progress-header { color: var(--dn-muted); font-size: 13px; }
+.hero-balance-val {
   margin: 0;
+  color: var(--dn-ink);
+  font: 600 clamp(26px, 8vw, 36px)/1.12 var(--dn-serif);
+  overflow-wrap: anywhere;
 }
+.hero-balance-val small { font: 650 12px var(--ion-font-family); color: var(--dn-muted); }
+.hero-progress-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.hero-progress-header strong { color: var(--dn-ink); }
+.new-goal-btn { margin: 0; min-height: 44px; padding-inline: 16px; font-size: 14px; }
 
-/* FILTER PILLS (Matching shopping.vue) */
+.savings-progress {
+  appearance: none;
+  display: block;
+  width: 100%;
+  height: 7px;
+  margin-block: 5px;
+  overflow: hidden;
+  border: 0;
+  border-radius: 999px;
+  background: var(--progress-track, var(--dn-accent));
+}
+.savings-progress::-webkit-progress-bar { background: var(--progress-track, var(--dn-accent)); }
+.savings-progress::-webkit-progress-value { background: var(--progress-fill, var(--dn-icon-periwinkle)); border-radius: 999px; }
+.savings-progress::-moz-progress-bar { background: var(--progress-fill, var(--dn-icon-periwinkle)); border-radius: 999px; }
+
+.savings-status,
+.quick-chips,
+.category-select-scroll {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
 .filter-scroll {
   display: flex;
-  gap: 8px;
+  gap: 6px;
+  min-width: 0;
   overflow-x: auto;
-  scrollbar-width: none;
-  padding-bottom: 2px;
+  padding: 3px 2px 10px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--dn-accent-press) transparent;
 }
-
-.filter-scroll::-webkit-scrollbar {
-  display: none;
-}
-
-.filter-pill {
+.status-pill,
+.filter-pill,
+.cat-chip,
+.quick-preset-btn {
+  --dn-button-surface: var(--dn-button-state, var(--dn-bg));
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 7px 14px;
-  border-radius: 999px;
-  font-size: 13px;
-  font-weight: 500;
-  background: var(--dn-soft);
-  border: none;
-  color: var(--dn-ink);
-  cursor: pointer;
-  white-space: nowrap;
-  box-shadow: none;
-  transition: all 0.15s ease;
-}
-
-.filter-pill:active {
-  transform: scale(0.96);
-}
-
-.filter-pill.active {
-  background: #1c1b19;
-  color: #ffffff;
-  border-color: #1c1b19;
-  box-shadow: none;
-}
-
-.filter-badge {
-  background: var(--dn-soft);
-  color: #545454;
-  padding: 1px 6px;
-  border-radius: 999px;
-  font-size: 10.5px;
-  font-weight: 500;
-}
-
-.filter-pill.active .filter-badge {
-  background: rgba(255, 255, 255, 0.25);
-  color: #ffffff;
-}
-
-/* EMPTY STATE */
-.empty-state-card {
-  padding: 36px 20px;
-  text-align: center;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 12px;
-  border-radius: 18px;
-  background: #ffffff;
+  gap: 5px;
+  min-height: 38px;
+  padding: 4px 10px;
   border: 1px solid var(--dn-line);
-  margin: 0;
-}
-
-.empty-icon-wrap {
-  width: 56px;
-  height: 56px;
-  border-radius: 16px;
-  background: #f2f3f5;
-  color: #737373;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 26px;
-}
-
-.empty-title {
-  font-size: 16px;
-  font-weight: 700;
-  color: #1c1b19;
-  margin: 0;
-}
-
-.empty-desc {
+  border-radius: 999px;
   font-size: 13px;
-  color: #737373;
+  font-weight: 650;
+  cursor: pointer;
+}
+.filter-pill { flex: none; white-space: nowrap; }
+.filter-pill ion-icon,
+.cat-chip ion-icon { color: var(--dn-accent-ink); }
+
+.hero-pct-pill {
+  display: inline-grid;
+  place-items: center;
+  min-width: 20px;
+  min-height: 20px;
+  padding-inline: 4px;
+  border-radius: 999px;
+  background: var(--dn-accent);
+  color: var(--dn-accent-ink);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.empty-state-card {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
   margin: 0;
-  max-width: 280px;
-  line-height: 1.45;
+  padding: 24px 16px;
+  border-radius: 22px;
+  text-align: center;
 }
+.empty-icon-wrap { font-size: 25px; }
+.empty-title { margin: 0; font-size: 16px; }
 
-.empty-action-btn {
-  margin-top: 6px;
-}
-
-/* GOALS GRID & CARDS */
-.goals-grid {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
+.goals-grid { display: grid; gap: 12px; }
+@media (min-width: 690px) {
+  .goals-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
 .goal-card {
-  padding: 18px;
-  border-radius: 18px;
-  background: #ffffff;
-  box-shadow: none;
+  --goal-tint: color-mix(in srgb, var(--goal-color) 15%, var(--dn-bg));
+  --goal-ink: color-mix(in srgb, var(--goal-color) 65%, var(--dn-ink));
+  --progress-fill: color-mix(in srgb, var(--goal-color) 62%, var(--dn-bg));
+  --progress-track: var(--goal-tint);
   display: flex;
   flex-direction: column;
-  gap: 14px;
-  border: 1px solid var(--dn-line);
-  margin: 0;
-  transition: transform 0.2s ease, box-shadow 0.2s ease;
-}
-
-.goal-card.is-completed {
-  border-color: #e1e2e4;
-  background: linear-gradient(180deg, #ffffff 0%, #f8f9fb 100%);
-}
-
-.goal-header {
-  display: flex;
-  align-items: flex-start;
   gap: 12px;
+  min-width: 0;
+  margin: 0;
+  padding: 13px;
+  border: 1px solid var(--dn-line);
+  border-radius: 24px;
+  background: var(--dn-bg);
+  box-shadow: none;
 }
-
+.goal-card.is-completed {
+  --progress-fill: var(--dn-icon-periwinkle);
+  --progress-track: color-mix(in srgb, var(--dn-icon-periwinkle) 15%, var(--dn-bg));
+}
+.goal-header {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 9px;
+}
 .goal-icon-box {
+  display: grid;
+  place-items: center;
   width: 44px;
   height: 44px;
-  border-radius: 12px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 22px;
-  flex-shrink: 0;
+  border-radius: 14px;
+  background: var(--goal-tint);
+  color: var(--goal-ink);
+  font-size: 21px;
 }
-
-.goal-info {
-  flex: 1;
-  min-width: 0;
-}
-
-.goal-title-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.goal-title {
-  font-size: 16px;
-  font-weight: 700;
-  color: #1c1b19;
-  margin: 0;
-  line-height: 1.3;
-}
-
+.goal-title { margin: 0; color: var(--dn-ink); font-size: 16px; font-weight: 750; overflow-wrap: anywhere; }
+.goal-title-row,
+.goal-meta-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
+.goal-meta-row { margin-top: 4px; }
+.meta-tag,
 .badge-completed {
   display: inline-flex;
   align-items: center;
   gap: 4px;
+  padding: 3px 6px;
+  border-radius: 7px;
+  background: var(--goal-tint);
+  color: var(--dn-ink-soft);
   font-size: 11px;
-  font-weight: 700;
-  color: #838383;
-  background: #eff0f2;
-  padding: 2px 7px;
-  border-radius: 8px;
+  font-weight: 650;
 }
+.date-tag { background: var(--dn-soft); }
+.badge-completed { background: color-mix(in srgb, var(--dn-icon-mint) 17%, var(--dn-bg)); }
+.badge-completed ion-icon { color: color-mix(in srgb, var(--dn-icon-mint) 70%, var(--dn-ink)); }
 
-.goal-meta-row {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin-top: 4px;
-  flex-wrap: wrap;
-}
-
-.meta-tag {
-  font-size: 11px;
-  font-weight: 600;
-  color: #737373;
-  background: #f2f3f5;
-  padding: 2px 8px;
-  border-radius: 6px;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-}
-
-.goal-menu-btn {
-  background: #f8f9fb;
-  border: 1px solid #e5e6e8;
-  color: #737373;
-  width: 32px;
-  height: 32px;
-  border-radius: 8px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 18px;
-  cursor: pointer;
-  flex-shrink: 0;
-  touch-action: manipulation;
-}
-
-.goal-menu-btn:active {
-  background: #e5e6e8;
-}
-
-/* PROGRESS BAR IN GOAL */
-.goal-progress-wrap {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.goal-amounts-row {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-end;
-}
-
-.current-amt-label,
-.target-amt-label {
-  font-size: 11px;
-  font-weight: 600;
-  color: #a2a2a2;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-}
-
-.current-amt-value {
+.goal-menu-btn,
+.delete-contrib-btn {
+  --dn-button-surface: var(--dn-button-state, transparent);
+  --dn-button-ink: var(--dn-muted);
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 44px;
+  padding: 0;
+  border-radius: 14px;
   font-size: 20px;
-  font-weight: 700;
-  color: #1c1b19;
-  line-height: 1.1;
+  cursor: pointer;
 }
 
+.goal-progress-wrap {
+  display: grid;
+  gap: 3px;
+  padding: 11px 12px;
+  border-radius: 15px;
+  background: var(--dn-canvas);
+}
+.goal-amounts-row,
+.goal-progress-sub { display: flex; justify-content: space-between; align-items: end; gap: 6px; }
+.goal-amounts-row > div { min-width: 0; }
+.current-amt-label,
+.target-amt-label,
+.goal-progress-sub { color: var(--dn-muted); font-size: 12px; }
+.current-amt-value,
+.target-amt-value { color: var(--dn-ink); font-size: 17px; font-weight: 750; overflow-wrap: anywhere; }
+.target-amt-value { font-size: 15px; }
 .current-amt-value small,
-.target-amt-value small {
-  font-size: 11.5px;
-  font-weight: 700;
-  color: #737373;
-  margin-left: 2px;
-}
+.target-amt-value small { margin-inline-start: 4px; font-size: 11px; color: var(--dn-muted); }
+.missing-text { text-align: end; }
 
-.target-amt-value {
-  font-size: 14px;
-  font-weight: 700;
-  color: #737373;
-  line-height: 1.1;
-}
-
-.goal-track {
-  width: 100%;
-  height: 8px;
-  background: var(--dn-soft);
-  border: none;
-  border-radius: 999px;
-  overflow: hidden;
-}
-
-.goal-fill {
-  height: 100%;
-  border-radius: 999px;
-  transition: width 0.4s ease;
-}
-
-.goal-progress-sub {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  font-size: 11.5px;
-}
-
-.pct-text {
-  font-weight: 700;
-  color: #1c1b19;
-}
-
-.missing-text {
-  font-weight: 500;
-  color: #737373;
-}
-
-.success-text {
-  font-weight: 700;
-  color: #838383;
-}
-
-/* RECENT CONTRIBUTION SNAPSHOT */
 .goal-recent-contrib {
   display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 12px;
-  border-radius: 10px;
-  background: #f8f9fb;
-  border: 1px solid #f2f3f5;
-  font-size: 11.5px;
-  color: #545454;
+  align-items: baseline;
+  gap: 7px;
+  color: var(--dn-muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
 }
+.contrib-user-dot { width: 7px; height: 7px; flex: none; border-radius: 50%; }
+.contrib-snapshot-text strong { color: var(--dn-ink); }
 
-.contrib-user-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  flex-shrink: 0;
-}
-
-.contrib-snapshot-text {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  line-height: 1.35;
-  padding-bottom: 1px;
-}
-
-/* GOAL ACTIONS ROW */
 .goal-actions-row {
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
+  margin-top: auto;
 }
-
-.goal-action-primary {
-  flex: 1;
-  padding: 10px 14px;
+.goal-actions-row button {
+  min-height: 44px;
+  margin: 0;
+  padding-inline: 7px;
   font-size: 13px;
+  font-weight: 650;
 }
-
-.goal-action-secondary {
-  padding: 10px 14px;
-  font-size: 13px;
-}
-
-/* ========================================================================== */
-/* MODAL STYLES (Matching wishlist.vue / meals.vue)                           */
-/* ========================================================================== */
-ion-modal.dn-savings-modal {
-  --border-radius: 28px 28px 0 0;
-  --background: #ffffff;
-  --box-shadow: 0 -10px 40px rgba(28, 27, 25, 0.15);
-}
-
-.modal-custom-header ion-toolbar {
-  --background: #ffffff;
-  --border-width: 0;
-  padding: 6px 12px;
-}
-
-.dn-form-sheet-handle-spacer {
-  height: 8px;
-}
-
-.modal-header-inner {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  width: 100%;
-  padding: 0 4px;
-}
-
-.modal-title-wrap {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.modal-title-icon {
-  font-size: 20px;
-  color: #1c1b19;
-}
-
-.modal-title-wrap .modal-main-title {
-  font-size: 17px;
-  font-weight: 700;
-  color: #1c1b19;
-  padding: 0;
-}
-
-.modal-close-icon-btn {
-  background: var(--dn-soft);
-  border: none;
-  width: 36px;
-  height: 36px;
-  min-width: 36px;
-  border-radius: 50%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: #545454;
-  cursor: pointer;
-  font-size: 22px;
-  touch-action: manipulation;
-  transition: all 0.15s ease;
-}
-
-.modal-close-icon-btn:active {
-  transform: scale(0.92);
-  background: #e5e6e8;
-}
+.goal-actions-row ion-icon { flex: none; }
+.goal-action-secondary { --dn-button-surface: var(--dn-button-state, var(--dn-accent)); }
 
 .modal-form-content,
-.history-content {
-  --background: #ffffff;
-}
-
+.history-content { --background: var(--dn-canvas); }
 .goal-form,
-.deposit-form {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  padding-bottom: 24px;
-}
-
-.form-row-2 {
-  display: flex;
-  gap: 12px;
-}
-
-.flex-1 {
-  flex: 1;
-}
+.deposit-form { display: grid; gap: 14px; padding-bottom: 20px; }
+.form-row-2 { display: flex; gap: 8px; }
+.flex-1 { flex: 1; min-width: 0; }
 
 .custom-ion-input {
-  --background: var(--dn-field);
-  --border-color: #e5e6e8;
-  --border-width: 1px;
-  --border-style: solid;
-  --border-radius: 14px;
+  --background: var(--dn-bg);
   --padding-start: 12px;
-  --padding-end: 12px;
-  --color: #1c1b19;
+  --padding-end: 10px;
+  min-width: 0;
+  min-height: 48px;
+  border: 1px solid var(--dn-field-line);
+  border-radius: 15px;
+  overflow: hidden;
+  color: var(--dn-ink);
   font-size: 16px;
-  min-height: 52px;
 }
+.custom-ion-input:focus-within { border-color: var(--dn-accent-ink); box-shadow: 0 0 0 2px var(--dn-accent); }
 
-#goal-target-date,
-ion-input[type="date"] {
-  --text-align: left;
-  text-align: left;
-}
-
-#goal-target-date::part(native),
-ion-input[type="date"]::part(native) {
-  text-align: left !important;
-  display: flex !important;
-  align-items: center !important;
-  justify-content: flex-start !important;
-}
-
-#goal-target-date :deep(input::-webkit-date-and-time-value),
-ion-input[type="date"] :deep(input::-webkit-date-and-time-value) {
-  text-align: left !important;
-  display: flex !important;
-  align-items: center !important;
-  justify-content: flex-start !important;
-  min-height: 1.4em !important;
-  height: 100% !important;
-  margin: 0 auto !important;
-  padding: 0 !important;
-}
-
-.large-amount-input {
-  font-size: 18px;
-  font-weight: 700;
-}
-
-.category-select-scroll {
-  display: flex;
-  gap: 8px;
-  overflow-x: auto;
-  scrollbar-width: none;
-  padding: 2px 0;
-}
-
-.category-select-scroll::-webkit-scrollbar {
-  display: none;
-}
-
-.cat-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 8px 14px;
-  border-radius: 999px;
-  background: var(--dn-soft);
-  border: none;
-  font-size: 12px;
-  font-weight: 500;
-  color: #545454;
-  white-space: nowrap;
-  cursor: pointer;
-  transition: all 0.15s ease;
-}
-
-.cat-chip.active {
-  background: #1c1b19;
-  color: #ffffff;
-  border-color: #1c1b19;
-}
-
-.icon-selector-grid {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 8px;
-}
-
+.icon-selector-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
 .icon-pick-btn {
-  padding: 10px;
-  border-radius: 12px;
+  --dn-button-surface: var(--dn-button-state, var(--dn-bg));
+  display: grid;
+  place-items: center;
+  min-height: 44px;
   border: 1px solid var(--dn-line);
-  background: #ffffff;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  border-radius: 13px;
   font-size: 20px;
-  color: #545454;
   cursor: pointer;
 }
-
-.icon-pick-btn.active {
-  background: #1c1b19;
-  color: #ffffff;
-  border-color: #1c1b19;
-}
-
-.color-picker-row {
-  display: flex;
-  gap: 10px;
-}
-
+.color-picker-row { display: flex; flex-wrap: wrap; gap: 8px; }
 .color-circle {
-  width: 32px;
-  height: 32px;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border: 2px solid var(--dn-bg);
   border-radius: 50%;
-  border: 2px solid #ffffff;
-  box-shadow: 0 0 0 1px #d4d4d4;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: #ffffff;
-  font-size: 16px;
+  background: color-mix(in srgb, var(--swatch) 47%, var(--dn-bg));
+  color: var(--dn-ink);
+  box-shadow: 0 0 0 1px var(--dn-line);
   cursor: pointer;
 }
+.color-circle[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--dn-accent-ink); }
+.color-circle:focus-visible { outline: 2px solid var(--dn-ink); outline-offset: 3px; }
+.submit-btn { width: 100%; margin: 0; }
 
-.color-circle.active {
-  box-shadow: 0 0 0 2px #1c1b19;
-}
-
-.submit-btn {
-  width: 100%;
-  margin-top: 8px;
-  padding: 14px 18px;
-  font-size: 14px;
-}
-
-.submit-btn.is-withdraw {
-  background: #909090;
-}
-
-/* DEPOSIT MODAL SPECIFICS */
-.deposit-goal-name-badge {
-  background: #f2f3f5;
-  border: 1px solid #e5e6e8;
-  padding: 8px 12px;
-  border-radius: 10px;
-  font-size: 13px;
-  font-weight: 700;
-  color: #1c1b19;
-  text-align: center;
-}
-
-.deposit-status-box {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 14px 16px;
+.deposit-goal-name-badge,
+.history-goal-header {
+  padding: 10px 12px;
   border-radius: 14px;
-  background: #f8f9fb;
-  border: 1px solid #e5e6e8;
+  background: var(--dn-accent);
+  color: var(--dn-accent-ink);
+  font-size: 15px;
+  font-weight: 750;
+  overflow-wrap: anywhere;
 }
-
-.deposit-status-item {
-  display: flex;
-  flex-direction: column;
+.deposit-status-box,
+.history-item,
+.empty-history {
+  padding: 12px;
+  border: 1px solid var(--dn-line);
+  border-radius: 16px;
+  background: var(--dn-bg);
 }
-
-.box-label {
-  font-size: 10.5px;
-  font-weight: 700;
-  text-transform: uppercase;
-  color: #737373;
-  letter-spacing: 0.04em;
-}
-
-.box-val {
-  font-size: 18px;
-  font-weight: 700;
-  color: #1c1b19;
-  margin-top: 2px;
-}
-
-.box-val.highlighted {
-  font-size: 19px;
-}
-
-.deposit-status-arrow {
-  font-size: 20px;
-}
-
-.deposit-quick-row {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.quick-title {
-  font-size: 11px;
-  font-weight: 700;
-  color: #737373;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-}
-
-.quick-chips {
-  display: flex;
-  gap: 6px;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-
-.quick-chips::-webkit-scrollbar {
-  display: none;
-}
-
-.quick-preset-btn {
-  padding: 7px 13px;
-  border-radius: 999px;
-  background: var(--dn-soft);
-  border: none;
-  font-size: 12.5px;
-  font-weight: 500;
-  color: #1c1b19;
-  cursor: pointer;
-  white-space: nowrap;
-  transition: all 0.15s ease;
-}
-
-.quick-preset-btn:active {
-  transform: scale(0.96);
-}
-
-.quick-preset-btn.active {
-  background: #1c1b19;
-  color: #ffffff;
-  border-color: #1c1b19;
-}
-
-.withdraw-toggle-row {
-  display: flex;
-  justify-content: center;
-}
-
+.deposit-status-box { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 8px; }
+.deposit-status-item { display: grid; gap: 3px; }
+.box-label,
+.quick-title,
+.history-date,
+.history-note { color: var(--dn-muted); font-size: 12px; }
+.box-val { font-size: 17px; font-weight: 750; overflow-wrap: anywhere; }
+.deposit-status-arrow,
+.box-val.highlighted { color: #246c57; }
+.deposit-status-box.is-withdraw .deposit-status-arrow,
+.deposit-status-box.is-withdraw .box-val.highlighted { color: var(--dn-accent-ink); }
+.deposit-quick-row { display: grid; gap: 5px; }
+.withdraw-toggle-row { display: flex; justify-content: center; }
 .toggle-link-btn {
-  background: transparent;
-  border: none;
-  color: #737373;
-  font-size: 12px;
-  font-weight: 600;
+  --dn-button-surface: var(--dn-button-state, transparent);
+  --dn-button-ink: var(--dn-accent-ink);
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  cursor: pointer;
-  padding: 4px;
-}
-
-.toggle-link-btn ion-icon {
-  font-size: 14px;
-}
-
-/* HISTORY MODAL SPECIFICS */
-.history-goal-header {
-  margin-bottom: 14px;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.history-goal-badge {
-  font-size: 16px;
-  font-weight: 700;
-  color: #1c1b19;
-}
-
-.history-total-sub {
-  font-size: 12px;
-  color: #737373;
-}
-
-.empty-history {
-  padding: 30px 10px;
-  text-align: center;
-  color: #a2a2a2;
+  min-height: 38px;
+  padding-inline: 8px;
+  border-radius: 999px;
+  text-align: start;
   font-size: 13px;
+  font-weight: 650;
+  cursor: pointer;
 }
 
-.history-list {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.history-item {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 12px 14px;
-  border-radius: 14px;
-  background: #f8f9fb;
-  border: 1px solid #e5e6e8;
-}
-
-.history-item-left {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-}
-
+.history-goal-header { margin-bottom: 12px; }
+.empty-history { color: var(--dn-muted); text-align: center; font-size: 13px; }
+.empty-history p { margin: 0; }
+.history-list { display: grid; gap: 8px; padding-bottom: 16px; }
+.history-item,
+.history-item-left,
+.history-item-right { display: flex; align-items: center; gap: 8px; }
+.history-item { justify-content: space-between; flex-wrap: wrap; }
+.history-item-left { min-width: 0; flex: 1 1 130px; }
 .user-avatar-dot {
+  display: grid;
+  flex: none;
+  place-items: center;
   width: 32px;
   height: 32px;
-  border-radius: 50%;
-  color: #ffffff;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 15px;
-  flex-shrink: 0;
+  border-radius: 11px;
+  color: var(--dn-ink);
 }
-
-.history-details {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-
-.history-author-row {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.author-name {
-  font-size: 13px;
-  font-weight: 700;
-  color: #1c1b19;
-}
-
-.history-date {
-  font-size: 11px;
-  color: #a2a2a2;
-}
-
-.history-note {
-  font-size: 11.5px;
-  color: #737373;
-  margin: 2px 0 0 0;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  line-height: 1.35;
-  padding-bottom: 1px;
-}
-
-.history-item-right {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-shrink: 0;
-}
-
-.history-amount {
-  font-size: 14.5px;
-  font-weight: 700;
-}
-
-.history-amount.positive {
-  color: #838383;
-}
-
-.history-amount.negative {
-  color: #909090;
-}
-
-.delete-contrib-btn {
-  background: transparent;
-  border: none;
-  color: #a2a2a2;
-  font-size: 16px;
-  padding: 4px;
-  cursor: pointer;
-  border-radius: 6px;
-}
-
-.delete-contrib-btn:hover {
-  color: #d96856;
-}
-
-/* ===== Beige accent: shared wallet card ===== */
-.savings-summary-hero {
-  background: var(--dn-cream) !important;
-  border: none !important;
-  box-shadow: none !important;
-  color: var(--dn-ink) !important;
-}
-
-.savings-summary-hero .hero-section-tag,
-.savings-summary-hero .hero-balance-sub,
-.savings-summary-hero .hero-progress-header,
-.savings-summary-hero .hero-balance-val small {
-  color: var(--dn-cream-ink) !important;
-}
-
-.savings-summary-hero .hero-balance-val,
-.savings-summary-hero .hero-progress-header strong {
-  color: var(--dn-ink) !important;
-}
-
-.savings-summary-hero .hero-balance-val {
-  font-family: var(--dn-serif);
-}
-
-.savings-summary-hero .hero-icon-circle,
-.savings-summary-hero .hero-pct-pill {
-  background: #ffffff !important;
-  border: none !important;
-  color: var(--dn-ink) !important;
-}
-
-.savings-summary-hero .hero-progress-track {
-  background: var(--dn-cream-deep) !important;
-}
-
-.savings-summary-hero .hero-progress-fill {
-  background: var(--dn-ink) !important;
-}
-
-.empty-icon-wrap {
-  background: var(--dn-cream) !important;
-  color: var(--dn-cream-ink) !important;
-}
+.history-details { min-width: 0; overflow-wrap: anywhere; }
+.history-author-row { display: flex; align-items: baseline; flex-wrap: wrap; gap: 3px 6px; }
+.author-name { font-size: 13px; font-weight: 750; }
+.history-note { margin: 3px 0 0; }
+.history-item-right { margin-inline-start: auto; }
+.history-amount { font-size: 14px; font-weight: 750; }
+.history-amount.positive { color: #246c57; }
+.history-amount.negative { color: var(--dn-accent-ink); }
+.delete-contrib-btn { font-size: 16px; }
 </style>

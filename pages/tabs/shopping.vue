@@ -1,221 +1,146 @@
 <template>
-  <ion-page>
-    <ion-header :translucent="true">
+  <ion-page class="section-page section-page--shopping">
+    <ion-header class="ion-no-border" :translucent="true">
       <DuoSectionBack />
-      <ion-toolbar>
-        <div class="dn-page-header">
-          <div class="header-action-row">
-            <div class="dn-header-title">Zakupy</div>
-            <button
-              type="button"
-              class="dn-header-btn"
-              aria-label="Dodaj produkt"
-              @click="isAddSheetOpen = true"
-            >
-              <ion-icon :icon="ioniconsAddOutline" aria-hidden="true" />
-              <span>Produkt</span>
-            </button>
-          </div>
-        </div>
-      </ion-toolbar>
     </ion-header>
 
-    <ion-content :fullscreen="true">
+    <ion-content class="shopping-content">
       <!-- Native Pull-To-Refresh -->
       <ion-refresher slot="fixed" @ionRefresh="handleRefresh($event)">
         <ion-refresher-content pulling-text="Przeciągnij, aby odświeżyć..." refreshing-spinner="crescent" />
       </ion-refresher>
 
-      <div class="shopping-controls" data-no-swipe>
-        <div class="shopping-search-row">
-          <ion-icon :icon="ioniconsSearchOutline" aria-hidden="true" />
-          <input
-            v-model="searchQuery"
-            type="search"
-            placeholder="Szukaj produktów..."
-            aria-label="Szukaj produktów na liście zakupów"
-          />
-          <button
-            v-if="searchQuery"
-            type="button"
-            class="search-clear-btn"
-            aria-label="Wyczyść wyszukiwanie"
-            @click="searchQuery = ''"
+      <main class="shopping-page">
+        <header class="shopping-overview">
+          <div class="shopping-overview-copy">
+            <DuoNestIcon name="shopping" tile class="shopping-hero-icon" />
+            <h1>Zakupy</h1>
+            <p>Wspólna lista zakupów</p>
+          </div>
+          <div
+            class="shopping-progress"
+            role="progressbar"
+            aria-label="Kupione produkty"
+            :aria-valuetext="`${boughtCount} z ${shoppingItems.length} kupionych`"
+            :aria-valuenow="boughtPercent"
+            :style="{ '--shopping-progress': boughtPercent + '%' }"
           >
-            <ion-icon :icon="ioniconsCloseOutline" />
+            <span aria-hidden="true"><strong>{{ boughtCount }}/{{ shoppingItems.length }}</strong>Kupione</span>
+          </div>
+          <button type="button" class="dn-button-primary shopping-add" @click="isAddSheetOpen = true">
+            <ion-icon :icon="ioniconsAddOutline" aria-hidden="true" />
+            Dodaj produkt
           </button>
-        </div>
-        <ion-select
-          class="shopping-category-select"
-          v-model="activeFilter"
-          interface="alert"
-          :interface-options="{ header: 'Kategoria produktów' }"
-          :selected-text="activeFilter === 'Wszystkie' ? 'Kategorie' : activeFilter"
-          aria-label="Kategoria produktów"
-          ok-text="Zastosuj"
-          cancel-text="Anuluj"
-        >
-          <ion-select-option v-for="cat in categories" :key="cat.key" :value="cat.name">
-            {{ cat.name }}
-          </ion-select-option>
-        </ion-select>
-      </div>
+        </header>
 
-      <!-- ACTIVE SHOPPING LIST WITH SWIPE TO COMPLETE & DELETE -->
-      <div class="items-section-header" v-if="filteredActiveItems.length > 0">
-        <span>Do kupienia · {{ filteredActiveItems.length }}</span>
-      </div>
-
-      <div class="shopping-list-wrapper" v-if="filteredActiveItems.length > 0">
-        <TransitionGroup name="dn-list" tag="div" class="shopping-transition-container">
-          <ion-item-sliding
-            v-for="item in filteredActiveItems"
-            :key="item.id"
-            :class="{
-              'dn-completing': completingItemIds.has(item.id),
-              'dn-just-added': justAddedItemId === item.id
-            }"
-          >
-            <!-- Swipe RIGHT gesture (side="start"): Mark as bought -->
-            <ion-item-options side="start" @ionSwipe="handleSwipeComplete(item.id)">
-              <ion-item-option color="success" :expandable="true" @click="handleSwipeComplete(item.id)">
-                <ion-icon slot="icon-only" :icon="ioniconsCheckmarkDoneOutline" />
-              </ion-item-option>
-            </ion-item-options>
-
-            <ion-item class="shopping-item" :class="{ completed: item.is_completed }" lines="none">
-              <!-- Custom Interactive Animated Checkbox -->
-              <button
-                slot="start"
-                type="button"
-                class="dn-checkbox-btn"
-                :class="{ checked: item.is_completed || completingItemIds.has(item.id) }"
-                :aria-label="item.is_completed ? 'Odznacz produkt' : 'Oznacz jako kupione'"
-                @click.stop="animatedToggleShoppingItem(item.id, item.is_completed)"
-              >
-                <ion-icon
-                  :icon="ioniconsCheckmarkOutline"
-                  class="dn-check-icon"
-                  :class="{ 'dn-check-pop': completingItemIds.has(item.id) }"
-                />
-              </button>
-
-              <div class="shopping-item-content" @click="openEditItem(item)">
-                <div class="item-title-row">
-                  <span
-                    class="item-title"
-                    :class="{
-                      strike: item.is_completed,
-                      'dn-strike-animated': completingItemIds.has(item.id)
-                    }"
-                  >
-                    {{ item.title }}
-                  </span>
-                  <span class="item-qty-tag" v-if="item.quantity">
-                    {{ /^\d+$/.test(item.quantity) ? `×${item.quantity}` : item.quantity }}
-                  </span>
-                </div>
-                <div class="item-meta">
-                  <span class="item-category-tag">
-                    <DuoIcon :name="'cat-' + getCategoryKey(item.category)" :size="12" class="meta-cat-icon" />
-                    <span>{{ item.category }}</span>
-                  </span>
-                  <span
-                    class="item-author-badge"
-                    v-if="item.added_by"
-                  >
-                    {{ item.added_by === currentUser?.id ? 'Ty' : (partnerDisplayName) }}
-                  </span>
-                </div>
-              </div>
-
-              <div slot="end" class="item-actions-cluster">
-                <button
-                  type="button"
-                  class="item-action-btn edit-btn"
-                  :aria-label="`Edytuj ${item.title}`"
-                  @click.stop="openEditItem(item)"
-                >
-                  <ion-icon :icon="ioniconsCreateOutline" />
-                </button>
-                <button
-                  type="button"
-                  class="item-action-btn delete-btn"
-                  :aria-label="`Usuń ${item.title}`"
-                  @click.stop="animatedDeleteShoppingItem(item.id)"
-                >
-                  <ion-icon :icon="ioniconsTrashOutline" />
-                </button>
-              </div>
-            </ion-item>
-
-            <!-- Swipe LEFT gesture (side="end"): Delete -->
-            <ion-item-options side="end" @ionSwipe="handleSwipeDelete(item.id)">
-              <ion-item-option color="danger" :expandable="true" @click="handleSwipeDelete(item.id)">
-                <ion-icon slot="icon-only" :icon="ioniconsTrashOutline" />
-              </ion-item-option>
-            </ion-item-options>
-          </ion-item-sliding>
-        </TransitionGroup>
-      </div>
-
-      <div class="empty-state" v-else-if="filteredCompletedItems.length === 0">
-        <div class="empty-icon-circle">
-          <DuoIcon name="empty-cart" :size="42" color-class="text-sea" />
-        </div>
-        <h3>{{ searchQuery.trim() ? 'Brak wyników' : 'Koszyk jest pusty' }}</h3>
-        <p>{{ searchQuery.trim() ? 'Zmień frazę wyszukiwania lub kategorię.' : 'Wszystko kupione lub brak produktów w tej kategorii.' }}</p>
-      </div>
-
-      <!-- COMPLETED SECTION -->
-      <div class="completed-wrapper" v-if="filteredCompletedItems.length > 0">
-        <div class="items-section-header completed-header">
-          <button
-            type="button"
-            class="completed-toggle"
-            :aria-expanded="showCompletedItems"
-            @click="showCompletedItems = !showCompletedItems"
-          >
-            <span>Kupione · {{ filteredCompletedItems.length }}</span>
-            <ion-icon :icon="showCompletedItems ? ioniconsChevronUpOutline : ioniconsChevronDownOutline" />
-          </button>
-          <button type="button" class="clear-btn" @click="handleClearCompleted">
-            Usuń widoczne
-          </button>
+        <div class="shopping-controls" data-no-swipe>
+          <div class="shopping-search-row">
+            <ion-icon :icon="ioniconsSearchOutline" aria-hidden="true" />
+            <input
+              v-model="searchQuery"
+              type="search"
+              placeholder="Szukaj produktów..."
+              aria-label="Szukaj produktów na liście zakupów"
+            />
+            <button
+              v-if="searchQuery"
+              type="button"
+              class="search-clear-btn"
+              aria-label="Wyczyść wyszukiwanie"
+              @click="searchQuery = ''"
+            >
+              <ion-icon :icon="ioniconsCloseOutline" />
+            </button>
+          </div>
+          <div class="category-select-scroll" role="group" aria-label="Filtr kategorii">
+            <button
+              v-for="cat in categories"
+              :key="cat.key"
+              type="button"
+              class="cat-chip"
+              :aria-pressed="activeFilter === cat.name"
+              @click="activeFilter = cat.name"
+            >
+              <DuoIcon :name="'cat-' + cat.key" :size="15" aria-hidden="true" />
+              {{ cat.name }}
+            </button>
+          </div>
         </div>
 
-        <div class="shopping-list-wrapper completed-list-wrapper" v-if="showCompletedItems">
+        <!-- ACTIVE SHOPPING LIST WITH SWIPE TO COMPLETE & DELETE -->
+        <div class="shopping-list-wrapper" v-if="filteredActiveItems.length > 0">
+          <h2 class="items-section-header">Do kupienia <span class="shopping-count">{{ filteredActiveItems.length }}</span></h2>
           <TransitionGroup name="dn-list" tag="div" class="shopping-transition-container">
             <ion-item-sliding
-              v-for="item in filteredCompletedItems"
+              v-for="item in filteredActiveItems"
               :key="item.id"
+              :class="{
+                'dn-completing': completingItemIds.has(item.id),
+                'dn-just-added': justAddedItemId === item.id
+              }"
             >
-              <!-- Swipe RIGHT gesture (side="start"): Restore to active -->
-              <ion-item-options side="start" @ionSwipe="handleSwipeRestore(item.id)">
-                <ion-item-option color="primary" :expandable="true" @click="handleSwipeRestore(item.id)">
-                  <ion-icon slot="icon-only" :icon="ioniconsArrowUndoOutline" />
+              <!-- Swipe RIGHT gesture (side="start"): Mark as bought -->
+              <ion-item-options side="start" @ionSwipe="handleSwipeComplete(item.id)">
+                <ion-item-option color="success" :expandable="true" @click="handleSwipeComplete(item.id)">
+                  <ion-icon slot="icon-only" :icon="ioniconsCheckmarkDoneOutline" />
                 </ion-item-option>
               </ion-item-options>
 
-              <ion-item class="shopping-item completed" lines="none">
+              <ion-item class="shopping-item" :class="{ completed: item.is_completed }" lines="none">
+                <!-- Custom Interactive Animated Checkbox -->
                 <button
                   slot="start"
                   type="button"
-                  class="dn-checkbox-btn checked"
-                  aria-label="Przywróć produkt do listy"
-                  @click.stop="animatedToggleShoppingItem(item.id, true)"
+                    class="dn-checkbox-btn dn-local-button-colors"
+                  :class="{ checked: item.is_completed || completingItemIds.has(item.id) }"
+                  :aria-label="item.is_completed ? 'Odznacz produkt' : 'Oznacz jako kupione'"
+                  @click.stop="animatedToggleShoppingItem(item.id, item.is_completed)"
                 >
-                  <ion-icon :icon="ioniconsCheckmarkOutline" class="dn-check-icon" />
+                  <ion-icon
+                    :icon="ioniconsCheckmarkOutline"
+                    class="dn-check-icon"
+                    :class="{ 'dn-check-pop': completingItemIds.has(item.id) }"
+                  />
                 </button>
 
-                <div class="shopping-item-content" @click="animatedToggleShoppingItem(item.id, true)">
+                <div class="shopping-item-content" @click="openEditItem(item)">
                   <div class="item-title-row">
-                    <span class="item-title strike">{{ item.title }}</span>
-                    <span class="item-qty-tag strike" v-if="item.quantity">{{ /^\d+$/.test(item.quantity) ? `×${item.quantity}` : item.quantity }}</span>
+                    <span
+                      class="item-title"
+                      :class="{
+                        strike: item.is_completed,
+                        'dn-strike-animated': completingItemIds.has(item.id)
+                      }"
+                    >
+                      {{ item.title }}
+                    </span>
+                    <span class="item-qty-tag" v-if="item.quantity">
+                      {{ /^\d+$/.test(item.quantity) ? `×${item.quantity}` : item.quantity }}
+                    </span>
+                  </div>
+                  <div class="item-meta">
+                    <span class="item-category-tag" :data-tone="getCategory(item.category).tone">
+                      <DuoIcon :name="'cat-' + getCategory(item.category).key" :size="13" aria-hidden="true" />
+                      <span>{{ item.category }}</span>
+                    </span>
+                    <span
+                      class="item-author-badge"
+                      v-if="item.added_by"
+                    >
+                      {{ item.added_by === currentUser?.id ? 'Ty' : (partnerDisplayName) }}
+                    </span>
                   </div>
                 </div>
 
                 <div slot="end" class="item-actions-cluster">
+                  <button
+                    type="button"
+                    class="item-action-btn edit-btn"
+                    :aria-label="`Edytuj ${item.title}`"
+                    @click.stop="openEditItem(item)"
+                  >
+                    <ion-icon :icon="ioniconsCreateOutline" />
+                  </button>
                   <button
                     type="button"
                     class="item-action-btn delete-btn"
@@ -236,10 +161,78 @@
             </ion-item-sliding>
           </TransitionGroup>
         </div>
-      </div>
 
-      <!-- Floating bottom tab bar spacer so content never gets obscured -->
-      <div class="tab-bottom-spacer" style="height: 105px;" aria-hidden="true"></div>
+        <div class="empty-state" v-else-if="filteredCompletedItems.length === 0">
+          <DuoNestIcon name="shopping" tile class="shopping-hero-icon" />
+          <h2>{{ hasFilters ? 'Brak pasujących produktów' : 'Lista zakupów jest pusta' }}</h2>
+          <p>{{ hasFilters ? 'Zmień kategorię lub wpisz inną nazwę.' : 'Dodaj pierwszy produkt do wspólnej listy.' }}</p>
+        </div>
+
+        <!-- COMPLETED SECTION -->
+        <DuoNestDisclosure v-if="filteredCompletedItems.length > 0" class="completed-wrapper">
+          <template #summary>
+            <span class="shopping-icon" data-tone="mint">
+              <ion-icon :icon="ioniconsCheckmarkDoneOutline" aria-hidden="true" />
+            </span>
+            Kupione <span class="shopping-count">{{ filteredCompletedItems.length }}</span>
+          </template>
+          <div class="completed-list-wrapper">
+            <button type="button" class="clear-btn" @click="handleClearCompleted">
+              Usuń widoczne
+            </button>
+            <TransitionGroup name="dn-list" tag="div" class="shopping-transition-container">
+              <ion-item-sliding
+                v-for="item in filteredCompletedItems"
+                :key="item.id"
+              >
+                <!-- Swipe RIGHT gesture (side="start"): Restore to active -->
+                <ion-item-options side="start" @ionSwipe="handleSwipeRestore(item.id)">
+                  <ion-item-option color="primary" :expandable="true" @click="handleSwipeRestore(item.id)">
+                    <ion-icon slot="icon-only" :icon="ioniconsArrowUndoOutline" />
+                  </ion-item-option>
+                </ion-item-options>
+
+                <ion-item class="shopping-item completed" lines="none">
+                  <button
+                    slot="start"
+                    type="button"
+                    class="dn-checkbox-btn dn-local-button-colors checked"
+                    aria-label="Przywróć produkt do listy"
+                    @click.stop="animatedToggleShoppingItem(item.id, true)"
+                  >
+                    <ion-icon :icon="ioniconsCheckmarkOutline" class="dn-check-icon" />
+                  </button>
+
+                  <div class="shopping-item-content" @click="animatedToggleShoppingItem(item.id, true)">
+                    <div class="item-title-row">
+                      <span class="item-title strike">{{ item.title }}</span>
+                      <span class="item-qty-tag strike" v-if="item.quantity">{{ /^\d+$/.test(item.quantity) ? `×${item.quantity}` : item.quantity }}</span>
+                    </div>
+                  </div>
+
+                  <div slot="end" class="item-actions-cluster">
+                    <button
+                      type="button"
+                      class="item-action-btn delete-btn"
+                      :aria-label="`Usuń ${item.title}`"
+                      @click.stop="animatedDeleteShoppingItem(item.id)"
+                    >
+                      <ion-icon :icon="ioniconsTrashOutline" />
+                    </button>
+                  </div>
+                </ion-item>
+
+                <!-- Swipe LEFT gesture (side="end"): Delete -->
+                <ion-item-options side="end" @ionSwipe="handleSwipeDelete(item.id)">
+                  <ion-item-option color="danger" :expandable="true" @click="handleSwipeDelete(item.id)">
+                    <ion-icon slot="icon-only" :icon="ioniconsTrashOutline" />
+                  </ion-item-option>
+                </ion-item-options>
+              </ion-item-sliding>
+            </TransitionGroup>
+          </div>
+        </DuoNestDisclosure>
+      </main>
     </ion-content>
 
     <!-- ADD ITEM SHEET (opened from the "+" in the header) -->
@@ -258,9 +251,10 @@
         <ion-toolbar>
           <div class="dn-form-sheet-heading">
             <div class="dn-form-sheet-title-row">
+              <DuoNestIcon name="shopping" tile class="shopping-sheet-icon" />
               <div class="dn-form-sheet-title-text">
                 <h3 class="dn-form-sheet-title">Nowy produkt</h3>
-                <span class="dn-form-sheet-subtitle">Arkusz zostaje otwarty – możesz dodać kilka rzeczy pod rząd</span>
+                <span class="dn-form-sheet-subtitle">Możesz dodać kilka produktów pod rząd</span>
               </div>
             </div>
             <button type="button" class="dn-form-sheet-close" @click="isAddSheetOpen = false" aria-label="Zamknij">
@@ -273,32 +267,34 @@
       <ion-content class="ion-padding shopping-add-content">
         <form @submit.prevent="handleAddItem" class="add-item-form">
           <div class="input-row">
-            <ion-input aria-label="Nazwa produktu"
+            <ion-input label="Nazwa produktu"
+              label-placement="stacked"
               v-model="newItemTitle"
               maxlength="100"
-              placeholder="Co trzeba kupić? (np. Mleko, Owoce...)"
+              placeholder="np. Mleko"
               class="custom-ion-input"
               :clear-input="true"
             />
-            <ion-input aria-label="Ilość"
+            <ion-input label="Ilość"
+              label-placement="stacked"
               v-model="newItemQty"
               type="text"
               maxlength="30"
-              placeholder="Ilość (np. 2 l)"
-              class="qty-input"
+              placeholder="np. 2 l"
+              class="custom-ion-input"
             />
           </div>
 
-          <div class="category-select-scroll">
+          <div class="category-select-scroll" role="group" aria-label="Kategoria produktu">
             <button
               type="button"
               v-for="cat in categories.slice(1)"
               :key="cat.name"
               class="cat-chip"
-              :class="{ active: selectedCategory === cat.name }"
+              :aria-pressed="selectedCategory === cat.name"
               @click="selectedCategory = cat.name"
             >
-              <DuoIcon :name="'cat-' + cat.key" :size="14" />
+              <DuoIcon :name="'cat-' + cat.key" :size="14" aria-hidden="true" />
               <span>{{ cat.name }}</span>
             </button>
           </div>
@@ -333,7 +329,7 @@
             </div>
           </div>
 
-          <button type="submit" class="dn-button-sea add-btn" :disabled="isSubmitting">
+          <button type="submit" class="dn-button-primary add-btn" :disabled="isSubmitting">
             <ion-spinner v-if="isSubmitting" name="crescent" style="width: 18px; height: 18px;" />
             <ion-icon v-else :icon="ioniconsAddOutline" />
             <span>Dodaj do koszyka</span>
@@ -357,9 +353,7 @@
         <ion-toolbar>
           <div class="dn-form-sheet-heading">
             <div class="dn-form-sheet-title-row">
-              <div class="dn-form-sheet-icon">
-                <ion-icon :icon="ioniconsCreateOutline" />
-              </div>
+              <DuoNestIcon name="shopping" tile class="shopping-sheet-icon" />
               <div class="dn-form-sheet-title-text">
                 <h3 class="dn-form-sheet-title">Edytuj produkt</h3>
                 <span class="dn-form-sheet-subtitle">Zmień nazwę, ilość lub kategorię</span>
@@ -399,22 +393,22 @@
 
           <div class="form-group">
             <span class="form-label">Kategoria</span>
-            <div class="category-select-scroll">
+            <div class="category-select-scroll" role="group" aria-label="Kategoria produktu">
               <button
                 v-for="cat in categories.slice(1)"
                 :key="cat.name"
                 type="button"
                 class="cat-chip"
-                :class="{ active: editItemCategory === cat.name }"
+                :aria-pressed="editItemCategory === cat.name"
                 @click="editItemCategory = cat.name"
               >
-                <DuoIcon :name="'cat-' + cat.key" :size="14" />
+                <DuoIcon :name="'cat-' + cat.key" :size="14" aria-hidden="true" />
                 <span>{{ cat.name }}</span>
               </button>
             </div>
           </div>
 
-          <button type="submit" class="dn-button-sea add-btn" :disabled="isUpdatingItem">
+          <button type="submit" class="dn-button-primary add-btn" :disabled="isUpdatingItem">
             <ion-spinner v-if="isUpdatingItem" name="crescent" style="width: 18px; height: 18px;" />
             <ion-icon v-else :icon="ioniconsCheckmarkOutline" />
             <span>Zapisz zmiany</span>
@@ -435,15 +429,12 @@ import DuoIcon from '~/components/DuoIcon.vue'
 const {
   shoppingItems,
   currentUser,
-  partnerUser,
   partnerDisplayName,
   addShoppingItem,
   updateShoppingItem,
   toggleShoppingItem,
   deleteShoppingItem,
   clearCompletedShopping,
-  getUserAccentColor,
-  hexToRgba,
   initSupabaseSync,
   triggerToast
 } = useDuoState()
@@ -455,7 +446,6 @@ const newItemQty = ref('')
 const selectedCategory = ref('Spożywcze')
 const activeFilter = ref('Wszystkie')
 const searchQuery = ref('')
-const showCompletedItems = ref(false)
 const isEditModalOpen = ref(false)
 const isAddSheetOpen = ref(false)
 const isUpdatingItem = ref(false)
@@ -517,17 +507,21 @@ onMounted(async () => {
   } catch (_) {}
 })
 
+const otherCategory = { name: 'Inne', key: 'other', tone: 'peach' }
 const categories = [
-  { name: 'Wszystkie', key: 'all' },
-  { name: 'Spożywcze', key: 'groceries' },
-  { name: 'Dom & Chemia', key: 'home' },
-  { name: 'Kosmetyki', key: 'cosmetics' },
-  { name: 'Przekąski', key: 'snacks' },
-  { name: 'Napoje', key: 'drinks' },
-  { name: 'Inne', key: 'other' }
+  { name: 'Wszystkie', key: 'all', tone: 'rose' },
+  { name: 'Spożywcze', key: 'groceries', tone: 'mint' },
+  { name: 'Dom & Chemia', key: 'home', tone: 'lilac' },
+  { name: 'Kosmetyki', key: 'cosmetics', tone: 'rose' },
+  { name: 'Przekąski', key: 'snacks', tone: 'honey' },
+  { name: 'Napoje', key: 'drinks', tone: 'sky' },
+  otherCategory
 ]
 
 const completingItemIds = ref<Set<string>>(new Set())
+const hasFilters = computed(() => Boolean(searchQuery.value.trim()) || activeFilter.value !== 'Wszystkie')
+const boughtCount = computed(() => shoppingItems.value.filter(item => item.is_completed).length)
+const boughtPercent = computed(() => shoppingItems.value.length ? Math.round(boughtCount.value / shoppingItems.value.length * 100) : 0)
 
 const filteredActiveItems = computed(() => {
   const query = searchQuery.value.trim().toLocaleLowerCase()
@@ -555,10 +549,7 @@ const matchesSearch = (item: ShoppingItem, query: string) => {
 const isSubmitting = ref(false)
 const justAddedItemId = ref<string | null>(null)
 
-const getCategoryKey = (catName: string) => {
-  const found = categories.find(c => c.name === catName)
-  return found?.key || 'groceries'
-}
+const getCategory = (name: string) => categories.find(category => category.name === name) ?? otherCategory
 
 const animatedToggleShoppingItem = (id: string, currentlyCompleted?: boolean) => {
   if (completingItemIds.value.has(id)) return
@@ -694,538 +685,398 @@ const handleRefresh = async (event: any) => {
 </script>
 
 <style scoped>
-.dn-completing {
-  animation-duration: 0.32s;
+.shopping-content { --background: var(--dn-canvas); }
+
+.shopping-page {
+  display: grid;
+  gap: 18px;
+  max-width: 640px;
+  margin-inline: auto;
+  padding: 14px clamp(12px, 4vw, 24px) 18px;
 }
 
-.dn-check-pop {
-  animation-duration: 0.32s;
-}
-/* MAIN TABS TOOLBAR & PILLS (Codzienność: Zakupy | Zadania | Zwierzak) */
-
-.gesture-hint-bar {
-  display: flex;
+.shopping-overview {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  gap: 6px;
-  font-size: 11px;
-  font-weight: 700;
-  color: #1c1b19;
-  background: #f8f9fb;
-  border: 1px dashed #d4d4d4;
-  border-radius: 8px;
-  padding: 6px 12px;
-  margin: 6px 16px 10px 16px;
+  gap: 16px;
+  padding: clamp(16px, 5vw, 24px);
+  background: linear-gradient(135deg, var(--dn-accent-deep), var(--dn-canvas));
+  border: 1px solid var(--dn-accent-deep);
+  border-radius: 30px 30px 22px 30px;
 }
 
-/* ADD ITEM FORM */
-.add-item-card {
-  padding: 16px;
-  margin-bottom: 8px;
+.shopping-hero-icon {
+  font-size: 23px;
+  background: var(--dn-bg);
 }
 
-.add-item-form {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
+.shopping-overview h1 {
+  margin: 7px 0 3px;
+  font: 600 clamp(32px, 8vw, 42px)/1.02 var(--dn-serif);
+  letter-spacing: -0.035em;
 }
 
-.input-row {
-  display: flex;
-  gap: 8px;
+.shopping-overview p {
+  margin: 0;
+  color: var(--dn-muted);
+  font-size: 13px;
 }
 
-.custom-ion-input {
-  flex: 2;
-  --background: var(--dn-field);
-  --padding-start: 14px;
-  --padding-end: 14px;
-  --border-radius: 14px;
-  border-radius: 14px;
-  overflow: hidden;
-  border: 1px solid var(--dn-field-line);
-  font-size: 16px;
-  transition: border-color 0.2s ease, box-shadow 0.2s ease;
-  min-height: 52px;
+.shopping-progress {
+  display: grid;
+  place-items: center;
+  width: clamp(83px, 25vw, 104px);
+  aspect-ratio: 1;
+  padding: 6px;
+  border-radius: 50%;
+  background: conic-gradient(var(--dn-icon-sky) var(--shopping-progress), var(--dn-accent-deep) 0);
 }
 
-.custom-ion-input:focus-within {
-  border-color: var(--dn-ink);
-  box-shadow: 0 0 0 3px rgba(28, 27, 25, 0.06);
-}
-
-.qty-input {
-  flex: 1;
-  --background: var(--dn-field);
-  --padding-start: 12px;
-  --border-radius: 14px;
-  border-radius: 14px;
-  overflow: hidden;
-  border: 1px solid var(--dn-field-line);
-  font-size: 16px;
-  max-width: 150px;
-  transition: border-color 0.2s ease, box-shadow 0.2s ease;
-  min-height: 52px;
-}
-
-.qty-input:focus-within {
-  border-color: var(--dn-ink);
-  box-shadow: 0 0 0 3px rgba(28, 27, 25, 0.06);
-}
-
-.category-select-scroll {
-  display: flex;
-  gap: 6px;
-  overflow-x: auto;
-  padding: 2px 0;
-  scrollbar-width: none;
-}
-.category-select-scroll::-webkit-scrollbar {
-  display: none;
-}
-
-.cat-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 5px 11px;
-  border-radius: 999px;
-  font-size: 12px;
-  font-weight: 500;
-  background: var(--dn-soft);
-  border: none;
-  color: #545454;
-  cursor: pointer;
-  white-space: nowrap;
-}
-
-.cat-chip.active {
-  background: #1c1b19;
-  border-color: #1c1b19;
-  color: #ffffff;
-}
-
-.add-btn {
+.shopping-progress > span {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 2px;
   width: 100%;
-  margin-top: 0;
-}
-
-.smart-quick-row {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.quick-label {
-  display: block;
-  line-height: 1.3;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--dn-bg);
+  color: var(--dn-muted);
   font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: #737373;
 }
 
-.quick-pills {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.quick-pill {
-  border: none;
-  background: var(--dn-soft);
-  color: #1c1b19;
-  border-radius: 999px;
-  padding: 6px 10px;
-  font-size: 12px;
-  font-weight: 500;
-  cursor: pointer;
-  transition: all 0.2s ease;
-}
-
-.quick-pill:hover,
-.quick-pill:focus-visible {
-  border-color: #1c1b19;
-  background: #f0f1f3;
-  outline: none;
-}
-
-.quick-pill.subtle {
-  background: #f3f4f6;
-  border-color: #e0e0e0;
-}
-
-.shopping-controls {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  margin: 6px 16px 8px;
-}
-
-.shopping-category-select {
-  flex: 0 1 auto;
-  width: auto;
-  max-width: 100%;
-  min-height: 46px;
-  border-radius: 12px;
-  --padding-start: 12px;
-  --padding-end: 12px;
-  background: var(--dn-soft);
+.shopping-progress strong {
   color: var(--dn-ink);
-  font-size: 0.875rem;
+  font-size: clamp(15px, 4vw, 21px);
+  font-variant-numeric: tabular-nums;
 }
+
+.shopping-add {
+  grid-column: 1 / -1;
+  justify-self: start;
+  margin: 0;
+}
+
+.shopping-controls { display: grid; gap: 9px; min-width: 0; }
 
 .shopping-search-row {
   display: flex;
   align-items: center;
-  gap: 10px;
-  min-height: 46px;
-  flex: 1 1 9rem;
-  min-width: 0;
-  padding: 0 12px;
-  border: 1px solid var(--dn-line);
-  border-radius: 12px;
-  background: #ffffff;
-  color: #737373;
+  gap: 9px;
+  min-height: 48px;
+  padding-inline: 14px 5px;
+  border: 1px solid var(--dn-field-line);
+  border-radius: 999px;
+  background: var(--dn-bg);
+  color: var(--dn-muted);
 }
 
-.shopping-search-row > ion-icon {
-  flex: 0 0 auto;
-  font-size: 18px;
-}
-
+.shopping-search-row > ion-icon { flex: none; font-size: 19px; }
 .shopping-search-row input {
-  width: 100%;
+  flex: 1;
   min-width: 0;
-  height: 44px;
+  min-height: 44px;
   padding: 0;
   border: 0;
   outline: 0;
   background: transparent;
-  color: #1c1b19;
+  color: var(--dn-ink);
   font: inherit;
-  font-size: 14px;
+  font-size: 16px;
+}
+.shopping-search-row input::-webkit-search-cancel-button { display: none; }
+
+.search-clear-btn,
+.item-action-btn {
+  --dn-button-surface: var(--dn-button-state, transparent);
+  --dn-button-ink: var(--dn-muted);
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 38px;
+  height: 44px;
+  padding: 0;
+  border-radius: 14px;
+  background: transparent;
+  color: var(--dn-muted);
+  font-size: 18px;
+  cursor: pointer;
+}
+.search-clear-btn:active,
+.item-action-btn:active { background: var(--dn-accent); }
+.delete-btn:active { --dn-button-ink: var(--dn-danger); }
+
+.category-select-scroll {
+  display: flex;
+  gap: 6px;
+  min-width: 0;
+  overflow-x: auto;
+  padding: 3px 3px 10px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--dn-accent-press) transparent;
 }
 
-.shopping-search-row:focus-within {
-  border-color: var(--dn-ink);
-  box-shadow: 0 0 0 3px rgba(28, 27, 25, 0.06);
+.cat-chip,
+.quick-pill {
+  --dn-button-surface: var(--dn-button-state, var(--dn-bg));
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 38px;
+  padding: 5px 11px;
+  border: 1px solid var(--dn-line);
+  border-radius: 999px;
+  background: var(--dn-bg);
+  color: var(--dn-ink);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.cat-chip[aria-pressed="true"],
+.quick-pill:active {
+  border-color: var(--dn-accent-press);
+  background: var(--dn-accent);
+  color: var(--dn-accent-ink);
 }
 
-.search-clear-btn {
+[data-tone="mint"] { --shopping-tone: var(--dn-icon-mint); }
+[data-tone="lilac"] { --shopping-tone: var(--dn-icon-lilac); }
+[data-tone="honey"] { --shopping-tone: var(--dn-icon-honey); }
+[data-tone="sky"] { --shopping-tone: var(--dn-icon-sky); }
+[data-tone="peach"] { --shopping-tone: var(--dn-icon-peach); }
+.item-category-tag,
+.shopping-icon { --shopping-tint: color-mix(in srgb, var(--shopping-tone, var(--dn-icon-rose)) 16%, var(--dn-bg)); }
+.cat-chip > .duo-icon,
+.shopping-search-row > ion-icon {
+  color: var(--dn-accent-ink);
+}
+
+.item-category-tag > .duo-icon,
+.shopping-icon > ion-icon {
+  color: color-mix(in srgb, var(--shopping-tone, var(--dn-icon-rose)) 68%, var(--dn-ink));
+}
+.shopping-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  flex: none;
+  border-radius: 12px;
+  background: var(--shopping-tint);
+}
+
+.items-section-header {
   display: flex;
   align-items: center;
-  justify-content: center;
-  width: 36px;
-  height: 36px;
-  flex: 0 0 36px;
-  border: 0;
-  border-radius: 50%;
-  background: var(--dn-soft);
-  color: #545454;
+  gap: 8px;
+  margin: 0 0 10px 4px;
   font-size: 18px;
+  font-weight: 750;
+  letter-spacing: -0.02em;
 }
-
-/* LIST & ITEMS */
-.items-section-header {
-  font-size: 11px;
+.shopping-count {
+  display: inline-grid;
+  place-items: center;
+  min-width: 24px;
+  min-height: 24px;
+  padding-inline: 6px;
+  border-radius: 999px;
+  background: var(--dn-accent);
+  color: var(--dn-accent-ink);
+  font-size: 12px;
   font-weight: 700;
-  letter-spacing: 0.08em;
-  color: #737373;
-  padding: 8px 20px 4px 20px;
 }
 
-.shopping-list-wrapper {
-  margin: 4px 16px 16px 16px;
-}
+.shopping-list-wrapper,
+.completed-list-wrapper { min-width: 0; }
 
 .shopping-transition-container {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
+  position: relative;
+  display: grid;
+  gap: 7px;
 }
-
-.shopping-item {
-  --background: #ffffff;
-  --padding-start: 14px;
-  --inner-padding-end: 12px;
-  --padding-top: 8px;
-  --padding-bottom: 8px;
-  --min-height: 64px;
-  border-radius: 16px;
-  border: 1px solid #eff0f2;
-  background: #ffffff;
-  box-shadow: none;
-  transition: all 0.22s cubic-bezier(0.16, 1, 0.3, 1);
-  margin-bottom: 8px;
+.shopping-transition-container ion-item-sliding {
+  width: 100%;
+  border: 1px solid var(--dn-line);
+  border-radius: 19px;
   overflow: hidden;
 }
-
-.shopping-item:hover {
-  border-color: #e5e6e8;
-  box-shadow: none;
+.shopping-item {
+  --background: var(--dn-bg);
+  --padding-start: 5px;
+  --inner-padding-end: 5px;
+  --min-height: 65px;
 }
+.shopping-item.completed { --background: var(--dn-canvas); }
 
-.shopping-item.completed {
-  background: #f8f9fb;
-  border-color: #f2f3f5;
-  box-shadow: none;
-  opacity: 0.82;
-}
-
-/* Custom Checkbox */
 .dn-checkbox-btn {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 25px;
-  height: 25px;
-  min-width: 25px;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin-inline: 0 2px;
+  padding: 0;
   border-radius: 50%;
-  border: none;
-  background: var(--dn-soft);
+  background: transparent;
   color: transparent;
   cursor: pointer;
-  margin-inline-end: 12px;
-  margin-inline-start: 0;
-  padding: 0;
-  transition: all 0.24s cubic-bezier(0.175, 0.885, 0.32, 1.275);
 }
-
-.dn-checkbox-btn:hover {
-  border-color: #1c1b19;
-  transform: scale(1.08);
-}
-
-.dn-checkbox-btn.checked {
-  background: #1c1b19;
-  border-color: #1c1b19;
-  color: #ffffff;
-  box-shadow: none;
-}
-
 .dn-check-icon {
-  font-size: 15px;
-  stroke-width: 2.5;
-  transition: transform 0.2s ease;
+  width: 22px;
+  height: 22px;
+  box-sizing: border-box;
+  padding: 2px;
+  border: 1.5px solid var(--dn-accent-press);
+  border-radius: 50%;
+  background: var(--dn-canvas);
+}
+.dn-checkbox-btn.checked .dn-check-icon {
+  background: var(--dn-accent);
+  color: var(--dn-accent-ink);
 }
 
 .shopping-item-content {
   flex: 1;
   min-width: 0;
   cursor: pointer;
-  padding: 6px 0;
+  padding-block: 10px;
 }
-
-.item-title-row {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-  min-width: 0;
-}
-
-.item-title {
-  font-size: 15px;
-  font-weight: 700;
-  color: #1c1b19;
-  line-height: 1.35;
-  letter-spacing: -0.01em;
-  transition: color 0.2s ease;
-  word-break: break-word;
-}
-
-.item-title.strike {
-  text-decoration: line-through;
-  color: #a2a2a2;
-}
-
-.item-qty-tag {
-  display: inline-flex;
-  align-items: center;
-  font-size: 11px;
-  font-weight: 500;
-  background: var(--dn-soft);
-  border: none;
-  padding: 2px 8px;
-  border-radius: 999px;
-  color: #404040;
-  flex-shrink: 0;
-  white-space: nowrap;
-  letter-spacing: 0.01em;
-  line-height: 1.2;
-}
-
-.item-qty-tag.strike {
-  text-decoration: line-through;
-  opacity: 0.6;
-}
-
+.item-title-row,
 .item-meta {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 5px;
+  gap: 4px 7px;
+  min-width: 0;
 }
-
+.item-title {
+  min-width: 0;
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+.item-title.strike {
+  color: var(--dn-muted);
+  text-decoration: line-through;
+}
+.item-qty-tag {
+  max-width: 100%;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--dn-soft);
+  color: var(--dn-ink-soft);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.item-meta { margin-top: 4px; }
 .item-category-tag {
   display: inline-flex;
   align-items: center;
   gap: 4px;
+  padding: 3px 6px;
+  border-radius: 7px;
+  background: var(--shopping-tint);
+  color: var(--dn-ink-soft);
   font-size: 11px;
-  color: #545454;
   font-weight: 600;
-  background: #f8f9fb;
-  border: 1px solid #eff0f2;
-  padding: 2px 7px;
-  border-radius: 6px;
 }
-
-.meta-cat-icon {
-  display: inline-flex;
-}
-
 .item-author-badge {
-  display: inline-flex;
-  align-items: center;
-  padding: 2px 8px;
-  border-radius: 999px;
-  background: var(--dn-soft);
   color: var(--dn-muted);
-  font-size: 11.5px;
-  font-weight: 500;
+  font-size: 11px;
+  overflow-wrap: anywhere;
 }
-
 .item-actions-cluster {
   display: flex;
-  align-items: center;
-  gap: 6px;
-  margin-inline-start: 10px;
-  margin-inline-end: 0;
-  flex-shrink: 0;
+  flex: none;
+  margin-inline: 2px 0;
 }
 
-.item-action-btn {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 32px;
-  height: 32px;
-  border-radius: 10px;
-  border: 1px solid transparent;
-  background: #f8f9fb;
-  color: #737373;
-  font-size: 16px;
-  cursor: pointer;
-  transition: all 0.18s cubic-bezier(0.16, 1, 0.3, 1);
-  padding: 0;
+.completed-wrapper {
+  padding-inline: 10px;
+  border: 1px solid var(--dn-line);
+  border-radius: 22px;
+  background: var(--dn-bg);
 }
-
-.item-action-btn.edit-btn:hover,
-.item-action-btn.edit-btn:active {
-  background: #f2f3f5;
-  border-color: #d4d4d4;
-  color: #1c1b19;
-  transform: scale(1.06);
-}
-
-.item-action-btn.delete-btn:hover,
-.item-action-btn.delete-btn:active {
-  background: #f3f4f6;
-  border-color: #fcefec;
-  color: #d96856;
-  transform: scale(1.06);
-}
-
-/* COMPLETED SECTION */
-.completed-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 12px;
-}
-
-.completed-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 40px;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: #737373;
-  font: inherit;
-  font-size: 11px;
+.completed-wrapper :deep(.nest-disclosure-trigger) {
+  min-height: 54px;
+  padding-inline: 0 4px;
+  font-size: 15px;
   font-weight: 700;
-  letter-spacing: 0.08em;
-  cursor: pointer;
 }
-
-.completed-toggle ion-icon {
-  font-size: 16px;
-}
-
+.completed-list-wrapper { padding-bottom: 10px; }
 .clear-btn {
-  background: none;
-  border: none;
-  color: #d96856;
-  font-size: 11px;
+  display: block;
+  margin: 0 0 6px auto;
+  min-height: 38px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--dn-accent);
+  color: var(--dn-accent-ink);
+  font-size: 12px;
   font-weight: 700;
   cursor: pointer;
-  min-height: 40px;
-  padding: 0 4px;
-  white-space: nowrap;
-}
-
-.shopping-edit-content {
-  --background: #ffffff;
-  --padding-start: 18px;
-  --padding-end: 18px;
-  --padding-bottom: max(24px, env(safe-area-inset-bottom));
-}
-
-.shopping-edit-form {
-  display: flex;
-  flex-direction: column;
-  gap: 18px;
-  padding-top: 6px;
 }
 
 .empty-state {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  padding: 26px 16px;
+  border: 1px solid var(--dn-line);
+  border-radius: 24px;
+  background: var(--dn-bg);
   text-align: center;
-  padding: 40px 20px;
 }
+.empty-state .shopping-hero-icon { background: color-mix(in srgb, var(--dn-icon-sky) 13%, var(--dn-bg)); }
+.empty-state h2 { margin: 2px 0 0; font-size: 17px; }
+.empty-state p { margin: 0; color: var(--dn-muted); font-size: 13px; }
 
-.empty-icon-circle {
-  width: 64px;
-  height: 64px;
-  border-radius: 20px;
-  background: #f2f3f5;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  margin-bottom: 12px;
-  color: #1c1b19;
+.shopping-sheet-icon { font-size: 21px; }
+.shopping-add-content,
+.shopping-edit-content { --background: var(--dn-canvas); }
+.add-item-form,
+.shopping-edit-form { display: grid; gap: 14px; }
+.input-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.75fr) minmax(0, 1fr);
+  gap: 8px;
 }
-
-.empty-state h3 {
-  font-size: 17px;
-  font-weight: 700;
-  color: #1c1b19;
+.custom-ion-input {
+  --background: var(--dn-bg);
+  --padding-start: 12px;
+  --padding-end: 10px;
+  min-width: 0;
+  min-height: 48px;
+  border: 1px solid var(--dn-field-line);
+  border-radius: 15px;
+  overflow: hidden;
+  font-size: 16px;
 }
-
-.empty-state p {
-  font-size: 13px;
-  color: #737373;
-  margin-top: 4px;
+.shopping-search-row:focus-within,
+.custom-ion-input:focus-within {
+  border-color: var(--dn-accent-ink);
+  box-shadow: 0 0 0 2px var(--dn-accent);
 }
+.smart-quick-row {
+  display: grid;
+  gap: 7px;
+  padding: 10px;
+  border: 1px solid var(--dn-line);
+  border-radius: 16px;
+  background: var(--dn-bg);
+}
+.quick-label { color: var(--dn-muted); font-size: 13px; font-weight: 650; }
+.quick-pills { display: flex; flex-wrap: wrap; gap: 6px; }
+.quick-pill { --dn-button-surface: var(--dn-button-state, var(--dn-canvas)); min-height: 34px; }
+.add-btn { width: 100%; margin: 0; }
 
-/* ===== Beige accent: empty states ===== */
-.empty-icon-circle {
-  background: var(--dn-cream) !important;
-  color: var(--dn-cream-ink) !important;
-  border: none !important;
+button:focus-visible { outline: 2px solid var(--dn-accent-ink); outline-offset: 1px; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .dn-completing,
+  .dn-check-pop { animation-duration: 0.32s; }
 }
 </style>

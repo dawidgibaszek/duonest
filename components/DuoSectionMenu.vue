@@ -17,15 +17,13 @@
           class="dn-card section-menu-tile"
           :data-feature="feature"
         >
-          <span class="section-menu-tile-symbol" aria-hidden="true">
-            <ion-icon :icon="FEATURE_DETAILS[feature].icon" />
-          </span>
+          <DuoNestIcon :name="feature" tile class="section-menu-tile-symbol" />
           <span class="section-menu-tile-copy">
             <span class="section-menu-tile-label">{{ FEATURE_DETAILS[feature].label }}</span>
             <span class="section-menu-tile-detail">{{ descriptions[feature] }}</span>
           </span>
           <span class="section-menu-tile-arrow" aria-hidden="true">
-            <ion-icon :icon="chevronForwardOutline" />
+            <ion-icon class="dn-pastel-icon" :icon="chevronForwardOutline" />
           </span>
         </NuxtLink>
       </nav>
@@ -81,6 +79,7 @@ const descriptions: Record<SectionFeature, string> = {
 }
 
 .section-menu-tile {
+  --menu-tone: var(--dn-icon-rose);
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
@@ -89,49 +88,30 @@ const descriptions: Record<SectionFeature, string> = {
   margin: 0;
   padding: 12px 14px;
   border-radius: 24px;
-  border-color: color-mix(in srgb, var(--tile-ink) 13%, var(--tile-surface));
-  background: var(--tile-surface);
+  border-color: color-mix(in srgb, var(--menu-tone) 24%, var(--dn-bg));
+  background: color-mix(in srgb, var(--menu-tone) 10%, var(--dn-bg));
   color: var(--dn-ink);
   text-decoration: none;
   touch-action: manipulation;
 }
 
-.section-menu-tile[data-feature='shopping'] {
-  --tile-surface: #eaf2e8;
-  --tile-ink: #3d6146;
-}
-
-.section-menu-tile[data-feature='tasks'],
-.section-menu-tile[data-feature='movies'] {
-  --tile-surface: #eeebf8;
-  --tile-ink: #594a86;
-}
-
-.section-menu-tile[data-feature='meals'] {
-  --tile-surface: #fbece2;
-  --tile-ink: #894a32;
-}
-
-.section-menu-tile[data-feature='savings'],
-.section-menu-tile[data-feature='wishlist'] {
-  --tile-surface: var(--dn-cream);
-  --tile-ink: #735619;
-}
-
-.section-menu-tile[data-feature='calendar'] {
-  --tile-surface: #e8eff9;
-  --tile-ink: #3e5a85;
-}
-
-.section-menu-tile-symbol,
 .section-menu-tile-arrow {
+  --dn-icon-fill: var(--menu-tone);
   display: grid;
   place-items: center;
-  background: color-mix(in srgb, var(--dn-bg) 64%, var(--tile-surface));
-  color: var(--tile-ink);
+  background: color-mix(in srgb, var(--menu-tone) 12%, var(--dn-bg));
 }
 
-.section-menu-tile-symbol {
+.section-menu-tile[data-feature="shopping"] { --menu-tone: var(--dn-icon-sky); }
+.section-menu-tile[data-feature="tasks"] { --menu-tone: var(--dn-icon-mint); }
+.section-menu-tile[data-feature="meals"] { --menu-tone: var(--dn-icon-peach); }
+.section-menu-tile[data-feature="savings"] { --menu-tone: var(--dn-icon-periwinkle); }
+.section-menu-tile[data-feature="calendar"] { --menu-tone: var(--dn-icon-teal); }
+.section-menu-tile[data-feature="movies"] { --menu-tone: var(--dn-icon-lilac); }
+.section-menu-tile[data-feature="wishlist"] { --menu-tone: var(--dn-icon-rose); }
+.section-menu-tile[data-feature="drawing"] { --menu-tone: var(--dn-icon-coral); }
+
+.section-menu-tile .section-menu-tile-symbol {
   width: 50px;
   height: 50px;
   border-radius: 17px;
@@ -158,19 +138,19 @@ const descriptions: Record<SectionFeature, string> = {
 }
 
 .section-menu-tile-detail {
-  color: var(--tile-ink);
+  color: color-mix(in srgb, var(--menu-tone) 50%, var(--dn-ink));
   font-size: 0.8125rem;
   line-height: 1.35;
 }
 
 @media (hover: hover) {
   .section-menu-tile:hover {
-    background: color-mix(in srgb, var(--tile-ink) 6%, var(--tile-surface));
+    background: color-mix(in srgb, var(--menu-tone) 15%, var(--dn-bg));
   }
 }
 
 .section-menu-tile:active {
-  background: color-mix(in srgb, var(--tile-ink) 11%, var(--tile-surface));
+  background: color-mix(in srgb, var(--menu-tone) 20%, var(--dn-bg));
 }
 
 .section-menu-tile:focus-visible {

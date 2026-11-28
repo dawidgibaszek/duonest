@@ -26,7 +26,7 @@
       @click="triggerDismiss('up')"
     >
       <!-- Mini Icon Dot -->
-      <div class="toast-icon-dot" :class="`icon-${toast.type || 'success'}`">
+      <div class="toast-icon-dot" :class="`icon-${toast.type || 'success'}`" aria-hidden="true">
         <!-- POINTS / ACHIEVEMENTS -->
         <svg
           v-if="toast.type === 'points'"
@@ -309,7 +309,8 @@ watch(
 )
 
 const triggerDismiss = (direction: 'up' | 'left' | 'right') => {
-  if (exitClass.value) return
+  const toastId = toast.value?.id
+  if (!toastId || exitClass.value) return
   clearTimeout(timerId)
 
   if (direction === 'up') exitClass.value = 'dismiss-up'
@@ -317,6 +318,7 @@ const triggerDismiss = (direction: 'up' | 'left' | 'right') => {
   else exitClass.value = 'dismiss-right'
 
   setTimeout(() => {
+    if (toast.value?.id !== toastId) return
     dismissToast()
     exitClass.value = ''
     dragX.value = 0
@@ -458,154 +460,65 @@ onUnmounted(() => {
   pointer-events: auto;
   display: inline-flex;
   align-items: center;
-  gap: 10px;
-  min-height: 48px;
-  max-width: min(92vw, 400px);
-  padding: 8px 10px 8px 8px;
-  background: var(--dn-ink, #1c1b19);
-  border: none;
-  border-radius: 9999px;
-  box-shadow: 0 12px 32px -12px rgba(28, 27, 25, 0.45);
+  gap: 8px;
+  min-height: 42px;
+  max-width: min(calc(100vw - 24px), 380px);
+  padding: 4px 6px;
+  border: 1px solid var(--dn-accent-deep);
+  border-radius: 24px;
+  background: var(--dn-bg);
+  background: color-mix(in srgb, var(--dn-bg) 92%, transparent);
+  box-shadow: 0 6px 22px -8px color-mix(in srgb, var(--dn-accent-ink) 33%, transparent);
+  backdrop-filter: blur(14px);
   cursor: pointer;
   user-select: none;
   -webkit-user-select: none;
   touch-action: pan-y;
-  transition: transform 0.24s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.18s ease;
+  transition: transform .24s cubic-bezier(.16, 1, .3, 1), opacity .18s ease;
 }
-
-.duo-toast-pill:hover {
-  box-shadow: 0 12px 32px -12px rgba(28, 27, 25, 0.5);
-}
-
-.duo-toast-pill:active {
-  transform: scale(0.98);
-}
-
-/* ========================================================== */
-/* ICON DOT                                                   */
-/* ========================================================== */
 .toast-icon-dot {
-  width: 32px;
-  height: 32px;
+  --toast-tone: var(--dn-icon-mint);
+  display: grid;
+  place-items: center;
+  flex: 0 0 30px;
+  height: 30px;
   border-radius: 50%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  background: rgba(255, 255, 255, 0.12) !important;
-  color: #ffffff !important;
+  background: color-mix(in srgb, var(--toast-tone) 19%, var(--dn-bg));
+  color: color-mix(in srgb, var(--toast-tone) 53%, var(--dn-ink));
 }
-
-.toast-svg {
-  width: 15px;
-  height: 15px;
-}
-
-/* Type variations - subtle clean tints */
-.icon-points {
-  background: #f1f2f4;
-  color: #909090;
-}
-
-.icon-love {
-  color: #f2a596 !important;
-}
-
-.icon-calendar {
-  background: #e5e6e8;
-  color: #515151;
-}
-
-.icon-shopping {
-  background: #eff0f2;
-  color: #696969;
-}
-
-.icon-tasks,
-.icon-meals {
-  background: #f2f3f5;
-  color: #404040;
-}
-
-.icon-movies {
-  background: #ecedef;
-  color: #606060;
-}
-
-.icon-wishlist {
-  background: #f5f6f8;
-  color: #707070;
-}
-
-.icon-savings {
-  background: #f2f3f5;
-  color: #1c1b19;
-}
-
-.icon-mood {
-  background: #e9eaec;
-  color: #585858;
-}
-
-.icon-warning {
-  color: #f2a596 !important;
-}
-
-.icon-success {
-  background: #f2f3f5;
-  color: #6f6f6f;
-}
-
-/* ========================================================== */
-/* MESSAGE TEXT                                               */
-/* ========================================================== */
+.toast-svg { width: 15px; height: 15px; }
+.icon-points,.icon-mood { --toast-tone: var(--dn-icon-honey); }
+.icon-love,.icon-wishlist { --toast-tone: var(--dn-icon-rose); }
+.icon-shopping,.icon-calendar { --toast-tone: var(--dn-icon-sky); }
+.icon-meals { --toast-tone: var(--dn-icon-peach); }
+.icon-movies,.icon-savings { --toast-tone: var(--dn-icon-lilac); }
+.icon-warning { --toast-tone: var(--dn-icon-coral); }
 .toast-message {
-  font-size: 14px;
-  font-weight: 500;
-  color: #ffffff;
-  line-height: 1.35;
-  white-space: normal;
-  word-break: break-word;
+  min-width: 0;
+  color: var(--dn-ink);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
   display: -webkit-box;
-  -webkit-line-clamp: 4;
+  -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
-  max-width: min(320px, calc(100vw - 110px));
 }
-
-/* ========================================================== */
-/* CLOSE BUTTON                                               */
-/* ========================================================== */
 .toast-close-btn {
-  background: transparent;
-  border: none;
-  color: rgba(255, 255, 255, 0.55);
+  --dn-button-surface: var(--dn-button-state, transparent);
+  --dn-button-ink: var(--dn-muted);
+  display: grid;
+  place-items: center;
+  flex: 0 0 36px;
+  height: 36px;
   padding: 0;
-  width: 18px;
-  height: 18px;
   border-radius: 50%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
   cursor: pointer;
-  flex-shrink: 0;
-  transition: all 0.15s ease;
-  margin-left: 2px;
 }
+.toast-close-btn:hover { --dn-button-surface: var(--dn-accent); }
+.toast-close-btn svg { width: 13px; height: 13px; }
 
-.toast-close-btn:hover {
-  color: #ffffff;
-  background: rgba(255, 255, 255, 0.12);
-}
-
-.toast-close-btn svg {
-  width: 11px;
-  height: 11px;
-}
-
-/* ========================================================== */
-/* ANIMATIONS                                                 */
-/* ========================================================== */
 .is-entering .duo-toast-pill {
   animation: duoToastPillEnter 0.22s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
@@ -639,14 +552,8 @@ onUnmounted(() => {
   transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.18s ease !important;
 }
 
-@media (max-width: 420px) {
-  .toast-message {
-    max-width: 220px;
-    font-size: 12.5px;
-  }
-  .duo-toast-pill {
-    padding: 5px 10px 5px 8px;
-    min-height: 36px;
-  }
+@media (prefers-reduced-motion: reduce) {
+  .is-entering .duo-toast-pill { animation: none; }
+  .duo-toast-pill,.duo-toast-pill:is(.dismiss-up,.dismiss-left,.dismiss-right) { transition: none !important; }
 }
 </style>

@@ -4,6 +4,7 @@
       <div
         v-if="confirmState.isOpen"
         class="duo-confirm-overlay"
+        :class="section ? ['section-page', `section-page--${section}`] : undefined"
         role="dialog"
         aria-modal="true"
         :aria-labelledby="titleId"
@@ -149,10 +150,17 @@
 </template>
 
 <script setup lang="ts">
-import { ref, watch, onMounted, onUnmounted, nextTick } from 'vue'
+import { computed, ref, watch, onMounted, onUnmounted, nextTick } from 'vue'
 import { useConfirm } from '~/composables/useConfirm'
+import { DUO_FEATURES, LEISURE_FEATURES } from '~/utils/duoPersonalization'
 
 const { confirmState, handleConfirm, handleCancel } = useConfirm()
+const route = useRoute()
+const section = computed(() => {
+  const match = /^\/tabs\/([^/]+)$/.exec(route.path)?.[1]
+  if (match === 'tasks' && route.query.view === 'pet') return 'pet'
+  return [...DUO_FEATURES, ...LEISURE_FEATURES].find(feature => feature === match)
+})
 
 const titleId = 'duo-confirm-title-' + Math.random().toString(36).substring(2, 9)
 const descId = 'duo-confirm-desc-' + Math.random().toString(36).substring(2, 9)
@@ -225,18 +233,18 @@ onUnmounted(() => {
   position: relative;
   width: 100%;
   max-width: 440px;
-  background: #ffffff;
+  max-height: 88dvh;
+  overflow-y: auto;
+  border: 1px solid var(--dn-line);
+  background: var(--dn-canvas);
   border-radius: 28px;
-  padding: 28px 22px 18px;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
+  padding: 16px;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: 12px;
   box-sizing: border-box;
   box-shadow: 0 24px 60px -24px rgba(28, 27, 25, 0.35);
-}
-
-.duo-confirm-badge-wrap {
-  margin-bottom: 18px;
 }
 
 .duo-confirm-icon-badge {
@@ -246,8 +254,8 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: var(--dn-cream, #f6f2e7);
-  color: var(--dn-ink, #1c1b19);
+  background: var(--dn-accent-deep);
+  color: var(--dn-accent-ink);
 }
 
 .confirm-svg {
@@ -269,7 +277,7 @@ onUnmounted(() => {
 
 .duo-confirm-title {
   margin: 0;
-  font-family: var(--dn-serif, 'Fraunces', Georgia, serif);
+  font-family: var(--ion-heading-font-family);
   font-size: 24px;
   font-weight: 600;
   line-height: 1.2;
@@ -285,8 +293,9 @@ onUnmounted(() => {
 }
 
 .duo-confirm-highlight {
+  grid-column: 1 / -1;
   width: 100%;
-  margin-top: 16px;
+  margin-top: 0;
   padding: 14px 16px;
   border-radius: 14px;
   background: var(--dn-field, #f5f6f8);
@@ -302,11 +311,12 @@ onUnmounted(() => {
 }
 
 .duo-confirm-actions {
+  grid-column: 1 / -1;
   display: flex;
   flex-direction: column-reverse;
   gap: 8px;
   width: 100%;
-  margin-top: 24px;
+  margin-top: 2px;
 }
 
 .duo-confirm-btn {
@@ -331,18 +341,15 @@ onUnmounted(() => {
 }
 
 .duo-confirm-cancel-btn {
-  background: var(--dn-soft, #f2f3f5);
-  color: var(--dn-ink, #1c1b19);
-}
-
-.duo-confirm-submit-btn {
-  background: var(--dn-ink, #1c1b19);
-  color: #ffffff;
+  --dn-button-surface: var(--dn-button-state, var(--dn-bg));
+  border: 1px solid var(--dn-line);
 }
 
 .duo-confirm-submit-btn.btn-danger {
-  background: var(--dn-danger, #c2412d);
+  --dn-button-surface: var(--dn-button-state, #fcefec);
+  --dn-button-ink: var(--dn-danger);
 }
+
 
 .duo-confirm-btn:focus-visible {
   box-shadow: 0 0 0 3px rgba(28, 27, 25, 0.18);

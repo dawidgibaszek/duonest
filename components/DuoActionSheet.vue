@@ -4,6 +4,7 @@
       <div
         v-if="isOpen"
         class="duo-action-sheet-overlay"
+        :class="section ? ['section-page', `section-page--${section}`, 'dn-pastel-actions'] : undefined"
         role="dialog"
         aria-modal="true"
         :aria-labelledby="(title || header) ? titleId : undefined"
@@ -11,14 +12,17 @@
       >
         <div
           class="duo-action-sheet-card"
+          :class="{ 'sheet-plain-buttons': plainButtons, 'sheet-expanded': expanded, 'sheet-dragging': dragging }"
+          :style="{ '--sheet-drag-offset': dragOffset + 'px', '--sheet-drag-height': dragHeight ? dragHeight + 'px' : undefined }"
           ref="cardRef"
-          @touchstart="onTouchStart"
-          @touchmove="onTouchMove"
-          @touchend="onTouchEnd"
-          @touchcancel="onTouchCancel"
+          @pointerdown="startDrag"
+          @pointermove="moveDrag"
+          @pointerup="finishDrag"
+          @pointercancel="resetDrag"
+          @lostpointercapture="resetDrag"
         >
           <!-- Pull Handle -->
-          <div class="sheet-handle-pill" aria-hidden="true"></div>
+          <div class="sheet-handle" aria-hidden="true"><div class="sheet-handle-pill"></div></div>
 
           <!-- Header -->
           <div v-if="title || header || subtitle || subHeader" class="sheet-header-box">
@@ -86,6 +90,7 @@
 
 <script setup lang="ts">
 import { computed, ref, onMounted, onUnmounted, watch } from 'vue'
+import type { DuoFeature } from '~/utils/duoPersonalization'
 import {
   chevronForwardOutline as ioniconsChevronForwardOutline,
   closeOutline as ioniconsCloseOutline
@@ -112,6 +117,8 @@ const props = withDefaults(
     buttons?: DuoActionSheetButton[]
     actions?: DuoActionSheetButton[]
     cancelText?: string
+    plainButtons?: boolean
+    section?: DuoFeature
   }>(),
   {
     title: '',
@@ -189,41 +196,62 @@ const onKeyDown = (e: KeyboardEvent) => {
   }
 }
 
-// Touch swipe-down to dismiss
-let touchStartY = 0
-let touchCurrentY = 0
-let canSwipeToDismiss = false
+const expanded = ref(false)
+const dragging = ref(false)
+const dragOffset = ref(0)
+const dragHeight = ref(0)
+let dragPointer: number | null = null
+let dragStartY = 0
+let dragStartHeight = 0
 
-const onTouchStart = (e: TouchEvent) => {
-  const target = e.target as HTMLElement
-  canSwipeToDismiss = !!target.closest('.sheet-handle-pill, .sheet-header-box') && cardRef.value?.scrollTop === 0
-  touchStartY = e.touches[0].clientY
-  touchCurrentY = touchStartY
+function startDrag(event: PointerEvent) {
+  const card = cardRef.value
+  const target = event.target as Element | null
+  if (!card || event.button !== 0 || !event.isPrimary || dragPointer !== null ||
+    !target?.closest('.sheet-handle, .sheet-header-box')) return
+  dragPointer = event.pointerId
+  dragStartY = event.clientY
+  dragStartHeight = card.offsetHeight
+  dragging.value = true
+  card.setPointerCapture(event.pointerId)
 }
 
-const onTouchMove = (e: TouchEvent) => {
-  touchCurrentY = e.touches[0].clientY
+function moveDrag(event: PointerEvent) {
+  if (event.pointerId !== dragPointer) return
+  const offset = event.clientY - dragStartY
+  dragOffset.value = Math.max(0, offset)
+  dragHeight.value = offset < 0 && !expanded.value ? dragStartHeight - offset : 0
 }
 
-const onTouchEnd = () => {
-  const diff = touchCurrentY - touchStartY
-  if (canSwipeToDismiss && diff > 55 && cardRef.value?.scrollTop === 0) {
+function resetDrag(event?: PointerEvent) {
+  if (event && event.pointerId !== dragPointer) return
+  dragPointer = null
+  dragging.value = false
+  dragOffset.value = 0
+  dragHeight.value = 0
+}
+
+function finishDrag(event: PointerEvent) {
+  if (event.pointerId !== dragPointer) return
+  const distance = event.clientY - dragStartY
+  if (distance > 55) {
+    dragging.value = false
+    dragOffset.value = Math.max(distance, dragOffset.value)
+    dragHeight.value = 0
+    dragPointer = null
     handleCancelClick()
+    return
   }
-  onTouchCancel()
-}
-
-const onTouchCancel = () => {
-  canSwipeToDismiss = false
-  touchStartY = 0
-  touchCurrentY = 0
+  if (distance < -55) expanded.value = true
+  resetDrag()
 }
 
 watch(
   () => props.isOpen,
   (val) => {
     if (val) {
-      onTouchCancel()
+      resetDrag()
+      expanded.value = false
     }
   }
 )
@@ -259,6 +287,7 @@ onUnmounted(() => {
 
 /* SHEET CARD */
 .duo-action-sheet-card {
+  --sheet-expanded-height: calc(100dvh - max(12px, env(safe-area-inset-top, 0px)));
   position: relative;
   width: 100%;
   max-width: 480px;
@@ -274,6 +303,25 @@ onUnmounted(() => {
   max-height: 85vh;
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
+  translate: 0 var(--sheet-drag-offset, 0px);
+  transition: translate 180ms ease-out;
+}
+
+.duo-action-sheet-card.sheet-dragging {
+  height: var(--sheet-drag-height, auto);
+  max-height: var(--sheet-expanded-height);
+  transition: none;
+}
+
+.duo-action-sheet-card.sheet-expanded {
+  height: var(--sheet-expanded-height);
+  max-height: none;
+}
+
+.sheet-expanded .sheet-cancel-container { margin-top: auto; padding-top: 18px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .duo-action-sheet-card { animation: none; transition: none; }
 }
 
 @keyframes duoSheetSlideUp {
@@ -288,13 +336,27 @@ onUnmounted(() => {
 }
 
 /* TOP HANDLE PILL */
+.sheet-handle {
+  display: grid;
+  justify-items: center;
+  min-height: 23px;
+  flex: none;
+}
+
+.sheet-handle,
+.sheet-header-box {
+  touch-action: none;
+  cursor: grab;
+  user-select: none;
+}
+
+.sheet-dragging :is(.sheet-handle, .sheet-header-box) { cursor: grabbing; }
+
 .sheet-handle-pill {
   width: 36px;
   height: 5px;
   background: #d9dce1;
   border-radius: 9999px;
-  margin: 0 auto 18px auto;
-  flex-shrink: 0;
 }
 
 /* HEADER BOX */
@@ -305,7 +367,7 @@ onUnmounted(() => {
 
 .sheet-title {
   margin: 0;
-  font-family: var(--dn-serif, 'Fraunces', Georgia, serif);
+  font-family: var(--ion-heading-font-family);
   font-size: 24px;
   font-weight: 600;
   color: var(--dn-ink, #1c1b19);
@@ -476,6 +538,41 @@ onUnmounted(() => {
   background: var(--dn-soft-press, #e6e8eb);
 }
 
+.sheet-plain-buttons :is(.sheet-action-item, .sheet-cancel-btn) {
+  --dn-button-surface: transparent;
+}
+
+.sheet-plain-buttons .sheet-cancel-btn {
+  border: 1px solid var(--dn-line);
+}
+
+.dn-pastel-actions .duo-action-sheet-card {
+  background: var(--dn-canvas);
+}
+
+.dn-pastel-actions .sheet-buttons-list {
+  gap: 6px;
+}
+
+.dn-pastel-actions .sheet-action-item {
+  --dn-button-surface: var(--dn-button-state, var(--dn-bg));
+  gap: 10px;
+  padding: 7px 10px;
+  border: 1px solid var(--dn-line);
+  border-radius: 16px;
+}
+
+.dn-pastel-actions .sheet-action-item:not(.is-destructive) .action-icon-badge {
+  background: var(--dn-accent);
+  color: var(--dn-accent-ink);
+}
+
+.dn-pastel-actions .sheet-cancel-btn {
+  --dn-button-surface: var(--dn-button-state, var(--dn-bg));
+  --dn-button-ink: var(--dn-accent-ink);
+  border: 1px solid var(--dn-line);
+}
+
 /* TRANSITIONS */
 .duo-sheet-fade-enter-active,
 .duo-sheet-fade-leave-active {
@@ -501,15 +598,12 @@ onUnmounted(() => {
   }
 
   .duo-action-sheet-card {
+    --sheet-expanded-height: calc(100dvh - 40px);
     border-radius: 24px;
     max-width: 440px;
     border: 1px solid rgba(229, 230, 232, 0.9);
     animation: duoModalScaleUp 0.24s cubic-bezier(0.16, 1, 0.3, 1) forwards;
     padding: 18px 20px 20px 20px;
-  }
-
-  .sheet-handle-pill {
-    display: none;
   }
 
   @keyframes duoModalScaleUp {

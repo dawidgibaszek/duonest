@@ -1,42 +1,38 @@
 <template>
-  <ion-page>
-    <ion-header :translucent="true">
+  <ion-page class="section-page section-page--tasks">
+    <ion-header class="ion-no-border" :translucent="true">
       <DuoSectionBack />
-      <ion-toolbar>
-        <div class="dn-page-header">
-          <div class="header-action-row">
-            <div class="dn-header-title">Zadania</div>
-            <button
-              type="button"
-              class="dn-header-btn"
-              aria-label="Nowe zadanie"
-              @click="showAddModal = true"
-            >
-              <ion-icon :icon="ioniconsAddOutline" aria-hidden="true" />
-              <span>Zadanie</span>
-            </button>
-          </div>
-        </div>
-      </ion-toolbar>
     </ion-header>
 
-    <ion-content :fullscreen="true">
+    <ion-content class="tasks-content">
       <!-- Native Pull-To-Refresh -->
       <ion-refresher slot="fixed" @ionRefresh="handleRefresh($event)">
         <ion-refresher-content pulling-text="Przeciągnij, aby odświeżyć..." refreshing-spinner="crescent" />
       </ion-refresher>
 
-      <!-- ============================================== -->
-      <!-- TAB 1: LISTA ZADAŃ DOMOWYCH                    -->
-      <!-- ============================================== -->
-      <div class="tasks-tab-content">
-        <div class="dn-subtabs tasks-assignee-filter" role="group" aria-label="Filtruj zadania według osoby" data-no-swipe>
+      <main class="tasks-tab-content">
+        <header class="tasks-overview">
+          <div>
+            <DuoNestIcon name="tasks" tile class="tasks-hero-icon" />
+            <h1>Zadania</h1>
+            <p>Domowe obowiązki</p>
+          </div>
+          <div class="tasks-tally">
+            <strong>{{ pendingTaskCount }}</strong>
+            <span>Do zrobienia</span>
+          </div>
+          <button type="button" class="dn-button-primary new-task-btn" @click="showAddModal = true">
+            <ion-icon :icon="ioniconsAddOutline" aria-hidden="true" />
+            Dodaj zadanie
+          </button>
+        </header>
+
+        <div class="tasks-assignee-filter" role="group" aria-label="Filtruj zadania według osoby" data-no-swipe>
           <button
             v-for="seg in taskSegments"
             :key="seg.value"
             type="button"
-            class="dn-subtab"
-            :class="{ active: selectedSegment === seg.value }"
+            class="task-choice"
             :aria-pressed="selectedSegment === seg.value"
             @click="selectedSegment = seg.value"
           >
@@ -45,11 +41,8 @@
         </div>
 
         <!-- ACTIVE TASKS LIST -->
-        <div class="tasks-section-header" v-if="filteredActiveTasks.length > 0">
-          <span>Do zrobienia · {{ filteredActiveTasks.length }}</span>
-        </div>
-
         <div class="tasks-list-wrapper" v-if="filteredActiveTasks.length > 0">
+          <h2 class="tasks-section-header">Do zrobienia <span class="task-count">{{ filteredActiveTasks.length }}</span></h2>
           <TransitionGroup name="dn-list" tag="div" class="tasks-transition-container">
             <ion-item-sliding
               v-for="task in filteredActiveTasks"
@@ -67,7 +60,7 @@
 
               <ion-item
                 class="task-item"
-                lines="full"
+                lines="none"
               >
                 <ion-checkbox :aria-label="`Oznacz jako zrobione: ${task.title}`"
                   slot="start"
@@ -83,23 +76,20 @@
                     >
                       {{ task.title }}
                     </span>
-                    <span class="points-badge">+{{ task.points }} pkt</span>
+                    <span class="points-badge"><DuoNestIcon name="points" /> +{{ task.points }} pkt</span>
                   </div>
 
                   <p class="task-desc" v-if="task.description">{{ task.description }}</p>
 
                   <div class="task-tags-row">
-                    <!-- Assignee badge with dynamic accent color styling -->
-                    <span
-                      class="tag-pill"
-                    >
-                      <ion-icon :icon="getAssigneeIonicon(task.assigned_to)" />
+                    <span class="tag-pill" :class="getAssigneeClass(task.assigned_to)">
+                      <ion-icon :icon="getAssigneeIonicon(task.assigned_to)" aria-hidden="true" />
                       <span>{{ getAssigneeLabel(task.assigned_to) }}</span>
                     </span>
 
                     <!-- Recurring chore badge -->
                     <span class="tag-pill recurring-pill" v-if="task.is_recurring">
-                      <ion-icon :icon="ioniconsRepeatOutline" />
+                      <ion-icon :icon="ioniconsRepeatOutline" aria-hidden="true" />
                       <span>{{ getRecurrenceLabel(task.recurrence_interval) }}</span>
                     </span>
                   </div>
@@ -117,18 +107,17 @@
         </div>
 
         <div class="empty-state" v-else-if="filteredCompletedTasks.length === 0">
-          <div class="empty-icon-circle">
-            <DuoIcon name="empty-tasks" :size="42" />
-          </div>
-          <h3>Brak zadań w tej kategorii!</h3>
-          <p>Możecie odpocząć lub dodać nowe wspólne obowiązki.</p>
+          <DuoNestIcon name="tasks" tile class="tasks-hero-icon" />
+          <h2>{{ selectedSegment === 'all' ? 'Lista zadań jest pusta' : 'Brak zadań w tym widoku' }}</h2>
+          <p>{{ selectedSegment === 'all' ? 'Dodaj pierwsze zadanie.' : 'Wybierz inny filtr lub dodaj zadanie.' }}</p>
         </div>
 
         <!-- COMPLETED TASKS -->
-        <div class="completed-tasks-wrapper" v-if="filteredCompletedTasks.length > 0">
-          <div class="tasks-section-header">
-          <span>Ukończone · {{ filteredCompletedTasks.length }}</span>
-          </div>
+        <DuoNestDisclosure v-if="filteredCompletedTasks.length > 0" class="completed-tasks-wrapper">
+          <template #summary>
+            <DuoNestIcon name="tasks" tile />
+            Ukończone <span class="task-count">{{ filteredCompletedTasks.length }}</span>
+          </template>
 
           <div class="tasks-list-wrapper completed-list-wrapper">
             <TransitionGroup name="dn-list" tag="div" class="tasks-transition-container">
@@ -145,13 +134,12 @@
 
                 <ion-item
                   class="task-item completed"
-                  lines="full"
+                  lines="none"
                 >
                   <ion-checkbox :aria-label="`Przywróć zadanie: ${task.title}`"
                     slot="start"
                     :checked="true"
                     @ionChange="handleToggleTask(task)"
-                    color="success"
                   />
                   <ion-label>
                     <div class="task-title-row">
@@ -170,8 +158,8 @@
               </ion-item-sliding>
             </TransitionGroup>
           </div>
-        </div>
-      </div>
+        </DuoNestDisclosure>
+      </main>
 
       <!-- MODAL DLA NOWEGO ZADANIA -->
       <ion-modal
@@ -189,12 +177,9 @@
           <ion-toolbar>
             <div class="dn-form-sheet-heading">
               <div class="dn-form-sheet-title-row">
-                <div class="dn-form-sheet-icon">
-                  <ion-icon :icon="ioniconsCheckboxOutline" />
-                </div>
+                <DuoNestIcon name="tasks" tile class="tasks-sheet-icon" />
                 <div class="dn-form-sheet-title-text">
-                  <h3 class="dn-form-sheet-title">Nowe zadanie domowe</h3>
-                  <span class="dn-form-sheet-subtitle">Podzielcie się obowiązkami</span>
+                  <h3 class="dn-form-sheet-title">Nowe zadanie</h3>
                 </div>
               </div>
               <button type="button" class="dn-form-sheet-close" @click="showAddModal = false" aria-label="Zamknij">
@@ -204,14 +189,14 @@
           </ion-toolbar>
         </ion-header>
 
-        <ion-content class="ion-padding">
+        <ion-content class="ion-padding task-form-content">
           <form @submit.prevent="handleCreateTask" class="modal-form">
             <div class="form-group">
               <label class="form-label">Nazwa zadania *</label>
               <ion-input aria-label="Nazwa zadania"
                 v-model="newTaskTitle"
                 maxlength="100"
-                placeholder="np. Podlanie kwiatów, Mycie okien..."
+                placeholder="np. Podlać kwiaty"
                 class="modal-input"
               />
             </div>
@@ -228,21 +213,21 @@
             </div>
 
             <div class="form-group">
-              <label class="form-label">Dla kogo jest to zadanie?</label>
-              <div class="assignee-select-row">
+              <span class="form-label">Przypisanie</span>
+              <div class="assignee-select-row" role="group" aria-label="Przypisanie zadania">
                 <button
                   type="button"
-                  class="assignee-btn"
-                  :class="{ active: newTaskAssignee === currentUser?.id }"
+                  class="task-choice assignee-btn"
+                  :aria-pressed="newTaskAssignee === currentUser?.id"
                   @click="newTaskAssignee = currentUser?.id || ''"
                 >
                   <ion-icon :icon="ioniconsPersonOutline" />
-                  <span>Dla Mnie</span>
+                  <span>Dla mnie</span>
                 </button>
                 <button
                   type="button"
-                  class="assignee-btn"
-                  :class="{ active: newTaskAssignee === (partnerUser?.id || 'partner') }"
+                  class="task-choice assignee-btn"
+                  :aria-pressed="newTaskAssignee === (partnerUser?.id || 'partner')"
                   @click="newTaskAssignee = partnerUser?.id || 'partner'"
                 >
                   <ion-icon :icon="ioniconsHeartOutline" />
@@ -250,8 +235,8 @@
                 </button>
                 <button
                   type="button"
-                  class="assignee-btn"
-                  :class="{ active: newTaskAssignee === null }"
+                  class="task-choice assignee-btn"
+                  :aria-pressed="newTaskAssignee === null"
                   @click="newTaskAssignee = null"
                 >
                   <ion-icon :icon="ioniconsPeopleOutline" />
@@ -260,22 +245,22 @@
               </div>
             </div>
 
-            <div class="form-group">
+            <div class="form-group task-form-card">
               <div class="toggle-row">
                 <div>
-                  <label class="form-label">Zadanie cykliczne?</label>
-                  <span class="sub-label">Automatyczne odnawianie w harmonogramie</span>
+                  <span class="form-label">Zadanie cykliczne</span>
+                  <span class="sub-label">Wraca na listę po wybranym czasie</span>
                 </div>
                 <ion-toggle aria-label="Automatyczne odnawianie" v-model="newTaskIsRecurring" color="primary" />
               </div>
 
-              <div class="recurrence-options" v-if="newTaskIsRecurring">
+              <div class="recurrence-options" role="group" aria-label="Częstotliwość powtarzania" v-if="newTaskIsRecurring">
                 <button
                   type="button"
                   v-for="rec in recurrenceOptions"
                   :key="rec.value"
-                  class="rec-pill"
-                  :class="{ active: newTaskInterval === rec.value }"
+                  class="task-choice"
+                  :aria-pressed="newTaskInterval === rec.value"
                   @click="newTaskInterval = rec.value"
                 >
                   {{ rec.label }}
@@ -301,15 +286,15 @@
               </div>
             </div>
 
-            <div class="form-group">
-              <label class="form-label">Nagroda do Waszego Gniazdka</label>
-              <div class="points-selector-row">
+            <div class="form-group task-form-card">
+              <span class="form-label task-reward-label"><DuoNestIcon name="points" /> Punkty za wykonanie</span>
+              <div class="points-selector-row" role="group" aria-label="Punkty za wykonanie">
                 <button
                   type="button"
                   v-for="pts in [10, 15, 25, 40]"
                   :key="pts"
-                  class="pts-choice-btn"
-                  :class="{ active: newTaskPoints === pts }"
+                  class="task-choice"
+                  :aria-pressed="newTaskPoints === pts"
                   @click="newTaskPoints = pts"
                 >
                   +{{ pts }} pkt
@@ -317,17 +302,15 @@
               </div>
             </div>
 
-            <button type="submit" class="dn-button-sea submit-task-btn" :disabled="isSubmitting">
+            <button type="submit" class="dn-button-primary submit-task-btn" :disabled="isSubmitting">
               <ion-spinner v-if="isSubmitting" name="crescent" style="width: 18px; height: 18px;" />
               <ion-icon v-else :icon="ioniconsCheckmarkOutline" />
-              <span>Dodaj Zadanie</span>
+              <span>Dodaj zadanie</span>
             </button>
           </form>
         </ion-content>
       </ion-modal>
 
-      <!-- Floating bottom tab bar spacer so content never gets obscured -->
-      <div class="tab-bottom-spacer" style="height: 105px;" aria-hidden="true"></div>
     </ion-content>
   </ion-page>
 </template>
@@ -336,7 +319,6 @@
 import { ref, computed, onMounted } from 'vue'
 import { useDuoState } from '~/composables/useDuoState'
 import type { TaskItem } from '~/types/duo'
-import DuoIcon from '~/components/DuoIcon.vue'
 const {
   tasksList,
   currentUser,
@@ -351,6 +333,7 @@ const {
 } = useDuoState()
 
 const completingTaskIds = ref<Set<string>>(new Set())
+const pendingTaskCount = computed(() => tasksList.value.filter(task => !task.is_completed).length)
 
 onMounted(async () => {
   try {
@@ -576,366 +559,288 @@ const handleRefresh = async (event: any) => {
 </script>
 
 <style scoped>
-.gesture-hint-bar {
-  display: flex;
+.tasks-content,
+.task-form-content { --background: var(--dn-canvas); }
+
+.tasks-tab-content {
+  display: grid;
+  gap: 18px;
+  max-width: 640px;
+  margin-inline: auto;
+  padding: 14px clamp(12px, 4vw, 24px) 18px;
+}
+
+.tasks-overview {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
+  gap: 16px;
+  padding: clamp(16px, 5vw, 24px);
+  border: 1px solid color-mix(in srgb, var(--dn-icon-mint) 24%, var(--dn-bg));
+  border-radius: 30px 30px 22px 30px;
+  background: linear-gradient(135deg, color-mix(in srgb, var(--dn-icon-mint) 15%, var(--dn-bg)), var(--dn-bg));
+}
+
+.tasks-overview h1 {
+  margin: 7px 0 3px;
+  font: 600 clamp(32px, 8vw, 42px)/1.02 var(--dn-serif);
+  letter-spacing: -0.035em;
+}
+
+.tasks-overview p {
+  margin: 0;
+  color: var(--dn-muted);
+  font-size: 13px;
+}
+
+.tasks-hero-icon { font-size: 23px; }
+.tasks-overview .tasks-hero-icon { background: var(--dn-bg); }
+
+.tasks-tally {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  min-width: 80px;
+  padding: 12px 8px;
+  border: 1px solid color-mix(in srgb, var(--dn-icon-mint) 24%, var(--dn-bg));
+  border-radius: 18px;
+  background: var(--dn-bg);
+  color: var(--dn-muted);
+  font-size: 12px;
+}
+
+.tasks-tally strong {
+  color: var(--dn-ink);
+  font-size: 27px;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.new-task-btn {
+  grid-column: 1 / -1;
+  justify-self: start;
+  margin: 0;
+}
+
+.tasks-assignee-filter,
+.recurrence-options {
+  display: flex;
+  flex-wrap: wrap;
   gap: 6px;
-  font-size: 11px;
-  font-weight: 700;
-  color: #1c1b19;
-  background: #f8f9fb;
-  border: 1px dashed #d4d4d4;
-  border-radius: 8px;
-  padding: 6px 12px;
-  margin: 6px 16px 10px 16px;
 }
 
-.header-action-row {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
-
-.new-chore-btn {
-  height: 34px;
-  padding: 0 14px;
-  border-radius: 10px;
-  background: #1c1b19;
-  color: #ffffff;
-  font-size: 12.5px;
-  font-weight: 700;
+.task-choice {
+  --dn-button-surface: var(--dn-button-state, var(--dn-bg));
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 5px;
-  border: none;
-  cursor: pointer;
-  flex-shrink: 0;
-  touch-action: manipulation;
-  box-shadow: none;
-  transition: transform 0.15s ease, background 0.15s ease;
-}
-
-.new-chore-btn:active {
-  transform: scale(0.96);
-  background: #1c1b19;
-}
-
-/* TASKS LIST */
-.tasks-assignee-filter {
-  flex-wrap: wrap;
-  gap: 0 clamp(8px, 4vw, 22px);
-}
-
-.tasks-assignee-filter .dn-subtab {
+  min-width: 0;
   max-width: 100%;
-  white-space: normal;
+  min-height: 40px;
+  padding: 5px 11px;
+  border: 1px solid var(--dn-line);
+  border-radius: 999px;
+  background: var(--dn-bg);
+  font-size: 13px;
+  font-weight: 600;
   overflow-wrap: anywhere;
+  cursor: pointer;
 }
+
+.task-choice > ion-icon { color: var(--dn-accent-ink); }
 
 .tasks-section-header {
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  color: #737373;
-  padding: 8px 20px 4px 20px;
-}
-
-.tasks-ion-list {
-  background: transparent;
-  margin: 4px 16px 16px 16px;
-  border-radius: 18px;
-  border: 1px solid #e5e6e8;
-  overflow: hidden;
-  box-shadow: none;
-}
-
-.task-item {
-  --padding-start: 12px;
-  --inner-padding-end: 12px;
-  --min-height: 64px;
-  min-width: 0;
-  overflow: hidden;
-}
-
-.task-item ion-label {
-  white-space: normal !important;
-  min-width: 0;
-  width: 100%;
-  overflow: hidden;
-}
-
-.task-title-row {
   display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
+  align-items: center;
   gap: 8px;
-  min-width: 0;
-  width: 100%;
+  margin: 0 0 10px 4px;
+  font-size: 18px;
+  font-weight: 750;
+  letter-spacing: -0.02em;
 }
 
-.task-title {
-  font-size: 15px;
-  font-weight: 700;
-  color: #1c1b19;
-  flex: 1;
-  min-width: 0;
-  line-height: 1.35;
-  word-break: break-word;
-  overflow-wrap: break-word;
-}
-
-.task-title.strike {
-  text-decoration: line-through;
-  color: #a2a2a2;
-}
-
+.task-count,
 .points-badge {
-  font-size: 11px;
-  font-weight: 500;
-  background: var(--dn-soft);
-  color: var(--dn-ink);
-  border: none;
-  padding: 2px 7px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-height: 24px;
+  padding-inline: 7px;
   border-radius: 999px;
-  flex-shrink: 0;
+  background: var(--dn-accent);
+  color: var(--dn-accent-ink);
+  font-size: 12px;
+  font-weight: 700;
   white-space: nowrap;
 }
 
-.points-badge.completed-badge {
-  background: #f2f3f5;
-  color: #737373;
-  border-color: #e5e6e8;
+.task-count { min-width: 24px; }
+.points-badge { flex: none; }
+.completed-badge { background: var(--dn-soft); color: var(--dn-ink-soft); }
+
+.tasks-transition-container { display: grid; gap: 7px; }
+.tasks-transition-container ion-item-sliding {
+  width: 100%;
+  border: 1px solid var(--dn-line);
+  border-radius: 19px;
+  overflow: hidden;
 }
 
-.task-desc {
-  font-size: 12.5px;
-  color: #737373;
-  margin: 4px 0 6px 0;
-  line-height: 1.35;
-  word-break: break-word;
-  overflow-wrap: break-word;
+.task-item {
+  --background: var(--dn-bg);
+  --padding-start: 10px;
+  --inner-padding-end: 11px;
+  --min-height: 64px;
+}
+
+.task-item.completed { --background: var(--dn-canvas); }
+
+.task-item ion-checkbox {
+  --size: 22px;
+  --border-radius: 50%;
+  --border-color: var(--dn-accent-press);
+  margin-inline: 0 10px;
+  min-width: 34px;
+  height: 44px;
+  justify-content: center;
+}
+
+.task-item ion-label {
+  margin-block: 10px;
   min-width: 0;
+  white-space: normal !important;
 }
 
+.task-title-row,
 .task-tags-row {
   display: flex;
   align-items: center;
-  gap: 6px;
-  margin-top: 4px;
+  flex-wrap: wrap;
+  gap: 5px 8px;
 }
+
+.task-title {
+  flex: 1 1 115px;
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.task-title.strike { text-decoration: line-through; color: var(--dn-muted); }
+.task-item .task-desc {
+  margin: 4px 0 0;
+  color: var(--dn-muted);
+  font-size: 13px;
+  line-height: 1.4;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+.task-tags-row { margin-top: 6px; }
 
 .tag-pill {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 3px 9px;
-  border-radius: 999px;
-  background: var(--dn-soft);
+  max-width: 100%;
+  padding: 3px 7px;
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--tag-color) 16%, var(--dn-bg));
   color: var(--dn-ink-soft);
-  font-size: 12px;
-  font-weight: 500;
-}
-
-.tag-shared {
-  background: #f2f3f5;
-  color: #1c1b19;
-}
-
-.tag-mine {
-  background: #f2f3f5;
-  color: #1c1b19;
-}
-
-.tag-partner {
-  background: #f8f9fb;
-  color: #1c1b19;
-}
-
-.recurring-pill {
-  background: #f8f9fb;
-  border: 1px solid #e5e6e8;
-  color: #737373;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-}
-
-/* MODAL FORM */
-.modal-form {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-
-.sub-label {
   font-size: 11px;
-  color: #737373;
-  display: block;
+  font-weight: 600;
+  overflow-wrap: anywhere;
 }
 
+.tag-pill ion-icon { flex: none; color: color-mix(in srgb, var(--tag-color) 68%, var(--dn-ink)); }
+.tag-shared { --tag-color: var(--dn-icon-mint); }
+.tag-mine { --tag-color: var(--dn-icon-sky); }
+.tag-partner { --tag-color: var(--dn-icon-rose); }
+.recurring-pill { --tag-color: var(--dn-icon-lilac); }
+
+.completed-tasks-wrapper,
+.empty-state {
+  border: 1px solid var(--dn-line);
+  border-radius: 22px;
+  background: var(--dn-bg);
+}
+.completed-tasks-wrapper { padding-inline: 10px; }
+.completed-tasks-wrapper :deep(.nest-disclosure-trigger) {
+  min-height: 54px;
+  padding-inline: 0 4px;
+  font-size: 15px;
+  font-weight: 700;
+}
+.completed-list-wrapper { padding-bottom: 10px; }
+
+.empty-state {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  padding: 26px 16px;
+  text-align: center;
+}
+.empty-state h2 { margin: 2px 0 0; font-size: 17px; }
+.empty-state p { margin: 0; color: var(--dn-muted); font-size: 13px; }
+
+.tasks-sheet-icon { font-size: 21px; }
+.modal-form { display: grid; gap: 14px; }
 .modal-input {
-  --background: var(--dn-field);
-  --padding-start: 14px;
-  --border-radius: 14px;
-  border-radius: 14px;
-  overflow: hidden;
+  --background: var(--dn-bg);
+  --padding-start: 12px;
+  --padding-end: 12px;
+  min-width: 0;
+  min-height: 48px;
   border: 1px solid var(--dn-field-line);
+  border-radius: 15px;
+  overflow: hidden;
   font-size: 16px;
-  transition: border-color 0.2s ease, box-shadow 0.2s ease;
-  min-height: 52px;
 }
 
 .modal-input:focus-within {
-  border-color: var(--dn-ink);
-  box-shadow: 0 0 0 3px rgba(28, 27, 25, 0.06);
+  border-color: var(--dn-accent-ink);
+  box-shadow: 0 0 0 2px var(--dn-accent);
 }
 
-.modal-textarea {
-  --padding-top: 10px;
-}
-
-.assignee-select-row {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 8px;
-}
-
-.assignee-btn {
-  background: #f8f9fb;
-  border: 1px solid #e5e6e8;
-  border-radius: 10px;
-  padding: 10px 4px;
-  font-size: 12px;
-  font-weight: 600;
-  color: #545454;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 5px;
-  transition: all 0.2s ease;
-}
-
-.assignee-btn.active {
-  background: #1c1b19;
-  color: #ffffff;
-  border-color: #1c1b19;
-}
-
-.toggle-row {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
-
-.recurrence-options {
-  display: flex;
-  gap: 6px;
-  margin-top: 8px;
-  overflow-x: auto;
-}
-
-.rec-pill {
-  padding: 6px 12px;
-  border-radius: 999px;
-  font-size: 12px;
-  font-weight: 500;
-  background: var(--dn-soft);
-  border: none;
-  color: #545454;
-  cursor: pointer;
-  white-space: nowrap;
-}
-
-.rec-pill.active {
-  background: #1c1b19;
-  color: #ffffff;
-  border-color: #1c1b19;
-}
-
+.modal-textarea { --padding-top: 10px; }
+.assignee-select-row,
+.points-selector-row,
 .custom-interval-fields {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
-  margin-top: 12px;
-}
-
-.custom-interval-field {
-  display: flex;
-  flex-direction: column;
   gap: 6px;
-  min-width: 0;
-  color: #545454;
-  font-size: 12px;
-  font-weight: 600;
 }
 
-.custom-interval-field .modal-input {
-  width: 100%;
-  min-width: 0;
-  --padding-start: 10px;
-  --padding-end: 10px;
+.assignee-btn { padding-inline: 5px; }
+.assignee-btn ion-icon { flex: none; }
+.assignee-btn span { min-width: 0; }
+.task-form-card {
+  padding: 12px;
+  border: 1px solid var(--dn-line);
+  border-radius: 18px;
+  background: var(--dn-bg);
 }
 
-.interval-error {
-  grid-column: 1 / -1;
-  color: #c2412d;
-}
-
-.points-selector-row {
+.toggle-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.toggle-row ion-toggle { flex: none; }
+.toggle-row .form-label { margin-bottom: 3px; }
+.sub-label { display: block; color: var(--dn-muted); font-size: 12px; }
+.recurrence-options,
+.custom-interval-fields { margin-top: 10px; }
+.custom-interval-field {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 8px;
-}
-
-.pts-choice-btn {
-  background: #f8f9fb;
-  border: 1px solid #e5e6e8;
-  border-radius: 10px;
-  padding: 8px;
+  gap: 5px;
+  min-width: 0;
+  color: var(--dn-muted);
   font-size: 12px;
-  font-weight: 700;
-  color: #8e8e8e;
-  cursor: pointer;
 }
+.custom-interval-fields .sub-label { grid-column: 1 / -1; }
+.interval-error { color: var(--dn-danger); }
 
-.pts-choice-btn.active {
-  background: #8e8e8e;
-  color: #ffffff;
-  border-color: #8e8e8e;
-}
-
-.submit-task-btn {
-  width: 100%;
-  margin-top: 10px;
-}
-
-.empty-state {
-  text-align: center;
-  padding: 40px 20px;
-}
-
-.empty-icon-circle {
-  width: 64px;
-  height: 64px;
-  border-radius: 20px;
-  background: var(--dn-cream);
-  color: var(--dn-cream-ink);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  margin-bottom: 12px;
-}
-
-.empty-state h3 {
-  font-size: 17px;
-  font-weight: 700;
-  color: #1c1b19;
-}
-
-.empty-state p {
-  font-size: 13px;
-  color: #737373;
-  margin-top: 4px;
-}
+.points-selector-row { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.points-selector-row .task-choice { padding-inline: 3px; }
+.task-reward-label { display: flex; align-items: center; gap: 5px; }
+.submit-task-btn { width: 100%; margin: 0; }
 </style>

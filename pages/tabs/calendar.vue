@@ -1,14 +1,12 @@
 <template>
-  <ion-page>
-    <ion-header :translucent="true">
+  <ion-page class="section-page section-page--calendar">
+    <ion-header class="ion-no-border" :translucent="true">
       <DuoSectionBack />
       <ion-toolbar>
         <div class="dn-page-header">
           <div class="header-action-row">
             <div>
-              <div class="dn-header-title">
-                <span>Terminarz</span>
-              </div>
+              <h1 class="dn-header-title">Terminarz</h1>
               <div class="header-status-line" v-if="isPartnerOnline">
                 <span class="partner-online-pill">
                   <span class="pulsing-dot"></span>
@@ -42,46 +40,17 @@
     </ion-header>
 
     <ion-content :fullscreen="true" class="calendar-page-content">
-      <!-- Native Pull-To-Refresh -->
       <ion-refresher slot="fixed" @ionRefresh="handleRefresh($event)">
         <ion-refresher-content pulling-text="Przeciągnij, aby odświeżyć..." refreshing-spinner="crescent" />
       </ion-refresher>
-
-      <!-- FEATURED HERO WIDGET: NEXT UPCOMING BIG EVENT -->
-      <div v-if="featuredUpcomingEvent" class="featured-hero-card" @click="selectDate(getDateOnly(featuredUpcomingEvent.start_time))">
-        <div class="hero-glow-bg"></div>
-        <div class="featured-header">
-          <span class="featured-tag">
-            <DuoIcon name="calendar-heart" :size="13" />
-            <span>NAJBLIŻSZE WYDARZENIE</span>
-          </span>
-          <span class="featured-countdown">{{ getCountdownLabel(featuredUpcomingEvent.start_time) }}</span>
-        </div>
-
-        <h3 class="featured-title">{{ featuredUpcomingEvent.title }}</h3>
-
-        <div class="featured-meta-row">
-          <span class="featured-badge" :class="'cat-' + featuredUpcomingEvent.category">
-            <DuoIcon :name="'cat-' + featuredUpcomingEvent.category" :size="13" />
-            <span>{{ getCategoryLabel(featuredUpcomingEvent.category) }}</span>
-          </span>
-          <span class="featured-time">
-            <ion-icon :icon="ioniconsTimeOutline" />
-            {{ formatTimeOnly(featuredUpcomingEvent.start_time) }}
-          </span>
-          <span class="featured-loc" v-if="featuredUpcomingEvent.location">
-            <ion-icon :icon="ioniconsLocationOutline" />
-            {{ featuredUpcomingEvent.location }}
-          </span>
-        </div>
-      </div>
-
+      <main class="calendar-content-wrap">
       <!-- VIEW MODE SEGMENT SWITCHER -->
       <div class="view-mode-bar">
         <div class="dn-subtabs">
           <button
             type="button" class="dn-subtab"
             :class="{ active: activeViewMode === 'month' }"
+            :aria-pressed="activeViewMode === 'month'"
             @click="activeViewMode = 'month'"
           >
             <ion-icon :icon="ioniconsGridOutline" />
@@ -90,6 +59,7 @@
           <button
             type="button" class="dn-subtab"
             :class="{ active: activeViewMode === 'week' }"
+            :aria-pressed="activeViewMode === 'week'"
             @click="activeViewMode = 'week'"
           >
             <ion-icon :icon="ioniconsCalendarOutline" />
@@ -98,38 +68,30 @@
           <button
             type="button" class="dn-subtab"
             :class="{ active: activeViewMode === 'agenda' }"
+            :aria-pressed="activeViewMode === 'agenda'"
             @click="activeViewMode = 'agenda'"
           >
             <ion-icon :icon="ioniconsListOutline" />
-            <span>Agenda ({{ filteredUpcomingEvents.length }})</span>
+            <span>Agenda</span>
           </button>
         </div>
       </div>
 
-      <!-- CATEGORY FILTER PILLS -->
-      <div class="category-filter-scroll">
+      <div class="category-filters" role="group" aria-label="Filtruj plany według kategorii">
         <button
-          class="cat-filter-chip"
-          :class="{ active: selectedCategoryFilter === 'all' }"
-          @click="selectedCategoryFilter = 'all'"
-        >
-          <DuoIcon name="cat-all" :size="13" />
-          <span>Wszystkie</span>
-          <span class="chip-count">{{ eventsList.length }}</span>
-        </button>
-        <button
-          v-for="cat in eventCategories"
+          v-for="cat in calendarCategories"
           :key="cat.value"
-          class="cat-filter-chip"
-          :class="[
-            'filter-' + cat.value,
-            { active: selectedCategoryFilter === cat.value }
-          ]"
+          type="button"
+          class="category-filter"
+          :data-category="cat.value"
+          :aria-pressed="selectedCategoryFilter === cat.value"
+          :aria-label="cat.label"
           @click="selectedCategoryFilter = cat.value"
         >
-          <DuoIcon :name="'cat-' + cat.value" :size="13" />
-          <span>{{ cat.label }}</span>
-          <span class="chip-count">{{ getCategoryCount(cat.value) }}</span>
+          <span class="category-filter-icon" aria-hidden="true">
+            <DuoIcon :name="'cat-' + cat.value" :size="19" />
+          </span>
+          <span>{{ cat.value === 'work' ? 'Wizyty' : cat.label }}</span>
         </button>
       </div>
 
@@ -145,18 +107,18 @@
         >
           <!-- Month Navigation Bar -->
           <div class="month-nav-bar">
-            <button class="nav-arrow-btn" @click="prevMonth" title="Poprzedni miesiąc">
+            <button type="button" class="nav-arrow-btn" @click="prevMonth" aria-label="Poprzedni miesiąc">
               <ion-icon :icon="ioniconsChevronBackOutline" />
             </button>
             
             <div class="month-label-group">
-              <span class="month-label">{{ currentMonthName }} {{ currentYear }}</span>
+              <h2 class="month-label" aria-live="polite">{{ currentMonthName }} {{ currentYear }}</h2>
               <button class="today-chip-btn" v-if="!isCurrentMonthViewed" @click="jumpToToday">
                 Dzisiaj
               </button>
             </div>
 
-            <button class="nav-arrow-btn" @click="nextMonth" title="Następny miesiąc">
+            <button type="button" class="nav-arrow-btn" @click="nextMonth" aria-label="Następny miesiąc">
               <ion-icon :icon="ioniconsChevronForwardOutline" />
             </button>
           </div>
@@ -176,17 +138,17 @@
               :key="cell.dateStr"
               class="day-cell"
               :class="{
-                'is-today': cell.isToday,
-                'is-selected': cell.dateStr === selectedDateStr,
-                'not-current-month': !cell.isCurrentMonth,
-                'has-events': cell.events.length > 0
+                'not-current-month': !cell.isCurrentMonth
               }"
+              :aria-current="cell.isToday ? 'date' : undefined"
+              :aria-pressed="cell.dateStr === selectedDateStr"
+              :aria-label="cell.dateStr + (cell.events.length ? `, planów: ${cell.events.length}` : '')"
               @click="selectDate(cell.dateStr)"
             >
               <span class="day-number">{{ cell.dayNumber }}</span>
 
               <!-- Category event dots on this day -->
-              <div class="day-dots-container" v-if="cell.events.length > 0">
+              <span class="day-dots-container" v-if="cell.events.length > 0" aria-hidden="true">
                 <span
                   v-for="(evt, idx) in cell.events.slice(0, 3)"
                   :key="idx"
@@ -194,7 +156,7 @@
                   :class="'dot-' + evt.category"
                 ></span>
                 <span v-if="cell.events.length > 3" class="more-dots-badge">+{{ cell.events.length - 3 }}</span>
-              </div>
+              </span>
             </button>
           </div>
         </div>
@@ -211,11 +173,11 @@
           @touchend.stop="onWeekTouchEnd"
         >
           <div class="week-strip-header">
-            <button class="nav-arrow-btn mini" @click="prevWeek">
+            <button type="button" class="nav-arrow-btn" @click="prevWeek" aria-label="Poprzedni tydzień">
               <ion-icon :icon="ioniconsChevronBackOutline" />
             </button>
             <span class="week-strip-title">Tydzień: {{ formatWeekRangeLabel }}</span>
-            <button class="nav-arrow-btn mini" @click="nextWeek">
+            <button type="button" class="nav-arrow-btn" @click="nextWeek" aria-label="Następny tydzień">
               <ion-icon :icon="ioniconsChevronForwardOutline" />
             </button>
           </div>
@@ -225,35 +187,49 @@
               v-for="wDay in currentWeekDays"
               :key="wDay.dateStr"
               class="week-day-pill"
-              :class="{
-                'is-selected': wDay.dateStr === selectedDateStr,
-                'is-today': wDay.isToday
-              }"
+              type="button"
+              :aria-current="wDay.isToday ? 'date' : undefined"
+              :aria-pressed="wDay.dateStr === selectedDateStr"
+              :aria-label="wDay.dateStr + (wDay.events.length ? `, planów: ${wDay.events.length}` : '')"
               @click="selectDate(wDay.dateStr)"
             >
               <span class="w-name">{{ wDay.dayNameShort }}</span>
               <span class="w-num">{{ wDay.dayNumber }}</span>
-              <div class="w-dot-line">
+              <span class="w-dot-line" aria-hidden="true">
                 <span
                   v-for="(ev, idx) in wDay.events.slice(0, 2)"
                   :key="idx"
                   class="category-dot mini"
                   :class="'dot-' + ev.category"
                 ></span>
-              </div>
+              </span>
             </button>
           </div>
         </div>
       </div>
 
-      <!-- ============================================== -->
-      <!-- SELECTED DAY DETAILS & TIMELINE (for Month/Week)-->
-      <!-- ============================================== -->
+      <button
+        v-if="featuredUpcomingEvent && activeViewMode !== 'agenda'"
+        type="button"
+        class="featured-plan"
+        @click="selectDate(getDateOnly(featuredUpcomingEvent.start_time))"
+      >
+        <span class="featured-plan-icon" aria-hidden="true">
+          <DuoIcon name="calendar-heart" :size="20" />
+        </span>
+        <span class="featured-plan-text">
+          <span>Najbliższy plan</span>
+          <strong>{{ featuredUpcomingEvent.title }}</strong>
+        </span>
+        <span class="featured-countdown">{{ getCountdownLabel(featuredUpcomingEvent.start_time) }}</span>
+        <ion-icon :icon="ioniconsChevronForwardOutline" aria-hidden="true" />
+      </button>
+
       <div v-show="activeViewMode !== 'agenda'" class="dn-card selected-day-card">
         <div class="day-card-header">
           <div class="day-header-left">
-            <span class="day-section-tag">HARMONOGRAM DNIA</span>
-            <h3>{{ formattedSelectedDate }}</h3>
+            <span class="day-section-tag">Plan dnia</span>
+            <h2>{{ formattedSelectedDate }}</h2>
           </div>
           <button class="day-quick-add-btn" @click="openAddModalForDate(selectedDateStr)">
             <ion-icon :icon="ioniconsAddOutline" />
@@ -375,14 +351,13 @@
           <div class="empty-day-icon">
             <DuoIcon name="empty-calendar" :size="34" />
           </div>
-          <h4>Brak zaplanowanych wydarzeń na ten dzień</h4>
-          <p>Idealna okazja, aby zaplanować wspólną randkę, spacer lub domowy relaks!</p>
+          <h4>Brak planów na ten dzień</h4>
           
           <!-- QUICK INSPIRATION BUTTONS -->
           <div class="quick-ideas-box">
             <span class="ideas-header">
               <DuoIcon name="idea" :size="13" />
-              <span>Szybkie pomysły we dwoje:</span>
+              <span>Pomysły we dwoje</span>
             </span>
             <div class="ideas-grid">
               <button
@@ -397,10 +372,6 @@
             </div>
           </div>
 
-          <button class="dn-button-sea plan-btn" @click="openAddModalForDate(selectedDateStr)">
-            <ion-icon :icon="ioniconsAddOutline" />
-            <span>Zaplanuj coś we dwoje</span>
-          </button>
         </div>
       </div>
 
@@ -568,6 +539,7 @@
           </button>
         </div>
       </div>
+      </main>
 
       <!-- ============================================== -->
       <!-- MODAL DODAWANIA I EDYCJI PLANU DLA PAR         -->
@@ -575,7 +547,8 @@
       <ion-modal
         :is-open="showEventModal"
         @didDismiss="closeEventModal"
-        class="dn-form-sheet-modal"
+        class="dn-form-sheet-modal dn-pastel-sheet section-page section-page--calendar"
+        aria-labelledby="calendar-event-sheet-title"
         :expand-to-scroll="false"
         :breakpoints="[0, 0.92, 1]"
         :initial-breakpoint="0.92"
@@ -587,12 +560,9 @@
           <ion-toolbar>
             <div class="dn-form-sheet-heading">
               <div class="dn-form-sheet-title-row">
-                <div class="dn-form-sheet-icon">
-                  <ion-icon :icon="ioniconsCalendarOutline" />
-                </div>
+                <DuoNestIcon name="calendar" tile />
                 <div class="dn-form-sheet-title-text">
-                  <h3 class="dn-form-sheet-title">{{ isEditingMode ? 'Edytuj wspólny plan' : 'Nowy wspólny plan' }}</h3>
-                  <span class="dn-form-sheet-subtitle">Zaplanujcie coś razem</span>
+                  <h3 id="calendar-event-sheet-title" class="dn-form-sheet-title">{{ isEditingMode ? 'Edytuj plan' : 'Nowy plan' }}</h3>
                 </div>
               </div>
               <button type="button" class="dn-form-sheet-close" @click="closeEventModal" aria-label="Zamknij">
@@ -603,148 +573,167 @@
         </ion-header>
 
         <ion-content class="ion-padding modal-content-box">
-          <form @submit.prevent="handleSaveEvent" class="modal-form">
-            <!-- QUICK IDEAS ROW (only when creating new) -->
-            <div class="modal-ideas-row" v-if="!isEditingMode">
-              <span class="modal-ideas-label">Szybki pomysł:</span>
-              <div class="modal-ideas-chips">
-                <button
-                  type="button"
-                  v-for="idea in coupleIdeas"
-                  :key="idea.title"
-                  class="idea-pill-btn"
-                  @click="applyIdeaToForm(idea)"
-                >
-                  <DuoIcon :name="'cat-' + idea.category" :size="12" />
-                  <span>{{ idea.title }}</span>
-                </button>
-              </div>
-            </div>
-
-            <!-- TITLE -->
-            <div class="form-group">
-              <label class="form-label">Tytuł planu *</label>
-              <ion-input aria-label="Tytuł planu"
-                v-model="modalForm.title"
-                maxlength="100"
-                placeholder="np. Kolacja we włoskiej restauracji Marcello, Wyjazd w góry..."
-                class="modal-input"
-                :clear-input="true"
-              />
-            </div>
-
-            <!-- CATEGORY SELECTOR -->
-            <div class="form-group">
-              <label class="form-label">Kategoria</label>
-              <div class="category-grid">
-                <button
-                  type="button"
-                  v-for="cat in eventCategories"
-                  :key="cat.value"
-                  class="cat-select-btn"
-                  :class="{ active: modalForm.category === cat.value }"
-                  @click="modalForm.category = cat.value"
-                >
-                  <DuoIcon :name="'cat-' + cat.value" :size="20" />
-                  <span class="cat-text">{{ cat.label }}</span>
-                </button>
-              </div>
-            </div>
-
-            <!-- DATE & START TIME -->
-            <div class="form-group">
-              <label class="form-label">Data i godzina rozpoczęcia</label>
-              <ion-datetime
-                v-model="modalForm.startTime"
-                presentation="date-time"
-                locale="pl-PL"
-                hour-cycle="h23"
-                class="custom-datetime"
-              />
-            </div>
-
-            <!-- END TIME (OPTIONAL) -->
-            <div class="form-group">
-              <label class="form-label">Godzina zakończenia (opcjonalnie)</label>
-              <ion-datetime
-                v-model="modalForm.endTime"
-                presentation="time"
-                locale="pl-PL"
-                hour-cycle="h23"
-                class="custom-datetime time-only"
-              />
-            </div>
-
-            <!-- WHO IS PLANNING / SURPRISE -->
-            <div class="form-group">
-              <label class="form-label">Inicjator / Kto organizuje</label>
-              <div class="planner-options-row">
-                <button
-                  type="button"
-                  class="planner-chip"
-                  :class="{ active: modalForm.plannerName === 'Wspólnie' }"
-                  @click="modalForm.plannerName = 'Wspólnie'; modalForm.isSurprise = false"
-                >
-                  Wspólny plan
-                </button>
-                <button
-                  type="button"
-                  class="planner-chip"
-                  :class="{ active: modalForm.plannerName === currentUser?.name }"
-                  :style="modalForm.plannerName === currentUser?.name ? { backgroundColor: currentUserAccentColor, borderColor: currentUserAccentColor, color: '#fff' } : {}"
-                  @click="modalForm.plannerName = currentUser?.name || ''"
-                >
-                  {{ currentUser?.name || 'Ja' }}
-                </button>
-                <button
-                  type="button"
-                  class="planner-chip"
-                  :class="{ active: modalForm.plannerName === (partnerUser?.name || partnerTitle) }"
-                  :style="modalForm.plannerName === (partnerUser?.name || partnerTitle) ? { backgroundColor: partnerUserAccentColor, borderColor: partnerUserAccentColor, color: '#fff' } : {}"
-                  @click="modalForm.plannerName = partnerUser?.name || partnerTitle"
-                >
-                  {{ partnerUser?.name || partnerTitle }}
-                </button>
+          <form id="calendar-event-form" @submit.prevent="handleSaveEvent" class="modal-form">
+            <section class="calendar-form-panel dn-sheet-section" aria-label="Informacje o planie">
+              <!-- TITLE -->
+              <div class="form-group">
+                <label class="form-label">Tytuł planu *</label>
+                <ion-input aria-label="Tytuł planu"
+                  v-model="modalForm.title"
+                  maxlength="100"
+                  placeholder="np. Kolacja we dwoje"
+                  class="modal-input"
+                  :clear-input="true"
+                />
               </div>
 
-              <!-- SURPRISE TOGGLE -->
-              <div class="surprise-toggle-card" :class="{ active: modalForm.isSurprise }" @click="modalForm.isSurprise = !modalForm.isSurprise">
-                <div class="surprise-left">
-                  <div class="gift-icon-box">
-                    <DuoIcon name="gift" :size="18" />
+              <!-- CATEGORY SELECTOR -->
+              <div class="form-group">
+                <label class="form-label">Kategoria</label>
+                <div class="category-grid" role="group" aria-label="Kategoria planu">
+                  <button
+                    type="button"
+                    v-for="cat in eventCategories"
+                    :key="cat.value"
+                    class="cat-select-btn"
+                    :aria-pressed="modalForm.category === cat.value"
+                    @click="modalForm.category = cat.value"
+                  >
+                    <DuoIcon :name="'cat-' + cat.value" :size="20" />
+                    <span class="cat-text">{{ cat.label }}</span>
+                  </button>
+                </div>
+              </div>
+            </section>
+
+            <DuoNestDisclosure class="calendar-form-panel dn-sheet-section" trigger-class="calendar-form-trigger">
+              <template #summary>
+                <ion-icon :icon="ioniconsCalendarOutline" aria-hidden="true" />
+                <span>
+                  <strong>Termin</strong>
+                  <small>{{ formatFullDate(modalForm.startTime) }}<template v-if="modalForm.endTime"> · do {{ formatTimeOnly(modalForm.endTime) }}</template></small>
+                </span>
+              </template>
+              <div class="calendar-form-panel-body">
+                <div class="form-group">
+                  <label class="form-label">Rozpoczęcie</label>
+                  <ion-datetime
+                    v-model="modalForm.startTime"
+                    aria-label="Data i godzina rozpoczęcia"
+                    presentation="date-time"
+                    locale="pl-PL"
+                    hour-cycle="h23"
+                    class="custom-datetime"
+                  />
+                </div>
+                <div class="form-group">
+                  <div class="calendar-end-heading">
+                    <label class="form-label">Zakończenie</label>
+                    <button v-if="modalForm.endTime" type="button" class="calendar-clear-time" @click="modalForm.endTime = ''">
+                      Usuń godzinę
+                    </button>
                   </div>
-                  <div>
-                    <span class="surprise-title">Oznacz jako Niespodziankę</span>
-                    <span class="surprise-sub">Dla uśmiechu {{ partnerDopelniacz.toLowerCase() }}!</span>
+                  <ion-datetime
+                    v-model="modalForm.endTime"
+                    aria-label="Godzina zakończenia"
+                    presentation="time"
+                    locale="pl-PL"
+                    hour-cycle="h23"
+                    class="custom-datetime"
+                  />
+                </div>
+              </div>
+            </DuoNestDisclosure>
+
+            <DuoNestDisclosure v-if="!isEditingMode" class="calendar-form-panel dn-sheet-section" label="Pomysły na plan" trigger-class="calendar-form-trigger">
+              <div class="calendar-form-panel-body">
+                <div class="modal-ideas-chips">
+                  <button
+                    type="button"
+                    v-for="idea in coupleIdeas"
+                    :key="idea.title"
+                    class="idea-pill-btn"
+                    @click="applyIdeaToForm(idea)"
+                  >
+                    <DuoIcon :name="'cat-' + idea.category" :size="12" />
+                    <span>{{ idea.title }}</span>
+                  </button>
+                </div>
+              </div>
+            </DuoNestDisclosure>
+
+            <DuoNestDisclosure class="calendar-form-panel dn-sheet-section" label="Miejsce, notatki i organizator" trigger-class="calendar-form-trigger">
+              <div class="calendar-form-panel-body">
+                <!-- WHO IS PLANNING / SURPRISE -->
+                <div class="form-group">
+                  <label class="form-label">Inicjator / Kto organizuje</label>
+                  <div class="planner-options-row">
+                    <button
+                      type="button"
+                      class="planner-chip"
+                      :class="{ active: modalForm.plannerName === 'Wspólnie' }"
+                      @click="modalForm.plannerName = 'Wspólnie'; modalForm.isSurprise = false"
+                    >
+                      Wspólny plan
+                    </button>
+                    <button
+                      type="button"
+                      class="planner-chip"
+                      :class="{ active: modalForm.plannerName === currentUser?.name }"
+                      @click="modalForm.plannerName = currentUser?.name || ''"
+                    >
+                      {{ currentUser?.name || 'Ja' }}
+                    </button>
+                    <button
+                      type="button"
+                      class="planner-chip"
+                      :class="{ active: modalForm.plannerName === (partnerUser?.name || partnerTitle) }"
+                      @click="modalForm.plannerName = partnerUser?.name || partnerTitle"
+                    >
+                      {{ partnerUser?.name || partnerTitle }}
+                    </button>
+                  </div>
+
+                  <!-- SURPRISE TOGGLE -->
+                  <div class="surprise-toggle-card" :class="{ active: modalForm.isSurprise }" @click="modalForm.isSurprise = !modalForm.isSurprise">
+                    <div class="surprise-left">
+                      <div class="gift-icon-box">
+                        <DuoIcon name="gift" :size="18" />
+                      </div>
+                      <div>
+                        <span class="surprise-title">Oznacz jako Niespodziankę</span>
+                        <span class="surprise-sub">Dla uśmiechu {{ partnerDopelniacz.toLowerCase() }}!</span>
+                      </div>
+                    </div>
+                    <ion-checkbox aria-label="Oznacz jako niespodziankę" :checked="modalForm.isSurprise" @click.stop @ionChange="modalForm.isSurprise = $event.detail.checked" />
                   </div>
                 </div>
-                <ion-checkbox aria-label="Oznacz jako niespodziankę" :checked="modalForm.isSurprise" @click.stop @ionChange="modalForm.isSurprise = $event.detail.checked" />
+
+                <!-- LOCATION -->
+                <div class="form-group">
+                  <label class="form-label">Lokalizacja / Miejsce (opcjonalnie)</label>
+                  <ion-input aria-label="Lokalizacja"
+                    v-model="modalForm.location"
+                    maxlength="100"
+                    placeholder="np. Restauracja Marcello, Kino Muranów, Park Oliwski..."
+                    class="modal-input"
+                    :clear-input="true"
+                  />
+                </div>
+
+                <!-- NOTES / WHAT TO BRING -->
+                <div class="form-group">
+                  <label class="form-label">Notatki lub co zabrać</label>
+                  <ion-textarea aria-label="Notatki lub co zabrać"
+                    v-model="modalForm.description"
+                    maxlength="500"
+                    placeholder="np. Stolik zarezerwowany na 19:30, zabrać ciepły sweter..."
+                    class="modal-input modal-textarea"
+                    :rows="2"
+                  />
+                </div>
               </div>
-            </div>
-
-            <!-- LOCATION -->
-            <div class="form-group">
-              <label class="form-label">Lokalizacja / Miejsce (opcjonalnie)</label>
-              <ion-input aria-label="Lokalizacja"
-                v-model="modalForm.location"
-                maxlength="100"
-                placeholder="np. Restauracja Marcello, Kino Muranów, Park Oliwski..."
-                class="modal-input"
-                :clear-input="true"
-              />
-            </div>
-
-            <!-- NOTES / WHAT TO BRING -->
-            <div class="form-group">
-              <label class="form-label">Notatki lub co zabrać</label>
-              <ion-textarea aria-label="Notatki lub co zabrać"
-                v-model="modalForm.description"
-                maxlength="500"
-                placeholder="np. Stolik zarezerwowany na 19:30, zabrać ciepły sweter..."
-                class="modal-input modal-textarea"
-                :rows="2"
-              />
-            </div>
+            </DuoNestDisclosure>
 
             <!-- QUICK SYNC TO EXTERNAL CALENDAR (when editing) -->
             <div class="modal-sync-box" v-if="isEditingMode && editingEventId">
@@ -777,14 +766,15 @@
               </div>
             </div>
 
-            <!-- SUBMIT BUTTON -->
-            <button type="submit" class="dn-button-sea submit-btn" :disabled="isSubmitting">
-              <ion-spinner v-if="isSubmitting" name="crescent" style="width: 18px; height: 18px;" />
-              <ion-icon v-else :icon="ioniconsCheckmarkOutline" />
-              <span>{{ isEditingMode ? 'Zapisz zmiany w Planie' : 'Zapisz w Kalendarzu' }}</span>
-            </button>
           </form>
         </ion-content>
+        <ion-footer class="calendar-modal-footer ion-no-border">
+          <button type="submit" form="calendar-event-form" class="dn-button-primary submit-btn" :disabled="isSubmitting">
+            <ion-spinner v-if="isSubmitting" name="crescent" />
+            <ion-icon v-else :icon="ioniconsCheckmarkOutline" aria-hidden="true" />
+            <span>{{ isEditingMode ? 'Zapisz zmiany' : 'Dodaj plan' }}</span>
+          </button>
+        </ion-footer>
       </ion-modal>
 
       <!-- CALENDAR SYNC MODAL (APPLE, GOOGLE, OUTLOOK, WEBCAL, IMPORT/EXPORT) -->
@@ -795,6 +785,7 @@
 
       <!-- QUICK SINGLE EVENT SYNC ACTION SHEET -->
       <DuoActionSheet
+        section="calendar"
         :is-open="showEventSyncActionSheet"
         title="Dodaj do kalendarza"
         :subtitle="selectedSyncEvent?.title || 'Wybierz aplikację kalendarza'"
@@ -814,6 +805,8 @@ import { useDuoState } from '~/composables/useDuoState'
 import type { EventItem } from '~/types/duo'
 import { useConfirm } from '~/composables/useConfirm'
 import DuoIcon from '~/components/DuoIcon.vue'
+import DuoNestIcon from '~/components/DuoNestIcon.vue'
+import DuoNestDisclosure from '~/components/DuoNestDisclosure.vue'
 import DuoCalendarSyncModal from '~/components/DuoCalendarSyncModal.vue'
 import {
   generateGoogleCalendarUrl,
@@ -839,8 +832,6 @@ const {
   deleteEvent,
   toggleEventCompleted,
   triggerToast,
-  currentUserAccentColor,
-  partnerUserAccentColor,
   getUserAccentColor,
   hexToRgba,
   initSupabaseSync
@@ -1034,6 +1025,7 @@ const toDbEndTimestamp = (endTimeStr: string, startDateStr: string): string | nu
 // Calendar Navigation State
 const viewDate = ref(new Date())
 const selectedDateStr = ref(formatLocalDate(new Date()))
+const selectedDay = computed(() => new Date(`${selectedDateStr.value}T00:00:00`))
 
 // Modal State
 const showEventModal = ref(false)
@@ -1065,6 +1057,7 @@ const eventCategories: Array<{ value: EventItem['category']; label: string }> = 
   { value: 'work', label: 'Wizyty / Praca' },
   { value: 'other', label: 'Inne' }
 ]
+const calendarCategories = [{ value: 'all', label: 'Całość' } as const, ...eventCategories]
 
 // Quick inspirations for couples
 const coupleIdeas: Array<{ title: string; category: EventItem['category']; location?: string; desc?: string }> = [
@@ -1159,6 +1152,10 @@ const jumpToToday = () => {
 
 const selectDate = (dateStr: string) => {
   selectedDateStr.value = dateStr
+  const [year, month] = dateStr.split('-').map(Number)
+  if (year && month && (year !== currentYear.value || month - 1 !== currentMonthIndex.value)) {
+    viewDate.value = new Date(year, month - 1, 1)
+  }
 }
 
 // Helpers
@@ -1202,10 +1199,6 @@ const getCategoryLabel = (category: string) => {
   return c ? c.label : 'Plan'
 }
 
-const getCategoryCount = (category: string) => {
-  return eventsList.value.filter(e => e.category === category).length
-}
-
 // Filtered events
 const filteredEventsList = computed(() => {
   if (selectedCategoryFilter.value === 'all') return eventsList.value
@@ -1215,7 +1208,7 @@ const filteredEventsList = computed(() => {
 // Next Big Event for Hero Banner
 const featuredUpcomingEvent = computed(() => {
   const now = Date.now() - 3600000 // 1 hour grace
-  const upcoming = eventsList.value
+  const upcoming = filteredEventsList.value
     .filter(e => !e.is_completed && new Date(e.start_time).getTime() >= now)
     .sort((a, b) => new Date(a.start_time).getTime() - new Date(b.start_time).getTime())
   return upcoming[0] || null
@@ -1292,7 +1285,7 @@ const calendarCells = computed<CalendarCell[]>(() => {
 
 // Current Week Days (Week View Strip)
 const currentWeekDays = computed(() => {
-  const base = new Date(selectedDateStr.value)
+  const base = selectedDay.value
   let dayOfWeek = base.getDay() - 1
   if (dayOfWeek === -1) dayOfWeek = 6
 
@@ -1308,6 +1301,7 @@ const currentWeekDays = computed(() => {
     const dateStr = formatLocalDate(d)
     weekDays.push({
       dateStr,
+      date: d,
       dayNumber: d.getDate(),
       dayNameShort: weekDaysShort[i],
       isToday: dateStr === todayStr,
@@ -1317,25 +1311,21 @@ const currentWeekDays = computed(() => {
   return weekDays
 })
 
-const formatWeekRangeLabel = computed(() => {
-  if (currentWeekDays.value.length === 0) return ''
-  const first = currentWeekDays.value[0].dayNumber
-  const last = currentWeekDays.value[6].dayNumber
-  return `${first} - ${last} ${currentMonthName.value}`
-})
+const weekRangeFormat = new Intl.DateTimeFormat('pl-PL', { day: 'numeric', month: 'short' })
+const formatWeekRangeLabel = computed(() =>
+  weekRangeFormat.formatRange(currentWeekDays.value[0]!.date, currentWeekDays.value[6]!.date)
+)
 
 const prevWeek = () => {
-  const cur = new Date(selectedDateStr.value)
+  const cur = new Date(selectedDay.value)
   cur.setDate(cur.getDate() - 7)
-  selectedDateStr.value = formatLocalDate(cur)
-  viewDate.value = new Date(cur.getFullYear(), cur.getMonth(), 1)
+  selectDate(formatLocalDate(cur))
 }
 
 const nextWeek = () => {
-  const cur = new Date(selectedDateStr.value)
+  const cur = new Date(selectedDay.value)
   cur.setDate(cur.getDate() + 7)
-  selectedDateStr.value = formatLocalDate(cur)
-  viewDate.value = new Date(cur.getFullYear(), cur.getMonth(), 1)
+  selectDate(formatLocalDate(cur))
 }
 
 // Selected day events
@@ -1344,15 +1334,9 @@ const filteredSelectedDayEvents = computed(() => {
 })
 
 // Formatted label for selected day
-const formattedSelectedDate = computed(() => {
-  try {
-    const parts = selectedDateStr.value.split('-')
-    const d = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]))
-    return d.toLocaleDateString('pl-PL', { weekday: 'long', day: 'numeric', month: 'long' })
-  } catch {
-    return selectedDateStr.value
-  }
-})
+const formattedSelectedDate = computed(() =>
+  selectedDay.value.toLocaleDateString('pl-PL', { weekday: 'long', day: 'numeric', month: 'long' })
+)
 
 // Agenda / Upcoming Events
 const filteredUpcomingEvents = computed(() => {
@@ -1549,1569 +1533,365 @@ const handleRefresh = async (event: any) => {
 
 <style scoped>
 .calendar-page-content {
-  --background: #f8f9fb;
+  --background: var(--dn-canvas);
+  --padding-bottom: calc(110px + env(safe-area-inset-bottom, 0px));
 }
 
-.header-action-row {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
+.calendar-content-wrap {
+  margin-inline: auto;
+  padding: 12px var(--calendar-gutter) 20px;
 }
 
-.header-status-line {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-top: 4px;
+.section-page--calendar {
+  --calendar-gutter: clamp(12px, 4vw, 24px);
+  --calendar-width: 640px;
+  --calendar-ring: color-mix(in srgb, var(--dn-icon-fill) 53%, var(--dn-bg));
 }
+.calendar-content-wrap,.dn-page-header { max-width: var(--calendar-width); }
+.dn-page-header { margin-inline: auto; padding-inline: var(--calendar-gutter); }
+.header-action-row { display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px; gap: 8px; }
+.header-action-row > :first-child { grid-area: 1 / 2; text-align: center; }
+.header-buttons-group { display: contents; }
+.header-buttons-group button { grid-area: 1 / 1; width: 44px; height: 44px; border-radius: 50%; }
+.header-buttons-group button:last-child { grid-column: 3; }
+.dn-header-title { justify-content: center; margin: 0; font-size: 25px; }
+.header-status-line { margin-top: 3px; color: var(--dn-muted); font-size: 11px; }
 
-.pulsing-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: currentColor;
-  animation: pulseDot 1.8s infinite ease-in-out;
-}
-
-@keyframes pulseDot {
-  0%, 100% { opacity: 1; transform: scale(1); }
-  50% { opacity: 0.4; transform: scale(1.3); }
-}
-
-.partner-online-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 11px;
-  font-weight: 500;
-  color: #1c1b19;
-  background: var(--dn-soft);
-  border: none;
-  padding: 2px 8px;
-  border-radius: 999px;
-}
-
-.header-buttons-group {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-shrink: 0;
-}
-
-.header-sync-btn {
-  height: 34px;
-  background: #ffffff;
-  color: #1c1b19;
-  border: 1px solid #d4d4d4;
-  border-radius: 10px;
-  padding: 0 11px;
-  font-size: 12.5px;
-  font-weight: 700;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  cursor: pointer;
-  box-shadow: none;
-  transition: all 0.15s ease;
-  white-space: nowrap;
-}
-
-.header-sync-btn:hover {
-  background: #f8f9fb;
-  border-color: #a2a2a2;
-}
-
-.header-sync-btn:active {
-  transform: scale(0.96);
-  background: #f2f3f5;
-}
-
-.header-sync-btn ion-icon {
-  font-size: 16px;
-  color: #7d7d7d;
-}
-
-@media (max-width: 400px) {
-  .header-sync-btn span {
-    display: none;
-  }
-  .header-sync-btn {
-    padding: 0 9px;
-  }
-}
-
-.new-event-btn {
-  height: 34px;
-  background: #1c1b19;
-  color: #ffffff;
-  border: none;
-  border-radius: 10px;
-  padding: 0 14px;
-  font-size: 13px;
-  font-weight: 700;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  cursor: pointer;
-  box-shadow: none;
-  transition: transform 0.15s ease, opacity 0.15s ease;
-  white-space: nowrap;
-  flex-shrink: 0;
-}
-
-.new-event-btn:active {
-  transform: scale(0.96);
-}
-
-/* FEATURED HERO CARD */
-.featured-hero-card {
-  margin: 12px 16px;
-  padding: 16px;
-  border-radius: 18px;
-  background: linear-gradient(135deg, #1c1b19 0%, #1c1b19 100%);
-  color: #ffffff;
-  position: relative;
-  overflow: hidden;
-  box-shadow: none;
-  cursor: pointer;
-  transition: transform 0.2s ease;
-  min-width: 0;
-}
-
-.featured-hero-card:active {
-  transform: scale(0.98);
-}
-
-.hero-glow-bg {
-  position: absolute;
-  top: -30px;
-  right: -30px;
-  width: 120px;
-  height: 120px;
-  border-radius: 50%;
-  background: radial-gradient(circle, rgba(255, 255, 255, 0.15) 0%, rgba(255, 255, 255, 0) 70%);
-}
-
-.featured-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 8px;
-}
-
-.featured-tag {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  background: rgba(255, 255, 255, 0.15);
-  padding: 3px 8px;
-  border-radius: 999px;
-  backdrop-filter: blur(4px);
-}
-
-.featured-countdown {
-  font-size: 11px;
-  font-weight: 500;
-  background: var(--dn-soft);
-  color: #1c1b19;
-  padding: 3px 10px;
-  border-radius: 999px;
-  box-shadow: none;
-}
-
-.featured-title {
-  font-size: 17px;
-  font-weight: 700;
-  margin: 0 0 10px 0;
-  line-height: 1.3;
-  color: #ffffff;
-  word-break: break-word;
-  overflow-wrap: break-word;
-  min-width: 0;
-}
-
-.featured-meta-row {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-
-.featured-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 11px;
-  font-weight: 700;
-  padding: 2px 8px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.22);
-}
-
-.featured-time, .featured-loc {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 12px;
-  font-weight: 600;
-  color: rgba(255, 255, 255, 0.95);
-}
-
-/* VIEW MODE BAR */
-
-/* CATEGORY FILTER SCROLL */
-.category-filter-scroll {
-  display: flex;
-  overflow-x: auto;
-  gap: 8px;
-  padding: 4px 16px 12px 16px;
-  scrollbar-width: none;
-}
-
-.category-filter-scroll::-webkit-scrollbar {
-  display: none;
-}
-
-.cat-filter-chip {
-  background: var(--dn-soft);
-  border: none;
-  border-radius: 999px;
-  padding: 6px 12px;
-  font-size: 12px;
-  font-weight: 500;
-  color: #545454;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  cursor: pointer;
-  white-space: nowrap;
-  flex-shrink: 0;
-  transition: all 0.15s ease;
-}
-
-.cat-filter-chip.active {
-  background: #1c1b19;
-  border-color: #1c1b19;
-  color: #ffffff;
-  box-shadow: none;
-}
-
-.chip-count {
-  font-size: 10px;
-  background: rgba(28, 27, 25, 0.08);
-  padding: 1px 6px;
-  border-radius: 999px;
-}
-
-.cat-filter-chip.active .chip-count {
-  background: rgba(255, 255, 255, 0.25);
-  color: #ffffff;
-}
-
-/* CALENDAR CARD & MONTH GRID */
-.calendar-card {
-  margin: 4px 16px 12px 16px;
-  padding: 16px;
-}
-
-.month-nav-bar {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 14px;
-}
-
-.month-label-group {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.month-label {
-  font-size: 17px;
-  font-weight: 700;
-  color: #1c1b19;
-  letter-spacing: -0.02em;
-}
-
-.today-chip-btn {
-  background: var(--dn-soft);
-  color: #1c1b19;
-  border: none;
-  border-radius: 999px;
-  padding: 2px 8px;
-  font-size: 11px;
-  font-weight: 500;
-  cursor: pointer;
-}
-
-.nav-arrow-btn {
-  width: 34px;
-  height: 34px;
-  border-radius: 50%;
-  background: var(--dn-soft);
-  border: none;
-  color: #404040;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 16px;
-  cursor: pointer;
-  transition: all 0.2s ease;
-}
-
-.nav-arrow-btn.mini {
-  width: 28px;
-  height: 28px;
-  font-size: 14px;
-}
-
-.nav-arrow-btn:active {
-  background: #f2f3f5;
-  color: #1c1b19;
-}
-
-/* WEEKDAYS HEADER */
-.weekdays-grid {
+.view-mode-bar { margin: 0 0 10px; }
+.view-mode-bar .dn-subtabs {
   display: grid;
-  grid-template-columns: repeat(7, 1fr);
-  text-align: center;
-  margin-bottom: 6px;
-}
-
-.weekday-name {
-  font-size: 11px;
-  font-weight: 700;
-  color: #a2a2a2;
-  padding: 4px 0;
-}
-
-/* DAYS GRID */
-.days-grid {
-  display: grid;
-  grid-template-columns: repeat(7, 1fr);
+  grid-template-columns: repeat(3,minmax(0,1fr));
   gap: 3px;
+  padding: 3px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--dn-accent);
 }
-
-.day-cell {
-  background: transparent;
-  border: 1px solid transparent;
-  border-radius: 12px;
-  aspect-ratio: 1 / 1;
+.view-mode-bar .dn-subtab {
   display: flex;
-  flex-direction: column;
   align-items: center;
   justify-content: center;
-  cursor: pointer;
-  position: relative;
-  transition: all 0.15s ease;
-  padding: 2px;
+  gap: 5px;
+  min-width: 0;
+  --dn-button-surface: var(--dn-button-state,transparent);
+  min-height: 44px;
+  padding: 4px 3px;
+  border-radius: 999px;
+  font-size: clamp(11px,3.4vw,13px);
 }
+.view-mode-bar .dn-subtab ion-icon { display: block; flex: none; color: var(--dn-accent-ink); }
+.view-mode-bar .dn-subtab.active { --dn-button-surface: var(--dn-bg); box-shadow: 0 1px 4px var(--dn-accent-press); }
+.view-mode-bar .dn-subtab.active::after { display: none; }
 
-.day-cell:active {
-  transform: scale(0.93);
-}
-
-.day-number {
-  font-size: 13px;
-  font-weight: 700;
-  color: #1c1b19;
-  text-align: center;
-  line-height: 1.35;
-}
-
-.day-cell.not-current-month .day-number {
-  color: #d4d4d4;
-}
-
-.day-cell.is-today {
-  border-color: #1c1b19;
-  background: #f8f9fb;
-}
-
-.day-cell.is-today .day-number {
-  color: #1c1b19;
-  font-weight: 700;
-}
-
-.day-cell.is-selected {
-  background: #1c1b19 !important;
-  box-shadow: none;
-}
-
-.day-cell.is-selected .day-number {
-  color: #ffffff !important;
-}
-
-/* Dots inside day cell */
-.day-dots-container {
-  display: flex;
-  gap: 2px;
-  margin-top: 2px;
-  height: 5px;
-  align-items: center;
-}
-
-.category-dot {
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-}
-
-.category-dot.mini {
-  width: 4px;
-  height: 4px;
-}
-
-.day-cell.is-selected .category-dot {
-  background: #ffffff !important;
-}
-
-.more-dots-badge {
-  font-size: 8px;
-  font-weight: 700;
-  color: #737373;
-  margin-left: 1px;
-}
-
-.day-cell.is-selected .more-dots-badge {
-  color: #ffffff;
-}
-
-.dot-date { background: #1c1b19; }
-.dot-trip { background: #1c1b19; }
-.dot-home { background: #404040; }
-.dot-anniversary { background: #1c1b19; }
-.dot-work { background: #737373; }
-.dot-other { background: #545454; }
-
-/* WEEK STRIP VIEW */
-.week-strip-card {
-  margin: 4px 16px 12px 16px;
-  padding: 14px;
-}
-
-.week-strip-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 12px;
-}
-
-.week-strip-title {
-  font-size: 14px;
-  font-weight: 700;
-  color: #1c1b19;
-}
-
-.week-strip-grid {
+.category-filters {
   display: grid;
-  grid-template-columns: repeat(7, 1fr);
-  gap: 6px;
-}
-
-.week-day-pill {
-  background: #f8f9fb;
-  border: 1px solid #e5e6e8;
-  border-radius: 12px;
-  padding: 8px 2px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 4px;
-  cursor: pointer;
-  transition: all 0.15s ease;
-}
-
-.week-day-pill.is-today {
-  border-color: #1c1b19;
-  background: #f8f9fb;
-}
-
-.week-day-pill.is-selected {
-  background: #1c1b19;
-  border-color: #1c1b19;
-  color: #ffffff;
-  box-shadow: none;
-}
-
-.w-name {
-  font-size: 11px;
-  font-weight: 700;
-  color: #737373;
-  text-align: center;
-  line-height: 1.35;
-}
-
-.w-num {
-  font-size: 15px;
-  font-weight: 700;
-  color: #1c1b19;
-  text-align: center;
-  line-height: 1.35;
-}
-
-.week-day-pill.is-selected .w-name,
-.week-day-pill.is-selected .w-num {
-  color: #ffffff;
-}
-
-.w-dot-line {
-  display: flex;
-  gap: 2px;
-  height: 5px;
-  align-items: center;
-}
-
-/* SELECTED DAY CARD */
-.selected-day-card {
-  margin: 4px 16px 12px 16px;
-  padding: 18px;
-}
-
-.day-card-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  margin-bottom: 14px;
-}
-
-.day-section-tag {
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  color: #1c1b19;
-  display: block;
-  margin-bottom: 2px;
-}
-
-.day-card-header h3 {
-  font-size: 17px;
-  font-weight: 700;
-  color: #1c1b19;
-  text-transform: capitalize;
-}
-
-.day-quick-add-btn {
-  background: #f8f9fb;
-  color: #1c1b19;
-  border: 1px solid #e5e6e8;
-  padding: 6px 12px;
-  border-radius: 10px;
-  font-size: 12px;
-  font-weight: 700;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  cursor: pointer;
-  transition: all 0.15s ease;
-}
-
-.day-quick-add-btn:active {
-  background: #f2f3f5;
-}
-
-/* DAY EVENTS LIST */
-.calendar-swipe-hint {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 11px;
-  font-weight: 700;
-  color: #545454;
-  background: #f8f9fb;
-  border: 1px dashed #d4d4d4;
-  border-radius: 8px;
-  padding: 6px 12px;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 1px;
   margin-bottom: 12px;
 }
-
-.day-events-sliding-list {
-  background: transparent;
-  padding: 0;
-  margin: 0;
-}
-
-.calendar-event-item {
-  --background: #ffffff;
-  --padding-start: 14px;
-  --inner-padding-end: 14px;
-  --padding-top: 12px;
-  --padding-bottom: 12px;
-  border-radius: 16px;
-  margin-bottom: 12px;
-  border: 1px solid #e5e6e8;
-  border-left-width: 4px;
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
-  min-width: 0;
-  overflow: hidden;
-  box-shadow: none;
-}
-
-.calendar-event-item ion-label {
-  white-space: normal !important;
-  min-width: 0;
-  width: 100%;
-}
-
-.calendar-event-item.is-event-done {
-  opacity: 0.65;
-  --background: #f8f9fb;
-}
-
-.border-date { border-left-color: #1c1b19; }
-.border-trip { border-left-color: #1c1b19; }
-.border-home { border-left-color: #404040; }
-.border-anniversary { border-left-color: #1c1b19; }
-.border-work { border-left-color: #737373; }
-.border-other { border-left-color: #545454; }
-
-.event-done-toggle {
-  background: none;
-  border: none;
-  font-size: 24px;
-  color: #a2a2a2;
-  cursor: pointer;
-  padding: 0;
-  margin-top: 2px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  transition: transform 0.15s ease, color 0.15s ease;
-}
-
-.event-done-toggle:active {
-  transform: scale(0.88);
-}
-
-.event-done-toggle.done {
-  color: #8e8e8e;
-}
-
-.event-body {
-  flex: 1;
-  min-width: 0;
+.category-filter {
+  --filter-tone: var(--dn-icon-fill);
+  --dn-button-surface: var(--dn-button-state,transparent);
   display: flex;
   flex-direction: column;
-  gap: 7px;
-}
-
-.event-top-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  min-width: 0;
-}
-
-.event-tags-wrap {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
-  min-width: 0;
-}
-
-.category-tag-mini {
-  font-size: 11px;
-  font-weight: 700;
-  padding: 3px 8px;
-  border-radius: 999px;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  flex-shrink: 0;
-}
-
-.cat-date { background: #f2f3f5; color: #1c1b19; border: 1px solid #e5e6e8; }
-.cat-trip { background: #f8f9fb; color: #1c1b19; border: 1px solid #e5e6e8; }
-.cat-home { background: #f2f3f5; color: #404040; border: 1px solid #e5e6e8; }
-.cat-anniversary { background: #f8f9fb; color: #1c1b19; border: 1px solid #e5e6e8; }
-.cat-work { background: #f2f3f5; color: #545454; border: 1px solid #e5e6e8; }
-.cat-other { background: #f8f9fb; color: #1c1b19; border: 1px solid #e5e6e8; }
-
-.event-time-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  background: #f2f3f5;
-  color: #404040;
-  font-size: 11px;
-  font-weight: 700;
-  padding: 3px 8px;
-  border-radius: 8px;
-  letter-spacing: -0.2px;
-  flex-shrink: 0;
-}
-
-.event-time-chip ion-icon {
-  font-size: 12px;
-  color: #737373;
-}
-
-.time-chip-end {
-  color: #737373;
-  font-weight: 600;
-}
-
-.surprise-tag {
-  font-size: 11px;
-  font-weight: 500;
-  background: var(--dn-soft);
-  color: var(--dn-ink);
-  border: none;
-  padding: 2px 7px;
-  border-radius: 999px;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  flex-shrink: 0;
-}
-
-.event-actions-row {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  flex-shrink: 0;
-  margin-left: auto;
-}
-
-.edit-btn, .delete-btn {
-  background: #ffffff;
-  border: 1px solid #e5e6e8;
-  border-radius: 8px;
-  width: 30px;
-  height: 30px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 14px;
-  color: #737373;
-  cursor: pointer;
-  transition: all 0.15s ease;
-  box-shadow: none;
-}
-
-.edit-btn:hover {
-  color: #1c1b19;
-  border-color: #d4d4d4;
-  background: #f8f9fb;
-}
-
-.delete-btn:hover {
-  color: #d96856;
-  border-color: #fcefec;
-  background: #f3f4f6;
-}
-
-.event-title-wrap {
-  min-width: 0;
-  width: 100%;
-}
-
-.item-event-title {
-  margin: 0;
-  font-size: 15px;
-  font-weight: 700;
-  color: #1c1b19;
-  line-height: 1.35;
-  word-break: break-word;
-  overflow-wrap: break-word;
-}
-
-.item-event-title.strike {
-  text-decoration: line-through;
-  color: #a2a2a2;
-}
-
-.event-extra-details {
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.detail-location-link {
-  font-size: 12px;
-  color: #545454;
-  font-weight: 600;
-  text-decoration: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  word-break: break-word;
-  max-width: 100%;
-  padding: 3px 8px;
-  background: #f8f9fb;
-  border: 1px solid #e5e6e8;
-  border-radius: 6px;
-  transition: all 0.15s ease;
-}
-
-.detail-location-link:hover {
-  background: #f2f3f5;
-  color: #1c1b19;
-  border-color: #d4d4d4;
-}
-
-.location-icon {
-  font-size: 13px;
-  color: #737373;
-  flex-shrink: 0;
-}
-
-.location-name {
-  min-width: 0;
-  word-break: break-word;
-}
-
-.open-icon {
-  font-size: 11px;
-  color: #a2a2a2;
-  flex-shrink: 0;
-  margin-left: 2px;
-}
-
-.event-desc-box {
-  min-width: 0;
-  width: 100%;
-  max-width: 100%;
-  background: #f8f9fb;
-  border-left: 2.5px solid #d4d4d4;
-  border-radius: 4px 6px 6px 4px;
-  padding: 6px 10px;
-  box-sizing: border-box;
-  overflow: hidden;
-  margin-top: 2px;
-}
-
-.event-description-text {
-  margin: 0;
-  font-size: 12px;
-  color: #545454;
-  line-height: 1.45;
-  white-space: pre-line;
-  word-break: break-word;
-  overflow-wrap: anywhere;
-  min-width: 0;
-  width: 100%;
-}
-
-.event-creator-row {
-  margin-top: 2px;
-  display: flex;
-  align-items: center;
-}
-
-.creator-tag {
-  font-size: 10.5px;
-  font-weight: 600;
-  padding: 2px 8px;
-  border-radius: 6px;
-  border: 1px solid transparent;
-  display: inline-flex;
-  align-items: center;
-}
-
-/* EMPTY DAY STATE */
-.empty-day-state {
-  text-align: center;
-  padding: 18px 8px;
-}
-
-.empty-day-icon {
-  width: 54px;
-  height: 54px;
-  border-radius: 18px;
-  background: #f2f3f5;
-  color: #1c1b19;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  margin-bottom: 8px;
-}
-
-.empty-day-state h4 {
-  font-size: 15px;
-  font-weight: 700;
-  color: #1c1b19;
-  margin: 0;
-}
-
-.empty-day-state p {
-  font-size: 12px;
-  color: #737373;
-  margin: 4px 0 14px 0;
-}
-
-/* QUICK IDEAS */
-.quick-ideas-box {
-  background: #f8f9fb;
-  border: 1px dashed #d4d4d4;
-  border-radius: 14px;
-  padding: 12px;
-  margin-bottom: 14px;
-  text-align: left;
-}
-
-.ideas-header {
-  font-size: 11px;
-  font-weight: 700;
-  color: #1c1b19;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  margin-bottom: 8px;
-}
-
-.ideas-grid {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.idea-chip {
-  background: var(--dn-soft);
-  border: none;
-  border-radius: 999px;
-  padding: 4px 10px;
-  font-size: 11px;
-  font-weight: 500;
-  color: #404040;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  cursor: pointer;
-}
-
-.idea-chip:active {
-  background: #f2f3f5;
-  border-color: #1c1b19;
-}
-
-.plan-btn {
-  font-size: 13px;
-  padding: 10px 18px;
-}
-
-/* AGENDA VIEW */
-.agenda-view-container {
-  padding: 0 16px;
-}
-
-.agenda-section {
-  margin-bottom: 18px;
-}
-
-.agenda-section-title {
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  color: #1c1b19;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin-bottom: 10px;
-  padding-left: 4px;
-}
-
-.agenda-section-title.completed-title {
-  color: #8e8e8e;
-}
-
-.agenda-cards-list {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.day-events-cards-list {
-  margin-top: 4px;
-}
-
-.agenda-card {
-  padding: 14px;
-  background: #ffffff;
-  border: 1px solid var(--dn-line);
-  border-left-width: 4px;
-  cursor: pointer;
-  border-radius: 18px;
-  box-shadow: none;
-  min-width: 0;
-  overflow: hidden;
-  transition: transform 0.15s ease, box-shadow 0.15s ease;
-}
-
-.agenda-card:active {
-  transform: scale(0.99);
-}
-
-.agenda-card.is-event-done {
-  opacity: 0.72;
-  background: #f8f9fb;
-}
-
-.agenda-card.completed-agenda-card {
-  opacity: 0.75;
-  border-left-color: #8e8e8e;
-}
-
-.agenda-card-top {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 8px;
-  gap: 8px;
-}
-
-.top-left-badges {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
-}
-
-.upcoming-cat-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  font-size: 11px;
-  font-weight: 700;
-  padding: 2px 8px;
-  border-radius: 999px;
-}
-
-.upcoming-cat-badge.completed-badge {
-  background: #f8f9fb;
-  color: #8e8e8e;
-}
-
-.countdown-badge {
-  font-size: 10px;
-  font-weight: 500;
-  background: var(--dn-soft);
-  color: #1c1b19;
-  border: none;
-  padding: 2px 8px;
-  border-radius: 999px;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  flex-shrink: 0;
-}
-
-.agenda-title {
-  font-size: 15px;
-  font-weight: 700;
-  color: #1c1b19;
-  margin: 0 0 6px 0;
-  word-break: break-word;
-  overflow-wrap: anywhere;
-  min-width: 0;
-  line-height: 1.35;
-}
-
-.agenda-title.strike {
-  text-decoration: line-through;
-  color: #a2a2a2;
-}
-
-.agenda-meta-row {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  flex-wrap: wrap;
-  font-size: 11.5px;
-  color: #737373;
-  margin-bottom: 8px;
-  min-width: 0;
-}
-
-.meta-date, .meta-time, .meta-loc {
-  display: inline-flex;
   align-items: center;
   gap: 4px;
   min-width: 0;
-}
-
-.meta-loc {
-  color: #1c1b19;
-  text-decoration: none;
-  font-weight: 600;
-  transition: color 0.15s ease;
-}
-
-.meta-loc:hover {
-  text-decoration: underline;
-  color: #1c1b19;
-}
-
-.open-icon-mini {
-  font-size: 11px;
-  opacity: 0.75;
-  margin-left: 1px;
-}
-
-.agenda-desc {
-  font-size: 12px;
-  color: #545454;
-  margin: 2px 0 10px 0;
-  line-height: 1.45;
-  white-space: pre-line;
-  word-break: break-word;
-  overflow-wrap: anywhere;
-  min-width: 0;
-  max-width: 100%;
-  max-height: 180px;
-  overflow-y: auto;
-  background: #f8f9fb;
-  border-left: 2.5px solid #d4d4d4;
-  border-radius: 4px 8px 8px 4px;
-  padding: 7px 10px;
-  box-sizing: border-box;
-}
-
-.agenda-footer-row {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding-top: 8px;
-  border-top: 1px solid #f2f3f5;
-  gap: 8px;
-}
-
-.planner-text {
-  font-size: 10.5px;
-  font-weight: 600;
-  padding: 3px 8px;
-  border-radius: 6px;
-  border: 1px solid transparent;
-  display: inline-flex;
-  align-items: center;
+  min-height: 56px;
+  padding: 4px 0;
+  border-radius: 15px;
+  font-size: clamp(10px, 2.6vw, 12px);
+  font-weight: 650;
   white-space: nowrap;
-  max-width: 60%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  line-height: 1.35;
 }
-
-.agenda-card-actions {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-shrink: 0;
-}
-
-.icon-action-btn {
-  background: #f8f9fb;
-  border: 1px solid #e5e6e8;
-  border-radius: 8px;
-  width: 30px;
-  height: 30px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 15px;
-  color: #545454;
-  cursor: pointer;
-  transition: all 0.15s ease;
-}
-
-.icon-action-btn:hover {
-  background: #f2f3f5;
-  color: #1c1b19;
-  border-color: #d4d4d4;
-}
-
-.icon-action-btn.done-btn {
-  color: #8e8e8e;
-  background: #f8f9fb;
-  border-color: #e7e8ea;
-}
-
-.icon-action-btn.delete:hover {
-  color: #d96856;
-  border-color: #fcefec;
-  background: #f3f4f6;
-}
-
-.empty-agenda-card {
-  text-align: center;
-  padding: 30px 16px;
-  color: #737373;
-}
-
-.empty-agenda-card h3 {
-  font-size: 16px;
-  font-weight: 700;
-  color: #1c1b19;
-  margin: 10px 0 4px 0;
-}
-
-.empty-agenda-card p {
-  font-size: 13px;
-  margin-bottom: 16px;
-}
-
-/* MODAL FORM */
-.modal-content-box {
-  --background: #ffffff;
-}
-
-.modal-form {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  padding-bottom: 24px;
-}
-
-.modal-ideas-row {
-  background: #f8f9fb;
-  border: 1px solid #e5e6e8;
-  border-radius: 12px;
-  padding: 10px 12px;
-}
-
-.modal-ideas-label {
-  font-size: 11px;
-  font-weight: 700;
-  color: #1c1b19;
-  display: block;
-  margin-bottom: 6px;
-}
-
-.modal-ideas-chips {
-  display: flex;
-  overflow-x: auto;
-  gap: 6px;
-  scrollbar-width: none;
-}
-
-.idea-pill-btn {
-  background: var(--dn-soft);
-  border: none;
-  border-radius: 999px;
-  padding: 4px 10px;
-  font-size: 11px;
-  font-weight: 500;
-  color: #1c1b19;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.modal-input {
-  --background: var(--dn-field);
-  --padding-start: 14px;
-  --border-radius: 14px;
-  border-radius: 14px;
-  overflow: hidden;
-  border: 1px solid var(--dn-field-line);
-  font-size: 16px;
-  transition: border-color 0.2s ease, box-shadow 0.2s ease;
-  min-height: 52px;
-}
-
-.modal-input:focus-within {
-  border-color: var(--dn-ink);
-  box-shadow: 0 0 0 3px rgba(28, 27, 25, 0.06);
-}
-
-.category-grid {
+.category-filter:is([data-category="date"], [data-category="anniversary"]) { --filter-tone: var(--dn-icon-rose); }
+.category-filter[data-category="trip"] { --filter-tone: var(--dn-icon-sky); }
+.category-filter[data-category="home"] { --filter-tone: var(--dn-icon-mint); }
+.category-filter[data-category="work"] { --filter-tone: var(--dn-icon-honey); }
+.category-filter[data-category="other"] { --filter-tone: var(--dn-icon-lilac); }
+.category-filter-icon {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 8px;
-}
-
-.cat-select-btn {
-  background: #f8f9fb;
-  border: 1px solid #e5e6e8;
-  border-radius: 12px;
-  padding: 10px 4px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 6px;
-  cursor: pointer;
-  color: #545454;
-  transition: all 0.2s ease;
-}
-
-.cat-select-btn.active {
-  background: #1c1b19;
-  border-color: #1c1b19;
-  color: #ffffff;
-}
-
-.cat-text {
-  font-size: 11px;
-  font-weight: 700;
-}
-
-.custom-datetime {
-  border-radius: 18px;
-  background: #ffffff;
-  border: 1.5px solid #e5e6e8;
-  max-width: 100%;
-  width: 100%;
-  margin: 0 auto;
-  display: flex;
-  justify-content: center;
-  box-shadow: none;
-}
-
-.custom-datetime.time-only {
-  max-width: 320px;
-}
-
-.custom-datetime::part(month-year-button) {
-  text-align: center;
-  justify-content: center;
-}
-
-.custom-datetime::part(time-button) {
-  text-align: center;
-  justify-content: center;
-  font-weight: 700;
-}
-
-.custom-datetime :deep(.calendar-month-year),
-.custom-datetime :deep(.datetime-header),
-.custom-datetime :deep(.time-header) {
-  text-align: center;
-  justify-content: center;
-}
-
-.custom-datetime :deep(.wheel-item),
-.custom-datetime :deep(.picker-item),
-.custom-datetime :deep(ion-picker-column-internal),
-.custom-datetime :deep(ion-picker-column) {
-  text-align: center !important;
-  justify-content: center !important;
-}
-
-.planner-options-row {
-  display: flex;
-  gap: 8px;
-  margin-bottom: 8px;
-}
-
-.planner-chip {
-  flex: 1;
-  background: var(--dn-soft);
-  border: none;
-  border-radius: 999px;
-  padding: 8px 6px;
-  font-size: 12px;
-  font-weight: 500;
-  color: #545454;
-  cursor: pointer;
-  text-align: center;
-}
-
-.planner-chip.active {
-  background: #1c1b19;
-  border-color: #1c1b19;
-  color: #ffffff;
-}
-
-.surprise-toggle-card {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  background: #f3f4f6;
-  border: 1px solid #dbdbdb;
-  border-radius: 14px;
-  padding: 10px 14px;
-  cursor: pointer;
-}
-
-.surprise-toggle-card.active {
-  background: #ebecee;
-  border-color: #888888;
-}
-
-.surprise-left {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.gift-icon-box {
+  place-items: center;
   width: 32px;
   height: 32px;
   border-radius: 50%;
-  background: #9f9f9f;
-  color: #ffffff;
+  background: color-mix(in srgb, var(--filter-tone) 18%, var(--dn-bg));
+  color: color-mix(in srgb, var(--filter-tone) 58%, var(--dn-ink));
+}
+:is(.cat-select-btn, .idea-chip, .idea-pill-btn, .ideas-header) > .duo-icon,
+.nav-arrow-btn > ion-icon { color: var(--dn-accent-ink); }
+
+.calendar-card,.week-strip-card,.selected-day-card {
+  margin: 0 0 14px;
+  padding: clamp(9px, 3vw, 20px);
+  border: 1px solid var(--dn-line);
+  border-radius: 28px;
+  background: var(--dn-bg);
+  box-shadow: none;
+}
+.month-nav-bar,.week-strip-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+.month-label-group { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px; min-width: 0; }
+.month-label,.week-strip-title { margin: 0; color: var(--dn-ink); font-size: 17px; font-weight: 750; text-align: center; }
+.today-chip-btn { padding: 5px 9px; border-radius: 999px; font-size: 11px; font-weight: 700; cursor: pointer; }
+.nav-arrow-btn {
+  --dn-button-surface: var(--dn-button-state,var(--dn-accent));
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  flex: none;
+  border-radius: 50%;
+  font-size: 17px;
+  cursor: pointer;
+}
+.weekdays-grid,.days-grid { display: grid; grid-template-columns: repeat(7,minmax(0,1fr)); text-align: center; }
+.weekday-name { padding: 5px 0 7px; color: var(--dn-muted); font-size: 11px; font-weight: 750; }
+.day-cell {
+  --dn-button-surface: var(--dn-button-state,transparent);
+  position: relative;
+  display: grid;
+  place-items: start center;
+  min-height: 44px;
+  padding: 2px 0 9px;
+  border-radius: 14px;
+}
+.day-cell[aria-pressed="true"] { --dn-button-surface: transparent; }
+.day-cell[aria-pressed="true"]:not(:focus-visible) { outline: 0; }
+.day-number,.w-num {
+  display: grid;
+  place-items: center;
+  width: min(100% - 4px, clamp(30px, 8.7vw, 42px));
+  aspect-ratio: 1;
+  border: 2px solid var(--calendar-ring);
+  border-radius: 50%;
+  color: var(--dn-ink);
+  font-size: clamp(13px, 3.7vw, 16px);
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  transition: background-color .16s ease, border-color .16s ease;
+}
+.day-cell.not-current-month .day-number { color: var(--dn-muted); border-color: var(--dn-line); }
+:is(.day-cell,.week-day-pill)[aria-current="date"] :is(.day-number,.w-num) { border-color: var(--dn-accent-ink); }
+:is(.day-cell,.week-day-pill)[aria-pressed="true"] :is(.day-number,.w-num) {
+  background: var(--dn-accent-deep);
+  border-color: var(--dn-accent-ink);
+  color: var(--dn-accent-ink);
+  font-weight: 800;
+}
+.day-dots-container,.w-dot-line { display: flex; align-items: center; justify-content: center; gap: 2px; min-height: 6px; }
+.day-dots-container { position: absolute; bottom: 0; height: 9px; }
+.category-dot { width: 5px; height: 5px; border-radius: 50%; }
+.category-dot.mini { width: 4px; height: 4px; }
+.more-dots-badge { color: var(--dn-muted); font-size: 8px; }
+.dot-date,.dot-anniversary { background: var(--dn-icon-rose); }
+.dot-trip { background: var(--dn-icon-sky); }
+.dot-home { background: var(--dn-icon-mint); }
+.dot-work { background: var(--dn-icon-honey); }
+.dot-other { background: var(--dn-icon-lilac); }
+
+.week-strip-grid { display: grid; grid-template-columns: repeat(7,minmax(0,1fr)); }
+.week-day-pill {
+  --dn-button-surface: var(--dn-button-state,transparent);
   display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.surprise-title {
-  font-size: 13px;
-  font-weight: 700;
-  color: #636363;
-  display: block;
-}
-
-.surprise-sub {
-  font-size: 11px;
-  color: #757575;
-}
-
-.submit-btn {
-  width: 100%;
-  margin-top: 10px;
-  padding: 14px;
-}
-
-.event-creator-row {
-  margin-top: 4px;
-}
-
-.creator-tag {
-  font-size: 10px;
-  font-weight: 700;
-  padding: 1px 7px;
-  border-radius: 999px;
-  border: 1px solid transparent;
-  display: inline-flex;
-  align-items: center;
-}
-
-.planner-text {
-  font-size: 11px;
-  font-weight: 700;
-  padding: 2px 8px;
-  border-radius: 999px;
-  border: 1px solid transparent;
-  display: inline-flex;
-  align-items: center;
-}
-
-.icon-action-btn.sync-action-btn {
-  color: #7d7d7d;
-}
-
-.icon-action-btn.sync-action-btn:hover {
-  background: #edeef0;
-  border-color: #dfdfdf;
-}
-
-/* Modal sync box in event edit modal */
-.modal-sync-box {
-  background: #f8f9fb;
-  border: 1px solid #e5e6e8;
-  border-radius: 12px;
-  padding: 10px 12px;
-  margin-bottom: 16px;
-}
-
-.modal-sync-label {
-  display: block;
-  font-size: 11px;
-  font-weight: 700;
-  color: #737373;
-  margin-bottom: 8px;
-  text-transform: uppercase;
-  letter-spacing: 0.3px;
-}
-
-.modal-sync-buttons-row {
-  display: flex;
-  gap: 6px;
-  flex-wrap: wrap;
-}
-
-.modal-sync-chip {
-  display: inline-flex;
+  flex-direction: column;
   align-items: center;
   gap: 5px;
-  padding: 6px 10px;
-  border-radius: 8px;
-  border: 1px solid #e5e6e8;
-  background: #ffffff;
-  font-size: 12px;
-  font-weight: 700;
-  color: #1c1b19;
+  min-width: 0;
+  padding: 6px 0;
+  border-radius: 14px;
+}
+.w-name { color: var(--dn-muted); font-size: 10px; font-weight: 700; }
+
+.featured-plan {
+  --dn-button-surface: var(--dn-button-state, var(--dn-bg));
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: clamp(6px, 2vw, 12px);
+  width: 100%;
+  margin-bottom: 14px;
+  padding: 12px;
+  border: 1px solid var(--dn-line);
+  border-radius: 22px;
+  text-align: start;
+}
+.featured-plan-text { display: grid; gap: 3px; min-width: 0; }
+.featured-plan-icon { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; background: var(--dn-accent); color: var(--dn-accent-ink); }
+.featured-plan-text > span { color: var(--dn-muted); font-size: 11px; }
+.featured-plan-text strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
+.featured-countdown { max-width: 13ch; padding: 5px 7px; border-radius: 999px; background: var(--dn-accent); color: var(--dn-accent-ink); font-size: 11px; line-height: 1.25; text-align: center; }
+.featured-plan > ion-icon { color: var(--dn-accent-ink); }
+
+.selected-day-card { padding: clamp(13px,4vw,19px); }
+.day-card-header { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 12px; }
+.day-section-tag { display: block; margin-bottom: 3px; color: var(--dn-muted); font-size: 12px; font-weight: 650; }
+.day-card-header h2 { margin: 0; color: var(--dn-ink); font-size: 17px; font-weight: 750; }
+.day-card-header h2::first-letter { text-transform: uppercase; }
+.day-quick-add-btn,.idea-chip,.idea-pill-btn,.planner-chip,.cat-select-btn,.modal-sync-chip {
+  --dn-button-surface: var(--dn-button-state,var(--dn-bg));
+  border: 1px solid var(--dn-line);
+  background: var(--dn-bg);
+  border-radius: 999px;
+  color: var(--dn-ink);
   cursor: pointer;
-  transition: all 0.15s ease;
 }
-
-.modal-sync-chip:active {
-  transform: scale(0.96);
+.day-quick-add-btn { --dn-button-surface: var(--dn-button-state,var(--dn-accent)); display: inline-flex; align-items: center; gap: 4px; min-height: 44px; padding: 5px 11px; font-size: 12px; font-weight: 700; }
+.day-events-cards-list,.agenda-cards-list { display: grid; gap: 8px; }
+.agenda-card {
+  --event-tone: var(--dn-icon-rose);
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  padding: 13px;
+  border: 1px solid var(--dn-line);
+  border-left: 0;
+  border-radius: 19px;
+  background: var(--dn-bg);
+  box-shadow: none;
+  cursor: pointer;
 }
-
-.modal-sync-chip.google {
-  color: #6d6d6d;
-  background: #f3f4f6;
-  border-color: #d8d8d8;
+.agenda-card.border-trip { --event-tone: var(--dn-icon-sky); }
+.agenda-card.border-home { --event-tone: var(--dn-icon-mint); }
+.agenda-card.border-work { --event-tone: var(--dn-icon-honey); }
+.agenda-card.border-other { --event-tone: var(--dn-icon-lilac); }
+.agenda-card::before { content:""; width:4px; position:absolute; inset:0 auto 0 0; background:color-mix(in srgb,var(--event-tone) 65%,var(--dn-bg)); }
+.agenda-card { position: relative; }
+.agenda-card.is-event-done { background: var(--dn-canvas); opacity: .76; }
+.agenda-card-top,.agenda-footer-row,.agenda-meta-row,.agenda-card-actions,.top-left-badges { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; min-width: 0; }
+.agenda-card-top,.agenda-footer-row { justify-content: space-between; }
+.agenda-title { margin: 0; color: var(--dn-ink); font-size: 15px; font-weight: 750; line-height: 1.35; overflow-wrap: anywhere; }
+.agenda-title.strike { color: var(--dn-muted); text-decoration: line-through; }
+.agenda-meta-row { color: var(--dn-muted); font-size: 12px; }
+.meta-loc { max-width: 100%; color: var(--dn-accent-ink); overflow-wrap: anywhere; }
+.agenda-desc,.event-desc-box { padding: 9px 10px; border: 1px solid var(--dn-line); border-radius: 13px; background: var(--dn-canvas); color: var(--dn-ink-soft); font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; }
+.planner-text,.creator-tag,.surprise-tag,.countdown-badge {
+  max-width: 100%;
+  padding: 4px 8px;
+  border-radius: 999px;
+  background: var(--dn-soft);
+  color: var(--dn-ink-soft);
+  font-size: 11px;
+  overflow-wrap: anywhere;
 }
-
-.modal-sync-chip.apple {
-  color: #1c1b19;
+.agenda-card-actions { margin-inline-start: auto; }
+.icon-action-btn,.edit-btn,.delete-btn,.event-done-toggle,.goal-menu-btn {
+  --dn-button-surface: var(--dn-button-state,transparent);
+  --dn-button-ink: var(--dn-muted);
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 38px;
+  border: 0;
+  border-radius: 12px;
+  font-size: 17px;
+  cursor: pointer;
 }
-
-.modal-sync-chip.outlook {
-  color: #7d7d7d;
-  background: #f8f9fb;
-  border-color: #e7e8ea;
+.icon-action-btn.delete,.delete-btn { --dn-button-ink: var(--dn-danger); }
+.empty-agenda-card {
+  display: grid;
+  justify-items: center;
+  gap: 9px;
+  margin: 0;
+  padding: 21px 14px;
+  border: 1px solid var(--dn-line);
+  border-radius: 23px;
+  background: var(--dn-bg);
+  text-align: center;
 }
+.empty-day-state { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 10px; }
+.empty-day-icon { display: grid; place-items: center; width: 42px; height: 42px; border-radius: 50%; background: var(--dn-accent); color: var(--dn-accent-ink); }
+.empty-agenda-card > .duo-icon { color: var(--dn-accent-ink); }
+.empty-day-state h4,.empty-agenda-card h3 { margin: 0; color: var(--dn-ink); font-size: 15px; font-weight: 750; }
+.empty-agenda-card p { margin: 0; color: var(--dn-muted); font-size: 13px; }
+.quick-ideas-box { grid-column: 1 / -1; padding: 11px; border-radius: 17px; background: var(--dn-canvas); }
+.ideas-header { display: inline-flex; align-items: center; gap: 5px; margin-bottom: 8px; color: var(--dn-ink-soft); font-size: 12px; font-weight: 700; }
+.ideas-grid { display: flex; flex-wrap: wrap; gap: 6px; }
+.idea-chip,.idea-pill-btn { display: inline-flex; align-items: center; gap: 5px; min-height: 36px; padding: 5px 10px; font-size: 12px; font-weight: 650; }
 
-/* ===== Beige accent: featured event card ===== */
-.featured-hero-card {
-  background: var(--dn-cream) !important;
-  border: none !important;
-  box-shadow: none !important;
-  color: var(--dn-ink) !important;
+.agenda-view-container { display: grid; gap: 14px; }
+.agenda-section { min-width: 0; }
+.agenda-section-title { display: flex; align-items: center; gap: 7px; margin: 0 0 9px 4px; color: var(--dn-ink-soft); font-size: 11px; font-weight: 750; letter-spacing: .04em; }
+.agenda-section-title ion-icon { color: var(--dn-accent-ink); }
+.agenda-section-title.completed-title ion-icon { color: var(--dn-icon-mint); }
+.completed-agenda-card { background: var(--dn-accent); }
+.upcoming-cat-badge,.category-tag-mini { display: inline-flex; align-items: center; gap: 5px; padding: 4px 8px; border-radius: 999px; background: color-mix(in srgb,var(--event-tone,var(--dn-icon-rose)) 16%,var(--dn-bg)); color: var(--dn-ink-soft); font-size: 11px; font-weight: 700; }
+.completed-badge { background: var(--dn-accent); }
+.meta-date,.meta-time,.event-time-chip { color: var(--dn-muted); }
+.surprise-tag { display: inline-flex; align-items: center; gap: 4px; }
+.event-title-wrap,.event-extra-details { min-width: 0; width: 100%; }
+.item-event-title { margin: 0; color: var(--dn-ink); font-size: 15px; font-weight: 700; overflow-wrap: anywhere; }
+.event-desc-box { width: 100%; box-sizing: border-box; }
+
+.modal-content-box { --background: var(--dn-canvas); }
+.modal-form { display: grid; gap: 14px; padding-bottom: 20px; }
+.calendar-form-panel { margin: 0; }
+.calendar-form-panel:not(.nest-disclosure) { display: grid; gap: 10px; }
+.calendar-form-panel :is(.form-group,.form-label) { margin-block-end: 0; }
+.calendar-form-panel .form-label { margin-bottom: 6px; }
+.calendar-form-panel :deep(.nest-disclosure-panel) { margin: 0; }
+.calendar-form-panel :deep(.calendar-form-trigger) {
+  --dn-button-surface: var(--dn-button-state, var(--dn-accent));
+  --dn-button-ink: var(--dn-accent-ink);
+  min-height: 44px;
+  padding: 8px 10px;
+  border-radius: 14px;
+  font-size: 14px;
+  font-weight: 750;
 }
-
-.featured-hero-card .hero-glow-bg {
-  display: none !important;
+.calendar-form-trigger > span { display: grid; gap: 2px; }
+.calendar-form-trigger small { font-size: 12px; font-weight: 600; }
+.calendar-form-panel-body { display: grid; gap: 12px; padding-top: 10px; }
+.calendar-end-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px; }
+.calendar-clear-time { min-height: 36px; padding: 3px 10px; border-radius: 999px; font-size: 12px; }
+.modal-sync-box,.surprise-toggle-card {
+  padding: 12px;
+  border: 1px solid var(--dn-line);
+  border-radius: 17px;
+  background: var(--dn-bg);
 }
-
-.featured-hero-card .featured-tag {
-  background: transparent !important;
-  padding: 0 !important;
-  color: var(--dn-cream-ink) !important;
-  letter-spacing: 0.04em;
+.modal-sync-label { display: block; margin-bottom: 8px; color: var(--dn-muted); font-size: 12px; font-weight: 700; }
+.modal-ideas-chips,.modal-sync-buttons-row,.planner-options-row { display: flex; flex-wrap: wrap; gap: 6px; }
+.modal-input {
+  --background: var(--dn-bg);
+  --padding-start: 12px;
+  --padding-end: 10px;
+  min-height: 48px;
+  border: 1px solid var(--dn-field-line);
+  border-radius: 15px;
+  overflow: hidden;
+  font-size: 16px;
 }
-
-.featured-hero-card .featured-countdown {
-  background: var(--dn-ink) !important;
-  color: #ffffff !important;
-  border: none !important;
+.modal-input:focus-within { border-color: var(--dn-accent-ink); box-shadow: 0 0 0 2px var(--dn-accent); }
+.category-grid { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 7px; }
+.cat-select-btn { display: grid; justify-items: center; gap: 6px; min-height: 66px; padding: 8px 4px; border-radius: 15px; font-size: 12px; }
+.cat-select-btn[aria-pressed="true"],.planner-chip.active,.custom-date-btn.active,.day-select-btn.active,.cook-chip-btn.active { background: var(--dn-accent); border-color: var(--dn-accent-press); color: var(--dn-accent-ink); }
+.custom-datetime {
+  --background: var(--dn-bg);
+  width: 100%;
+  max-width: 100%;
+  border: 1px solid var(--dn-line);
+  border-radius: 18px;
 }
-
-.featured-hero-card .featured-title {
-  font-family: var(--dn-serif);
-  font-size: 24px;
-  font-weight: 600;
-  color: var(--dn-ink) !important;
+.surprise-toggle-card { display: flex; align-items: center; justify-content: space-between; gap: 10px; cursor: pointer; }
+.surprise-left { display: flex; align-items: center; gap: 9px; }
+.gift-icon-box { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 13px; background: var(--dn-accent); color: var(--dn-accent-ink); }
+.surprise-title { display: block; color: var(--dn-ink); font-size: 14px; font-weight: 700; }
+.surprise-sub { color: var(--dn-muted); font-size: 12px; }
+.planner-chip,.modal-sync-chip { min-height: 38px; padding: 6px 11px; font-size: 12px; font-weight: 650; }
+.calendar-modal-footer {
+  padding: 8px clamp(12px, 4vw, 20px) max(10px, var(--ion-safe-area-bottom, 0px));
+  border-top: 1px solid var(--dn-line);
+  background: var(--dn-bg);
 }
+.calendar-modal-footer .submit-btn { width: 100%; min-height: 46px; margin: 0; border-radius: 999px; }
+.calendar-modal-footer ion-spinner { width: 18px; height: 18px; }
 
-.featured-hero-card .featured-badge {
-  background: #ffffff !important;
-  color: var(--dn-ink) !important;
-  border: none !important;
+@media (max-width: 360px) {
+  .featured-countdown { font-size: 10px; }
+  .w-name { font-size: 9px; }
 }
-
-.featured-hero-card .featured-time,
-.featured-hero-card .featured-loc {
-  color: var(--dn-cream-ink) !important;
-}
-
-.empty-day-icon {
-  background: var(--dn-cream) !important;
-  color: var(--dn-cream-ink) !important;
+@media (prefers-reduced-motion: reduce) {
+  .day-number,.w-num { transition: none; }
 }
 </style>

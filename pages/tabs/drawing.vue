@@ -1,6 +1,6 @@
 <template>
-  <ion-page>
-    <ion-header :translucent="true">
+  <ion-page class="section-page section-page--drawing">
+    <ion-header class="ion-no-border" :translucent="true">
       <DuoSectionBack to="/tabs/leisure" label="Wróć do rozrywki" />
       <ion-toolbar>
         <div class="dn-page-header">
@@ -9,38 +9,44 @@
       </ion-toolbar>
     </ion-header>
 
-    <ion-content :fullscreen="true">
-      <div class="drawing-page">
-        <div class="drawing-month">
-          <button type="button" class="dn-header-btn dn-header-btn--icon" aria-label="Poprzedni miesiąc" @click="changeMonth(-1)">
-            <ion-icon :icon="chevronBackOutline" aria-hidden="true" />
-          </button>
-          <h2 aria-live="polite">{{ monthFormat.format(selectedDay) }}</h2>
-          <button type="button" class="dn-header-btn dn-header-btn--icon" aria-label="Następny miesiąc" :disabled="isCurrentMonth" @click="changeMonth(1)">
-            <ion-icon :icon="chevronForwardOutline" aria-hidden="true" />
-          </button>
-        </div>
+    <ion-content :fullscreen="true" class="drawing-content">
+      <main class="drawing-page">
+        <section class="dn-card drawing-calendar" aria-label="Wybierz dzień rysunku">
+          <div class="drawing-month">
+            <button type="button" class="dn-header-btn dn-header-btn--icon" aria-label="Poprzedni miesiąc" @click="changeMonth(-1)">
+              <ion-icon :icon="chevronBackOutline" aria-hidden="true" />
+            </button>
+            <h2 aria-live="polite">{{ monthFormat.format(selectedDay) }}</h2>
+            <button type="button" class="dn-header-btn dn-header-btn--icon" aria-label="Następny miesiąc" :disabled="isCurrentMonth" @click="changeMonth(1)">
+              <ion-icon :icon="chevronForwardOutline" aria-hidden="true" />
+            </button>
+          </div>
 
-        <div ref="dayStrip" class="drawing-days" role="group" aria-label="Dni miesiąca">
-          <button
-            v-for="day in days" :key="day.getTime()" type="button"
-            :aria-label="dateFormat.format(day)"
-            :aria-pressed="day.getTime() === selectedDay.getTime()"
-            :aria-current="day.getTime() === today.getTime() ? 'date' : undefined"
-            :disabled="day > today"
-            @click="selectedDay = day"
-          >
-            <span aria-hidden="true">{{ weekdayFormat.format(day) }}</span>
-            {{ day.getDate() }}
-          </button>
-        </div>
+          <div ref="dayStrip" class="drawing-days" role="group" aria-label="Dni miesiąca" data-no-swipe>
+            <button
+              v-for="day in days" :key="day.getTime()" type="button"
+              :aria-label="dateFormat.format(day)"
+              :aria-pressed="day.getTime() === selectedDay.getTime()"
+              :aria-current="day.getTime() === today.getTime() ? 'date' : undefined"
+              :disabled="day > today"
+              @click="selectedDay = day"
+            >
+              <span aria-hidden="true">{{ weekdayFormat.format(day) }}</span>
+              <span class="drawing-day-number" aria-hidden="true">{{ day.getDate() }}</span>
+            </button>
+          </div>
+        </section>
 
         <section class="dn-card drawing-card" aria-labelledby="drawing-date">
           <div class="drawing-card-heading">
-            <h2 id="drawing-date">{{ isToday ? 'Dzisiaj' : dateFormat.format(selectedDay) }}</h2>
+            <DuoNestIcon name="doodle" tile />
+            <div>
+              <span v-if="isToday" class="drawing-today-label">Dzisiaj</span>
+              <h2 id="drawing-date" aria-live="polite">{{ dateFormat.format(selectedDay) }}</h2>
+            </div>
             <button v-if="!isToday" type="button" class="dn-header-btn dn-header-btn--soft" @click="selectToday">Wróć do dziś</button>
           </div>
-          <button v-if="doodle?.strokes.length" type="button" class="drawing-preview drawing-preview-button" aria-label="Powiększ rysunek" @click="viewerOpen = true">
+          <button v-if="doodle?.strokes.length" type="button" class="drawing-preview drawing-preview-button dn-button-preview" aria-label="Powiększ rysunek" @click="viewerOpen = true">
             <canvas
               ref="canvas"
               :width="DOODLE_WIDTH" :height="DOODLE_HEIGHT"
@@ -51,9 +57,9 @@
               <ion-icon :icon="expandOutline" />
             </span>
           </button>
-          <div v-else class="drawing-preview">
+          <div v-else class="drawing-preview drawing-preview--empty">
             <div class="drawing-empty">
-              <ion-icon :icon="brushOutline" aria-hidden="true" />
+              <DuoNestIcon name="doodle" tile />
               <p role="status">{{ previewMessage }}</p>
               <button v-if="loadFailed" type="button" class="dn-header-btn dn-header-btn--soft" @click="retryCount++">Spróbuj ponownie</button>
             </div>
@@ -63,7 +69,7 @@
             {{ doodle?.strokes.length ? 'Edytuj' : 'Zacznij rysować' }}
           </button>
         </section>
-      </div>
+      </main>
     </ion-content>
     <ion-modal :is-open="viewerOpen" aria-labelledby="drawing-viewer-title" class="drawing-viewer" @didDismiss="viewerOpen = false">
       <div class="drawing-viewer-layout">
@@ -102,6 +108,7 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import { addOutline, brushOutline, chevronBackOutline, chevronForwardOutline, closeOutline, expandOutline, removeOutline } from 'ionicons/icons'
 import type { DuoDoodle } from '~/types/duo'
+import DuoNestIcon from '~/components/DuoNestIcon.vue'
 import { DOODLE_HEIGHT, DOODLE_WIDTH, isDoodleOnDay, redrawDoodle } from '~/utils/duoDoodle'
 
 const { partnership, currentDoodle, readDoodleForDay } = useDuoState()
@@ -229,28 +236,40 @@ watch(viewerOpen, (open) => {
 </script>
 
 <style scoped>
+.drawing-content { --padding-bottom: calc(105px + env(safe-area-inset-bottom, 0px)); }
+.dn-page-header,.drawing-page {
+  max-width: 680px;
+  margin-inline: auto;
+  padding-inline: clamp(12px, 4vw, 24px);
+}
+.dn-page-header h1 { margin: 0; font-size: clamp(25px, 7vw, 32px); }
 .drawing-page {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 12px;
-  max-width: 680px;
-  margin-inline: auto;
-  padding: 14px clamp(16px, 5vw, 36px) 24px;
+  gap: 14px;
+  padding-block: 12px 20px;
 }
 
-.drawing-month,
-.drawing-card-heading {
+.drawing-calendar,.drawing-card {
+  margin: 0;
+  padding: clamp(10px, 3.8vw, 18px);
+  border-radius: 28px;
+}
+.drawing-month {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  margin-bottom: 4px;
 }
 
 .drawing-month h2,
 .drawing-card-heading h2 {
   margin: 0;
-  font: 600 1.25rem var(--dn-serif);
+  font-size: clamp(16px, 4.6vw, 20px);
+  font-weight: 750;
 }
+.drawing-month button { width: 44px; min-height: 44px; border-radius: 50%; flex: none; }
 
 .drawing-month h2::first-letter {
   text-transform: uppercase;
@@ -263,34 +282,46 @@ watch(viewerOpen, (open) => {
 .drawing-days {
   position: relative;
   display: flex;
-  gap: 6px;
+  gap: 2px;
   overflow-x: auto;
   overscroll-behavior-inline: contain;
-  padding: 4px 3px 8px;
+  padding-block: 4px 6px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--dn-accent-press) transparent;
 }
 
 .drawing-days button {
+  --dn-button-surface: var(--dn-button-state, transparent);
   display: grid;
-  gap: 2px;
-  flex: 0 0 46px;
-  min-height: 54px;
-  padding: 7px 4px;
-  border: 1px solid var(--dn-line);
-  border-radius: 14px;
-  background: var(--dn-bg);
-  color: var(--dn-ink);
+  justify-items: center;
+  align-content: center;
+  gap: 3px;
+  flex: 0 0 44px;
+  min-height: 58px;
+  padding: 3px 0;
+  border-radius: 15px;
   font-weight: 600;
 }
 
-.drawing-days button span {
-  font-size: 0.7rem;
-  font-weight: 400;
+.drawing-days button span:first-child {
+  color: var(--dn-muted);
+  font-size: 11px;
+  font-weight: 700;
 }
-
-.drawing-days button[aria-pressed="true"] {
-  background: var(--dn-ink);
-  color: var(--dn-bg);
+.drawing-day-number {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  aspect-ratio: 1;
+  border: 2px solid color-mix(in srgb, var(--dn-icon-coral) 50%, var(--dn-bg));
+  border-radius: 50%;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
 }
+.drawing-days button[aria-current="date"] .drawing-day-number { border-color: var(--dn-accent-ink); }
+.drawing-days button[aria-pressed="true"] { --dn-button-surface: transparent; }
+.drawing-days button[aria-pressed="true"]:not(:focus-visible) { outline: 0; }
+.drawing-days button[aria-pressed="true"] .drawing-day-number { border-color: var(--dn-accent-ink); background: var(--dn-accent-deep); font-weight: 800; }
 
 .drawing-days button:disabled {
   opacity: 0.4;
@@ -298,18 +329,29 @@ watch(viewerOpen, (open) => {
 
 .drawing-card {
   display: grid;
-  gap: 14px;
-  padding: 14px;
+  gap: 12px;
 }
+.drawing-card-heading {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+}
+.drawing-card-heading > .nest-icon { font-size: 19px; }
+.drawing-card-heading button { padding-inline: 9px; min-height: 44px; font-size: 12px; }
+.drawing-today-label { display: block; color: var(--dn-muted); font-size: 11px; font-weight: 700; }
 
 .drawing-preview {
   display: grid;
   place-items: center;
   aspect-ratio: 2 / 1;
-  min-height: 132px;
+  min-height: 150px;
   border: 1px solid var(--dn-line);
-  border-radius: 16px;
+  border-radius: 20px;
   background: var(--dn-bg);
+}
+.drawing-preview--empty {
+  background: radial-gradient(circle, var(--dn-accent-deep) 1px, transparent 1.5px) 0 0 / 14px 14px, var(--dn-canvas);
 }
 
 .drawing-preview canvas {
@@ -343,7 +385,7 @@ watch(viewerOpen, (open) => {
 .drawing-viewer {
   --width: min(100%, 1100px);
   --height: 100%;
-  --background: var(--dn-bg);
+  --background: var(--dn-canvas);
 }
 
 .drawing-viewer-layout {
@@ -358,7 +400,10 @@ watch(viewerOpen, (open) => {
   display: flex;
   align-items: center;
   gap: 12px;
-  padding-block: 8px;
+  padding: 6px 10px;
+  border: 1px solid var(--dn-line);
+  border-radius: 20px;
+  background: var(--dn-bg);
 }
 
 .drawing-viewer-header {
@@ -380,6 +425,8 @@ watch(viewerOpen, (open) => {
   flex: none;
   height: auto;
   margin-block: auto;
+  background: var(--dn-bg);
+  border-radius: 16px;
 }
 
 .drawing-zoom-controls {
@@ -401,13 +448,13 @@ watch(viewerOpen, (open) => {
   justify-items: center;
   gap: 6px;
   padding: 12px;
+  border-radius: 16px;
+  background: var(--dn-bg);
   text-align: center;
   color: var(--dn-muted);
 }
 
-.drawing-empty ion-icon {
-  font-size: 24px;
-}
+.drawing-empty > .nest-icon { font-size: 23px; }
 
 .drawing-empty p {
   margin: 0;
@@ -419,5 +466,7 @@ watch(viewerOpen, (open) => {
   align-items: center;
   justify-content: center;
   gap: 8px;
+  margin: 0;
+  border-radius: 999px;
 }
 </style>

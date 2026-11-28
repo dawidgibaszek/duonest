@@ -1,14 +1,11 @@
 <template>
-  <ion-page>
-    <ion-header :translucent="true">
+  <ion-page class="section-page section-page--wishlist">
+    <ion-header class="ion-no-border" :translucent="true">
       <DuoSectionBack to="/tabs/leisure" label="Wróć do rozrywki" />
       <ion-toolbar>
         <div class="dn-page-header">
           <div class="header-action-row">
-            <div class="dn-header-title">
-              <span>Lista życzeń</span>
-              <span class="count-chip" v-if="uncompletedCount > 0">{{ uncompletedCount }}</span>
-            </div>
+            <h1 class="dn-header-title">Lista życzeń</h1>
             <button
               type="button"
               class="dn-header-btn dn-header-btn--icon"
@@ -28,100 +25,101 @@
         <ion-refresher-content pulling-text="Przeciągnij, aby odświeżyć..." refreshing-spinner="crescent" />
       </ion-refresher>
 
-      <!-- FILTER TABS -->
-      <div class="filter-scroll" data-no-swipe="true">
-        <button
-          v-for="filter in filters"
-          :key="filter.id"
-          type="button"
-          class="filter-pill"
-          :class="{ active: activeFilter === filter.id }"
-          @click="activeFilter = filter.id"
-        >
-          <ion-icon :icon="filter.icon" />
-          <span>{{ filter.label }}</span>
-          <span class="filter-badge" v-if="getFilterCount(filter.id) > 0">
-            {{ getFilterCount(filter.id) }}
-          </span>
-        </button>
-      </div>
-
-      <!-- 1. HAS ITEMS VIEW -->
-      <div v-if="filteredItems.length > 0" key="wishlist-has-items" class="wishlist-items-section">
-        <div class="wishlist-section-header">
-          <span>{{ getSectionTitle() }} ({{ filteredItems.length }})</span>
-        </div>
-
-        <TransitionGroup name="dn-list" tag="div" class="wishlist-grid">
-          <div
-            v-for="item in filteredItems"
-            :key="item.id"
-            class="wl-row"
-            :class="{
-              'is-completed': item.is_completed,
-              'dn-completing': completingWishlistIds.has(item.id),
-              'dn-item-deleting': deletingWishlistIds.has(item.id)
-            }"
+      <main class="wishlist-main">
+        <div class="wishlist-filters" role="group" aria-label="Filtruj listę życzeń">
+          <button
+            v-for="filter in filters"
+            :key="filter.id"
+            type="button"
+            class="filter-pill"
+            :data-filter="filter.id"
+            :aria-pressed="activeFilter === filter.id"
+            @click="activeFilter = filter.id"
           >
-            <button type="button" class="wl-thumb" @click="openEditModal(item)" :aria-label="item.title">
-              <img v-if="item.image_url" :src="item.image_url" :alt="item.title" loading="lazy" @error="onImageError($event)" />
-              <ion-icon v-else :icon="ioniconsGiftOutline" />
-            </button>
-
-            <div class="wl-body" @click="openEditModal(item)">
-              <span class="wl-title">{{ item.title }}</span>
-              <span class="wl-meta">
-                <span class="wl-target" :style="getTargetBadgeStyle(item)">{{ getTargetLabel(item) }}</span>
-                <template v-if="item.site_name"> · {{ item.site_name }}</template>
-              </span>
-              <span v-if="item.note" class="wl-note">{{ item.note }}</span>
-              <span class="wl-tags">
-                <span v-if="item.price" class="wl-price">{{ item.price }} {{ item.currency || 'PLN' }}</span>
-                <span v-if="!item.is_visible_to_partner" class="wl-secret">
-                  <ion-icon :icon="ioniconsEyeOffOutline" />Niespodzianka
-                </span>
-              </span>
-            </div>
-
-            <div class="wl-side">
-              <button
-                type="button"
-                class="wl-check"
-                :class="{ done: item.is_completed }"
-                :aria-label="item.is_completed ? 'Oznacz jako niekupione' : 'Oznacz jako kupione'"
-                @click="handleToggleCompleted(item.id)"
-              >
-                <ion-icon :icon="ioniconsCheckmarkOutline" />
-              </button>
-              <button type="button" class="wl-more" aria-label="Więcej" @click="openWishActions(item)">
-                <ion-icon :icon="ioniconsEllipsisHorizontal" />
-              </button>
-            </div>
-          </div>
-      </TransitionGroup>
-    </div>
-
-      <!-- 2. EMPTY STATE VIEW (WHEN NO ITEMS) -->
-      <div v-else key="wishlist-empty-state" class="wishlist-empty-state dn-card">
-        <div class="empty-icon-wrap">
-          <ion-icon :icon="ioniconsGiftOutline" />
+            <ion-icon :icon="filter.icon" aria-hidden="true" />
+            <span class="filter-label">{{ filter.label }}</span>
+            <span class="filter-badge" v-if="getFilterCount(filter.id) > 0">
+              {{ getFilterCount(filter.id) }}
+            </span>
+          </button>
         </div>
-        <h3 class="empty-title">{{ getEmptyTitle() }}</h3>
-        <p class="empty-desc">{{ getEmptyDescription() }}</p>
-        <button
-          v-if="activeFilter !== 'all' && uncompletedCount > 0"
-          type="button"
-          class="dn-button-primary empty-action-btn"
-          @click="activeFilter = 'all'"
-        >
-          <ion-icon :icon="ioniconsSparklesOutline" />
-          <span>Pokaż wszystkie marzenia ({{ uncompletedCount }})</span>
-        </button>
-        <button v-else type="button" class="dn-button-primary empty-action-btn" @click="openManualAddModal">
-          <ion-icon :icon="ioniconsAddOutline" />
-          <span>Dodaj pierwsze marzenie</span>
-        </button>
-      </div>
+
+        <!-- 1. HAS ITEMS VIEW -->
+        <section v-if="filteredItems.length > 0" key="wishlist-has-items" aria-labelledby="wishlist-heading">
+          <div class="wishlist-section-header">
+            <h2 id="wishlist-heading">{{ getSectionTitle() }}</h2>
+            <span class="count-chip">{{ filteredItems.length }}</span>
+          </div>
+
+          <TransitionGroup name="dn-list" tag="div" class="wishlist-grid">
+            <article
+              v-for="item in filteredItems"
+              :key="item.id"
+              class="wl-row"
+              :class="{
+                'is-completed': item.is_completed,
+                'dn-completing': completingWishlistIds.has(item.id),
+                'dn-item-deleting': deletingWishlistIds.has(item.id)
+              }"
+            >
+              <button type="button" class="wl-thumb dn-button-preview" @click="openEditModal(item)" :aria-label="item.title">
+                <DuoNestIcon name="wishlist" tile />
+                <img v-if="item.image_url" :key="item.image_url" :src="item.image_url" alt="" loading="lazy" @error="onImageError($event)" />
+              </button>
+
+              <div class="wl-body">
+                <span class="wl-target"><ion-icon :icon="getTargetIcon(item)" aria-hidden="true" />{{ getTargetLabel(item) }}</span>
+                <h3 class="wl-title-heading"><button type="button" class="wl-title" @click="openEditModal(item)">{{ item.title }}</button></h3>
+                <span v-if="item.site_name" class="wl-meta">{{ item.site_name }}</span>
+                <span v-if="item.note" class="wl-note">{{ item.note }}</span>
+                <span class="wl-tags">
+                  <span v-if="item.price" class="wl-price">{{ item.price }} {{ item.currency || 'PLN' }}</span>
+                  <span v-if="!item.is_visible_to_partner" class="wl-secret">
+                    <ion-icon :icon="ioniconsEyeOffOutline" />Niespodzianka
+                  </span>
+                </span>
+              </div>
+
+              <div class="wl-side">
+                <button
+                  type="button"
+                  class="wl-check"
+                  :class="{ done: item.is_completed }"
+                  :aria-label="item.is_completed ? 'Oznacz jako niekupione' : 'Oznacz jako kupione'"
+                  @click="handleToggleCompleted(item.id)"
+                >
+                  <ion-icon :icon="ioniconsCheckmarkOutline" />
+                </button>
+                <button type="button" class="wl-more" :aria-label="`Opcje: ${item.title}`" @click="openWishActions(item)">
+                  <ion-icon :icon="ioniconsEllipsisHorizontal" />
+                </button>
+              </div>
+            </article>
+          </TransitionGroup>
+        </section>
+
+        <!-- 2. EMPTY STATE VIEW (WHEN NO ITEMS) -->
+        <div v-else key="wishlist-empty-state" class="wishlist-empty-state dn-card">
+          <div class="empty-icon-wrap">
+            <ion-icon :icon="ioniconsGiftOutline" />
+          </div>
+          <h2 class="empty-title">{{ getEmptyTitle() }}</h2>
+          <p class="empty-desc">{{ getEmptyDescription() }}</p>
+          <button
+            v-if="activeFilter !== 'all' && uncompletedCount > 0"
+            type="button"
+            class="dn-button-primary empty-action-btn"
+            @click="activeFilter = 'all'"
+          >
+            <ion-icon :icon="ioniconsSparklesOutline" />
+            <span>Pokaż wszystkie marzenia ({{ uncompletedCount }})</span>
+          </button>
+          <button v-else type="button" class="dn-button-primary empty-action-btn" @click="openManualAddModal">
+            <ion-icon :icon="ioniconsAddOutline" />
+            <span>Dodaj pierwsze marzenie</span>
+          </button>
+        </div>
+      </main>
 
       <DuoActionSheet
         :is-open="wishSheet.open"
@@ -140,7 +138,7 @@
     <ion-modal
       :is-open="isAddSheetOpen"
       @didDismiss="onImportDismiss"
-      class="dn-form-sheet-modal"
+      class="dn-form-sheet-modal wishlist-sheet"
       :expand-to-scroll="false"
       :breakpoints="[0, 0.75, 0.92]"
       :initial-breakpoint="0.75"
@@ -152,6 +150,7 @@
         <ion-toolbar>
           <div class="dn-form-sheet-heading">
             <div class="dn-form-sheet-title-row">
+              <DuoNestIcon name="wishlist" tile />
               <div class="dn-form-sheet-title-text">
                 <h3 class="dn-form-sheet-title">Import z linku</h3>
               </div>
@@ -163,16 +162,10 @@
         </ion-toolbar>
       </ion-header>
 
-      <ion-content class="ion-padding">
+      <ion-content class="ion-padding wishlist-modal-content">
         <div class="wi-hero">
-          <span class="wi-hero-icon">
-            <ion-icon :icon="ioniconsSparklesOutline" />
-          </span>
           <h4 class="wi-hero-title">Wklej link do produktu</h4>
-          <p class="wi-hero-desc">Pobierzemy nazwę, cenę, sklep i zdjęcie. Wystarczy potem sprawdzić szczegóły.</p>
-          <div class="wi-stores">
-            <span v-for="store in ['Allegro', 'Amazon', 'Zalando', 'IKEA', 'Ceneo', 'eBay']" :key="store" class="wi-store">{{ store }}</span>
-          </div>
+          <p class="wi-hero-desc">Pobierzemy nazwę, cenę, sklep i zdjęcie.</p>
         </div>
 
         <form @submit.prevent="handleScrapeUrl" class="wi-form">
@@ -211,31 +204,24 @@
     <ion-modal
       :is-open="isModalOpen"
       @didDismiss="onItemFormDismiss"
-      class="dn-wishlist-modal"
+      class="dn-form-sheet-modal wishlist-sheet"
       :expand-to-scroll="false"
       :breakpoints="[0, 0.92, 1]"
       :initial-breakpoint="0.92"
       :handle="true"
       data-no-swipe="true"
     >
-      <ion-header class="modal-custom-header">
+      <ion-header class="dn-form-sheet-header ion-no-border">
         <div class="dn-form-sheet-handle-spacer" aria-hidden="true"></div>
         <ion-toolbar>
-          <div class="modal-header-inner">
-            <div class="modal-title-wrap">
-              <ion-icon :icon="ioniconsGiftOutline" class="modal-title-icon" />
-              <h2 class="modal-main-title">{{ editingItemId ? 'Edytuj marzenie' : 'Dodaj do wishlisty' }}</h2>
+          <div class="dn-form-sheet-heading">
+            <div class="dn-form-sheet-title-row">
+              <DuoNestIcon name="wishlist" tile />
+              <h2 class="dn-form-sheet-title">{{ editingItemId ? 'Edytuj życzenie' : 'Dodaj życzenie' }}</h2>
             </div>
-            <div class="modal-header-actions">
-              <button
-                type="button"
-                class="modal-close-icon-btn"
-                @click="closeModal"
-                aria-label="Zamknij"
-              >
-                <ion-icon :icon="ioniconsCloseOutline" />
-              </button>
-            </div>
+            <button type="button" class="dn-form-sheet-close" @click="closeModal" aria-label="Zamknij">
+              <ion-icon :icon="ioniconsCloseOutline" />
+            </button>
           </div>
         </ion-toolbar>
       </ion-header>
@@ -472,6 +458,7 @@ import {
   trashOutline as ioniconsTrashOutline
 } from 'ionicons/icons'
 import DuoActionSheet, { type DuoActionSheetButton } from '~/components/DuoActionSheet.vue'
+import DuoNestIcon from '~/components/DuoNestIcon.vue'
 import { useDuoState } from '~/composables/useDuoState'
 import type { WishlistItem } from '~/types/duo'
 import { useConfirm } from '~/composables/useConfirm'
@@ -514,8 +501,6 @@ const {
   deleteWishlistItem,
   toggleWishlistCompleted,
   refreshWishlist,
-  getUserAccentColor,
-  hexToRgba,
   triggerToast
 } = useDuoState()
 
@@ -654,14 +639,14 @@ const getFilterCount = (filterId: string): number => {
 
 const getSectionTitle = (): string => {
   switch (activeFilter.value) {
-    case 'me': return 'MOJE MARZENIA'
-    case 'partner': return `DLA ${partnerDopelniacz.value.toUpperCase()}`
-    case 'surprise': return `NIESPODZIANKI (UKRYTE PRZED ${partnerNarzednik.value.toUpperCase()})`
-    case 'together': return 'WSPÓLNE DO DOMU'
-    case 'completed': return 'SPEŁNIONE MARZENIA'
+    case 'me': return 'Moje marzenia'
+    case 'partner': return `Dla ${partnerDopelniacz.value}`
+    case 'surprise': return 'Niespodzianki'
+    case 'together': return 'Wspólne marzenia'
+    case 'completed': return 'Kupione'
     case 'all':
     default:
-      return 'DO ZREALIZOWANIA'
+      return 'Do zrealizowania'
   }
 }
 
@@ -674,7 +659,7 @@ const getEmptyTitle = (): string => {
     case 'completed': return 'Jeszcze żadne marzenie nie zostało kupione'
     case 'all':
     default:
-      return 'Twoja Wishlista jest pusta'
+      return 'Lista życzeń jest pusta'
   }
 }
 
@@ -685,7 +670,7 @@ const getEmptyDescription = (): string => {
     case 'completed':
       return 'Kiedy kupisz marzenie ze swojej listy, zaznacz je jako spełnione!'
     default:
-      return 'Wklej powyżej link z dowolnego sklepu internetowego lub wpisz przedmiot ręcznie.'
+      return 'Dodaj pomysł ręcznie lub wklej link do produktu.'
   }
 }
 
@@ -870,7 +855,7 @@ const handleSaveFormData = async () => {
     if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
       navigator.vibrate(40)
     }
-    triggerToast('Wpisz nazwę marzenia lub prezentu przed zapisaniem', { type: 'warning' })
+    triggerToast('Wpisz nazwę', { type: 'warning' })
     return
   }
 
@@ -1045,43 +1030,19 @@ const handleRefresh = async (event: any) => {
 const getTargetLabel = (item: WishlistItem): string => {
   const currentUserId = currentUser.value?.id
   const pId = partnerId.value
-  if (item.for_user_id === currentUserId || item.for_user_id === 'me') return 'Dla mnie'
-  if (item.for_user_id === 'partner' || (pId && item.for_user_id === pId)) return `Dla ${partnerUser.value?.name || partnerDopelniacz.value}`
-  if (!item.for_user_id && currentUserId && item.created_by !== currentUserId) return `Dla ${partnerUser.value?.name || partnerDopelniacz.value}`
+  if (item.for_user_id === 'me' || (currentUserId && item.for_user_id === currentUserId)) return 'Dla mnie'
+  if (item.for_user_id === 'partner' || (pId && item.for_user_id === pId)) return `Dla ${partnerDopelniacz.value}`
+  if (!item.for_user_id && currentUserId && item.created_by !== currentUserId) return `Dla ${partnerDopelniacz.value}`
   return 'Wspólne'
 }
 
 const getTargetIcon = (item: WishlistItem) => {
   const currentUserId = currentUser.value?.id
-  if (item.for_user_id === currentUserId || item.for_user_id === 'me') return ioniconsPersonOutline
-  if (!item.for_user_id || item.for_user_id === 'together') return ioniconsPeopleOutline
+  if (item.for_user_id === 'me' || (currentUserId && item.for_user_id === currentUserId)) return ioniconsPersonOutline
+  if (item.for_user_id === 'together' || (!item.for_user_id && (!currentUserId || item.created_by === currentUserId))) return ioniconsPeopleOutline
   return ioniconsGiftOutline
 }
 
-const getTargetBadgeStyle = (item: WishlistItem) => {
-  const currentUserId = currentUser.value?.id
-  if (item.for_user_id === currentUserId || item.for_user_id === 'me') {
-    const col = getUserAccentColor(currentUserId)
-    return {
-      backgroundColor: hexToRgba(col, 0.12),
-      color: col,
-      border: `1px solid ${hexToRgba(col, 0.28)}`
-    }
-  }
-  if (!item.for_user_id || item.for_user_id === 'together') {
-    return {
-      backgroundColor: 'rgba(15, 23, 42, 0.08)',
-      color: '#0f172a',
-      border: '1px solid rgba(15, 23, 42, 0.18)'
-    }
-  }
-  const partnerCol = getUserAccentColor(partnerUser.value?.id || null)
-  return {
-    backgroundColor: hexToRgba(partnerCol, 0.12),
-    color: partnerCol,
-    border: `1px solid ${hexToRgba(partnerCol, 0.28)}`
-  }
-}
 </script>
 
 <style scoped>
@@ -1232,84 +1193,88 @@ const getTargetBadgeStyle = (item: WishlistItem) => {
 }
 
 /* FILTER CHIPS */
-.filter-scroll {
-  display: flex;
-  gap: 8px;
-  overflow-x: auto;
-  padding: 4px 16px 10px;
-  scrollbar-width: none;
-  -webkit-overflow-scrolling: touch;
+.dn-page-header,.wishlist-main {
+  max-width: 880px;
+  margin-inline: auto;
+  padding-inline: clamp(12px, 4vw, 24px);
 }
-
-.filter-scroll::-webkit-scrollbar {
-  display: none;
+.dn-page-header h1 { margin: 0; font-size: clamp(25px, 7vw, 32px); }
+.dn-page-header .dn-header-btn { width: 44px; min-height: 44px; border-radius: 50%; flex: none; }
+.wishlist-main { padding-block: 12px 20px; }
+.wishlist-filters {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+  margin-bottom: 14px;
+  padding: 5px;
+  border: 1px solid var(--dn-line);
+  border-radius: 24px;
+  background: var(--dn-bg);
 }
-
+@media (min-width: 560px) {
+  .wishlist-filters { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+}
 .filter-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 6px 12px;
-  background: var(--dn-soft);
-  border: none;
-  border-radius: 999px;
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--dn-ink);
-  white-space: nowrap;
-  cursor: pointer;
-  transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
-  box-shadow: none;
+  --filter-tone: var(--dn-icon-rose);
+  --dn-button-surface: var(--dn-button-state, transparent);
+  position: relative;
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 4px;
+  min-width: 0;
+  min-height: 60px;
+  padding: 5px 4px;
+  border-radius: 16px;
+  font-size: clamp(10px, 2.9vw, 12px);
+  font-weight: 700;
 }
-
-.filter-pill.active {
-  background: #1c1b19;
-  color: #ffffff;
-  border-color: #1c1b19;
-  box-shadow: none;
+.filter-pill[data-filter="me"] { --filter-tone: var(--dn-icon-sky); }
+.filter-pill[data-filter="surprise"] { --filter-tone: var(--dn-icon-lilac); }
+.filter-pill[data-filter="together"] { --filter-tone: var(--dn-icon-honey); }
+.filter-pill[data-filter="completed"] { --filter-tone: var(--dn-icon-mint); }
+.filter-pill > ion-icon {
+  box-sizing: content-box;
+  padding: 6px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--filter-tone) 18%, var(--dn-bg));
+  color: color-mix(in srgb, var(--filter-tone) 58%, var(--dn-ink));
+  font-size: 17px;
 }
-
+.filter-label { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .filter-badge {
-  background: rgba(28, 27, 25, 0.08);
-  padding: 1px 6px;
+  position: absolute;
+  inset: 5px 5px auto auto;
+  min-width: 16px;
+  padding: 1px 3px;
   border-radius: 999px;
+  background: var(--dn-accent);
+  color: var(--dn-accent-ink);
   font-size: 10px;
-  font-weight: 700;
+  font-variant-numeric: tabular-nums;
 }
-
-.filter-pill.active .filter-badge {
-  background: rgba(255, 255, 255, 0.25);
-  color: #ffffff;
-}
-
-/* SECTION HEADER */
-.wishlist-section-header {
-  padding: 6px 18px 4px;
-  font-size: 11px;
-  font-weight: 700;
-  color: #a2a2a2;
-  letter-spacing: 0.5px;
-}
+.wishlist-section-header { display: flex; align-items: center; gap: 8px; margin: 0 2px 10px; }
+.wishlist-section-header h2 { margin: 0; font-size: 17px; font-weight: 750; overflow-wrap: anywhere; }
 
 /* EMPTY STATE */
 .wishlist-empty-state {
-  margin: 20px 16px;
-  padding: 36px 20px;
+  margin: 0;
+  padding: 24px 16px;
   text-align: center;
   display: flex;
   flex-direction: column;
   align-items: center;
-  background: #ffffff;
-  border-radius: 20px;
-  border: 1px dashed #d4d4d4;
+  background: var(--dn-bg);
+  border-radius: 28px;
+  border: 1px solid var(--dn-line);
 }
 
 .empty-icon-wrap {
   width: 58px;
   height: 58px;
   border-radius: 20px;
-  background: #f2f3f5;
-  color: #1c1b19;
+  background: var(--dn-accent);
+  color: var(--dn-accent-ink);
   font-size: 30px;
   display: flex;
   align-items: center;
@@ -1337,7 +1302,7 @@ const getTargetBadgeStyle = (item: WishlistItem) => {
   align-items: center;
   gap: 6px;
   padding: 10px 20px;
-  border-radius: 12px;
+  border-radius: 999px;
   font-size: 13.5px;
   font-weight: 700;
   background: #1c1b19;
@@ -1348,13 +1313,6 @@ const getTargetBadgeStyle = (item: WishlistItem) => {
 }
 
 /* WISHLIST GRID & CARDS */
-.wishlist-grid {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  padding: 0 16px;
-}
-
 .wishlist-card {
   background: #ffffff;
   border-radius: 18px;
@@ -1582,76 +1540,21 @@ const getTargetBadgeStyle = (item: WishlistItem) => {
 }
 
 /* WISHLIST SHEET MODAL (DRAGGABLE BOTTOM SHEET) */
-ion-modal.dn-wishlist-modal {
+ion-modal.wishlist-sheet {
   --border-radius: 28px 28px 0 0;
-  --background: #ffffff;
-  --box-shadow: 0 -10px 40px rgba(28, 27, 25, 0.15);
+  --background: var(--dn-canvas);
+  --box-shadow: 0 -12px 40px color-mix(in srgb, var(--dn-ink) 13%, transparent);
 }
-
-.dn-wishlist-modal .modal-custom-header ion-toolbar {
-  --background: #ffffff;
-  --border-width: 0;
-  padding: 6px 12px;
+@media (min-width: 768px) {
+  ion-modal.wishlist-sheet { --border-radius: 28px; }
 }
-
-.dn-wishlist-modal .modal-header-inner {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  width: 100%;
-  padding: 0 4px;
-}
-
-.dn-wishlist-modal .modal-title-wrap {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.dn-wishlist-modal .modal-title-icon {
-  font-size: 20px;
-  color: #1c1b19;
-}
-
-.dn-wishlist-modal .modal-title-wrap .modal-main-title {
-  font-size: 17px;
-  font-weight: 700;
-  color: #1c1b19;
-  padding: 0;
-}
-
-.modal-close-icon-btn {
-  background: var(--dn-soft);
-  border: none;
-  width: 36px;
-  height: 36px;
-  min-width: 36px;
-  border-radius: 50%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: #545454;
-  cursor: pointer;
-  font-size: 22px;
-  touch-action: manipulation;
-  transition: all 0.15s ease;
-}
-
-.modal-close-icon-btn:hover {
-  background: #e5e6e8;
-  color: #1c1b19;
-}
-
-.modal-close-icon-btn:active {
-  transform: scale(0.92);
-}
-
+.wishlist-sheet .dn-form-sheet-title-row > .nest-icon { font-size: 21px; }
 .wishlist-modal-content {
-  --background: #ffffff;
-  --padding-top: 8px;
+  --background: var(--dn-canvas);
+  --padding-top: 12px;
   --padding-bottom: 28px;
-  --padding-start: 18px;
-  --padding-end: 18px;
+  --padding-start: clamp(12px, 4vw, 20px);
+  --padding-end: clamp(12px, 4vw, 20px);
 }
 
 .modal-form-body {
@@ -1665,9 +1568,9 @@ ion-modal.dn-wishlist-modal {
   align-items: center;
   gap: 12px;
   padding: 10px 12px;
-  background: #f8f9fb;
-  border: 1px solid #e5e6e8;
-  border-radius: 14px;
+  background: var(--dn-bg);
+  border: 1px solid var(--dn-line);
+  border-radius: 20px;
 }
 
 .preview-thumb-box {
@@ -1740,13 +1643,13 @@ ion-modal.dn-wishlist-modal {
 }
 
 .target-choice-btn.active {
-  background: #f2f3f5;
-  border-color: #1c1b19;
-  color: #1c1b19;
+  background: var(--dn-accent);
+  border-color: var(--dn-accent-deep);
+  color: var(--dn-accent-ink);
 }
 
 .target-choice-btn.active .target-btn-icon {
-  color: #1c1b19;
+  color: var(--dn-accent-ink);
 }
 
 .target-btn-sub {
@@ -1785,13 +1688,13 @@ ion-modal.dn-wishlist-modal {
 }
 
 .vis-choice-btn.active {
-  border-color: #1c1b19;
-  background: #f8f9fb;
+  border-color: var(--dn-accent-deep);
+  background: var(--dn-accent);
 }
 
 .vis-choice-btn.surprise.active {
-  border-color: #1c1b19;
-  background: #ffffff;
+  border-color: var(--dn-accent-deep);
+  background: var(--dn-accent);
   box-shadow: none;
 }
 
@@ -1837,7 +1740,7 @@ ion-modal.dn-wishlist-modal {
 
 /* INPUT STYLES */
 .modal-styled-input {
-  background: #f8f9fb;
+  background: var(--dn-field);
   --background: var(--dn-field);
   --padding-start: 12px;
   --padding-end: 12px;
@@ -1849,8 +1752,8 @@ ion-modal.dn-wishlist-modal {
 }
 
 .modal-styled-input:focus-within {
-  border-color: var(--dn-ink);
-  box-shadow: 0 0 0 3px rgba(28, 27, 25, 0.06);
+  border-color: var(--dn-accent-ink);
+  box-shadow: 0 0 0 2px var(--dn-accent-deep);
 }
 
 .modal-textarea-styled {
@@ -1869,8 +1772,8 @@ ion-modal.dn-wishlist-modal {
 
 .modal-styled-select {
   width: 90px;
-  background: #f8f9fb;
-  border: 1px solid #e5e6e8;
+  background: var(--dn-field);
+  border: 1px solid var(--dn-field-line);
   border-radius: 12px;
   font-size: 13px;
   font-weight: 700;
@@ -1916,8 +1819,6 @@ ion-modal.dn-wishlist-modal {
   border-radius: 12px;
   font-size: 14px;
   font-weight: 700;
-  background: #1c1b19;
-  color: #ffffff;
   border: none;
   cursor: pointer;
 }
@@ -1938,184 +1839,112 @@ ion-modal.dn-wishlist-modal {
    WISHLIST – compact rows (wl-*)
    ========================================================= */
 .wishlist-grid {
-  display: flex !important;
-  flex-direction: column !important;
-  gap: 0 !important;
-  margin: 0 !important;
-  padding: 0 20px !important;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: clamp(8px, 2.7vw, 14px);
 }
-
+@media (min-width: 680px) {
+  .wishlist-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
 .wl-row {
-  display: flex;
-  align-items: flex-start;
-  gap: 14px;
-  padding: 14px 0;
-  border-bottom: 1px solid var(--dn-line);
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  gap: 9px;
+  min-width: 0;
+  padding: clamp(8px, 2.7vw, 12px);
+  border: 1px solid var(--dn-line);
+  border-radius: 24px;
+  background: var(--dn-bg);
 }
-
-.wl-row:last-child {
-  border-bottom: none;
-}
-
 .wl-thumb {
-  width: 64px;
-  height: 64px;
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  aspect-ratio: 4 / 3;
   padding: 0;
-  border: none;
-  border-radius: 14px;
   overflow: hidden;
-  background: var(--dn-cream);
-  color: var(--dn-cream-ink);
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  border-radius: 16px;
+  background: var(--dn-accent);
+  color: var(--dn-accent-ink);
   font-size: 24px;
-  flex-shrink: 0;
   cursor: pointer;
 }
-
 .wl-thumb img {
+  position: absolute;
+  inset: 0;
   width: 100%;
   height: 100%;
-  object-fit: cover;
+  object-fit: contain;
+  background: var(--dn-bg);
 }
-
-.wl-row.is-completed .wl-thumb {
-  opacity: 0.6;
-}
-
-.wl-body {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  padding-top: 2px;
-  cursor: pointer;
-}
-
+.wl-body { display: grid; gap: 5px; align-content: start; min-width: 0; }
+.wl-title-heading { margin: 0; min-width: 0; }
 .wl-title {
-  font-size: 16px;
-  font-weight: 600;
-  line-height: 1.3;
+  --dn-button-surface: var(--dn-button-state, transparent);
+  display: block;
+  max-width: 100%;
+  padding: 1px 0;
+  border-radius: 4px;
   color: var(--dn-ink);
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
+  font-size: 15px;
+  font-weight: 750;
+  line-height: 1.25;
+  text-align: start;
+  overflow-wrap: anywhere;
 }
-
-.wl-row.is-completed .wl-title {
-  color: var(--dn-faint);
-  text-decoration: line-through;
-}
-
-.wl-meta {
-  font-size: 13px;
-  color: var(--dn-muted);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.wl-target {
-  background: none !important;
-  border: none !important;
-  padding: 0 !important;
-  color: var(--dn-muted) !important;
-}
-
-.wl-note {
-  font-size: 13px;
-  line-height: 1.4;
-  color: var(--dn-muted);
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-
-.wl-tags {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 4px;
-}
-
-.wl-tags:empty {
-  display: none;
-}
-
-.wl-price {
-  display: inline-flex;
-  align-items: center;
-  height: 26px;
-  padding: 0 10px;
-  border-radius: 999px;
-  background: var(--dn-cream);
-  color: var(--dn-ink);
-  font-size: 13px;
-  font-weight: 600;
-}
-
-.wl-secret {
+.wl-row.is-completed .wl-title { --dn-button-ink: var(--dn-muted); }
+.wl-meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dn-muted); font-size: 12px; }
+.wl-target,.wl-secret {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  height: 26px;
-  padding: 0 10px;
+  width: fit-content;
+  max-width: 100%;
+  padding: 3px 7px;
   border-radius: 999px;
-  background: var(--dn-soft);
-  color: var(--dn-muted);
-  font-size: 12.5px;
-  font-weight: 500;
+  background: var(--dn-accent);
+  color: var(--dn-accent-ink);
+  font-size: 11px;
+  font-weight: 650;
+  overflow-wrap: anywhere;
 }
-
+.wl-target ion-icon,.wl-secret ion-icon { flex: none; }
+.wl-note {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  color: var(--dn-muted);
+  font-size: 12px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.wl-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.wl-tags:empty { display: none; }
+.wl-price { color: var(--dn-ink); font-size: 14px; font-weight: 750; overflow-wrap: anywhere; }
+.wl-secret { background: var(--dn-soft); color: var(--dn-muted); }
 .wl-side {
   display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
-  flex-shrink: 0;
+  justify-content: space-between;
+  gap: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--dn-line);
 }
-
-.wl-check {
-  width: 30px;
-  height: 30px;
-  border: 1.5px solid #c9ccd2;
+.wl-check,.wl-more {
+  --dn-button-surface: var(--dn-button-state, var(--dn-accent));
+  --dn-button-ink: var(--dn-accent-ink);
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  border: 1px solid var(--dn-line);
   border-radius: 50%;
-  background: transparent;
-  color: transparent;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 16px;
-  cursor: pointer;
-}
-
-.wl-check.done {
-  background: var(--dn-ink);
-  border-color: var(--dn-ink);
-  color: #ffffff;
-}
-
-.wl-more {
-  width: 32px;
-  height: 32px;
-  border: none;
-  border-radius: 50%;
-  background: transparent;
-  color: var(--dn-muted);
-  display: flex;
-  align-items: center;
-  justify-content: center;
   font-size: 18px;
-  cursor: pointer;
 }
+.wl-check.done { --dn-button-state: var(--dn-accent-deep); border-color: var(--dn-accent-ink); }
+.wl-more { --dn-button-surface: var(--dn-button-state, var(--dn-bg)); }
 
-/* =========================================================
-   WISHLIST – link import (wi-*)
-   ========================================================= */
 .wi-entry {
   width: 100%;
   display: flex;
@@ -2179,20 +2008,8 @@ ion-modal.dn-wishlist-modal {
   text-align: center;
 }
 
-.wi-hero-icon {
-  width: 56px;
-  height: 56px;
-  border-radius: 18px;
-  background: #ffffff;
-  color: var(--dn-cream-ink);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 26px;
-}
-
 .wi-hero-title {
-  margin: 14px 0 0;
+  margin: 0;
   font-family: var(--dn-serif);
   font-size: 22px;
   font-weight: 600;
@@ -2205,26 +2022,6 @@ ion-modal.dn-wishlist-modal {
   font-size: 14px;
   line-height: 1.45;
   color: var(--dn-cream-ink);
-}
-
-.wi-stores {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 6px;
-  margin-top: 14px;
-}
-
-.wi-store {
-  height: 26px;
-  padding: 0 10px;
-  border-radius: 999px;
-  background: #ffffff;
-  display: inline-flex;
-  align-items: center;
-  font-size: 12.5px;
-  font-weight: 500;
-  color: var(--dn-ink);
 }
 
 .wi-form {
@@ -2280,7 +2077,7 @@ ion-modal.dn-wishlist-modal {
 .wi-spinner {
   width: 18px;
   height: 18px;
-  color: #ffffff;
+  color: currentColor;
 }
 
 .wi-manual {

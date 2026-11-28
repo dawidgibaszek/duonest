@@ -621,10 +621,10 @@ const flushBeforeClosing = async (options: { silent?: boolean } = { silent: true
       endDrawingSession(false)
       return { ok: true, didSave: true }
     }
-    triggerToast('Nie udało się zapisać zmian. Spróbuj ponownie.', { type: 'warning' })
+    triggerToast('Nie udało się zapisać rysunku', { type: 'warning' })
     return { ok: false, didSave: false }
   } catch {
-    triggerToast('Nie udało się zapisać zmian. Spróbuj ponownie.', { type: 'warning' })
+    triggerToast('Nie udało się zapisać rysunku', { type: 'warning' })
     return { ok: false, didSave: false }
   } finally {
     isSavingDoodle.value = false
@@ -649,7 +649,7 @@ const handleSave = async () => {
   if (!result.ok) return
   if (!result.didSave) {
     trackDuoEvent('duo_doodle_saved')
-    triggerToast('Zapisano rysunek na tablicy', { type: 'love' })
+    triggerToast('Zapisano rysunek', { type: 'love' })
     if (wasSavedSilently && currentDoodle.value?.id) {
       void broadcastToPartner('DOODLE_SAVE', { doodleId: currentDoodle.value.id })
     }
@@ -695,7 +695,7 @@ onUnmounted(() => {
 
 <style scoped>
 .duo-doodle-modal {
-  --background: var(--dn-bg);
+  --background: var(--dn-canvas);
   --border-radius: 0;
   --height: 100%;
   --width: 100%;
@@ -711,7 +711,7 @@ onUnmounted(() => {
     max(12px, env(safe-area-inset-right))
     max(8px, env(safe-area-inset-bottom))
     max(12px, env(safe-area-inset-left));
-  background: var(--dn-bg);
+  background: var(--dn-canvas);
   color: var(--dn-ink);
   user-select: none;
   -webkit-user-select: none;
@@ -722,6 +722,10 @@ onUnmounted(() => {
   grid-template-columns: 44px minmax(0, 1fr) auto;
   align-items: center;
   gap: 10px;
+  padding: 6px 8px;
+  border: 1px solid var(--dn-line);
+  border-radius: 22px;
+  background: var(--dn-bg);
 }
 
 .doodle-heading h2 {
@@ -750,11 +754,11 @@ onUnmounted(() => {
 }
 
 .doodle-status.drawing {
-  color: var(--dn-ink);
+  color: var(--dn-accent-ink);
 }
 
 .doodle-status.drawing .doodle-status-dot {
-  background: var(--dn-ink);
+  background: var(--dn-icon-mint);
 }
 
 .doodle-icon-btn,
@@ -786,6 +790,7 @@ onUnmounted(() => {
   min-height: 44px;
   padding: 0 14px;
   font-size: 0.875rem;
+  border-radius: 999px;
 }
 
 .doodle-canvas-container {
@@ -806,10 +811,12 @@ onUnmounted(() => {
   inset: -8px;
   border: 1px solid var(--dn-line);
   border-radius: 24px;
+  background: var(--dn-bg);
   pointer-events: none;
 }
 
 .doodle-touch-canvas {
+  position: relative;
   display: block;
   width: 100%;
   height: auto;
@@ -834,8 +841,8 @@ onUnmounted(() => {
   padding: 12px;
   border: 1px solid var(--dn-line);
   border-radius: 50%;
-  background: var(--dn-bg);
-  color: var(--dn-ink);
+  background: var(--dn-accent);
+  color: var(--dn-accent-ink);
   font-size: 24px;
 }
 
@@ -876,7 +883,7 @@ onUnmounted(() => {
   padding: 2px;
   border: 1px solid var(--dn-line);
   border-radius: 999px;
-  background: var(--dn-soft);
+  background: var(--dn-canvas);
 }
 
 .doodle-tool-modes {
@@ -885,6 +892,7 @@ onUnmounted(() => {
 }
 
 .doodle-segment button {
+  --dn-button-surface: var(--dn-button-state, transparent);
   gap: 4px;
   background: transparent;
   font-size: 0.8125rem;
@@ -896,8 +904,8 @@ onUnmounted(() => {
 }
 
 .doodle-segment button[aria-pressed="true"] {
-  background: var(--dn-ink);
-  color: var(--dn-bg);
+  --dn-button-surface: var(--dn-accent-deep);
+  --dn-button-ink: var(--dn-accent-ink);
 }
 
 .doodle-size-control {

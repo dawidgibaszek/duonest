@@ -2,75 +2,68 @@
   <ion-modal
     :is-open="isOpen"
     @didDismiss="handleClose"
-    class="dn-calendar-sync-modal"
+    class="dn-form-sheet-modal dn-pastel-sheet section-page section-page--calendar"
+    aria-labelledby="calendar-sync-title"
     :expand-to-scroll="false"
     :breakpoints="[0, 0.92, 1]"
     :initial-breakpoint="0.92"
     :handle="true"
   >
-    <ion-header class="modal-custom-header ion-no-border">
+    <ion-header class="dn-form-sheet-header ion-no-border">
       <div class="dn-form-sheet-handle-spacer" aria-hidden="true"></div>
-      <div class="sync-modal-header">
-        <div class="sync-title-box">
-          <div class="sync-title-icon-badge">
-            <ion-icon :icon="ioniconsSyncOutline" />
+      <ion-toolbar>
+        <div class="dn-form-sheet-heading">
+          <div class="dn-form-sheet-title-row">
+            <DuoNestIcon name="calendar" tile />
+            <h2 id="calendar-sync-title" class="dn-form-sheet-title">Synchronizacja kalendarza</h2>
           </div>
-          <div>
-            <h3 class="sync-modal-title">Synchronizacja Terminarza</h3>
-            <p class="sync-modal-subtitle">Połącz wspólne plany z kalendarzem w telefonie</p>
-          </div>
+          <button type="button" class="dn-form-sheet-close" @click="handleClose" aria-label="Zamknij">
+            <ion-icon :icon="ioniconsCloseOutline" aria-hidden="true" />
+          </button>
         </div>
-        <button type="button" class="sync-modal-close-btn" @click="handleClose" aria-label="Zamknij">
-          <ion-icon :icon="ioniconsCloseOutline" />
-        </button>
-      </div>
+      </ion-toolbar>
 
       <!-- TABS BAR: Subskrypcja na zywo | Eksport | Import -->
-      <div class="sync-tabs-row" data-no-swipe>
+      <div class="sync-tabs-row" role="group" aria-label="Tryb synchronizacji">
         <button
           type="button"
           class="sync-tab-btn"
-          :class="{ active: activeTab === 'subscription' }"
+          :aria-pressed="activeTab === 'subscription'"
           @click="activeTab = 'subscription'"
         >
           <ion-icon :icon="ioniconsRadioOutline" />
-          <span>Subskrypcja na żywo</span>
+          <span>Subskrypcja</span>
         </button>
         <button
           type="button"
           class="sync-tab-btn"
-          :class="{ active: activeTab === 'export' }"
+          :aria-pressed="activeTab === 'export'"
           @click="activeTab = 'export'"
         >
           <ion-icon :icon="ioniconsDownloadOutline" />
-          <span>Eksport (.ics)</span>
+          <span>Eksport</span>
         </button>
         <button
           type="button"
           class="sync-tab-btn"
-          :class="{ active: activeTab === 'import' }"
+          :aria-pressed="activeTab === 'import'"
           @click="activeTab = 'import'"
         >
           <ion-icon :icon="ioniconsCloudUploadOutline" />
-          <span>Importuj plik</span>
+          <span>Import</span>
         </button>
       </div>
     </ion-header>
 
-    <ion-content class="sync-modal-content">
+    <ion-content>
       <!-- ============================================== -->
       <!-- TAB 1: SUBSKRYPCJA NA ZYWO                     -->
       <!-- ============================================== -->
       <div v-if="activeTab === 'subscription'" class="sync-tab-pane">
         <div class="sync-intro-card">
-          <div class="intro-badge">
-            <ion-icon :icon="ioniconsSparklesOutline" />
-            <span>ZALECANE ROZWIĄZANIE</span>
-          </div>
           <h4>Automatyczna synchronizacja</h4>
           <p>
-            Zmiany i usunięcia wykonane w DuoNest pojawią się po odświeżeniu subskrypcji przez Twój kalendarz.
-            Synchronizacja działa w jedną stronę; edycje w Google, Apple lub Outlooku nie zmieniają planów w DuoNest.
+            Twój kalendarz pobiera plany z DuoNest podczas odświeżania subskrypcji. Zmiany w zewnętrznym kalendarzu nie zmieniają planów w DuoNest.
           </p>
         </div>
 
@@ -85,16 +78,16 @@
         </div>
         <template v-else>
         <!-- POPULAR CALENDARS ONE-CLICK CONNECT -->
-        <div class="sync-section-title">POŁĄCZ Z APLIKACJĄ KALENDARZA</div>
+        <h4 class="sync-section-title">Aplikacje kalendarza</h4>
         <div class="quick-providers-grid">
           <!-- 1. APPLE CALENDAR (iOS / Mac) -->
           <a
             :href="webcalFeedUrl"
-            class="provider-card apple-card"
+            class="provider-card"
             target="_blank"
             rel="noopener noreferrer"
           >
-            <div class="provider-icon-box apple-icon">
+            <div class="provider-icon-box">
               <ion-icon :icon="ioniconsLogoApple" />
             </div>
             <div class="provider-info">
@@ -110,11 +103,11 @@
           <!-- 2. GOOGLE CALENDAR -->
           <a
             :href="googleCalendarSubscribeUrl"
-            class="provider-card google-card"
+            class="provider-card"
             target="_blank"
             rel="noopener noreferrer"
           >
-            <div class="provider-icon-box google-icon">
+            <div class="provider-icon-box">
               <ion-icon :icon="ioniconsLogoGoogle" />
             </div>
             <div class="provider-info">
@@ -122,7 +115,7 @@
               <span class="provider-sub">Android, Gmail, Przeglądarka</span>
             </div>
             <div class="provider-action-pill">
-              <span>Dodaj feed</span>
+              <span>Subskrybuj</span>
               <ion-icon :icon="ioniconsOpenOutline" />
             </div>
           </a>
@@ -130,11 +123,11 @@
           <!-- 3. OUTLOOK -->
           <a
             :href="outlookCalendarSubscribeUrl"
-            class="provider-card outlook-card"
+            class="provider-card"
             target="_blank"
             rel="noopener noreferrer"
           >
-            <div class="provider-icon-box outlook-icon">
+            <div class="provider-icon-box">
               <ion-icon :icon="ioniconsLogoWindows" />
             </div>
             <div class="provider-info">
@@ -149,14 +142,15 @@
         </div>
 
         <!-- WEBCAL URL COPY BOX -->
-        <div class="sync-section-title">UNIWERSALNY LINK SUBSKRYPCJI (WEBCAL / ICAL)</div>
         <div class="feed-copy-box">
+          <h4 class="sync-section-title">Prywatny link subskrypcji</h4>
           <p class="feed-copy-help">
             Możesz też wkleić poniższy adres bezpośrednio do dowolnej aplikacji kalendarza:
           </p>
           <div class="feed-input-group">
             <input
               type="text"
+              aria-label="Link do subskrypcji"
               readonly
               :value="webcalFeedUrl"
               class="feed-url-input"
@@ -172,9 +166,6 @@
               <span>{{ isCopied ? 'Skopiowano' : 'Kopiuj' }}</span>
             </button>
           </div>
-        </div>
-
-        <div class="feed-copy-box">
           <p class="feed-copy-help">Każdy, kto ma ten link, może czytać terminarz. Zmień link, aby unieważnić poprzedni.</p>
           <div class="feed-input-group">
             <button type="button" class="dn-button-secondary" :disabled="isLoadingFeed" @click="changeSubscription('rotate')">Zmień link</button>
@@ -183,16 +174,9 @@
           <p v-if="feedError" class="feed-copy-help" role="alert">{{ feedError }}</p>
         </div>
         <!-- INSTRUCTIONS ACCORDION -->
-        <div class="sync-instructions-card">
-          <div class="instruction-header" @click="showInstructions = !showInstructions">
-            <div class="instruction-title-row">
-              <ion-icon :icon="ioniconsInformationCircleOutline" />
-              <span>Instrukcja krok po kroku</span>
-            </div>
-            <ion-icon :icon="showInstructions ? ioniconsChevronUpOutline : ioniconsChevronDownOutline" />
-          </div>
-
-          <div v-if="showInstructions" class="instruction-steps-list">
+        <DuoNestDisclosure v-model:expanded="showInstructions" class="sync-instructions-card"
+          label="Jak dodać subskrypcję" trigger-class="sync-instruction-trigger">
+          <div class="instruction-steps-list">
             <div class="step-item">
               <span class="step-num">1</span>
               <div>
@@ -202,7 +186,7 @@
             <div class="step-item">
               <span class="step-num">2</span>
               <div>
-                <strong>Google Calendar:</strong> Stuknij „Dodaj feed” lub otwórz Google Calendar na komputerze, po lewej kliknij plus obok „Inne kalendarze”, wybierz „Z adresu URL” i wklej skopiowany link.
+                <strong>Google Calendar:</strong> Stuknij „Subskrybuj” lub na komputerze wybierz „Inne kalendarze”, a potem „Z adresu URL” i wklej skopiowany link.
               </div>
             </div>
             <div class="step-item">
@@ -212,7 +196,7 @@
               </div>
             </div>
           </div>
-        </div>
+        </DuoNestDisclosure>
         </template>
       </div>
 
@@ -221,15 +205,8 @@
       <!-- ============================================== -->
       <div v-else-if="activeTab === 'export'" class="sync-tab-pane">
         <div class="sync-intro-card export-intro">
-          <div class="intro-badge">
-            <ion-icon :icon="ioniconsCalendarOutline" />
-            <span>JEDNORAZOWY ZAPIS</span>
-          </div>
           <h4>Pobierz plik kalendarza (.ics)</h4>
-          <p>
-            Możesz pobrać migawkę wszystkich zaplanowanych wspólnych wydarzeń ({{ eventsList.length }} planów)
-            w uniwersalnym formacie iCalendar i otworzyć ją w telefonie lub na komputerze.
-          </p>
+          <p>Plik zawiera wszystkie wspólne plany ({{ eventsList.length }}). Możesz otworzyć go w swojej aplikacji kalendarza.</p>
 
           <button
             type="button"
@@ -242,7 +219,7 @@
         </div>
 
         <!-- LIST OF UPCOMING EVENTS WITH INDIVIDUAL ADD -->
-        <div class="sync-section-title">POJEDYNCZE PLANY DO SZYBKIEGO DODANIA</div>
+        <h4 class="sync-section-title">Eksport pojedynczych planów</h4>
         <div v-if="upcomingEvents.length > 0" class="events-export-list">
           <div
             v-for="evt in upcomingEvents.slice(0, 8)"
@@ -286,19 +263,13 @@
       <!-- ============================================== -->
       <div v-else class="sync-tab-pane">
         <div class="sync-intro-card import-intro">
-          <div class="intro-badge">
-            <ion-icon :icon="ioniconsCloudUploadOutline" />
-            <span>IMPORT DO DUONEST</span>
-          </div>
-          <h4>Przenieś plany ze swojego kalendarza</h4>
-          <p>
-            Masz plany zapisane w Google Calendar, Kalendarzu Apple lub Outlooku?
-            Wyeksportuj plik .ics i wgraj go tutaj, aby automatycznie dodać wydarzenia do Waszego Wspólnego Terminarza.
-          </p>
+          <h4>Importuj plik .ics</h4>
+          <p>Wybierz plik z kalendarza. Przed zapisaniem zobaczysz listę znalezionych planów.</p>
         </div>
 
-        <!-- FILE DROP ZONE -->
-        <div
+        <input ref="fileInputRef" type="file" accept=".ics,text/calendar" class="hidden-file-input" @change="handleFileSelect" />
+        <button
+          type="button"
           class="file-drop-zone"
           :class="{ 'is-dragging': isDraggingFile, 'has-file': !!uploadedFileName }"
           @dragover.prevent="isDraggingFile = true"
@@ -306,25 +277,18 @@
           @drop.prevent="handleFileDrop"
           @click="triggerFileInput"
         >
-          <input
-            ref="fileInputRef"
-            type="file"
-            accept=".ics,text/calendar"
-            class="hidden-file-input"
-            @change="handleFileSelect"
-          />
-          <div class="drop-zone-icon">
+          <span class="drop-zone-icon">
             <ion-icon :icon="uploadedFileName ? ioniconsCheckmarkCircleOutline : ioniconsCloudUploadOutline" />
-          </div>
-          <div class="drop-zone-texts">
+          </span>
+          <span class="drop-zone-texts">
             <span class="drop-zone-title">
               {{ uploadedFileName || 'Wybierz lub przeciągnij plik .ics' }}
             </span>
             <span class="drop-zone-sub">
               {{ uploadedFileName ? `${parsedEvents.length} znalezionych wydarzeń` : 'Format iCalendar z Kalendarza Google, Apple lub Outlook' }}
             </span>
-          </div>
-        </div>
+          </span>
+        </button>
 
         <!-- PARSED EVENTS PREVIEW -->
         <div v-if="parsedEvents.length > 0" class="parsed-preview-box">
@@ -372,6 +336,8 @@
 import { ref, computed, watch } from 'vue'
 import { getFirebaseBridge } from '~/composables/useFirebaseBridge'
 import { useDuoState } from '~/composables/useDuoState'
+import DuoNestDisclosure from '~/components/DuoNestDisclosure.vue'
+import DuoNestIcon from '~/components/DuoNestIcon.vue'
 import type { EventItem } from '~/types/duo'
 import {
   generateIcsCalendar,
@@ -582,125 +548,40 @@ const handleImportParsedEvents = async () => {
 </script>
 
 <style scoped>
-.dn-calendar-sync-modal {
-  --background: #f8f9fb;
-  --border-radius: 28px 28px 0 0;
-}
-
-.modal-custom-header {
-  background: #ffffff;
-  border-bottom: 1px solid #e5e6e8;
-  padding-top: 6px;
-  padding-bottom: 12px;
-}
-
-.sync-modal-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 8px 16px 12px 16px;
-}
-
-.sync-title-box {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-
-.sync-title-icon-badge {
-  width: 40px;
-  height: 40px;
-  border-radius: 12px;
-  background: #1c1b19;
-  color: #ffffff;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 22px;
-  flex-shrink: 0;
-}
-
-.sync-modal-title {
-  margin: 0;
-  font-size: 16px;
-  font-weight: 700;
-  color: #1c1b19;
-  letter-spacing: -0.3px;
-}
-
-.sync-modal-subtitle {
-  margin: 2px 0 0 0;
-  font-size: 12px;
-  color: #737373;
-  font-weight: 500;
-}
-
-.sync-modal-close-btn {
-  width: 32px;
-  height: 32px;
-  border-radius: 50%;
-  background: var(--dn-soft);
-  border: none;
-  color: #545454;
-  font-size: 20px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  transition: all 0.2s ease;
-  flex-shrink: 0;
-}
-
-.sync-modal-close-btn:hover {
-  background: #e5e6e8;
-  color: #1c1b19;
-}
-
-/* Tabs switcher */
 .sync-tabs-row {
-  display: flex;
-  background: #f2f3f5;
-  padding: 4px;
-  border-radius: 12px;
-  margin: 0 16px;
-  gap: 4px;
-  overflow-x: auto;
-  -webkit-overflow-scrolling: touch;
-  scrollbar-width: none;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 3px;
+  margin: 0 clamp(12px, 4vw, 20px) 10px;
+  padding: 3px;
+  border-radius: 16px;
+  background: var(--dn-accent);
 }
-
-.sync-tabs-row::-webkit-scrollbar {
-  display: none;
-}
-
 .sync-tab-btn {
-  flex: 1 1 0;
-  min-width: max-content;
+  --dn-button-surface: var(--dn-button-state, transparent);
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  padding: 8px 10px;
-  border-radius: 9px;
-  border: none;
-  background: transparent;
-  color: #737373;
-  font-size: 12px;
+  gap: 4px;
+  min-width: 0;
+  min-height: 44px;
+  padding: 3px;
+  border-radius: 13px;
+  font-size: clamp(10px, 3vw, 13px);
   font-weight: 700;
-  cursor: pointer;
-  transition: all 0.2s ease;
-  white-space: nowrap;
+  line-height: 1.2;
 }
-
-.sync-tab-btn.active {
-  background: #ffffff;
-  color: #1c1b19;
-  box-shadow: none;
+.sync-tab-btn > ion-icon {
+  position: relative;
+  inset-block-start: -1px;
+  display: block;
+  flex: none;
+  width: 1em;
+  height: 1em;
+  font-size: 14px;
+  color: var(--dn-accent-ink);
 }
-
-.sync-modal-content {
-  --background: #f8f9fb;
-}
+.sync-tab-btn[aria-pressed="true"] { --dn-button-surface: var(--dn-bg); }
 
 .sync-tab-pane {
   padding: 16px;
@@ -712,49 +593,28 @@ const handleImportParsedEvents = async () => {
 
 /* Intro cards */
 .sync-intro-card {
-  background: #ffffff;
+  background: var(--dn-bg);
   border: 1px solid var(--dn-line);
   border-radius: 18px;
   padding: 16px;
   box-shadow: none;
 }
 
-.intro-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  font-size: 10.5px;
-  font-weight: 700;
-  text-transform: uppercase;
-  color: #7d7d7d;
-  background: #edeef0;
-  padding: 3px 8px;
-  border-radius: 6px;
-  letter-spacing: 0.4px;
-  margin-bottom: 8px;
-}
-
 .sync-intro-card h4 {
   margin: 0 0 6px 0;
   font-size: 15px;
   font-weight: 700;
-  color: #1c1b19;
+  color: var(--dn-ink);
 }
 
 .sync-intro-card p {
   margin: 0;
   font-size: 12.5px;
   line-height: 1.5;
-  color: #545454;
+  color: var(--dn-muted);
 }
 
-.sync-section-title {
-  font-size: 11px;
-  font-weight: 700;
-  color: #a2a2a2;
-  letter-spacing: 0.6px;
-  margin-top: 4px;
-}
+.sync-section-title { margin: 0; color: var(--dn-ink); font-size: 15px; font-weight: 750; }
 
 /* Quick Providers List */
 .quick-providers-grid {
@@ -767,7 +627,7 @@ const handleImportParsedEvents = async () => {
   display: flex;
   align-items: center;
   gap: 14px;
-  background: #ffffff;
+  background: var(--dn-bg);
   border: 1px solid var(--dn-line);
   border-radius: 16px;
   padding: 12px 14px;
@@ -782,6 +642,8 @@ const handleImportParsedEvents = async () => {
 }
 
 .provider-icon-box {
+  background: var(--dn-accent);
+  color: var(--dn-accent-ink);
   width: 42px;
   height: 42px;
   border-radius: 12px;
@@ -790,21 +652,6 @@ const handleImportParsedEvents = async () => {
   justify-content: center;
   font-size: 22px;
   flex-shrink: 0;
-}
-
-.apple-icon {
-  background: #1c1b19;
-  color: #ffffff;
-}
-
-.google-icon {
-  background: #f3f4f6;
-  color: #6d6d6d;
-}
-
-.outlook-icon {
-  background: #f8f9fb;
-  color: #7d7d7d;
 }
 
 .provider-info {
@@ -817,12 +664,12 @@ const handleImportParsedEvents = async () => {
 .provider-name {
   font-size: 14px;
   font-weight: 700;
-  color: #1c1b19;
+  color: var(--dn-ink);
 }
 
 .provider-sub {
   font-size: 11.5px;
-  color: #737373;
+  color: var(--dn-muted);
   margin-top: 2px;
 }
 
@@ -832,7 +679,7 @@ const handleImportParsedEvents = async () => {
   gap: 5px;
   font-size: 12px;
   font-weight: 500;
-  color: #1c1b19;
+  color: var(--dn-ink);
   background: var(--dn-soft);
   padding: 6px 12px;
   border-radius: 999px;
@@ -841,7 +688,9 @@ const handleImportParsedEvents = async () => {
 
 /* Feed Copy Box */
 .feed-copy-box {
-  background: #ffffff;
+  display: grid;
+  gap: 8px;
+  background: var(--dn-bg);
   border: 1px solid var(--dn-line);
   border-radius: 16px;
   padding: 14px;
@@ -850,7 +699,7 @@ const handleImportParsedEvents = async () => {
 .feed-copy-help {
   margin: 0 0 10px 0;
   font-size: 12px;
-  color: #737373;
+  color: var(--dn-muted);
   line-height: 1.4;
 }
 
@@ -862,24 +711,24 @@ const handleImportParsedEvents = async () => {
 .feed-url-input {
   flex: 1;
   min-width: 0;
-  border: 1px solid #d4d4d4;
+  border: 1px solid var(--dn-field-line);
   border-radius: 10px;
   padding: 9px 12px;
   font-size: 12px;
-  color: #404040;
-  background: #f8f9fb;
+  color: var(--dn-accent-ink);
+  background: var(--dn-canvas);
   font-family: monospace;
 }
 
 .feed-copy-btn {
+  --dn-button-ink: var(--dn-accent-ink);
+  min-height: 44px;
   display: flex;
   align-items: center;
   gap: 6px;
   padding: 9px 16px;
   border-radius: 10px;
   border: none;
-  background: #1c1b19;
-  color: #ffffff;
   font-size: 12.5px;
   font-weight: 700;
   cursor: pointer;
@@ -889,34 +738,24 @@ const handleImportParsedEvents = async () => {
 }
 
 .feed-copy-btn.copied {
-  background: #a3a3a3;
+  --dn-button-state: var(--dn-accent-deep);
 }
 
 /* Instructions card */
 .sync-instructions-card {
-  background: #ffffff;
-  border: 1px solid #e5e6e8;
+  background: var(--dn-bg);
+  border: 1px solid var(--dn-line);
   border-radius: 16px;
   overflow: hidden;
 }
 
-.instruction-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 12px 14px;
-  cursor: pointer;
-  background: #f8f9fb;
-  user-select: none;
-}
-
-.instruction-title-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 13px;
+.sync-instructions-card :deep(.sync-instruction-trigger) {
+  --dn-button-surface: var(--dn-button-state, var(--dn-accent));
+  --dn-button-ink: var(--dn-accent-ink);
+  min-height: 44px;
+  padding: 8px 10px;
+  border-radius: 13px;
   font-weight: 700;
-  color: #404040;
 }
 
 .instruction-steps-list {
@@ -924,14 +763,14 @@ const handleImportParsedEvents = async () => {
   display: flex;
   flex-direction: column;
   gap: 12px;
-  border-top: 1px solid #e5e6e8;
+  border-top: 1px solid var(--dn-line);
 }
 
 .step-item {
   display: flex;
   gap: 10px;
   font-size: 12px;
-  color: #545454;
+  color: var(--dn-muted);
   line-height: 1.45;
 }
 
@@ -939,8 +778,8 @@ const handleImportParsedEvents = async () => {
   width: 20px;
   height: 20px;
   border-radius: 50%;
-  background: #e5e6e8;
-  color: #1c1b19;
+  background: var(--dn-line);
+  color: var(--dn-ink);
   font-size: 11px;
   font-weight: 700;
   display: flex;
@@ -952,6 +791,8 @@ const handleImportParsedEvents = async () => {
 
 /* Export tab */
 .export-download-btn {
+  --dn-button-ink: var(--dn-accent-ink);
+  min-height: 44px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -961,8 +802,6 @@ const handleImportParsedEvents = async () => {
   padding: 12px 16px;
   border-radius: 12px;
   border: none;
-  background: #1c1b19;
-  color: #ffffff;
   font-size: 13.5px;
   font-weight: 700;
   cursor: pointer;
@@ -983,7 +822,7 @@ const handleImportParsedEvents = async () => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  background: #ffffff;
+  background: var(--dn-bg);
   border: 1px solid var(--dn-line);
   border-radius: 12px;
   padding: 10px 14px;
@@ -999,7 +838,7 @@ const handleImportParsedEvents = async () => {
 .single-event-title {
   font-size: 13px;
   font-weight: 700;
-  color: #1c1b19;
+  color: var(--dn-ink);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1007,7 +846,7 @@ const handleImportParsedEvents = async () => {
 
 .single-event-date {
   font-size: 11px;
-  color: #737373;
+  color: var(--dn-muted);
   margin-top: 2px;
 }
 
@@ -1025,9 +864,9 @@ const handleImportParsedEvents = async () => {
   font-weight: 700;
   padding: 5px 9px;
   border-radius: 8px;
-  border: 1px solid #e5e6e8;
-  background: #f8f9fb;
-  color: #404040;
+  border: 1px solid var(--dn-line);
+  background: var(--dn-canvas);
+  color: var(--dn-accent-ink);
   text-decoration: none;
   cursor: pointer;
   transition: all 0.15s ease;
@@ -1038,44 +877,46 @@ const handleImportParsedEvents = async () => {
 }
 
 .google-pill {
-  background: #f3f4f6;
-  border-color: #d8d8d8;
-  color: #5c5c5c;
+  background: var(--dn-accent);
+  border-color: var(--dn-field-line);
+  color: var(--dn-accent-ink);
 }
 
 .empty-export-hint {
   text-align: center;
   padding: 24px 16px;
-  color: #a2a2a2;
+  color: var(--dn-muted);
   font-size: 13px;
-  background: #ffffff;
-  border: 1px dashed #d4d4d4;
+  background: var(--dn-bg);
+  border: 1px dashed var(--dn-field-line);
   border-radius: 14px;
 }
 
 /* Import tab */
 .file-drop-zone {
+  --dn-button-surface: var(--dn-button-state, var(--dn-accent));
+  --dn-button-ink: var(--dn-accent-ink);
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   text-align: center;
   padding: 28px 16px;
-  background: #ffffff;
-  border: 2px dashed #d4d4d4;
+  background: var(--dn-bg);
+  border: 2px dashed var(--dn-accent-press);
   border-radius: 18px;
   cursor: pointer;
   transition: all 0.2s ease;
 }
 
 .file-drop-zone.is-dragging {
-  border-color: #7d7d7d;
-  background: #f6f7f9;
+  border-color: var(--dn-accent-ink);
+  background: var(--dn-canvas);
 }
 
 .file-drop-zone.has-file {
-  border-color: #a3a3a3;
-  background: #f8f9fb;
+  border-color: var(--dn-accent-ink);
+  background: var(--dn-canvas);
 }
 
 .hidden-file-input {
@@ -1084,30 +925,30 @@ const handleImportParsedEvents = async () => {
 
 .drop-zone-icon {
   font-size: 38px;
-  color: #737373;
+  color: var(--dn-muted);
   margin-bottom: 8px;
 }
 
 .file-drop-zone.has-file .drop-zone-icon {
-  color: #a3a3a3;
+  color: var(--dn-accent-ink);
 }
 
 .drop-zone-title {
   font-size: 13.5px;
   font-weight: 700;
-  color: #1c1b19;
+  color: var(--dn-ink);
   display: block;
 }
 
 .drop-zone-sub {
   font-size: 11.5px;
-  color: #737373;
+  color: var(--dn-muted);
   margin-top: 3px;
   display: block;
 }
 
 .parsed-preview-box {
-  background: #ffffff;
+  background: var(--dn-bg);
   border: 1px solid var(--dn-line);
   border-radius: 18px;
   padding: 16px;
@@ -1125,14 +966,14 @@ const handleImportParsedEvents = async () => {
 .parsed-heading {
   font-size: 11px;
   font-weight: 700;
-  color: #737373;
+  color: var(--dn-muted);
   letter-spacing: 0.5px;
 }
 
 .clear-file-btn {
   background: transparent;
   border: none;
-  color: #d96856;
+  color: var(--dn-accent-ink);
   font-size: 12px;
   font-weight: 700;
   cursor: pointer;
@@ -1147,8 +988,8 @@ const handleImportParsedEvents = async () => {
 }
 
 .parsed-event-card {
-  background: #f8f9fb;
-  border: 1px solid #e5e6e8;
+  background: var(--dn-canvas);
+  border: 1px solid var(--dn-line);
   border-radius: 12px;
   padding: 10px 12px;
 }
@@ -1163,34 +1004,36 @@ const handleImportParsedEvents = async () => {
 .parsed-cat-pill {
   font-size: 10px;
   font-weight: 700;
-  color: #1c1b19;
-  background: #e5e6e8;
+  color: var(--dn-ink);
+  background: var(--dn-line);
   padding: 2px 6px;
   border-radius: 4px;
 }
 
 .parsed-date-text {
   font-size: 11px;
-  color: #737373;
+  color: var(--dn-muted);
 }
 
 .parsed-title {
   margin: 0;
   font-size: 13px;
   font-weight: 700;
-  color: #1c1b19;
+  color: var(--dn-ink);
 }
 
 .parsed-loc {
   margin: 4px 0 0 0;
   font-size: 11px;
-  color: #737373;
+  color: var(--dn-muted);
   display: flex;
   align-items: center;
   gap: 4px;
 }
 
 .import-submit-btn {
+  --dn-button-ink: var(--dn-accent-ink);
+  min-height: 44px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1199,8 +1042,6 @@ const handleImportParsedEvents = async () => {
   padding: 12px 16px;
   border-radius: 12px;
   border: none;
-  background: #1c1b19;
-  color: #ffffff;
   font-size: 13.5px;
   font-weight: 700;
   cursor: pointer;

@@ -1,59 +1,49 @@
 <template>
-  <ion-page>
-    <ion-header :translucent="true">
+  <ion-page class="section-page section-page--meals">
+    <ion-header class="ion-no-border" :translucent="true">
       <DuoSectionBack />
-      <ion-toolbar>
-        <div class="dn-page-header header-action-row">
-          <div class="dn-header-title">Obiady</div>
-          <button
-            v-if="activeSubView === 'my-recipes'"
-            type="button"
-            class="dn-header-btn"
-            aria-label="Dodaj przepis"
-            @click="openAddCookbookRecipeModal()"
-          >
-            <ion-icon :icon="ioniconsAddOutline" aria-hidden="true" />
-            <span>Przepis</span>
-          </button>
-        </div>
-      </ion-toolbar>
     </ion-header>
 
-    <ion-content :fullscreen="true">
+    <ion-content class="meals-content">
       <!-- Native Pull-To-Refresh -->
       <ion-refresher slot="fixed" @ionRefresh="handleRefresh($event)">
         <ion-refresher-content pulling-text="Przeciągnij, aby odświeżyć..." refreshing-spinner="crescent" />
       </ion-refresher>
 
-      <div class="dn-subtabs" role="group" aria-label="Widok obiadów" data-no-swipe>
+      <div class="meals-page">
+      <header class="meals-hero">
+        <DuoNestIcon name="meals" tile />
+        <h1>Planer obiadów</h1>
+      </header>
+      <div class="meals-tabs" role="group" aria-label="Widok obiadów" data-no-swipe>
         <button
           type="button"
-          class="dn-subtab"
+          class="meals-tab"
           :class="{ active: activeSubView === 'calendar' }"
           :aria-pressed="activeSubView === 'calendar'"
           @click="activeSubView = 'calendar'"
         >
-          <span>Plan tygodnia</span>
+          <DuoNestIcon name="today" /> <span>Tydzień</span>
         </button>
 
         <button
           type="button"
-          class="dn-subtab"
+          class="meals-tab"
           :class="{ active: activeSubView === 'my-recipes' }"
           :aria-pressed="activeSubView === 'my-recipes'"
           @click="activeSubView = 'my-recipes'"
         >
-          <span>Przepisy</span>
+          <ion-icon :icon="ioniconsBookOutline" aria-hidden="true" /> <span>Przepisy</span>
         </button>
 
         <button
           type="button"
-          class="dn-subtab"
+          class="meals-tab"
           :class="{ active: activeSubView === 'explore' }"
           :aria-pressed="activeSubView === 'explore'"
           @click="activeSubView = 'explore'"
         >
-          <span>Inspiracje</span>
+          <ion-icon :icon="ioniconsSparklesOutline" aria-hidden="true" /> <span>Inspiracje</span>
         </button>
       </div>
 
@@ -67,27 +57,28 @@
             <ion-icon :icon="ioniconsChevronBackOutline" />
           </button>
           <div class="ml-weeknav-center">
-            <span class="ml-weeknav-title">{{ weekRangeLabel }}</span>
-            <span class="ml-weeknav-count">{{ weekMealsCount }} z 7 dni zaplanowanych</span>
-            <button v-if="weekOffset !== 0" type="button" class="ml-weeknav-today" @click="weekOffset = 0">Wróć do dzisiaj</button>
+            <h2 class="ml-weeknav-title">{{ weekRangeLabel }}</h2>
+            <span class="ml-weeknav-count">{{ weekMealsCount }} z 7 dni z obiadem</span>
           </div>
           <button type="button" class="ml-weeknav-btn" @click="changeWeek(1)" aria-label="Następny tydzień">
             <ion-icon :icon="ioniconsChevronForwardOutline" />
           </button>
+          <progress class="ml-week-progress" :value="weekMealsCount" max="7" aria-label="Dni z zaplanowanym obiadem" />
+          <button v-if="weekOffset !== 0" type="button" class="ml-weeknav-today" @click="weekOffset = 0">Bieżący tydzień</button>
         </div>
 
         <!-- 7 days -->
-        <div class="ml-days">
-          <div
+        <ul class="ml-days">
+          <li
             v-for="day in weekDays"
             :key="day.dateStr"
             class="ml-day"
             :class="{ 'is-today': day.isToday, 'has-meal': !!day.meal, 'is-done': day.meal?.is_completed }"
           >
-            <div class="ml-date">
-              <span class="ml-date-dow">{{ day.dayName.slice(0, 3) }}</span>
+            <time class="ml-date" :datetime="day.dateStr" :aria-label="`${day.dayName}, ${day.displayDate}${day.isToday ? ', dzisiaj' : ''}`">
+              <span class="ml-date-dow">{{ day.isToday ? 'Dziś' : day.dayName.slice(0, 3) }}</span>
               <span class="ml-date-num">{{ day.displayDate.split(' ')[0] }}</span>
-            </div>
+            </time>
 
             <template v-if="day.meal">
               <button type="button" class="ml-meal" @click="openMealDetailsModal(day.meal)">
@@ -95,7 +86,7 @@
                   class="ml-thumb"
                   :style="day.meal.image_url ? { backgroundImage: `url(${day.meal.image_url})` } : {}"
                 >
-                  <ion-icon v-if="!day.meal.image_url" :icon="ioniconsRestaurantOutline" />
+                  <DuoNestIcon v-if="!day.meal.image_url" name="meals" />
                 </span>
                 <span class="ml-meal-text">
                   <span class="ml-meal-title">{{ formatMealTitlePl(day.meal.titlePl || day.meal.title) }}</span>
@@ -109,11 +100,12 @@
                 class="ml-check"
                 :class="{ done: day.meal.is_completed }"
                 :aria-label="day.meal.is_completed ? 'Oznacz jako niezjedzone' : 'Oznacz jako zjedzone'"
+                :aria-pressed="Boolean(day.meal.is_completed)"
                 @click="handleToggleCompleted(day.meal)"
               >
                 <ion-icon :icon="ioniconsCheckmarkOutline" />
               </button>
-              <button type="button" class="ml-more" aria-label="Więcej" @click="openMealActions(day.meal)">
+              <button type="button" class="ml-more" aria-label="Opcje obiadu" @click="openMealActions(day.meal)">
                 <ion-icon :icon="ioniconsEllipsisHorizontal" />
               </button>
             </template>
@@ -125,22 +117,26 @@
                 <span>Zaplanuj</span>
               </button>
             </template>
-          </div>
-        </div>
+          </li>
+        </ul>
       </div>
 
       <!-- ============================================== -->
       <!-- WIDOK 2: TWOJE PRZEPISY (KSIĄŻKA KUCHARSKA)    -->
       <!-- ============================================== -->
       <div v-else-if="activeSubView === 'my-recipes'" class="saved-recipes-wrapper">
-        <div class="saved-recipe-actions">
+        <div class="saved-recipe-actions" v-if="savedRecipes.length > 0">
+          <button type="button" class="dn-button-primary" @click="openAddCookbookRecipeModal()">
+            <ion-icon class="dn-pastel-icon" :icon="ioniconsAddOutline" aria-hidden="true" />
+            <span>Dodaj przepis</span>
+          </button>
           <button
             type="button"
-            class="dn-header-btn dn-header-btn--soft"
+            class="dn-button-primary"
             aria-label="Importuj przepis z linku"
             @click="openImportRecipeModal()"
           >
-            <ion-icon :icon="ioniconsLinkOutline" aria-hidden="true" />
+            <ion-icon class="dn-pastel-icon" :icon="ioniconsLinkOutline" aria-hidden="true" />
             <span>Importuj</span>
           </button>
         </div>
@@ -313,11 +309,9 @@
 
         <!-- Empty state: when no saved recipes at all -->
         <div v-if="savedRecipes.length === 0" class="recipes-empty-state dn-card">
-          <div class="empty-icon-circle">
-            <ion-icon :icon="ioniconsBookOutline" />
-          </div>
+          <DuoNestIcon name="meals" tile class="meals-empty-icon" />
           <h3>Wasza książka kucharska jest pusta</h3>
-          <p>Dodajcie własne danie, zaimportujcie ulubiony przepis z TikToka lub bloga kulinarnego, albo wybierzcie pyszne inspiracje.</p>
+          <p>Dodaj własny przepis, wklej link lub wybierz danie z inspiracji.</p>
           <div class="saved-empty-actions">
             <button
               type="button"
@@ -559,15 +553,13 @@
         <div
           class="surprise-hero-bar dn-card"
           :class="{ 'is-rolling': isLoadingRandom }"
-          @click="handleSurpriseMe"
         >
           <div class="surprise-left-content">
             <div class="surprise-icon-orb" :class="{ 'is-spinning': isLoadingRandom }">
               <ion-icon :icon="ioniconsShuffleOutline" />
             </div>
             <div class="surprise-texts">
-              <span class="surprise-badge-label">Kulinarne koło fortuny</span>
-              <h4 class="surprise-heading">Nie wiesz co dziś ugotować?</h4>
+              <h2 class="surprise-heading">Co dziś ugotować?</h2>
             </div>
           </div>
           <button
@@ -756,8 +748,10 @@
         </div>
       </div>
 
-      <!-- Spacer for bottom bar -->
+      </div>
+
       <DuoActionSheet
+        section="meals"
         :is-open="mealSheet.open"
         :title="mealSheet.title"
         :subtitle="mealSheet.subtitle"
@@ -765,7 +759,6 @@
         @dismiss="mealSheet.open = false"
       />
 
-      <div class="tab-bottom-spacer" style="height: 105px;" aria-hidden="true"></div>
     </ion-content>
 
     <!-- ============================================== -->
@@ -774,7 +767,7 @@
     <ion-modal
       :is-open="showDetailsModal"
       @didDismiss="detailsTransition.didDismiss"
-      class="dn-meal-sheet-modal dn-recipe-details-modal"
+      class="dn-form-sheet-modal dn-pastel-sheet section-page section-page--meals dn-recipe-details-modal"
       :breakpoints="[0, 0.92, 1]"
       :initial-breakpoint="0.92"
       :expand-to-scroll="false"
@@ -783,8 +776,12 @@
     >
       <ion-header class="dn-form-sheet-header ion-no-border rp-header">
         <div class="dn-form-sheet-handle-spacer" aria-hidden="true"></div>
-        <div class="rp-header-row">
-          <span class="rp-header-label">Przepis</span>
+        <ion-toolbar>
+        <div class="dn-form-sheet-heading">
+          <div class="dn-form-sheet-title-row">
+            <DuoNestIcon name="meals" tile />
+            <h3 class="dn-form-sheet-title">Przepis</h3>
+          </div>
           <div class="rp-header-actions">
             <button
               v-if="activeSelectedMeal && isRecipeInSaved(activeSelectedMeal)"
@@ -809,6 +806,7 @@
             </button>
           </div>
         </div>
+        </ion-toolbar>
       </ion-header>
 
       <ion-content class="rp-content" :scroll-y="true" v-if="activeSelectedMeal">
@@ -925,34 +923,29 @@
     <ion-modal
       :is-open="showAssignModal"
       @didDismiss="showAssignModal = false"
-      class="dn-meal-sheet-modal"
+      class="dn-form-sheet-modal dn-pastel-sheet section-page section-page--meals"
       :breakpoints="[0, 0.92, 1]"
       :initial-breakpoint="0.92"
       :expand-to-scroll="false"
       :handle="true"
       data-no-swipe="true"
     >
-      <ion-header class="modal-custom-header ion-no-border">
-        <div class="modal-sheet-handle-spacer" aria-hidden="true"></div>
-        <div class="modal-sheet-header">
-          <div class="modal-title-wrap">
-            <div class="modal-title-icon-badge">
-              <ion-icon :icon="ioniconsCalendarOutline" class="modal-title-icon" />
+      <ion-header class="dn-form-sheet-header ion-no-border">
+        <div class="dn-form-sheet-handle-spacer" aria-hidden="true"></div>
+        <ion-toolbar>
+          <div class="dn-form-sheet-heading">
+            <div class="dn-form-sheet-title-row">
+              <DuoNestIcon name="meals" tile />
+              <div class="dn-form-sheet-title-text">
+                <h3 class="dn-form-sheet-title">Zaplanuj ten obiad</h3>
+                <span class="dn-form-sheet-subtitle">Wybierz dzień i kucharza dla przepisu</span>
+              </div>
             </div>
-            <div class="modal-title-text-group">
-              <h3 class="modal-main-title">Zaplanuj ten obiad</h3>
-              <span class="modal-sub-title">Wybierz dzień i kucharza dla przepisu</span>
-            </div>
+            <button type="button" class="dn-form-sheet-close" @click="showAssignModal = false" aria-label="Zamknij">
+              <ion-icon :icon="ioniconsCloseOutline" aria-hidden="true" />
+            </button>
           </div>
-          <button
-            type="button"
-            class="modal-close-icon-btn"
-            @click="showAssignModal = false"
-            aria-label="Zamknij"
-          >
-            <ion-icon :icon="ioniconsCloseOutline" />
-          </button>
-        </div>
+        </ion-toolbar>
       </ion-header>
 
       <ion-content class="ion-padding custom-meal-modal-content" :scroll-y="true" v-if="assignTargetMeal">
@@ -1073,37 +1066,32 @@
     <ion-modal
       :is-open="showAddCustomModal"
       @didDismiss="customMealTransition.didDismiss"
-      class="dn-meal-sheet-modal dn-custom-meal-modal"
+      class="dn-form-sheet-modal dn-pastel-sheet section-page section-page--meals dn-custom-meal-modal"
       :breakpoints="[0, 0.92, 1]"
       :initial-breakpoint="0.92"
       :expand-to-scroll="false"
       :handle="true"
       data-no-swipe="true"
     >
-      <ion-header class="modal-custom-header ion-no-border">
-        <div class="modal-sheet-handle-spacer" aria-hidden="true"></div>
-        <div class="modal-sheet-header">
-          <div class="modal-title-wrap">
-            <div class="modal-title-icon-badge">
-              <ion-icon :icon="ioniconsRestaurantOutline" class="modal-title-icon" />
+      <ion-header class="dn-form-sheet-header ion-no-border">
+        <div class="dn-form-sheet-handle-spacer" aria-hidden="true"></div>
+        <ion-toolbar>
+          <div class="dn-form-sheet-heading">
+            <div class="dn-form-sheet-title-row">
+              <DuoNestIcon name="meals" tile />
+              <div class="dn-form-sheet-title-text">
+                <h3 class="dn-form-sheet-title">{{ customDate ? 'Zaplanuj Własny Obiad' : 'Dodaj Przepis do Książki' }}</h3>
+                <span class="dn-form-sheet-subtitle" v-if="customDate && selectedCustomDayLabel">
+                  Zaplanuj na: {{ selectedCustomDayLabel }}
+                </span>
+                <span class="dn-form-sheet-subtitle" v-else>Dodaj danie do Waszej bazy przepisów</span>
+              </div>
             </div>
-            <div class="modal-title-text-group">
-              <h3 class="modal-main-title">{{ customDate ? 'Zaplanuj Własny Obiad' : 'Dodaj Przepis do Książki' }}</h3>
-              <span class="modal-sub-title" v-if="customDate && selectedCustomDayLabel">
-                Zaplanuj na: {{ selectedCustomDayLabel }}
-              </span>
-              <span class="modal-sub-title" v-else>Dodaj danie do Waszej bazy przepisów</span>
-            </div>
+            <button type="button" class="dn-form-sheet-close" @click="showAddCustomModal = false" aria-label="Zamknij">
+              <ion-icon :icon="ioniconsCloseOutline" aria-hidden="true" />
+            </button>
           </div>
-          <button
-            type="button"
-            class="modal-close-icon-btn"
-            @click="showAddCustomModal = false"
-            aria-label="Zamknij"
-          >
-            <ion-icon :icon="ioniconsCloseOutline" />
-          </button>
-        </div>
+        </ion-toolbar>
       </ion-header>
 
       <ion-content class="ion-padding custom-meal-modal-content" :scroll-y="true">
@@ -1344,37 +1332,32 @@
     <ion-modal
       :is-open="showPickSavedModal"
       @didDismiss="savedMealTransition.didDismiss"
-      class="dn-meal-sheet-modal dn-pick-saved-modal"
+      class="dn-form-sheet-modal dn-pastel-sheet section-page section-page--meals dn-pick-saved-modal"
       :breakpoints="[0, 0.92, 1]"
       :initial-breakpoint="0.92"
       :expand-to-scroll="false"
       :handle="true"
       data-no-swipe="true"
     >
-      <ion-header class="modal-custom-header ion-no-border">
-        <div class="modal-sheet-handle-spacer" aria-hidden="true"></div>
-        <div class="modal-sheet-header">
-          <div class="modal-title-wrap">
-            <div class="modal-title-icon-badge">
-              <ion-icon :icon="ioniconsBookOutline" class="modal-title-icon" />
+      <ion-header class="dn-form-sheet-header ion-no-border">
+        <div class="dn-form-sheet-handle-spacer" aria-hidden="true"></div>
+        <ion-toolbar>
+          <div class="dn-form-sheet-heading">
+            <div class="dn-form-sheet-title-row">
+              <DuoNestIcon name="meals" tile />
+              <div class="dn-form-sheet-title-text">
+                <h3 class="dn-form-sheet-title">Wybierz z Twoich Przepisów</h3>
+                <span class="dn-form-sheet-subtitle" v-if="selectedTargetPickDayLabel">
+                  Zaplanuj na: {{ selectedTargetPickDayLabel }}
+                </span>
+                <span class="dn-form-sheet-subtitle" v-else>Wybierz obiad z Waszej historii</span>
+              </div>
             </div>
-            <div class="modal-title-text-group">
-              <h3 class="modal-main-title">Wybierz z Twoich Przepisów</h3>
-              <span class="modal-sub-title" v-if="selectedTargetPickDayLabel">
-                Zaplanuj na: {{ selectedTargetPickDayLabel }}
-              </span>
-              <span class="modal-sub-title" v-else>Wybierz obiad z Waszej historii</span>
-            </div>
+            <button type="button" class="dn-form-sheet-close" @click="showPickSavedModal = false" aria-label="Zamknij">
+              <ion-icon :icon="ioniconsCloseOutline" aria-hidden="true" />
+            </button>
           </div>
-          <button
-            type="button"
-            class="modal-close-icon-btn"
-            @click="showPickSavedModal = false"
-            aria-label="Zamknij"
-          >
-            <ion-icon :icon="ioniconsCloseOutline" />
-          </button>
-        </div>
+        </ion-toolbar>
       </ion-header>
 
       <ion-content class="ion-padding custom-meal-modal-content" :scroll-y="true">
@@ -1534,34 +1517,29 @@
     <ion-modal
       :is-open="showImportModal"
       @didDismiss="closeImportModal"
-      class="dn-meal-sheet-modal dn-import-recipe-modal"
+      class="dn-form-sheet-modal dn-pastel-sheet section-page section-page--meals dn-import-recipe-modal"
       :breakpoints="[0, 0.92, 1]"
       :initial-breakpoint="0.92"
       :expand-to-scroll="false"
       :handle="true"
       data-no-swipe="true"
     >
-      <ion-header class="modal-custom-header ion-no-border">
-        <div class="modal-sheet-handle-spacer" aria-hidden="true"></div>
-        <div class="modal-sheet-header">
-          <div class="modal-title-wrap">
-            <div class="modal-title-icon-badge">
-              <ion-icon :icon="ioniconsLinkOutline" class="modal-title-icon" />
+      <ion-header class="dn-form-sheet-header ion-no-border">
+        <div class="dn-form-sheet-handle-spacer" aria-hidden="true"></div>
+        <ion-toolbar>
+          <div class="dn-form-sheet-heading">
+            <div class="dn-form-sheet-title-row">
+              <DuoNestIcon name="meals" tile />
+              <div class="dn-form-sheet-title-text">
+                <h3 class="dn-form-sheet-title">Importuj Przepis z Linku</h3>
+                <span class="dn-form-sheet-subtitle">Wklej link z TikToka lub strony kulinarnej</span>
+              </div>
             </div>
-            <div class="modal-title-text-group">
-              <h3 class="modal-main-title">Importuj Przepis z Linku</h3>
-              <span class="modal-sub-title">Wklej link z TikToka lub strony kulinarnej</span>
-            </div>
+            <button type="button" class="dn-form-sheet-close" @click="closeImportModal" aria-label="Zamknij">
+              <ion-icon :icon="ioniconsCloseOutline" aria-hidden="true" />
+            </button>
           </div>
-          <button
-            type="button"
-            class="modal-close-icon-btn"
-            @click="closeImportModal"
-            aria-label="Zamknij"
-          >
-            <ion-icon :icon="ioniconsCloseOutline" />
-          </button>
-        </div>
+        </ion-toolbar>
       </ion-header>
 
       <ion-content class="ion-padding import-modal-content" :scroll-y="true">
@@ -3121,10 +3099,8 @@ onMounted(() => {
 <style scoped>
 /* WIDOK 1: KALENDARZ TYGODNIA */
 .meals-calendar-wrapper {
-  padding: 8px 0 40px;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
+  display: grid;
+  gap: 12px;
 }
 
 .week-nav-bar {
@@ -3431,7 +3407,6 @@ onMounted(() => {
 
 /* WIDOK 2: INSPIRACJE & PRZEPISY (KATALOG) */
 .meals-explore-wrapper {
-  padding: 12px 14px 40px;
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -3439,15 +3414,16 @@ onMounted(() => {
 
 /* COMPACT SURPRISE BAR */
 .surprise-hero-bar {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  justify-content: space-between;
-  padding: 10px 14px;
-  border-radius: 14px;
-  background: linear-gradient(135deg, #ffffff 0%, #f8f9fb 100%);
-  border: 1px solid #e5e6e8;
+  gap: 8px;
+  padding: 12px;
+  margin: 0;
+  border-radius: 22px;
+  background: linear-gradient(135deg, var(--dn-soft), var(--dn-bg));
+  border: 1px solid var(--dn-line);
   box-shadow: none;
-  cursor: pointer;
   transition: all 0.25s ease;
   position: relative;
   overflow: hidden;
@@ -3477,9 +3453,9 @@ onMounted(() => {
 .surprise-icon-orb {
   width: 36px;
   height: 36px;
-  border-radius: 10px;
-  background: #1c1b19;
-  color: #ffffff;
+  border-radius: 12px;
+  background: var(--dn-bg);
+  color: var(--dn-accent-ink);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -3498,22 +3474,11 @@ onMounted(() => {
   min-width: 0;
 }
 
-.surprise-badge-label {
-  font-size: 10px;
-  font-weight: 700;
-  text-transform: uppercase;
-  color: #1c1b19;
-  letter-spacing: 0.5px;
-}
-
 .surprise-heading {
-  font-size: 13px;
+  font-size: 15px;
   font-weight: 700;
-  color: #1c1b19;
-  margin: 1px 0 0;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  color: var(--dn-ink);
+  margin: 0;
 }
 
 .surprise-pill-btn {
@@ -3600,7 +3565,7 @@ onMounted(() => {
   align-items: center;
   background: #ffffff;
   border: 1px solid var(--dn-line);
-  border-radius: 12px;
+  border-radius: 999px;
   padding: 8px 12px;
   gap: 8px;
   transition: all 0.2s ease;
@@ -3657,14 +3622,15 @@ onMounted(() => {
 }
 
 .curated-filter-pill {
+  --dn-button-surface: var(--dn-button-state, var(--dn-bg));
   flex-shrink: 0;
   display: inline-flex;
   align-items: center;
   gap: 5px;
   padding: 6px 13px;
   border-radius: 999px;
-  border: none;
-  background: var(--dn-soft);
+  border: 1px solid var(--dn-line);
+  background: var(--dn-bg);
   color: #545454;
   font-size: 12px;
   font-weight: 500;
@@ -3674,9 +3640,9 @@ onMounted(() => {
 }
 
 .curated-filter-pill.active {
-  background: #1c1b19;
-  color: #ffffff;
-  border-color: #1c1b19;
+  background: var(--dn-accent);
+  color: var(--dn-accent-ink);
+  border-color: var(--dn-accent-deep);
   box-shadow: none;
 }
 
@@ -3704,10 +3670,10 @@ onMounted(() => {
 .recipe-card {
   display: flex;
   flex-direction: column;
-  border-radius: 18px;
+  border-radius: 23px;
   overflow: hidden;
-  background: #ffffff;
-  border: 1px solid #e5e6e8;
+  background: var(--dn-bg);
+  border: 1px solid var(--dn-line);
   cursor: pointer;
   transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
   box-shadow: none;
@@ -3745,7 +3711,7 @@ onMounted(() => {
 .recipe-img-placeholder {
   width: 100%;
   height: 100%;
-  background: linear-gradient(135deg, #f8f9fb 0%, #e5e6e8 100%);
+  background: linear-gradient(135deg, var(--meal-peach), var(--dn-soft));
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -3756,7 +3722,7 @@ onMounted(() => {
 
 .recipe-img-placeholder ion-icon {
   font-size: 36px;
-  color: #a2a2a2;
+  color: var(--dn-icon-peach);
 }
 
 .placeholder-label {
@@ -4015,16 +3981,20 @@ onMounted(() => {
 
 /* TWOJE PRZEPISY (SAVED RECIPES VIEW) */
 .saved-recipes-wrapper {
-  padding: 12px 14px 40px;
   display: flex;
   flex-direction: column;
   gap: 12px;
 }
 
 .saved-recipe-actions {
-  display: flex;
-  justify-content: flex-end;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  width: min(100%, 280px);
 }
+.saved-recipe-actions button { min-height: 44px; margin: 0; padding-inline: 8px; font-size: 13px; }
+.saved-recipe-actions ion-icon { flex: none; font-size: 16px; }
+.meals-empty-icon { font-size: 26px; margin-bottom: 8px; }
 
 .saved-empty-actions {
   display: flex;
@@ -4082,7 +4052,7 @@ onMounted(() => {
   align-items: center;
   background: #ffffff;
   border: 1px solid var(--dn-line);
-  border-radius: 12px;
+  border-radius: 999px;
   padding: 0 10px;
   height: 40px;
   gap: 8px;
@@ -4214,8 +4184,8 @@ onMounted(() => {
 }
 
 .saved-view-toggle .view-btn.active {
-  background: #ffffff;
-  color: #1c1b19;
+  background: var(--dn-accent);
+  color: var(--dn-accent-ink);
   box-shadow: none;
 }
 
@@ -4275,9 +4245,9 @@ onMounted(() => {
 }
 
 .cat-pill-btn.active {
-  background: #1c1b19;
-  border-color: #1c1b19;
-  color: #ffffff;
+  background: var(--dn-accent);
+  border-color: var(--dn-accent-deep);
+  color: var(--dn-accent-ink);
 }
 
 .cat-pill-btn .cat-count-sub {
@@ -4290,8 +4260,8 @@ onMounted(() => {
 }
 
 .cat-pill-btn.active .cat-count-sub {
-  background: rgba(255, 255, 255, 0.2);
-  color: #ffffff;
+  background: var(--dn-accent-deep);
+  color: var(--dn-accent-ink);
 }
 
 .saved-active-summary-bar {
@@ -4427,7 +4397,7 @@ onMounted(() => {
   align-items: center;
   gap: 12px;
   padding: 10px 12px;
-  border-radius: 14px;
+  border-radius: 18px;
   background: #ffffff;
   border: 1px solid var(--dn-line);
   cursor: pointer;
@@ -4883,9 +4853,9 @@ onMounted(() => {
 }
 
 .page-number-btn.active {
-  background: #1c1b19;
-  color: #ffffff;
-  border-color: #1c1b19;
+  background: var(--dn-accent);
+  color: var(--dn-accent-ink);
+  border-color: var(--dn-accent-deep);
   box-shadow: none;
 }
 
@@ -5418,194 +5388,8 @@ onMounted(() => {
 /* ======================================================= */
 /* BOTTOM SHEET MODALS (CUSTOM MEAL, ASSIGN & DETAILS)     */
 /* ======================================================= */
-ion-modal.dn-meal-sheet-modal {
-  --border-radius: 28px 28px 0 0;
-  --background: #ffffff;
-  --box-shadow: 0 -12px 40px rgba(28, 27, 25, 0.16);
-}
-
-ion-modal.dn-meal-sheet-modal::part(handle) {
-  background: #a2a2a2;
-  width: 44px;
-  height: 5px;
-  border-radius: 9999px;
-  margin-top: 8px;
-  margin-bottom: 2px;
-}
-
-.modal-sheet-handle-spacer {
-  height: 24px;
-  width: 100%;
-  pointer-events: none;
-  background: #ffffff;
-  flex-shrink: 0;
-}
-
-.dn-meal-sheet-modal .modal-custom-header {
-  background: #ffffff;
-  --background: #ffffff;
-  border-bottom: 1px solid #f2f3f5;
-}
-
-.dn-meal-sheet-modal .modal-sheet-header,
-.modal-sheet-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 12px 18px 14px 18px;
-  background: #ffffff;
-  width: 100%;
-  box-sizing: border-box;
-}
-
-.dn-meal-sheet-modal .modal-title-wrap {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  min-width: 0;
-  flex: 1;
-  margin-right: 12px;
-}
-
-.dn-meal-sheet-modal .modal-title-icon-badge {
-  width: 40px;
-  height: 40px;
-  border-radius: 12px;
-  background: #f2f3f5;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: #1c1b19;
-  font-size: 20px;
-  flex-shrink: 0;
-}
-
-.dn-meal-sheet-modal .modal-title-text-group {
-  display: flex;
-  flex-direction: column;
-  text-align: left;
-  min-width: 0;
-  flex: 1;
-}
-
-.dn-meal-sheet-modal .modal-main-title {
-  font-size: 16px;
-  font-weight: 700;
-  color: #1c1b19;
-  padding: 0;
-  margin: 0;
-  line-height: 1.25;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.dn-meal-sheet-modal .modal-sub-title {
-  font-size: 12px;
-  font-weight: 500;
-  color: #737373;
-  margin-top: 2px;
-  margin-bottom: 0;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.modal-header-actions-group {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-shrink: 0;
-}
-
-.dn-meal-sheet-modal .modal-delete-icon-btn {
-  background: var(--dn-soft);
-  border: none;
-  width: 36px;
-  height: 36px;
-  min-width: 36px;
-  border-radius: 50%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--dn-ink);
-  cursor: pointer;
-  font-size: 18px;
-  transition: all 0.15s ease;
-  touch-action: manipulation;
-  padding: 0;
-  flex-shrink: 0;
-}
-
-.dn-meal-sheet-modal .modal-delete-icon-btn:hover {
-  background: #e6e7e9;
-  color: #c2412d;
-  border-color: #fcefec;
-}
-
-.dn-meal-sheet-modal .modal-delete-icon-btn:active {
-  transform: scale(0.92);
-}
-
-.dn-meal-sheet-modal .modal-save-icon-btn {
-  background: var(--dn-soft);
-  border: none;
-  width: 36px;
-  height: 36px;
-  min-width: 36px;
-  border-radius: 50%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: #1c1b19;
-  cursor: pointer;
-  font-size: 18px;
-  transition: all 0.15s ease;
-  touch-action: manipulation;
-  padding: 0;
-  flex-shrink: 0;
-}
-
-.dn-meal-sheet-modal .modal-save-icon-btn:hover {
-  background: #f2f3f5;
-  border-color: #a2a2a2;
-  color: #1c1b19;
-}
-
-.dn-meal-sheet-modal .modal-save-icon-btn:active {
-  transform: scale(0.92);
-}
-
-.dn-meal-sheet-modal .modal-close-icon-btn {
-  background: var(--dn-soft);
-  border: none;
-  width: 36px;
-  height: 36px;
-  min-width: 36px;
-  border-radius: 50%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--dn-ink);
-  cursor: pointer;
-  font-size: 20px;
-  transition: all 0.15s ease;
-  touch-action: manipulation;
-  padding: 0;
-  flex-shrink: 0;
-}
-
-.dn-meal-sheet-modal .modal-close-icon-btn:hover {
-  background: #e5e6e8;
-  color: #1c1b19;
-}
-
-.dn-meal-sheet-modal .modal-close-icon-btn:active {
-  transform: scale(0.92);
-}
-
 .custom-meal-modal-content {
-  --background: #ffffff;
+  --background: var(--dn-canvas);
   --padding-top: 14px;
   --padding-bottom: 32px;
   --padding-start: 16px;
@@ -5626,9 +5410,9 @@ ion-modal.dn-meal-sheet-modal::part(handle) {
   align-items: center;
   gap: 12px;
   padding: 12px;
-  border-radius: 14px;
-  background: #f8f9fb;
-  border: 1px solid #e5e6e8;
+  border-radius: 18px;
+  background: var(--dn-bg);
+  border: 1px solid var(--dn-line);
   margin-bottom: 4px;
 }
 
@@ -5800,9 +5584,9 @@ ion-modal.dn-meal-sheet-modal::part(handle) {
 }
 
 .custom-category-pill.active {
-  background: #1c1b19;
-  color: #ffffff;
-  border-color: #1c1b19;
+  background: var(--dn-accent);
+  color: var(--dn-accent-ink);
+  border-color: var(--dn-accent-deep);
 }
 
 /* Custom Day Selection & Mode Choice */
@@ -5839,10 +5623,10 @@ ion-modal.dn-meal-sheet-modal::part(handle) {
 }
 
 .custom-mode-choice-btn.active {
-  background: rgba(28, 27, 25, 0.08);
-  border-color: #1c1b19;
+  background: var(--dn-accent);
+  border-color: var(--dn-accent-deep);
   border-style: solid;
-  color: #1c1b19;
+  color: var(--dn-accent-ink);
   font-weight: 700;
 }
 
@@ -5885,9 +5669,9 @@ ion-modal.dn-meal-sheet-modal::part(handle) {
 }
 
 .day-select-btn.active {
-  background: #1c1b19;
-  color: #ffffff;
-  border-color: #1c1b19;
+  background: var(--dn-accent);
+  color: var(--dn-accent-ink);
+  border-color: var(--dn-accent-deep);
   box-shadow: none;
 }
 
@@ -5918,7 +5702,7 @@ ion-modal.dn-meal-sheet-modal::part(handle) {
 }
 
 .day-select-btn.active .btn-day-indicator {
-  background: #bbbbbb;
+  background: var(--dn-accent-ink);
 }
 
 /* Cook chips */
@@ -5958,14 +5742,14 @@ ion-modal.dn-meal-sheet-modal::part(handle) {
 }
 
 .cook-chip-btn.active {
-  background: #1c1b19;
-  color: #ffffff;
-  border-color: #1c1b19;
+  background: var(--dn-accent);
+  color: var(--dn-accent-ink);
+  border-color: var(--dn-accent-deep);
   box-shadow: none;
 }
 
 .cook-chip-btn.active ion-icon {
-  color: #ffffff;
+  color: inherit;
 }
 
 /* Modal Submit Bar */
@@ -6000,16 +5784,16 @@ ion-modal.dn-meal-sheet-modal::part(handle) {
 }
 
 .import-shortcut-banner {
+  --dn-button-surface: var(--dn-button-state, var(--dn-accent));
   width: 100%;
   display: flex;
   align-items: center;
   justify-content: space-between;
   padding: 10px 12px;
   margin-bottom: 14px;
-  border-radius: 12px;
-  background: rgba(155, 155, 155, 0.08);
-  border: 1px solid rgba(155, 155, 155, 0.25);
-  color: #646464;
+  border-radius: 18px;
+  border: 1px solid var(--dn-line);
+  color: var(--dn-accent-ink);
   cursor: pointer;
   transition: all 0.15s ease;
   touch-action: manipulation;
@@ -6017,8 +5801,7 @@ ion-modal.dn-meal-sheet-modal::part(handle) {
 }
 
 .import-shortcut-banner:hover {
-  background: rgba(155, 155, 155, 0.12);
-  border-color: rgba(155, 155, 155, 0.4);
+  --dn-button-state: var(--dn-accent-deep);
 }
 
 .import-shortcut-banner:active {
@@ -6056,12 +5839,8 @@ ion-modal.dn-meal-sheet-modal::part(handle) {
 /* ======================================================= */
 /* MODAL 5: IMPORT RECIPE MODAL                           */
 /* ======================================================= */
-.dn-import-recipe-modal {
-  --background: #ffffff;
-}
-
 .import-modal-content {
-  --background: #ffffff;
+  --background: var(--dn-canvas);
   --padding-top: 14px;
   --padding-bottom: 50px;
   --padding-start: 16px;
@@ -6280,293 +6059,254 @@ ion-modal.dn-meal-sheet-modal::part(handle) {
 /* =========================================================
    WEEK PLAN – compact day rows (ml-*)
    ========================================================= */
-.ml-weeknav {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin: 4px 20px 6px;
+.meals-content {
+  --background: var(--dn-canvas);
+  --padding-bottom: calc(110px + env(safe-area-inset-bottom, 0px));
 }
 
-.ml-weeknav-btn {
-  width: 40px;
-  height: 40px;
-  border: none;
-  border-radius: 50%;
-  background: var(--dn-soft);
-  color: var(--dn-ink);
+.meals-page {
+  --meal-peach: color-mix(in srgb, var(--dn-icon-peach) 15%, var(--dn-bg));
+  --meal-mint: color-mix(in srgb, var(--dn-icon-mint) 16%, var(--dn-bg));
+  max-width: 850px;
+  margin-inline: auto;
+  padding: 14px clamp(12px, 4vw, 24px) 20px;
+}
+
+.meals-hero {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  padding: clamp(16px, 4vw, 24px);
+  border: 1px solid color-mix(in srgb, var(--dn-icon-peach) 27%, var(--dn-bg));
+  border-radius: 30px 30px 22px 30px;
+  background: linear-gradient(135deg, var(--meal-peach), var(--dn-bg));
+}
+
+.meals-hero .nest-icon { background: var(--dn-bg); font-size: 24px; }
+.meals-hero h1 {
+  margin: 0;
+  font: 600 clamp(26px, 7vw, 40px)/1.08 var(--dn-serif);
+  letter-spacing: -0.035em;
+}
+
+.meals-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+  margin-block: 14px;
+  padding: 4px;
+  border: 1px solid var(--dn-line);
+  border-radius: 19px;
+  background: var(--dn-bg);
+}
+
+.meals-tab {
+  --dn-button-surface: var(--dn-button-state, transparent);
   display: flex;
   align-items: center;
   justify-content: center;
+  gap: 5px;
+  min-height: 40px;
+  min-width: 0;
+  padding: 4px;
+  border-radius: 14px;
+  font-size: 13px;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.meals-tab :deep(ion-icon) {
+  color: var(--dn-accent-ink);
+  font-size: 17px;
+}
+
+.ml-weeknav {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px 8px;
+  padding: 12px;
+  border: 1px solid var(--dn-line);
+  border-radius: 22px;
+  background: var(--dn-bg);
+}
+
+.ml-weeknav-btn,
+.ml-more,
+.ml-check {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 44px;
+  padding: 0;
+  border-radius: 14px;
   font-size: 18px;
   cursor: pointer;
 }
 
-.ml-weeknav-center {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 2px;
-}
-
+.ml-weeknav-btn { --dn-button-surface: var(--dn-button-state, var(--dn-accent)); }
+.ml-weeknav-center { display: grid; gap: 3px; text-align: center; }
 .ml-weeknav-title {
-  font-family: var(--dn-serif);
-  font-size: 20px;
-  font-weight: 600;
+  margin: 0;
   color: var(--dn-ink);
+  font: 600 clamp(17px, 4vw, 22px)/1.15 var(--dn-serif);
 }
+.ml-weeknav-count { color: var(--dn-muted); font-size: 12px; }
 
-.ml-weeknav-count {
-  color: var(--dn-muted);
-  font-size: 0.75rem;
+.ml-week-progress {
+  grid-column: 1 / -1;
+  appearance: none;
+  width: 100%;
+  height: 6px;
+  overflow: hidden;
+  border: 0;
+  border-radius: 999px;
+  background: var(--dn-accent);
 }
+.ml-week-progress::-webkit-progress-bar { background: var(--dn-accent); }
+.ml-week-progress::-webkit-progress-value { background: var(--dn-icon-rose); border-radius: 999px; }
+.ml-week-progress::-moz-progress-bar { background: var(--dn-icon-rose); border-radius: 999px; }
 
 .ml-weeknav-today {
-  padding: 0;
-  border: none;
-  background: transparent;
-  font-family: inherit;
-  font-size: 12.5px;
-  font-weight: 500;
-  color: var(--dn-cream-ink);
-  text-decoration: underline;
-  text-underline-offset: 3px;
+  grid-column: 1 / -1;
+  justify-self: center;
+  padding: 7px 12px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
   cursor: pointer;
 }
 
 .ml-days {
-  display: flex;
-  flex-direction: column;
-  margin: 6px 20px 0;
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 
 .ml-day {
-  display: flex;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
-  gap: 12px;
+  gap: 8px;
   min-height: 72px;
-  padding: 10px 0;
-  border-bottom: 1px solid var(--dn-line);
+  padding: 7px 9px;
+  border: 1px solid var(--dn-line);
+  border-radius: 19px;
+  background: var(--dn-bg);
 }
-
-.ml-day:last-child {
-  border-bottom: none;
-}
-
+.ml-day.has-meal { grid-template-columns: auto minmax(0, 1fr) auto auto; }
 .ml-day.is-today {
-  margin: 4px -12px;
-  padding: 10px 12px;
-  border-bottom: none;
-  border-radius: 20px;
-  background: var(--dn-cream);
+  border-color: color-mix(in srgb, var(--dn-icon-peach) 44%, var(--dn-bg));
+  background: var(--meal-peach);
 }
 
 .ml-date {
-  width: 48px;
-  height: 52px;
-  border-radius: 14px;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  width: 45px;
+  min-height: 52px;
+  border-radius: 13px;
   background: var(--dn-soft);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
 }
-
-.ml-day.is-today .ml-date {
-  background: var(--dn-ink);
-}
-
-.ml-date-dow {
-  font-size: 10.5px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  color: var(--dn-muted);
-}
-
-.ml-date-num {
-  font-family: var(--dn-serif);
-  font-size: 20px;
-  font-weight: 600;
-  line-height: 1.1;
-  color: var(--dn-ink);
-}
-
-.ml-day.is-today .ml-date-dow {
-  color: rgba(255, 255, 255, 0.7);
-}
-
-.ml-day.is-today .ml-date-num {
-  color: #ffffff;
-}
+.ml-day.is-today .ml-date { background: var(--dn-bg); }
+.ml-date-dow { color: var(--dn-muted); font-size: 11px; font-weight: 700; }
+.ml-date-num { color: var(--dn-ink); font: 600 21px/1.12 var(--dn-serif); }
 
 .ml-meal {
-  flex: 1;
-  min-width: 0;
+  --dn-button-surface: transparent;
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 8px;
+  min-width: 0;
+  min-height: 44px;
   padding: 0;
-  border: none;
-  background: transparent;
-  font-family: inherit;
-  text-align: left;
-  color: var(--dn-ink);
+  border-radius: 10px;
+  text-align: start;
   cursor: pointer;
 }
 
 .ml-thumb {
-  width: 44px;
-  height: 44px;
+  display: grid;
+  place-items: center;
+  width: clamp(34px, 10vw, 46px);
+  aspect-ratio: 1;
+  flex: none;
   border-radius: 12px;
-  background: var(--dn-cream) center / cover no-repeat;
-  color: var(--dn-cream-ink);
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  background: var(--meal-peach) center / cover no-repeat;
   font-size: 18px;
-  flex-shrink: 0;
 }
+.ml-day.is-today .ml-thumb { background-color: var(--dn-bg); }
 
-.ml-day.is-today .ml-thumb {
-  background-color: #ffffff;
-}
-
-.ml-meal-text {
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
+.ml-meal-text { display: grid; gap: 2px; min-width: 0; }
 .ml-meal-title {
-  font-size: 15.5px;
-  font-weight: 500;
-  color: var(--dn-ink);
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.2;
 }
+.ml-day.is-done .ml-meal-title { color: var(--dn-muted); text-decoration: line-through; }
+.ml-meal-meta { color: var(--dn-muted); font-size: 12px; overflow-wrap: anywhere; }
 
-.ml-day.is-done .ml-meal-title {
-  color: var(--dn-faint);
-  text-decoration: line-through;
-}
-
-.ml-meal-meta {
-  font-size: 12.5px;
-  color: var(--dn-muted);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.ml-check {
-  width: 30px;
-  height: 30px;
-  border: 1.5px solid #c9ccd2;
-  border-radius: 50%;
-  background: transparent;
-  color: transparent;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 16px;
-  flex-shrink: 0;
-  cursor: pointer;
-}
-
-.ml-check.done {
-  background: var(--dn-ink);
-  border-color: var(--dn-ink);
-  color: #ffffff;
-}
-
+.ml-check,
 .ml-more {
-  width: 32px;
-  height: 32px;
-  margin-right: -6px;
-  border: none;
+  --dn-button-surface: var(--dn-button-state, transparent);
+  width: 34px;
+}
+.ml-check { color: transparent; }
+.ml-check ion-icon {
+  width: 22px;
+  height: 22px;
+  padding: 2px;
+  border: 1.5px solid var(--dn-accent-press);
   border-radius: 50%;
-  background: transparent;
-  color: var(--dn-muted);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 18px;
-  flex-shrink: 0;
-  cursor: pointer;
+  background: var(--dn-bg);
 }
-
-.ml-empty {
-  flex: 1;
-  min-width: 0;
-  font-size: 14.5px;
-  color: var(--dn-faint);
-}
-
-.ml-day.is-today .ml-empty {
-  color: var(--dn-cream-ink);
-  font-weight: 500;
-}
+.ml-check.done { --dn-button-surface: transparent; outline: none; }
+.ml-check.done:focus-visible { outline: 2px solid var(--dn-accent-ink); }
+.ml-check.done ion-icon { border-color: var(--dn-icon-mint); background: var(--meal-mint); color: var(--dn-ink); }
+.ml-more { --dn-button-ink: var(--dn-muted); }
+.ml-empty { min-width: 0; color: var(--dn-muted); font-size: 13px; }
+.ml-day.is-today .ml-empty { color: var(--dn-ink); font-weight: 650; }
 
 .ml-plan-btn {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  min-height: 36px;
-  padding: 0 14px 0 10px;
-  border: none;
+  min-height: 40px;
+  padding-inline: 9px 12px;
   border-radius: 999px;
-  background: var(--dn-soft);
-  color: var(--dn-ink);
-  font-family: inherit;
-  font-size: 13.5px;
-  font-weight: 500;
-  flex-shrink: 0;
+  font-size: 13px;
+  font-weight: 650;
   cursor: pointer;
 }
 
-.ml-plan-btn ion-icon {
-  font-size: 16px;
-}
-
-.ml-day.is-today .ml-plan-btn {
-  background: var(--dn-ink);
-  color: #ffffff;
+@media (max-width: 350px) {
+  .ml-day { gap: 5px; }
+  .ml-check, .ml-more { width: 30px; }
 }
 
 /* =========================================================
    RECIPE PREVIEW SHEET (rp-*)
    ========================================================= */
-.rp-header-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 6px 20px 8px;
-}
-
-.rp-header-label {
-  font-size: 13px;
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--dn-muted);
-}
-
 .rp-header-actions {
   display: flex;
   gap: 8px;
 }
 
 .rp-icon-btn {
-  width: 38px;
-  height: 38px;
+  --dn-button-surface: var(--dn-button-state, var(--dn-bg));
+  --dn-button-ink: var(--dn-accent-ink);
+  width: 44px;
+  height: 44px;
   border: none;
   border-radius: 50%;
-  background: var(--dn-soft);
-  color: var(--dn-ink);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -6574,13 +6314,8 @@ ion-modal.dn-meal-sheet-modal::part(handle) {
   cursor: pointer;
 }
 
-.rp-icon-btn.is-saved {
-  background: var(--dn-cream);
-  color: var(--dn-cream-ink);
-}
-
 .rp-content {
-  --background: #ffffff;
+  --background: var(--dn-canvas);
 }
 
 .rp-body {
