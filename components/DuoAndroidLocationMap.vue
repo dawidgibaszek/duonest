@@ -47,7 +47,7 @@ function releaseTransparency() {
   if (!registered) return
   registered = false
   activeMaps--
-  if (!activeMaps) document.documentElement.classList.remove('dn-native-google-map-full')
+  if (!activeMaps) document.documentElement.classList.remove('dn-native-location-map-full')
 }
 
 function sync() {
@@ -82,7 +82,7 @@ async function mountMap() {
   if (!host.value) return
   registered = true
   activeMaps++
-  document.documentElement.classList.add('dn-native-google-map-full')
+  document.documentElement.classList.add('dn-native-location-map-full')
   try {
     const first = props.partner ?? props.mine
     map = await GoogleMap.create({

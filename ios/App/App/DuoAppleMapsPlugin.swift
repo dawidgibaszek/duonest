@@ -1,6 +1,21 @@
 import Capacitor
 import MapKit
 import UIKit
+import WebKit
+
+// The web content draws the sheet. Gestures starting on exposed map content
+// go to the native map below the web scroll view.
+final class DuoMapWebView: WKWebView {
+    weak var mapSurface: UIView?
+
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        if let surface = mapSurface,
+           let target = surface.hitTest(surface.convert(point, from: self), with: event) {
+            return target
+        }
+        return super.hitTest(point, with: event)
+    }
+}
 
 @objc(DuoAppleMapsPlugin)
 final class DuoAppleMapsPlugin: CAPPlugin, CAPBridgedPlugin, MKMapViewDelegate {
@@ -18,34 +33,25 @@ final class DuoAppleMapsPlugin: CAPPlugin, CAPBridgedPlugin, MKMapViewDelegate {
     private var mapId: String?
     private var container: MapSurface?
     private var map: MKMapView?
+    private var webAppearance: (opaque: Bool, background: UIColor?, scrollBackground: UIColor?)?
     private var fitButton: UIButton?
     private var bottomOcclusion: CGFloat = 0
     private var annotations: [String: PersonAnnotation] = [:]
 
     private final class MapSurface: UIView {
         private var coveredArea: CGRect?
+        private var sheetArea: CGRect?
         private var visibleArea = CGRect.zero
-        private let viewportMask = CAShapeLayer()
 
-        // Crop the surface without changing MapKit's viewport or camera margins.
-        func updateViewport(_ viewport: CGRect, controls: CGRect?) {
-            visibleArea = viewport.intersection(frame).offsetBy(dx: -frame.minX, dy: -frame.minY)
-            let localControls = controls?.intersection(viewport).offsetBy(dx: -frame.minX, dy: -frame.minY)
-            coveredArea = localControls?.isEmpty == false ? localControls : nil
-            let path = UIBezierPath(rect: visibleArea)
-            if let coveredArea {
-                path.append(UIBezierPath(roundedRect: coveredArea, cornerRadius: 24))
-            }
-            CATransaction.begin()
-            CATransaction.setDisableActions(true)
-            viewportMask.fillRule = .evenOdd
-            viewportMask.path = path.cgPath
-            layer.mask = viewportMask
-            CATransaction.commit()
+        func updateTouchArea(_ viewport: CGRect, controls: CGRect?, sheet: CGRect?) {
+            visibleArea = viewport.offsetBy(dx: -frame.minX, dy: -frame.minY)
+            sheetArea = sheet?.offsetBy(dx: -frame.minX, dy: -frame.minY)
+            coveredArea = controls?.offsetBy(dx: -frame.minX, dy: -frame.minY)
         }
 
         override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
-            visibleArea.contains(point) && coveredArea?.contains(point) != true && super.point(inside: point, with: event)
+            visibleArea.contains(point) && coveredArea?.contains(point) != true
+                && sheetArea?.contains(point) != true && super.point(inside: point, with: event)
         }
     }
 
@@ -127,7 +133,7 @@ final class DuoAppleMapsPlugin: CAPPlugin, CAPBridgedPlugin, MKMapViewDelegate {
     @objc func render(_ call: CAPPluginCall) {
         DispatchQueue.main.async {
             guard let id = call.getString("id"),
-                  let webView = self.webView,
+                  let webView = self.webView as? DuoMapWebView,
                   let frame = self.rect(call.getObject("frame")),
                   let clip = self.rect(call.getObject("clip")) else {
                 call.reject("Nie udało się wyświetlić mapy.")
@@ -142,19 +148,24 @@ final class DuoAppleMapsPlugin: CAPPlugin, CAPBridgedPlugin, MKMapViewDelegate {
 
             if self.mapId != id { self.installMap(id: id, webView: webView) }
             let cover = self.rect(call.getObject("cover"))
-            // Keep the map and its surface stable while only the sheet's mask moves.
+            let sheet = self.rect(call.getObject("sheet"))
+            // Sheet movement changes touch routing and fit padding only.
             let surface = frame.intersection(webView.bounds)
             self.container?.frame = surface
-            self.container?.updateViewport(visible, controls: cover)
+            self.container?.updateTouchArea(visible, controls: cover, sheet: sheet)
+            self.container?.isUserInteractionEnabled = call.getBool("interactive") ?? true
             self.container?.isHidden = false
             self.map?.frame = frame.offsetBy(dx: -surface.minX, dy: -surface.minY)
-            self.bottomOcclusion = max(0, frame.maxY - visible.maxY)
+            self.bottomOcclusion = max(0, frame.maxY - min(sheet?.minY ?? visible.maxY, visible.maxY))
             let controlsTop = max(12, (cover?.minY ?? 12) - visible.minY)
             self.fitButton?.frame = CGRect(x: max(0, visible.width - 56), y: controlsTop + 2, width: 44, height: 44)
-            self.setPoint("mine", call.getObject("mine"))
-            self.setPoint("partner", call.getObject("partner"))
-            if call.getBool("fit") == true { self.fitPoints() }
-            self.separatePins()
+            if let pins = call.getObject("pins") {
+                let previousCount = self.annotations.count
+                self.setPoint("mine", pins["mine"] as? JSObject)
+                self.setPoint("partner", pins["partner"] as? JSObject)
+                if self.annotations.count != previousCount { self.fitPoints() }
+                self.separatePins()
+            }
             call.resolve()
         }
     }
@@ -206,6 +217,13 @@ final class DuoAppleMapsPlugin: CAPPlugin, CAPBridgedPlugin, MKMapViewDelegate {
     }
 
     private func clearMap() {
+        if let web = webView as? DuoMapWebView, let appearance = webAppearance {
+            web.mapSurface = nil
+            web.isOpaque = appearance.opaque
+            web.backgroundColor = appearance.background
+            web.scrollView.backgroundColor = appearance.scrollBackground
+        }
+        webAppearance = nil
         container?.removeFromSuperview()
         container = nil
         map = nil
@@ -215,7 +233,7 @@ final class DuoAppleMapsPlugin: CAPPlugin, CAPBridgedPlugin, MKMapViewDelegate {
         annotations.removeAll()
     }
 
-    private func installMap(id: String, webView: UIView) {
+    private func installMap(id: String, webView: DuoMapWebView) {
         clearMap()
         let wrapper = MapSurface()
         wrapper.clipsToBounds = true
@@ -236,7 +254,12 @@ final class DuoAppleMapsPlugin: CAPPlugin, CAPBridgedPlugin, MKMapViewDelegate {
         button.accessibilityLabel = "Dopasuj mapę do pozycji"
         button.addTarget(self, action: #selector(fitPoints), for: .touchUpInside)
         wrapper.addSubview(button)
-        webView.addSubview(wrapper)
+        webAppearance = (webView.isOpaque, webView.backgroundColor, webView.scrollView.backgroundColor)
+        webView.isOpaque = false
+        webView.backgroundColor = .clear
+        webView.scrollView.backgroundColor = .clear
+        webView.insertSubview(wrapper, belowSubview: webView.scrollView)
+        webView.mapSurface = wrapper
         mapId = id
         container = wrapper
         map = mapView

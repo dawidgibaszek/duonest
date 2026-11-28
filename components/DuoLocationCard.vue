@@ -110,7 +110,7 @@ async function showMap() {
 
 const native = Capacitor.isNativePlatform()
 const platform = Capacitor.getPlatform()
-const smoothAndroidMap = native && platform === 'android'
+const coverBeforeDismiss = native && (platform === 'android' || platform === 'ios')
 
 const leaveMapAnimation = (element: HTMLElement) => createAnimation()
   .addElement(element)
@@ -130,7 +130,7 @@ async function finishCoveredClose() {
 function closeMap() {
   if (closing.value) return
   beginMapDismiss()
-  if (!smoothAndroidMap) {
+  if (!coverBeforeDismiss) {
     isOpen.value = false
     return
   }
@@ -277,12 +277,12 @@ async function stop() {
 
   <ion-modal :is-open="isOpen" mode="ios" class="location-map-modal"
     :class="{ 'location-map-modal--ios': native && platform === 'ios', 'location-map-modal--android': native && platform === 'android' }"
-    :aria-labelledby="titleId" :can-dismiss="smoothAndroidMap ? canDismissMap : true"
-    :leave-animation="smoothAndroidMap ? leaveMapAnimation : undefined" data-no-swipe
+    :aria-labelledby="titleId" :can-dismiss="coverBeforeDismiss ? canDismissMap : true"
+    :leave-animation="coverBeforeDismiss ? leaveMapAnimation : undefined" data-no-swipe
     @didPresent="showMap" @willDismiss="beginMapDismiss" @didDismiss="finishMapDismiss">
     <div class="location-map-screen" :class="{ 'is-covering': coveringMap }">
       <DuoLocationMap v-if="mapReady" class="location-map-full" :mine="ownMarker" :partner="partnerMarker"
-        :details-top="detailsTop" :controls="mapControls" :interactive="!closing" />
+        :details-top="detailsTop" :sheet="sheet" :controls="mapControls" :interactive="!closing" />
       <header ref="mapControls" class="location-header">
         <DuoNestIcon name="location" tile />
         <h2 :id="titleId">Lokalizacja</h2>
@@ -403,7 +403,7 @@ async function stop() {
 .location-open-end b { color: var(--dn-ink); font-size: 15px; }
 .location-open > ion-icon:last-child { flex: none; color: var(--dn-muted); }
 .location-map-modal { --location-controls-safe-top: max(env(safe-area-inset-top), var(--ion-safe-area-top, 0px), var(--location-native-top, 0px)); --width: 100%; --height: 100%; --max-width: none; --max-height: none; --border-radius: 0; --background: var(--dn-cream); --box-shadow: none; }
-.location-map-modal--ios { --location-native-top: 54px; }
+.location-map-modal--ios { --location-native-top: 54px; --backdrop-opacity: 0; }
 .location-map-modal--android { --location-native-top: 26px; --backdrop-opacity: 0; }
 .location-map-screen { position: relative; width: 100%; height: 100%; overflow: hidden; background: var(--dn-cream); }
 .location-map-screen::after { content: ''; position: absolute; inset: 0; z-index: 700; background: var(--dn-bg); opacity: 0; pointer-events: none; transition: opacity 300ms ease-in-out; }

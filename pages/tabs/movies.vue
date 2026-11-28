@@ -242,7 +242,7 @@
         :breakpoints="[0, 0.92, 1]"
         :initial-breakpoint="0.92"
         handle-behavior="cycle"
-        class="dn-form-sheet-modal cinema-sheet dn-pastel-sheet section-page section-page--movies"
+        class="dn-form-sheet-modal cinema-sheet cinema-search-sheet dn-pastel-sheet section-page section-page--movies"
         @didDismiss="onSearchDismiss"
       >
         <div class="dn-modal-container search-modal-layout">
@@ -3448,6 +3448,13 @@ ion-modal.cinema-sheet {
   overflow: hidden;
   background: var(--dn-canvas);
   padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+/* Clip the inner surface to avoid dark corners on Android's animated sheet. */
+html.plt-android .cinema-search-sheet {
+  --overflow: visible;
+}
+html.plt-android .cinema-search-sheet .search-modal-layout {
+  border-radius: var(--border-radius);
 }
 .dn-modal-header,.search-modal-header,.random-modal-header {
   display: flex;

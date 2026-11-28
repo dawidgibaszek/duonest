@@ -4,7 +4,7 @@ import type { Marker, Map as LeafletMap } from 'leaflet'
 import type { DuoMapPin } from '~/utils/duoMapPin'
 import 'leaflet/dist/leaflet.css'
 
-const props = defineProps<{ mine: DuoMapPin | null; partner: DuoMapPin | null; preview?: boolean; detailsTop?: number; controls?: HTMLElement; interactive?: boolean }>()
+const props = defineProps<{ mine: DuoMapPin | null; partner: DuoMapPin | null; preview?: boolean; detailsTop?: number; sheet?: HTMLElement; controls?: HTMLElement; interactive?: boolean }>()
 const emit = defineEmits<{ open: [] }>()
 const apple = Capacitor.getPlatform() === 'ios' && Capacitor.isNativePlatform()
 const android = Capacitor.getPlatform() === 'android' && Capacitor.isNativePlatform() &&
@@ -173,7 +173,7 @@ onBeforeUnmount(() => {
 <template>
   <div class="duo-map" :class="{ 'duo-map--preview': preview }"
     :style="{ '--duo-map-bottom-inset': `${bottomInset}px` }">
-    <DuoAppleLocationMap v-if="apple" :mine="mine" :partner="partner" :preview="Boolean(preview)" :details-top="detailsTop" :controls="controls" />
+    <DuoAppleLocationMap v-if="apple" :mine="mine" :partner="partner" :preview="Boolean(preview)" :sheet="sheet" :details-top="detailsTop" :controls="controls" :interactive="interactive" />
     <DuoAndroidMapPreview v-else-if="android && preview && !androidPreviewFailed" :partner="partner" @failed="useLeafletPreview" />
     <DuoAndroidLocationMap v-else-if="android && !preview" :mine="mine" :partner="partner" :details-top="detailsTop" :controls="controls" :interactive="interactive" />
     <div v-else ref="surface" class="duo-map-surface" :role="preview ? undefined : 'region'"

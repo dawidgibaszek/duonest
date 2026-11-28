@@ -1,5 +1,6 @@
 import Capacitor
 import Foundation
+import WebKit
 
 @objc(DuoMetricKitPlugin)
 final class DuoMetricKitPlugin: CAPPlugin, CAPBridgedPlugin {
@@ -59,6 +60,10 @@ final class DuoMetricKitPlugin: CAPPlugin, CAPBridgedPlugin {
 }
 
 final class DuoBridgeViewController: CAPBridgeViewController {
+    override func webView(with frame: CGRect, configuration: WKWebViewConfiguration) -> WKWebView {
+        DuoMapWebView(frame: frame, configuration: configuration)
+    }
+
     override func capacitorDidLoad() {
         super.capacitorDidLoad()
         bridge?.registerPluginInstance(DuoMetricKitPlugin())

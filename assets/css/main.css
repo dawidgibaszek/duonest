@@ -211,24 +211,24 @@ body {
   overscroll-behavior-y: none;
 }
 
-/* The full-screen Android map sits behind the WebView. Its modal is the only
+/* The full-screen native map sits behind the WebView. Its modal is the only
    screen that needs transparent layers; ordinary Ionic content stays opaque. */
-html.dn-native-google-map-full,
-html.dn-native-google-map-full body,
-html.dn-native-google-map-full ion-app,
-html.dn-native-google-map-full ion-router-outlet,
-html.dn-native-google-map-full .ion-page,
-html.dn-native-google-map-full .location-map-screen,
-html.dn-native-google-map-full .location-map-full {
+html.dn-native-location-map-full,
+html.dn-native-location-map-full body,
+html.dn-native-location-map-full ion-app,
+html.dn-native-location-map-full ion-router-outlet,
+html.dn-native-location-map-full .ion-page,
+html.dn-native-location-map-full .location-map-screen,
+html.dn-native-location-map-full .location-map-full {
   background: transparent !important;
 }
-html.dn-native-google-map-full .location-map-modal {
+html.dn-native-location-map-full .location-map-modal {
   --background: transparent;
 }
-html.dn-native-google-map-full .location-map-modal::part(content) {
+html.dn-native-location-map-full .location-map-modal::part(content) {
   background: transparent;
 }
-html.dn-native-google-map-full ion-router-outlet {
+html.dn-native-location-map-full ion-router-outlet {
   visibility: hidden;
 }
 

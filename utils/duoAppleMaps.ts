@@ -9,10 +9,10 @@ export const appleMaps = registerPlugin<{
     id: string
     frame: MapFrame
     clip: MapFrame
+    sheet?: MapFrame
     cover?: MapFrame
-    mine: DuoMapPin | null
-    partner: DuoMapPin | null
-    fit: boolean
+    interactive?: boolean
+    pins?: { mine: DuoMapPin | null; partner: DuoMapPin | null }
   }): Promise<void>
   remove(options: { id: string }): Promise<void>
   navigate(destination: Pick<DuoMapPin, 'latitude' | 'longitude' | 'name'>): Promise<void>
