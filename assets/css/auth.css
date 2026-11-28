@@ -4,18 +4,18 @@
  * Hero panel lives in components/DuoAuthHero.vue.
  */
 :root {
-  --dn-auth-cream: #f6f2e7;
-  --dn-auth-plate: #ece5d3;
-  --dn-auth-paper: #ffffff;
-  --dn-auth-ink: #1c1b19;
-  --dn-auth-ink-soft: #2e2c28;
-  --dn-auth-muted: #6f6a60;
-  --dn-auth-faint: #a39d90;
-  --dn-auth-line: #eceef1;
-  --dn-auth-field: #f5f6f8;
-  --dn-auth-field-line: #e3e6eb;
-  --dn-auth-soft: #f2f3f5;
-  --dn-auth-serif: 'Fraunces', Georgia, 'Times New Roman', serif;
+  --dn-auth-cream: var(--dn-accent);
+  --dn-auth-plate: var(--dn-accent-deep);
+  --dn-auth-paper: var(--dn-canvas);
+  --dn-auth-ink: var(--dn-ink);
+  --dn-auth-ink-soft: var(--dn-ink-soft);
+  --dn-auth-muted: var(--dn-muted);
+  --dn-auth-faint: var(--dn-faint);
+  --dn-auth-line: var(--dn-line);
+  --dn-auth-field: var(--dn-field);
+  --dn-auth-field-line: var(--dn-field-line);
+  --dn-auth-soft: var(--dn-soft);
+  --dn-auth-serif: var(--dn-serif);
 }
 
 ion-content.dn-auth-content {
@@ -120,8 +120,8 @@ ion-content.dn-auth-content--hero {
   padding: 0 14px;
   border: none;
   border-radius: 999px;
-  background: var(--dn-auth-ink);
-  color: #ffffff;
+  background: var(--dn-accent-deep);
+  color: var(--dn-ink);
   font-size: 13px;
   font-weight: 600;
   cursor: pointer;
@@ -148,8 +148,8 @@ ion-content.dn-auth-content--hero {
   gap: 10px;
   border: none;
   border-radius: 999px;
-  background: var(--dn-auth-ink);
-  color: #ffffff;
+  background: var(--dn-accent-deep);
+  color: var(--dn-ink);
   font-family: var(--ion-font-family);
   font-size: 14px;
   font-weight: 600;
@@ -168,12 +168,12 @@ ion-content.dn-auth-content--hero {
 .dn-auth-btn ion-spinner {
   width: 20px;
   height: 20px;
-  color: #ffffff;
+  color: currentColor;
 }
 
 .dn-auth-btn:active:not(:disabled) {
   transform: scale(0.98);
-  background: #000000;
+  background: var(--dn-accent-press);
 }
 
 .dn-auth-btn:disabled {
@@ -195,7 +195,7 @@ ion-content.dn-auth-content--hero {
 }
 
 .dn-auth-btn--outline:active:not(:disabled) {
-  background: #e7e9ec;
+  background: var(--dn-soft-press);
 }
 
 .dn-auth-btn--outline:disabled {
@@ -275,8 +275,8 @@ ion-content.dn-auth-content--hero {
 }
 
 .dn-auth-segment button.active {
-  background: var(--dn-auth-ink);
-  color: #ffffff;
+  background: var(--dn-accent-deep);
+  color: var(--dn-accent-ink);
 }
 
 /* ---------- Alerts ---------- */
@@ -412,4 +412,119 @@ ion-content.dn-auth-content--hero {
   width: 30px;
   height: 30px;
   color: var(--dn-auth-ink);
+}
+
+/* Entry screens share the compact cards, colors and typography used in Gniazdko. */
+.dn-auth-page--entry {
+  background: radial-gradient(ellipse at 8% 0, var(--dn-accent) 0, transparent 48%), var(--dn-auth-paper);
+}
+
+.dn-auth-page--entry .dn-auth-body {
+  max-width: 480px;
+  padding: calc(env(safe-area-inset-top) + 16px) 16px calc(env(safe-area-inset-bottom) + 22px);
+  gap: 12px;
+}
+
+.dn-auth-page--entry .dn-auth-topbar {
+  height: auto;
+  margin: 0;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.dn-auth-brand {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: 7px;
+  color: var(--dn-ink);
+  font-size: 16px;
+  font-weight: 750;
+  letter-spacing: -.035em;
+}
+
+.dn-auth-topbar .dn-auth-brand { align-self: center; }
+.dn-auth-brand-mark {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border: 1px solid var(--dn-line);
+  border-radius: 14px;
+  background: var(--dn-bg);
+}
+
+.dn-auth-intro {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--dn-line);
+  border-radius: 28px;
+  background: radial-gradient(ellipse at 90% 0%, var(--dn-soft), transparent 65%), var(--dn-accent);
+}
+
+.dn-auth-intro > div { min-width: 0; }
+.dn-auth-intro .nest-icon {
+  font-size: 24px;
+  background: color-mix(in srgb, var(--dn-icon-fill, var(--dn-icon-rose)) 13%, var(--dn-bg));
+  border: 1px solid var(--dn-bg);
+}
+.dn-auth-intro h1 {
+  margin: 0;
+  font: 750 clamp(23px, 6vw, 32px)/1.14 var(--ion-font-family);
+  letter-spacing: -.045em;
+}
+.dn-auth-intro p { margin: 6px 0 0; color: var(--dn-muted); font-size: 13px; line-height: 1.5; }
+
+.dn-auth-card {
+  min-width: 0;
+  padding: clamp(12px, 4vw, 18px);
+  border: 1px solid var(--dn-line);
+  border-radius: 28px;
+  background: var(--dn-bg);
+}
+
+.dn-auth-page--entry .dn-auth-form { gap: 10px; }
+.dn-auth-page--entry .dn-auth-btn,
+.qrs-blocked-actions .dn-auth-btn {
+  --dn-button-ink: var(--dn-accent-ink);
+  min-height: 50px;
+  padding: 8px 14px;
+  border: 1px solid var(--dn-accent-press);
+  background: var(--dn-accent);
+  color: var(--dn-accent-ink);
+  font-size: 14px;
+  font-weight: 650;
+  letter-spacing: normal;
+  text-transform: none;
+}
+
+.dn-auth-page--entry .dn-auth-btn--outline,
+.qrs-blocked-actions .dn-auth-btn--outline,
+.dn-auth-page--entry .dn-auth-back {
+  --dn-button-surface: var(--dn-button-state, var(--dn-bg));
+  --dn-button-ink: var(--dn-ink);
+  background: var(--dn-bg);
+  color: var(--dn-ink);
+  border-color: var(--dn-line);
+}
+.dn-auth-page--entry .dn-auth-back { border: 1px solid var(--dn-line); font-size: 20px; }
+.dn-auth-page--entry .dn-auth-link, .qrs-blocked-actions .dn-auth-link {
+  --dn-button-surface: transparent;
+  --dn-button-ink: var(--dn-accent-ink);
+  color: var(--dn-accent-ink);
+}
+.dn-auth-page--entry .dn-auth-field-aux { margin: 0; }
+.dn-auth-page--entry .dn-auth-field-aux .dn-auth-link { min-height: 36px; }
+.dn-auth-page--entry .dn-auth-footer { margin: 0; padding: 12px 0 0; }
+.dn-auth-page--entry .dn-auth-divider { margin: 14px 0 10px; }
+.dn-auth-page--entry .dn-auth-divider::before, .dn-auth-page--entry .dn-auth-divider::after { height: 1px; }
+.dn-auth-page--entry .dn-auth-stack { gap: 8px; }
+.dn-auth-page--entry .dn-auth-account { background: var(--dn-soft); margin-bottom: 12px; }
+.dn-auth-page--entry .dn-auth-account-value { white-space: normal; overflow-wrap: anywhere; }
+.dn-auth-page--entry .dn-auth-status p { margin: 0; text-align: center; }
+
+@media (prefers-reduced-motion: reduce) {
+  .dn-auth-page--entry .dn-auth-btn, .dn-auth-page--entry .dn-auth-back { transition: none; }
 }

@@ -1,22 +1,39 @@
-/* DuoNest - Modern Minimalist Design System (Black Accent) */
+@font-face {
+  font-family: 'Nunito';
+  font-style: normal;
+  font-weight: 400 900;
+  font-display: swap;
+  src: url('/fonts/nunito-latin-ext.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+@font-face {
+  font-family: 'Nunito';
+  font-style: normal;
+  font-weight: 400 900;
+  font-display: swap;
+  src: url('/fonts/nunito-latin.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+/* DuoNest shared colors and typography */
 :root {
-  --ion-font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-  --ion-heading-font-family: 'Fraunces', Georgia, 'Times New Roman', serif;
+  --ion-font-family: 'Nunito', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --ion-heading-font-family: var(--ion-font-family);
 
-  /* Monochrome brand: warm ink black */
-  --ion-color-primary: #1c1b19;
-  --ion-color-primary-rgb: 28, 27, 25;
-  --ion-color-primary-contrast: #ffffff;
-  --ion-color-primary-contrast-rgb: 255, 255, 255;
-  --ion-color-primary-shade: #000000;
-  --ion-color-primary-tint: #3a3936;
+  --ion-color-primary: var(--dn-accent);
+  --ion-color-primary-rgb: var(--ion-color-secondary-rgb);
+  --ion-color-primary-contrast: var(--dn-ink);
+  --ion-color-primary-contrast-rgb: 56, 43, 48;
+  --ion-color-primary-shade: var(--dn-accent-press);
+  --ion-color-primary-tint: var(--dn-accent);
 
-  --ion-color-secondary: #6b6e75;
-  --ion-color-secondary-rgb: 107, 110, 117;
-  --ion-color-secondary-contrast: #ffffff;
-  --ion-color-secondary-contrast-rgb: 255, 255, 255;
-  --ion-color-secondary-shade: #55585e;
-  --ion-color-secondary-tint: #7f8288;
+  --ion-color-secondary: var(--dn-accent);
+  --ion-color-secondary-rgb: 253, 234, 244;
+  --ion-color-secondary-contrast: var(--dn-ink);
+  --ion-color-secondary-contrast-rgb: 56, 43, 48;
+  --ion-color-secondary-shade: var(--dn-accent-deep);
+  --ion-color-secondary-tint: #fff4fa;
 
   --ion-color-tertiary: #3a3936;
   --ion-color-tertiary-rgb: 58, 57, 54;
@@ -31,44 +48,137 @@
   --ion-color-success-tint: #3a3936;
 
   /* Light theme backgrounds */
-  --ion-background-color: #ffffff;
-  --ion-background-color-rgb: 255, 255, 255;
-  --ion-text-color: #1c1b19;
-  --ion-text-color-rgb: 28, 27, 25;
+  --ion-background-color: var(--dn-canvas);
+  --ion-background-color-rgb: 255, 249, 252;
+  --ion-text-color: var(--dn-ink);
+  --ion-text-color-rgb: 56, 43, 48;
 
-  --ion-item-background: #ffffff;
-  --ion-toolbar-background: #ffffff;
-  --ion-tab-bar-background: #ffffff;
+  --ion-item-background: var(--dn-bg);
+  --ion-toolbar-background: var(--dn-canvas);
+  --ion-tab-bar-background: var(--dn-bg);
 
-  /* DuoNest Minimal tokens */
-  --dn-ink: #1c1b19;
-  --dn-ink-soft: #3a3936;
-  --dn-muted: #6b6e75;
-  --dn-faint: #a3a6ad;
-  --dn-line: #eceef1;
-  --dn-soft: #f2f3f5;
-  --dn-soft-press: #e6e8eb;
-  --dn-field: #f5f6f8;
-  --dn-field-line: #e3e6eb;
+  --dn-ink: #382b30;
+  --dn-ink-soft: #554650;
+  --dn-muted: #6d5e67;
+  --dn-faint: #806e78;
+  --dn-line: #efe4e8;
+  --dn-soft: #f6f0fa;
+  --dn-soft-press: #efe6f6;
+  --dn-field: var(--dn-bg);
+  --dn-field-line: #e9dce1;
+  --dn-canvas: #fff9fc;
   --dn-bg: #ffffff;
   --dn-danger: #c2412d;
-  --dn-serif: 'Fraunces', Georgia, 'Times New Roman', serif;
-  /* Beige accent from the welcome screen – used sparingly for hero cards and highlights */
-  --dn-cream: #f6f2e7;
-  --dn-cream-deep: #ece5d3;
-  --dn-cream-ink: #7a6a48;
+  --dn-serif: var(--ion-heading-font-family);
+  --dn-accent: #fff0f7;
+  --dn-accent-deep: #ffe4f0;
+  --dn-accent-press: #f9d5e8;
+  --dn-accent-ink: #783b60;
+  --dn-cream: var(--dn-accent);
+  --dn-cream-deep: var(--dn-accent-deep);
+  --dn-cream-ink: var(--dn-accent-ink);
+  --dn-icon-rose: #f080b3;
+  --dn-icon-honey: #e9a934;
+  --dn-icon-peach: #fa9976;
+  --dn-icon-lilac: #b395ed;
+  --dn-icon-sky: #66b9eb;
+  --dn-icon-mint: #4fc5a0;
+  --dn-icon-periwinkle: #8999e5;
+  --dn-icon-teal: #62b8ba;
+  --dn-icon-coral: #ec8d91;
 
-  /* Legacy tokens kept for existing components, remapped to monochrome */
-  --dn-black-gradient: #1c1b19;
-  --dn-sea-gradient: #1c1b19;
-  --dn-sea-light: #f2f3f5;
-  --dn-sea-border: #eceef1;
-  --dn-activity-accent: #1c1b19;
-  --dn-activity-surface: #f5f6f8;
-  --dn-activity-border: #eceef1;
-  --dn-activity-progress: #1c1b19;
+  --dn-black-gradient: var(--dn-ink);
+  --dn-sea-gradient: var(--dn-ink);
+  --dn-sea-light: var(--dn-soft);
+  --dn-sea-border: var(--dn-line);
+  --dn-activity-accent: var(--dn-accent-ink);
+  --dn-activity-surface: var(--dn-field);
+  --dn-activity-border: var(--dn-line);
+  --dn-activity-progress: var(--dn-accent-ink);
   --dn-card-shadow: none;
   --dn-card-shadow-hover: none;
+}
+
+/* Ionic renders IonPage as a div, so themes attach to the page's class. */
+.section-page {
+  --dn-accent-ink: rgb(var(--dn-accent-ink-rgb));
+  --dn-canvas: color-mix(in srgb, var(--dn-accent) 50%, var(--dn-bg));
+  --dn-line: color-mix(in srgb, var(--dn-accent-deep) 65%, var(--dn-bg));
+  --dn-field-line: var(--dn-accent-deep);
+  --dn-cream: var(--dn-accent);
+  --dn-cream-deep: var(--dn-accent-deep);
+  --dn-cream-ink: var(--dn-accent-ink);
+  --ion-color-primary: var(--dn-accent-ink);
+  --ion-color-primary-contrast: var(--dn-bg);
+  --ion-color-primary-rgb: var(--dn-accent-ink-rgb);
+  --ion-color-primary-contrast-rgb: 255, 255, 255;
+  --ion-color-primary-shade: color-mix(in srgb, var(--dn-accent-ink) 85%, black);
+  --ion-color-primary-tint: color-mix(in srgb, var(--dn-accent-ink) 85%, white);
+}
+
+.section-page--shopping {
+  --dn-icon-fill: var(--dn-icon-sky);
+  --dn-accent: #eaf6fd;
+  --dn-accent-deep: #d9eefb;
+  --dn-accent-press: #c4e4f7;
+  --dn-accent-ink-rgb: 54, 94, 117;
+}
+.section-page--tasks {
+  --dn-icon-fill: var(--dn-icon-mint);
+  --dn-accent: #eaf7f1;
+  --dn-accent-deep: #d9f0e5;
+  --dn-accent-press: #c2e5d5;
+  --dn-accent-ink-rgb: 53, 108, 88;
+}
+.section-page--meals {
+  --dn-icon-fill: var(--dn-icon-peach);
+  --dn-accent: #fff0e9;
+  --dn-accent-deep: #ffe1d4;
+  --dn-accent-press: #ffd1bf;
+  --dn-accent-ink-rgb: 128, 81, 61;
+}
+.section-page--savings {
+  --dn-icon-fill: var(--dn-icon-periwinkle);
+  --dn-accent: #f0f1ff;
+  --dn-accent-deep: #e2e5ff;
+  --dn-accent-press: #d0d6ff;
+  --dn-accent-ink-rgb: 76, 86, 141;
+}
+.section-page--calendar {
+  --dn-icon-fill: var(--dn-icon-teal);
+  --dn-accent: #eaf7f7;
+  --dn-accent-deep: #d8efef;
+  --dn-accent-press: #c2e5e5;
+  --dn-accent-ink-rgb: 56, 105, 106;
+}
+.section-page--calendar:is(.dn-pastel-sheet, .dn-pastel-actions, .duo-confirm-overlay) {
+  --dn-soft: var(--dn-accent);
+  --dn-soft-press: var(--dn-accent-deep);
+}
+.section-page--movies {
+  --dn-icon-fill: var(--dn-icon-lilac);
+  --dn-accent: #f3edfc;
+  --dn-accent-deep: #e8ddf8;
+  --dn-accent-press: #dacaf2;
+  --dn-accent-ink-rgb: 96, 75, 123;
+}
+.section-page--wishlist {
+  --dn-icon-fill: var(--dn-icon-rose);
+  --dn-accent: #fceafa;
+  --dn-accent-deep: #f8dbf2;
+  --dn-accent-press: #f0c8e8;
+  --dn-accent-ink-rgb: 125, 57, 106;
+}
+.section-page--drawing {
+  --dn-icon-fill: var(--dn-icon-coral);
+  --dn-accent: #fff0f0;
+  --dn-accent-deep: #ffe0e1;
+  --dn-accent-press: #f8cacc;
+  --dn-accent-ink-rgb: 128, 76, 81;
+}
+.section-page--pet {
+  --dn-icon-fill: var(--dn-icon-rose);
+  --dn-accent-ink-rgb: 120, 59, 96;
 }
 
 /* Global resets & typography */
@@ -124,6 +234,51 @@ p, span, h1, h2, h3, h4, h5, h6, a, label, li, ion-label {
 
 button {
   color: var(--dn-ink);
+}
+
+/* Keep the accent consistent across shared controls and page-specific buttons. */
+:where(button, [role="button"], .dn-button-primary, .dn-button-secondary, .dn-button-sea,
+  .dn-header-btn, .music-open-btn, .quick-action-pill):not(.dn-button-preview, :where(.dn-local-button-colors, .dn-local-button-colors *)) {
+  background: var(--dn-button-surface, var(--dn-button-state, var(--dn-accent))) !important;
+  color: var(--dn-button-ink, var(--dn-ink)) !important;
+}
+
+:where(button, [role="button"], .dn-button-primary, .dn-button-secondary, .dn-button-sea,
+  .dn-header-btn, .music-open-btn, .quick-action-pill):not(.dn-button-preview, :where(.dn-local-button-colors, .dn-local-button-colors *)):is(
+  .active, .is-active, .is-selected, .checked, .done, .is-saved, .qrs-round--on,
+  [aria-pressed="true"], [aria-selected="true"], [aria-expanded="true"], [aria-checked="true"]) {
+  --dn-button-state: var(--dn-accent-deep);
+  --dn-button-ink: var(--dn-accent-ink);
+  outline: 1px solid var(--dn-accent-ink);
+  outline-offset: -1px;
+}
+
+:where(button, [role="button"], .dn-button-primary, .dn-button-secondary, .dn-button-sea,
+  .dn-header-btn, .music-open-btn, .quick-action-pill):not(:disabled, .dn-button-preview, :where(.dn-local-button-colors, .dn-local-button-colors *)):active {
+  --dn-button-state: var(--dn-accent-press);
+}
+
+:where(button, [role="button"], .dn-button-primary, .dn-button-secondary, .dn-button-sea,
+  .dn-header-btn, .music-open-btn, .quick-action-pill):not(.dn-button-preview, :where(.dn-local-button-colors, .dn-local-button-colors *)):focus-visible {
+  outline: 2px solid var(--dn-accent-ink);
+  outline-offset: -2px;
+}
+
+:where(button, [role="button"]):not(.dn-button-preview):is(
+  .btn-danger, .is-destructive, .action-sheet-destructive, .delete, .rl-danger-link,
+  .rl-avatar-btn--danger, .rl-signout, [class^="delete-"], [class*=" delete-"], [class*="-delete-btn"]) {
+  --dn-button-ink: var(--dn-danger);
+}
+
+:where(.dn-checkbox-btn, .mv-check, .wl-check, .ml-check):not(.checked, .done, [aria-pressed="true"]) {
+  --dn-button-ink: transparent;
+}
+
+ion-button, ion-fab-button {
+  --background: var(--dn-accent);
+  --background-hover: var(--dn-accent-deep);
+  --background-activated: var(--dn-accent-press);
+  --color: var(--dn-ink);
 }
 
 /* Ensure buttons and action labels never awkwardly break single words */
@@ -248,15 +403,15 @@ h1, h2, h3, h4, h5, h6 {
 }
 
 /* ========================================================================== */
-/* DuoNest Minimal – shared surfaces (monochrome, inspired by /inspiration)    */
+/* DuoNest shared surfaces                                                    */
 /* ========================================================================== */
 ion-content {
-  --background: var(--dn-bg);
+  --background: var(--dn-canvas);
 }
 
 /* Tab Bar Styling (legacy ion-tab-bar fallback) */
 ion-tab-bar {
-  --background: #ffffff;
+  --background: var(--dn-bg);
   border-top: 1px solid var(--dn-line) !important;
   padding-bottom: max(env(safe-area-inset-bottom), 6px);
   height: calc(56px + max(env(safe-area-inset-bottom), 6px));
@@ -280,7 +435,7 @@ ion-header::after {
 
 ion-toolbar {
   --border-width: 0 !important;
-  --background: #ffffff;
+  --background: var(--dn-canvas);
   --color: var(--dn-ink);
   --padding-start: 0;
   --padding-end: 0;
@@ -288,6 +443,7 @@ ion-toolbar {
 
 /* ---------- Bottom sheets & modals ---------- */
 ion-modal {
+  --background: var(--dn-bg);
   --border-radius: 28px 28px 0 0;
   --backdrop-opacity: 0.32;
   --box-shadow: 0 -10px 40px rgba(28, 27, 25, 0.14);
@@ -302,16 +458,16 @@ ion-modal::part(handle) {
   height: 5px;
   margin-top: 8px;
   border-radius: 999px;
-  background: #d4d6db;
+  background: var(--dn-field-line);
 }
 
-ion-modal.dn-form-sheet-modal {
-  --background: #ffffff;
+ion-modal ion-content {
+  --background: var(--dn-bg);
 }
 
 .dn-form-sheet-header,
 .dn-form-sheet-header ion-toolbar {
-  --background: #ffffff;
+  --background: var(--dn-bg);
   --border-width: 0;
 }
 
@@ -415,6 +571,72 @@ ion-modal .ion-content-scroll-host[style*="--dn-keyboard-overlap"]::after {
   }
 }
 
+ion-modal.dn-pastel-sheet {
+  --border-radius: 28px 28px 0 0;
+  --background: var(--dn-canvas);
+  --box-shadow: 0 -12px 40px color-mix(in srgb, var(--dn-ink) 13%, transparent);
+}
+
+.dn-pastel-sheet::part(handle) {
+  background: var(--dn-accent-ink);
+  opacity: .38;
+}
+
+.dn-pastel-sheet .dn-form-sheet-header {
+  border-bottom: 1px solid var(--dn-line);
+}
+
+.dn-pastel-sheet .dn-form-sheet-header ion-toolbar {
+  --padding-start: clamp(12px, 4vw, 20px);
+  --padding-end: clamp(12px, 4vw, 20px);
+  padding-bottom: 10px;
+}
+
+.dn-pastel-sheet .dn-form-sheet-heading {
+  padding: 8px;
+  border: 1px solid var(--dn-line);
+  border-radius: 19px;
+  background: var(--dn-accent);
+}
+
+.dn-pastel-sheet .dn-form-sheet-title-row {
+  gap: 8px;
+}
+
+.dn-pastel-sheet .dn-form-sheet-title-row > .nest-icon {
+  --wash: var(--dn-bg);
+  font-size: 21px;
+}
+
+.dn-pastel-sheet .dn-form-sheet-title {
+  font-size: clamp(19px, 4.8vw, 24px);
+  overflow-wrap: anywhere;
+}
+
+.dn-pastel-sheet .dn-form-sheet-close {
+  --dn-button-surface: var(--dn-button-state, var(--dn-bg));
+  --dn-button-ink: var(--dn-accent-ink);
+  width: 44px;
+  height: 44px;
+  flex-basis: 44px;
+}
+
+.dn-pastel-sheet ion-content {
+  --background: var(--dn-canvas);
+}
+
+.dn-pastel-sheet .dn-sheet-section {
+  min-width: 0;
+  padding: clamp(10px, 3.5vw, 16px);
+  border: 1px solid var(--dn-line);
+  border-radius: 20px;
+  background: var(--dn-bg);
+}
+
+@media (min-width: 768px) {
+  ion-modal.dn-pastel-sheet { --border-radius: 28px; }
+}
+
 /* ---------- Page header: large serif title on the left, actions on the right ---------- */
 .dn-page-header {
   padding: 14px 20px 10px;
@@ -459,14 +681,12 @@ ion-modal .ion-content-scroll-host[style*="--dn-keyboard-overlap"]::after {
   flex-shrink: 0;
 }
 
-/* Round black "+" / action button in page headers */
+/* Round action button in page headers */
 .dn-header-btn {
   height: 40px;
   min-width: 40px;
   padding: 0 16px;
   border-radius: 999px;
-  background: var(--dn-ink);
-  color: #ffffff;
   font-size: 14px;
   font-weight: 600;
   display: inline-flex;
@@ -483,11 +703,32 @@ ion-modal .ion-content-scroll-host[style*="--dn-keyboard-overlap"]::after {
 
 .dn-header-btn:active {
   transform: scale(0.95);
-  background: #000000;
 }
 
 .dn-header-btn ion-icon {
   font-size: 20px;
+}
+
+.dn-pastel-icon[data-tone="honey"] { --dn-icon-fill: var(--dn-icon-honey); }
+.dn-pastel-icon[data-tone="peach"] { --dn-icon-fill: var(--dn-icon-peach); }
+.dn-pastel-icon[data-tone="lilac"] { --dn-icon-fill: var(--dn-icon-lilac); }
+.dn-pastel-icon[data-tone="sky"] { --dn-icon-fill: var(--dn-icon-sky); }
+.dn-pastel-icon[data-tone="mint"] { --dn-icon-fill: var(--dn-icon-mint); }
+.dn-pastel-icon[data-tone="periwinkle"] { --dn-icon-fill: var(--dn-icon-periwinkle); }
+.dn-pastel-icon[data-tone="teal"] { --dn-icon-fill: var(--dn-icon-teal); }
+.dn-pastel-icon[data-tone="coral"] { --dn-icon-fill: var(--dn-icon-coral); }
+
+ion-icon.dn-pastel-icon,
+.dn-pastel-icon > ion-icon,
+.dn-header-btn > ion-icon,
+.dn-form-sheet-close > ion-icon,
+:is(.empty-icon-wrap, .empty-icon-circle) > ion-icon {
+  color: var(--dn-icon-fill, var(--dn-icon-rose));
+  color: color-mix(in srgb, var(--dn-icon-fill, var(--dn-icon-rose)) var(--dn-icon-color-share, 100%), var(--dn-ink));
+}
+
+@media (prefers-contrast: more) {
+  :root { --dn-icon-color-share: 58%; }
 }
 
 .dn-header-btn--icon {
@@ -495,18 +736,9 @@ ion-modal .ion-content-scroll-host[style*="--dn-keyboard-overlap"]::after {
   padding: 0;
 }
 
-.dn-header-btn--soft {
-  background: var(--dn-soft);
-  color: var(--dn-ink);
-}
-
-.dn-header-btn--soft:active {
-  background: var(--dn-soft-press);
-}
-
-/* ---------- Cards: white, hairline border, no shadow ---------- */
+/* ---------- Cards ---------- */
 .dn-card {
-  background: #ffffff;
+  background: var(--dn-bg);
   border-radius: 20px;
   border: 1px solid var(--dn-line);
   box-shadow: none;
@@ -563,10 +795,10 @@ ion-modal .ion-content-scroll-host[style*="--dn-keyboard-overlap"]::after {
 
 .dn-segmented-btn.active,
 .dn-segmented-btn.is-active {
-  background: var(--dn-ink);
-  color: #ffffff;
+  background: var(--dn-accent);
+  color: var(--dn-accent-ink);
   font-weight: 500;
-  box-shadow: none;
+  box-shadow: inset 0 0 0 1px var(--dn-accent-deep);
 }
 
 .dn-filter-chip {
@@ -594,8 +826,8 @@ ion-modal .ion-content-scroll-host[style*="--dn-keyboard-overlap"]::after {
 
 .dn-filter-chip.active,
 .dn-filter-chip.is-active {
-  background: var(--dn-ink);
-  color: #ffffff;
+  background: var(--dn-accent);
+  color: var(--dn-accent-ink);
   font-weight: 500;
   box-shadow: none;
 }
@@ -638,7 +870,7 @@ ion-modal ion-textarea {
 
 /* ---------- Second-level tabs: quiet text tabs with an ink underline ---------- */
 .dn-subtabs-toolbar {
-  --background: #ffffff;
+  --background: var(--dn-canvas);
   --min-height: 0;
   --border-width: 0;
   padding: 0;
@@ -688,13 +920,13 @@ ion-modal ion-textarea {
   bottom: -1px;
   height: 2px;
   border-radius: 2px;
-  background: var(--dn-ink);
+  background: var(--dn-accent-ink);
   transform: scaleX(0);
   transition: transform 0.2s ease;
 }
 
 .dn-subtab.active {
-  color: var(--dn-ink);
+  color: var(--dn-accent-ink);
   font-weight: 600;
 }
 
@@ -716,11 +948,9 @@ ion-modal ion-textarea {
   font-weight: 600;
 }
 
-/* ---------- Buttons: black pill primary, soft grey secondary ---------- */
+/* ---------- Buttons ---------- */
 .dn-button-primary,
 .dn-button-sea {
-  background: var(--dn-ink);
-  color: #ffffff;
   border: none;
   border-radius: 999px;
   min-height: 52px;
@@ -740,7 +970,6 @@ ion-modal ion-textarea {
 .dn-button-primary:active,
 .dn-button-sea:active {
   transform: scale(0.98);
-  background: #000000;
 }
 
 .dn-button-primary:disabled,
@@ -749,9 +978,7 @@ ion-modal ion-textarea {
 }
 
 .dn-button-secondary {
-  background: var(--dn-soft);
   border: none;
-  color: var(--dn-ink);
   border-radius: 999px;
   min-height: 46px;
   padding: 0 18px;
@@ -768,7 +995,6 @@ ion-modal ion-textarea {
 
 .dn-button-secondary:active {
   transform: scale(0.98);
-  background: var(--dn-soft-press);
 }
 
 /* Animations */
@@ -819,9 +1045,9 @@ ion-textarea .native-wrapper {
 /* ========================================================================== */
 ion-action-sheet {
   --background: #ffffff;
-  --button-background: #ffffff;
-  --button-background-activated: var(--dn-soft);
-  --button-background-hover: var(--dn-soft);
+  --button-background: var(--dn-accent);
+  --button-background-activated: var(--dn-accent-press);
+  --button-background-hover: var(--dn-accent-deep);
   --button-color: var(--dn-ink);
   --button-color-activated: var(--dn-ink);
   --button-color-hover: var(--dn-ink);
@@ -863,19 +1089,19 @@ ion-action-sheet .action-sheet-button.action-sheet-cancel {
 /* Ionic form controls – monochrome, matching DuoAuthField / screen 3          */
 /* ========================================================================== */
 ion-toggle {
-  --track-background: #e6e8eb;
-  --track-background-checked: var(--dn-ink);
-  --handle-background: #ffffff;
-  --handle-background-checked: #ffffff;
+  --track-background: var(--dn-soft-press);
+  --track-background-checked: var(--dn-accent-deep);
+  --handle-background: var(--dn-bg);
+  --handle-background-checked: var(--dn-accent-ink);
   --handle-box-shadow: 0 2px 6px rgba(28, 27, 25, 0.18);
 }
 
 ion-checkbox {
-  --checkbox-background-checked: var(--dn-ink);
-  --border-color-checked: var(--dn-ink);
-  --border-color: #c9ccd2;
+  --checkbox-background-checked: var(--dn-accent);
+  --border-color-checked: var(--dn-accent-ink);
+  --border-color: var(--dn-faint);
   --border-radius: 8px;
-  --checkmark-color: #ffffff;
+  --checkmark-color: var(--dn-accent-ink);
 }
 
 ion-radio {
@@ -903,9 +1129,10 @@ ion-segment {
 }
 
 ion-segment-button {
+  --background: var(--dn-accent);
   --color: var(--dn-ink);
-  --color-checked: #ffffff;
-  --background-checked: var(--dn-ink);
+  --color-checked: var(--dn-accent-ink);
+  --background-checked: var(--dn-accent-deep);
   --indicator-color: transparent;
   --border-radius: 999px;
   min-height: 40px;
@@ -1124,9 +1351,9 @@ ion-select {
    ========================================================= */
 ion-modal .modal-custom-header,
 ion-modal .modal-custom-header ion-toolbar {
-  --background: #ffffff !important;
+  --background: var(--dn-bg) !important;
   --border-width: 0 !important;
-  background: #ffffff !important;
+  background: var(--dn-bg) !important;
   box-shadow: none !important;
   border: none !important;
 }

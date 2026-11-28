@@ -1,21 +1,21 @@
 /**
  * Keeps the area under the notch / status bar in the colour of the screen
- * behind it: cream on the start screens (boot splash + welcome hero),
- * white everywhere else.
+ * behind it using the welcome hero and app canvas theme colors.
  *
  * - `theme-color` drives the status bar on Android and in iOS PWAs / Safari ≤ 18.
  * - html/body background covers iOS 26+ Safari, which samples the page
  *   background instead of `theme-color`, and the safe-area strip itself.
  */
-const CREAM = '#f6f2e7'
-const WHITE = '#ffffff'
-const CREAM_ROUTES = new Set(['/', '/welcome'])
+const START_ROUTES = new Set(['/', '/welcome'])
 
 export default defineNuxtPlugin(() => {
   const router = useRouter()
 
   const apply = (path: string) => {
-    const color = CREAM_ROUTES.has(path) ? CREAM : WHITE
+    const styles = getComputedStyle(document.documentElement)
+    const color = START_ROUTES.has(path)
+      ? styles.getPropertyValue('--dn-accent').trim() || '#fdeaf4'
+      : styles.getPropertyValue('--dn-canvas').trim() || '#fff9fc'
 
     let metas = Array.from(document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]'))
     if (!metas.length) {

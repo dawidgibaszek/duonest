@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="colorPrimary">#F6F2E7</color>
-    <color name="colorPrimaryDark">#F6F2E7</color>
+    <color name="colorPrimary">#FDEAF4</color>
+    <color name="colorPrimaryDark">#FDEAF4</color>
     <color name="colorAccent">#232C38</color>
-    <color name="splashBackground">#F6F2E7</color>
+    <color name="splashBackground">#FDEAF4</color>
     <color name="widget_card">#FFFFFF</color>
     <color name="widget_ink">#1C1B19</color>
     <color name="widget_muted">#6B6E75</color>

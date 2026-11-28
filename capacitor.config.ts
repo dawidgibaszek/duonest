@@ -13,12 +13,12 @@ const config: CapacitorConfig = {
   webDir: 'dist',
   appendUserAgent: 'DuoNest (+https://duonestapp.pl)',
   android: {
-    backgroundColor: '#f6f2e7'
+    backgroundColor: '#fdeaf4'
   },
   ios: {
     // Web content goes under the status bar / notch; the app pads itself with env(safe-area-inset-*)
     contentInset: 'never',
-    backgroundColor: '#f6f2e7',
+    backgroundColor: '#fdeaf4',
     scheme: 'DuoNest',
     limitsNavigationsToAppBoundDomains: false,
     // iOS uses the native MapKit plugin. The Capacitor Google Maps plugin is Android-only here.
@@ -37,7 +37,7 @@ const config: CapacitorConfig = {
     SplashScreen: {
       launchShowDuration: 0,
       launchAutoHide: false,
-      backgroundColor: '#f6f2e7',
+      backgroundColor: '#fdeaf4',
       showSpinner: false
     },
     Keyboard: {

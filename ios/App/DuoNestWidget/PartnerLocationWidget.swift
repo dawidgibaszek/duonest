@@ -76,7 +76,7 @@ struct PartnerLocationProvider: TimelineProvider {
 
 private enum LocationColor {
     static let ink = Color(uiColor: UIColor(hex: "#1c1b19"))
-    static let cream = Color(uiColor: UIColor(hex: "#f6f2e7"))
+    static let accent = Color(uiColor: UIColor(hex: "#fdeaf4"))
     static let muted = Color(uiColor: UIColor(hex: "#6b6e75"))
 }
 
@@ -116,7 +116,7 @@ struct PartnerLocationWidgetView: View {
             default:
                 home
                     .foregroundStyle(LocationColor.ink)
-                    .containerBackground(LocationColor.cream, for: .widget)
+                    .containerBackground(LocationColor.accent, for: .widget)
                     .environment(\.colorScheme, .light)
             }
         }
