@@ -263,6 +263,10 @@ export interface DuoDoodle {
   updated_at: string
 }
 
+export interface DuoDailyDoodle extends DuoDoodle {
+  day_key: string
+}
+
 export type ToastType =
   | 'success'
   | 'love'

@@ -381,8 +381,8 @@
             </p>
           </section>
 
-          <section v-if="card === 'doodle'" class="nx-sketch" aria-label="Wspólny rysunek">
-            <button type="button" class="nx-doodle dn-button-preview" :class="{ 'has-sketch': hasDoodleContent }" @click="isDoodleModalOpen = true">
+          <section v-if="card === 'doodle'" class="nx-sketch" aria-label="Otrzymany rysunek">
+            <button type="button" class="nx-doodle dn-button-preview" :class="{ 'has-sketch': hasDoodleContent }" aria-label="Otwórz edytor rysunku dla drugiej osoby" @click="isDoodleModalOpen = true">
               <canvas
                 v-show="hasDoodleContent"
                 :ref="setPreviewCanvas"
@@ -394,12 +394,12 @@
               <span class="nx-sketch-caption">
                 <DuoNestIcon name="doodle" tile />
                 <span class="nx-sketch-copy">
-                  <strong>Wspólny rysunek</strong>
-                  <span v-if="isPartnerDrawing">{{ partnerUser?.name || partnerTitle }} rysuje…</span>
-                  <span v-else-if="hasDoodleContent">{{ currentDoodle?.author_name || 'Dzisiejszy szkic' }}</span>
-                  <span v-else>Miejsce na Wasz dzisiejszy szkic</span>
+                  <strong>Otrzymany rysunek</strong>
+                  <span v-if="hasDoodleContent">{{ partnerUser?.name || receivedDoodle?.author_name || 'Od drugiej osoby' }}</span>
+                  <span v-else-if="partnerDoodleLoaded">Nie ma jeszcze rysunku</span>
+                  <span v-else>Wczytywanie…</span>
                 </span>
-                <span class="nx-sketch-action">{{ hasDoodleContent ? 'Rysuj dalej' : 'Rysuj' }}</span>
+                <span class="nx-sketch-action">Rysuj</span>
               </span>
             </button>
           </section>
@@ -619,8 +619,6 @@
 import { useDuoAvatars } from '~/composables/useDuoAvatars'
 import { ref, computed, onMounted, onUnmounted, watch, nextTick } from 'vue'
 import { useDuoState } from '~/composables/useDuoState'
-import type { DuoDoodleStroke } from '~/types/duo'
-import { isStrokeContinued } from '~/composables/duo/utils'
 import { useMusic } from '~/composables/useMusic'
 import { useConfirm } from '~/composables/useConfirm'
 import DuoNestIcon from '~/components/DuoNestIcon.vue'
@@ -628,7 +626,7 @@ import DuoDoodleModal from '~/components/DuoDoodleModal.vue'
 import { featurePath } from '~/utils/duoPersonalization'
 import { FEATURE_DETAILS, NEST_CARD_DETAILS } from '~/utils/duoPersonalizationUi'
 import { DUO_GESTURE_PRESETS, formatNudgeDateTime, getDuoGestureMeta } from '~/utils/duoGestures'
-import { DOODLE_HEIGHT, DOODLE_WIDTH, isDoodleOnDay, redrawDoodle } from '~/utils/duoDoodle'
+import { DOODLE_HEIGHT, DOODLE_WIDTH, redrawDoodle } from '~/utils/duoDoodle'
 
 const { ownAvatarImage, partnerAvatarImage } = useDuoAvatars()
 
@@ -668,9 +666,8 @@ const {
   claimMilestone,
   reactivateMilestone,
   initSupabaseSync,
-  currentDoodle: latestDoodle,
-  isPartnerDrawing,
-  partnerLiveStroke,
+  partnerDoodle,
+  partnerDoodleLoaded,
   partnerTitle,
   partnerDopelniacz,
   partnerDisplayName,
@@ -744,66 +741,20 @@ const {
 } = useMusic()
 
 const isDoodleModalOpen = ref(false)
-const drawingToday = useDoodleToday()
-const currentDoodle = computed(() => {
-  const doodle = latestDoodle.value
-  return doodle && isDoodleOnDay(doodle.updated_at, drawingToday.value) ? doodle : null
+const receivedDoodle = computed(() => {
+  const doodle = partnerDoodle.value
+  return doodle && doodle.partnership_id === partnership.value?.id && doodle.author_id === partnerUser.value?.id
+    ? doodle : null
 })
+const hasDoodleContent = computed(() => !!receivedDoodle.value?.strokes.length)
 const previewCanvasRef = ref<HTMLCanvasElement | null>(null)
 function setPreviewCanvas(value: unknown) {
   previewCanvasRef.value = value instanceof HTMLCanvasElement ? value : null
 }
-const partnerLiveStrokes = ref<DuoDoodleStroke[]>([])
-
-const hasDoodleContent = computed(() => {
-  return Boolean(
-    (currentDoodle.value && currentDoodle.value.strokes && currentDoodle.value.strokes.length > 0) ||
-    partnerLiveStrokes.value.length > 0
-  )
-})
 
 const renderPreviewCanvas = () => {
-  redrawDoodle(previewCanvasRef.value, [...(currentDoodle.value?.strokes ?? []), ...partnerLiveStrokes.value])
+  redrawDoodle(previewCanvasRef.value, receivedDoodle.value?.strokes ?? [])
 }
-
-watch(drawingToday, () => {
-  partnerLiveStrokes.value = []
-  schedulePreviewRender()
-})
-
-watch(() => partnerLiveStroke.value, (live) => {
-  if (live && live.stroke) {
-    const strokeCopy: DuoDoodleStroke = JSON.parse(JSON.stringify(live.stroke))
-    let foundIdx = -1
-    for (let i = partnerLiveStrokes.value.length - 1; i >= 0; i--) {
-      if (isStrokeContinued(partnerLiveStrokes.value[i], strokeCopy)) {
-        foundIdx = i
-        break
-      }
-    }
-    if (foundIdx >= 0) {
-      partnerLiveStrokes.value[foundIdx] = strokeCopy
-    } else {
-      partnerLiveStrokes.value.push(strokeCopy)
-    }
-  } else {
-    partnerLiveStrokes.value = []
-  }
-  schedulePreviewRender()
-})
-
-watch(() => currentDoodle.value, (doodle) => {
-  partnerLiveStrokes.value = doodle
-    ? partnerLiveStrokes.value.filter(live => !doodle.strokes.some(saved => isStrokeContinued(live, saved)))
-    : []
-  schedulePreviewRender()
-}, { deep: true })
-
-watch(() => isPartnerDrawing.value, (isDrawing) => {
-  if (!isDrawing) {
-    schedulePreviewRender()
-  }
-})
 
 // iOS can discard canvas backing stores when the app is backgrounded.
 let previewRaf = 0
@@ -812,6 +763,7 @@ const schedulePreviewRender = () => {
   cancelAnimationFrame(previewRaf)
   previewRaf = requestAnimationFrame(() => renderPreviewCanvas())
 }
+watch(receivedDoodle, schedulePreviewRender, { flush: 'post' })
 const liveNowMs = ref(Date.now())
 const onPreviewVisibility = () => {
   if (!document.hidden) {
@@ -4141,7 +4093,7 @@ ion-toolbar {
   text-align: center;
 }
 
-/* Shared sketch */
+/* Received drawing */
 .nx-sketch { align-self: start; }
 .nx-doodle {
   display: block;

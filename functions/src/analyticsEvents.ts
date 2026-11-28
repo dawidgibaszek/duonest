@@ -1,5 +1,5 @@
 export const featureEvents = {
-  duo_doodle_saved: 'Zapisano wspólny rysunek',
+  duo_doodle_saved: 'Zapisano rysunek dla drugiej osoby',
   duo_task_added: 'Dodano zadanie',
   duo_task_completed: 'Ukończono zadanie',
   duo_shopping_added: 'Dodano produkt do zakupów',

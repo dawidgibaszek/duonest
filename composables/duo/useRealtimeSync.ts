@@ -1,6 +1,4 @@
-import { trackDuoEvent } from '~/composables/useDuoAnalytics'
 import { needsPairingOnboarding } from '~/composables/useDuoPersonalization'
-import { Capacitor } from '@capacitor/core'
 import { getFirebaseBridge } from '../useFirebaseBridge'
 import {
   currentUser,
@@ -22,26 +20,26 @@ import {
   mealsList,
   savingsGoals,
   savingsContributions,
-  currentDoodle,
+  ownDoodle,
+  partnerDoodle,
+  ownDoodleLoaded,
+  partnerDoodleLoaded,
   isAuthLoading,
   isLoggingOut,
-  partnerLiveStroke,
-  isPartnerDrawing,
   activeToastItem,
   activeToastMessage
 } from './state'
 import {
   saveToStorage,
-  newDocumentId,
   deduplicateMoviesList,
   inferToastMetadata,
   createInitialProfile
 } from './utils'
-import type { DuoDoodle, DuoDoodleStroke, SavingsContribution, SavingsGoal, WishlistItem, ToastType } from '~/types/duo'
+import type { DuoDailyDoodle, DuoDoodle, DuoDoodleStroke, SavingsContribution, SavingsGoal, WishlistItem, ToastType } from '~/types/duo'
 import { normalizeEventRecord } from '~/functions/src/eventRecord'
 import { combineWishlist, readWishlist, wishlistFilters } from './useWishlist'
 import { getPartnerNoun, conjugateVerbPast3rd, resolveGrammaticalGender } from './useGrammar'
-import { doodleDayBounds } from '~/utils/duoDoodle'
+import { doodleDayBounds, doodleDayKey } from '~/utils/duoDoodle'
 
 let activePartnershipChannel: any = null
 let activePartnershipId: string | null = null
@@ -54,15 +52,6 @@ let activeSecurityPartnershipId: string | null = null
 let activeInitSyncPromise: Promise<void> | null = null
 let heartbeatTimer: any = null
 let lastHeartbeatSentAt = 0
-let partnerDrawingTimeout: any = null
-let lastDrawingPushAt = 0
-let drawingPushActive = false
-const DRAWING_PUSH_INTERVAL_MS = 35_000
-
-const transientActions = new Set(['DOODLE_LIVE_STROKE', 'DOODLE_DRAWING_STATUS'])
-
-export const isPartnershipRealtimeSuspended = () => nativeRealtimeSuspended
-
 export function stopPartnershipRealtime() {
   const channel = activePartnershipChannel
   activePartnershipChannel = null
@@ -70,16 +59,13 @@ export function stopPartnershipRealtime() {
   activePartnershipUid = null
   for (const stop of partnershipDisposers.splice(0)) stop()
   if (channel) getFirebaseBridge().removeChannel(channel)
-  clearTimeout(partnerDrawingTimeout)
   realtimeStatus.value = 'disconnected'
   isPartnerOnline.value = false
-  isPartnerDrawing.value = false
-  partnerLiveStroke.value = null
 }
 
-function normalizeStroke(raw: any, maxPoints = 100_000): DuoDoodleStroke | null {
+function normalizeStroke(raw: DuoDoodleStroke & { size?: number }): DuoDoodleStroke | null {
   const width = raw?.width ?? raw?.size
-  if (!Array.isArray(raw?.points) || raw.points.length < 2 || raw.points.length > maxPoints || raw.points.length % 2 !== 0 ||
+  if (!Array.isArray(raw?.points) || raw.points.length < 2 || raw.points.length > 100_000 || raw.points.length % 2 !== 0 ||
       !raw.points.every((n: unknown) => typeof n === 'number' && Number.isFinite(n) && n >= 0 && n <= 1) ||
       typeof raw.color !== 'string' || !/^#[0-9a-f]{6}$/i.test(raw.color) ||
       typeof width !== 'number' || !Number.isFinite(width) || width <= 0 || width > 100) return null
@@ -90,7 +76,7 @@ function normalizeStroke(raw: any, maxPoints = 100_000): DuoDoodleStroke | null 
 const byNewest = (a: { created_at?: string }, b: { created_at?: string }) =>
   String(b.created_at || '').localeCompare(String(a.created_at || ''))
 
-function normalizeDoodle(doc: DuoDoodle): DuoDoodle {
+function normalizeDoodle<T extends DuoDoodle>(doc: T): T {
   return {
     ...doc,
     strokes: Array.isArray(doc.strokes)
@@ -150,16 +136,7 @@ export function useRealtimeSync(options?: {
     if (partnerUser.value) saveToStorage('duonest_partner_user', partnerUser.value)
   }
 
-  const broadcastToPartner = (action: string, payload: any): Promise<void> => {
-    let deliveryPromise: Promise<any> = Promise.resolve()
-    if (activePartnershipChannel && transientActions.has(action)) {
-      deliveryPromise = activePartnershipChannel.send({
-        type: 'broadcast',
-        event: 'duo_sync',
-        payload: { action, senderId: currentUser.value.id, data: payload }
-      }).catch(() => {})
-    }
-
+  const broadcastToPartner = async (action: string, payload: any): Promise<void> => {
     if (typeof window !== 'undefined' && (currentUser.value?.partnership_id || partnerUser.value?.id)) {
       const actionsForPush = [
         'NUDGE_SEND',
@@ -187,9 +164,8 @@ export function useRealtimeSync(options?: {
         'DOODLE_SAVE'
       ]
 
-      if (actionsForPush.includes(action)) sendPartnerPush(action, payload)
+      if (actionsForPush.includes(action)) void sendPartnerPush(action, payload)
     }
-    return deliveryPromise.then(() => undefined)
   }
 
   const sendPartnerPush = (action: string, payload: any) => {
@@ -198,105 +174,70 @@ export function useRealtimeSync(options?: {
     })
   }
 
-  const broadcastLiveStroke = (stroke: DuoDoodleStroke) => {
-    const valid = normalizeStroke(stroke, 4096)
-    notifyDrawingWidget()
-    if (valid) void broadcastToPartner('DOODLE_LIVE_STROKE', { stroke: valid })
-  }
-
-  const broadcastDrawingStatus = (isDrawing: boolean, drawOptions?: { stopRemoteWidget?: boolean }) => {
-    void broadcastToPartner('DOODLE_DRAWING_STATUS', { isDrawing })
-    if (isDrawing) {
-      notifyDrawingWidget()
-    } else if (drawOptions?.stopRemoteWidget && drawingPushActive) {
-      drawingPushActive = false
-      lastDrawingPushAt = 0
-      void sendPartnerPush('DOODLE_DRAWING_STOP', {})
-    }
-  }
-
-  function notifyDrawingWidget() {
-    if (!drawingPushActive || Date.now() - lastDrawingPushAt > DRAWING_PUSH_INTERVAL_MS) {
-      drawingPushActive = true
-      lastDrawingPushAt = Date.now()
-      void sendPartnerPush('DOODLE_DRAWING_STATUS', { isDrawing: true })
-    }
-  }
-
-  const saveDoodle = async (
-    strokes: DuoDoodleStroke[],
-    previewSvg?: string,
-    options?: { silent?: boolean; day?: Date }
-  ): Promise<DuoDoodle | null> => {
+  const saveDoodle = async (strokes: DuoDoodleStroke[], day: Date): Promise<DuoDailyDoodle | null> => {
     const pid = partnership.value?.id
-    if (!pid) return null
+    const authorId = currentUser.value.id
+    if (!pid || !authorId || !ownDoodleLoaded.value || needsPairingOnboarding.value) return null
+
+    const dayKey = doodleDayKey(day)
+    const id = `${pid}~${dayKey}~${authorId}`
+    const previous = ownDoodle.value
     const now = new Date().toISOString()
-    const day = options?.day ?? new Date(now)
-    const { end } = doodleDayBounds(day)
-    // Keep a draft saved just after midnight on the day it was edited.
-    const updatedAt = new Date(Math.min(Date.parse(now), end.getTime() - 1)).toISOString()
-    const doodle: DuoDoodle = {
-      id: newDocumentId('doodle_'),
+    const doodle: DuoDailyDoodle = {
+      id,
       partnership_id: pid,
+      day_key: dayKey,
       strokes,
-      preview_svg: previewSvg && previewSvg.length <= 500_000 ? previewSvg : undefined,
-      author_id: currentUser.value.id,
-      author_name: currentUser.value.name || 'Ty',
-      created_at: now,
-      updated_at: updatedAt
+      author_id: authorId,
+      author_name: currentUser.value.name || '',
+      created_at: previous?.id === id ? previous.created_at : now,
+      updated_at: now
     }
-    const { error } = await getDb().from('partnership_doodles').insert(doodle)
-    if (error) {
-      if (!options?.silent) {
-        triggerToast('Nie udało się zapisać rysunku. Spróbuj ponownie.', { type: 'warning' })
-      }
-      return null
-    }
-    if (partnership.value?.id !== pid) return null
-    drawingPushActive = false
-    lastDrawingPushAt = 0
-    if (!options?.silent && strokes.length) {
-      trackDuoEvent('duo_doodle_saved')
-    }
-    if (!currentDoodle.value || currentDoodle.value.updated_at <= updatedAt) setDoodle(doodle)
-    if (strokes.length === 0) {
-      void sendPartnerPush('DOODLE_CLEAR', {})
-      if (!options?.silent) triggerToast('Wyczyszczono tablicę')
-    } else if (!options?.silent) {
-      void broadcastToPartner('DOODLE_SAVE', { doodleId: doodle.id })
-      triggerToast('Zapisano rysunek na tablicy', { type: 'love' })
-    } else {
-      void sendPartnerPush('DOODLE_WIDGET_SYNC', { doodleId: doodle.id })
+    const { error } = await getDb().from('daily_doodles').upsert(doodle)
+    if (error || partnership.value?.id !== pid || currentUser.value.id !== authorId) return null
+    if (ownDoodle.value === previous && (!previous || previous.day_key <= dayKey)) {
+      ownDoodle.value = doodle
     }
     return doodle
   }
 
-  const readDoodleForDay = async (pid: string, day: Date): Promise<DuoDoodle | null> => {
+  const readDoodlesForDay = async (pid: string, day: Date) => {
+    const nest = partnership.value
+    const ownId = currentUser.value.id
+    const partnerId = nest?.id === pid
+      ? (nest.partner1_id === ownId ? nest.partner2_id : nest.partner1_id)
+      : null
+    const rows = await getDb().from('daily_doodles', true).select('*')
+      .eq('partnership_id', pid).eq('day_key', doodleDayKey(day))
+    if (rows.error) throw rows.error
+
+    const drawings: DuoDailyDoodle[] = rows.data ?? []
+    const own = drawings.find(row => row.author_id === ownId)
+    const partner = drawings.find(row => row.author_id === partnerId)
+    if (own || partner) {
+      return {
+        own: own ? normalizeDoodle(own) : null,
+        partner: partner ? normalizeDoodle(partner) : null,
+        legacy: null
+      }
+    }
+
     const { start, end } = doodleDayBounds(day)
     const { data, error } = await getDb().from('partnership_doodles', true).select('*')
       .eq('partnership_id', pid)
       .gte('updated_at', start.toISOString()).lt('updated_at', end.toISOString())
       .order('updated_at', { ascending: false }).limit(1).maybeSingle()
     if (error) throw error
-    return data ? normalizeDoodle(data) : null
+    const legacy = data ? normalizeDoodle<DuoDoodle>(data) : null
+    return { own: null, partner: null, legacy: legacy?.strokes.length ? legacy : null }
   }
 
-  const setDoodle = (doc: any) => {
-    const previousId = currentDoodle.value?.id
-    if ((!doc || doc.strokes?.length === 0) && currentDoodle.value) {
-      clearTimeout(partnerDrawingTimeout)
-      partnerLiveStroke.value = null
-      isPartnerDrawing.value = false
-    } else if (doc && doc.id !== previousId && isPartnerDrawing.value) {
-      const updatedMs = typeof doc.updated_at === 'string' ? Date.parse(doc.updated_at) : NaN
-      if (Number.isFinite(updatedMs) && Math.abs(Date.now() - updatedMs) < 20_000) {
-        clearTimeout(partnerDrawingTimeout)
-        partnerLiveStroke.value = null
-        isPartnerDrawing.value = false
-      }
-    }
-    currentDoodle.value = doc ? normalizeDoodle(doc) : null
-    saveToStorage('duonest_active_doodle', currentDoodle.value)
+  const readOwnDoodleForDay = async (pid: string, day: Date) => {
+    const { data, error } = await getDb().from('daily_doodles', true).select('*')
+      .eq('partnership_id', pid).eq('day_key', doodleDayKey(day)).eq('author_id', currentUser.value.id)
+      .maybeSingle()
+    if (error) throw error
+    return data ? normalizeDoodle<DuoDailyDoodle>(data) : null
   }
 
   const subscribeToPartnershipRealtime = (pid: string) => {
@@ -351,6 +292,14 @@ export function useRealtimeSync(options?: {
         apply(rows)
       }, order))
     }
+    const observeDoodle = (authorId: string, drawing: typeof ownDoodle, loaded: typeof ownDoodleLoaded) =>
+      bridge.observeCollection('daily_doodles', { ...filters, author_id: authorId }, rows => {
+        if (!isCurrent()) return
+        drawing.value = rows[0] ? normalizeDoodle<DuoDailyDoodle>(rows[0]) : null
+        loaded.value = true
+      }, { field: 'day_key', limit: 1 })
+
+    partnershipDisposers.push(observeDoodle(profileId, ownDoodle, ownDoodleLoaded))
 
     partnershipDisposers.push(bridge.observeDocument('members', uid, member => {
       if (!isCurrent() || (member?.partnership_id === pid && member.profile_id === profileId)) return
@@ -370,18 +319,29 @@ export function useRealtimeSync(options?: {
     }))
 
     let stopPartner: (() => void) | undefined
+    let stopPartnerDoodle: (() => void) | undefined
     let observedPartnerId: string | null = null
-    partnershipDisposers.push(() => stopPartner?.())
+    partnershipDisposers.push(() => {
+      stopPartner?.()
+      stopPartnerDoodle?.()
+    })
     partnershipDisposers.push(bridge.observeDocument('partnerships', pid, row => {
       if (!isCurrent() || !row) return
       partnership.value = { ...partnership.value, ...row }
       saveToStorage('duonest_partnership', partnership.value)
 
-      const partnerId = row.partner1_id === profileId ? row.partner2_id : row.partner1_id
-      if (!partnerId || observedPartnerId === partnerId) return
+      const partnerId = (row.partner1_id === profileId ? row.partner2_id : row.partner1_id) || null
+      if (observedPartnerId === partnerId) return
       observedPartnerId = partnerId
       syncPresence()
       stopPartner?.()
+      stopPartnerDoodle?.()
+      if (partnerDoodle.value?.author_id !== partnerId || partnerDoodle.value?.partnership_id !== pid) {
+        partnerDoodle.value = null
+        partnerDoodleLoaded.value = false
+      }
+      if (!partnerId) return
+      stopPartnerDoodle = observeDoodle(partnerId, partnerDoodle, partnerDoodleLoaded)
       stopPartner = bridge.observeDocument('partner_profiles', partnerId, profile => {
         if (!isCurrent() || !profile || profile.partnership_id !== pid) return
         const previousMood = partnerUser.value?.mood_updated_at
@@ -429,7 +389,6 @@ export function useRealtimeSync(options?: {
       mealsList.value = rows.sort((a, b) => String(a.date).localeCompare(String(b.date)))
       saveToStorage('duonest_meals', mealsList.value)
     })
-    observe('partnership_doodles', rows => setDoodle(rows[0]), { field: 'updated_at', limit: 1 })
 
     const wishQueries = wishlistFilters(profileId, uid)
     const wishParts = new Map<number, WishlistItem[]>()
@@ -477,25 +436,8 @@ export function useRealtimeSync(options?: {
         triggerToast(`${profile?.name || getPartnerNoun('mianownik', resolveGrammaticalGender(profile))} jest online`)
       }
     }
-    // Account sync has published membership before we attach either set of listeners.
+    // Account sync has published membership before the presence listener is attached.
     channel.on('presence', { event: 'sync' }, syncPresence)
-    channel.on('broadcast', { event: 'duo_sync' }, ({ payload, ts }: any) => {
-      if (!isCurrent() || !partnerUser.value?.id || payload?.senderId !== partnerUser.value.id ||
-          typeof ts !== 'number' || Date.now() - ts > 60000) return
-      if (payload.action === 'DOODLE_LIVE_STROKE') {
-        if (ts < doodleDayBounds(new Date()).start.getTime()) return
-        const stroke = normalizeStroke(payload.data?.stroke, 4096)
-        if (!stroke) return
-        partnerLiveStroke.value = { stroke, timestamp: Date.now() }
-        isPartnerDrawing.value = true
-      } else if (payload.action === 'DOODLE_DRAWING_STATUS' && typeof payload.data?.isDrawing === 'boolean') {
-        isPartnerDrawing.value = payload.data.isDrawing
-      } else {
-        return
-      }
-      clearTimeout(partnerDrawingTimeout)
-      if (isPartnerDrawing.value) partnerDrawingTimeout = setTimeout(() => { isPartnerDrawing.value = false }, 5000)
-    })
     const trackPresence = (active: boolean) => {
       if (!isCurrent()) return
       if (active) channel.track()
@@ -570,11 +512,8 @@ export function useRealtimeSync(options?: {
     if (!bridge || !partnershipId || needsPairingOnboarding.value) return false
     const profileId = currentUser.value.id
     const uid = bridge.auth.currentUser?.uid
-    // Native widgets can refresh the drawing in the background.
-    // A cached dashboard query must not replace that drawing when the app resumes.
-    const readDoodleFromServer = serverOnly || Capacitor.isNativePlatform()
     try {
-      const [shops, tasks, evts, ndgs, wishes, movs, mls, mlsList, svgGoals, svgContribs, doodles] = await Promise.all([
+      const [shops, tasks, evts, ndgs, wishes, movs, mls, mlsList, svgGoals, svgContribs] = await Promise.all([
         bridge.from('shopping_items', serverOnly).select('*').eq('partnership_id', partnershipId).order('created_at', { ascending: false }),
         bridge.from('tasks', serverOnly).select('*').eq('partnership_id', partnershipId).order('created_at', { ascending: false }),
         bridge.from('events', serverOnly).select('*').eq('partnership_id', partnershipId).order('start_time', { ascending: true }),
@@ -587,11 +526,10 @@ export function useRealtimeSync(options?: {
         bridge.from('milestones', serverOnly).select('*').eq('partnership_id', partnershipId).order('created_at', { ascending: false }),
         bridge.from('meals', serverOnly).select('*').eq('partnership_id', partnershipId).order('date', { ascending: true }),
         bridge.from('savings_goals', serverOnly).select('*').eq('partnership_id', partnershipId).order('created_at', { ascending: false }),
-        bridge.from('savings_contributions', serverOnly).select('*').eq('partnership_id', partnershipId).order('created_at', { ascending: false }),
-        bridge.from('partnership_doodles', readDoodleFromServer).select('*').eq('partnership_id', partnershipId).order('updated_at', { ascending: false }).limit(1)
+        bridge.from('savings_contributions', serverOnly).select('*').eq('partnership_id', partnershipId).order('created_at', { ascending: false })
       ])
 
-      if (serverOnly && [shops, tasks, evts, ndgs, movs, mls, mlsList, svgGoals, svgContribs, doodles].some(result => result.error)) return false
+      if (serverOnly && [shops, tasks, evts, ndgs, movs, mls, mlsList, svgGoals, svgContribs].some(result => result.error)) return false
       if (isLoggingOut.value || needsPairingOnboarding.value || bridge.auth.currentUser?.uid !== uid || currentUser.value.id !== profileId ||
           (partnership.value?.id || currentUser.value.partnership_id) !== partnershipId) return false
       if (shops.data) shoppingItems.value = shops.data
@@ -607,7 +545,6 @@ export function useRealtimeSync(options?: {
         const activeGoals = new Set(savingsGoals.value.map(goal => goal.id))
         savingsContributions.value = svgContribs.data.filter((entry: SavingsContribution) => activeGoals.has(entry.goal_id))
       }
-      if (doodles?.data) setDoodle(doodles.data[0])
 
       syncAllToStorage()
       return true
@@ -693,10 +630,9 @@ export function useRealtimeSync(options?: {
     triggerToast,
     dismissToast,
     broadcastToPartner,
-    broadcastLiveStroke,
-    broadcastDrawingStatus,
     saveDoodle,
-    readDoodleForDay,
+    readDoodlesForDay,
+    readOwnDoodleForDay,
     subscribeToPartnershipRealtime,
     setNativeRealtimeActive,
     subscribeToSecurityChannel,

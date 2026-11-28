@@ -55,7 +55,7 @@ const descriptions: Record<SectionFeature, string> = {
   calendar: 'Plany i ważne daty',
   movies: 'Wspólna lista do obejrzenia',
   wishlist: 'Pomysły na prezenty i wspólne zakupy',
-  drawing: 'Wspólne płótno i archiwum rysunków'
+  drawing: 'Wysłane i otrzymane rysunki'
 }
 </script>
 

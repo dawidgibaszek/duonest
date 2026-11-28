@@ -23,8 +23,7 @@ final class DoodleWidgetStore {
     private static final String TAG = "DuoWidget";
     private static final String PREFS = "duonest_doodle_widget";
     private static final String PREF_PARTNER_NAME = "partner_name";
-    private static final String PREF_DRAWING_UNTIL = "partner_drawing_until";
-    private static final String DOODLE_FILE = "doodle_widget.json";
+    private static final String DOODLE_FILE = "partner_doodle_widget.json";
     // Holds the scoped widget credential, so it stays out of Auto Backup.
     private static final String SESSION_FILE = "doodle_widget_session.json";
     private static final String LOCATION_FILE = "partner_location_widget.json";
@@ -47,7 +46,7 @@ final class DoodleWidgetStore {
         }
 
         boolean sameAccount(@Nullable Session other) {
-            return other != null && uid.equals(other.uid) && partnershipId.equals(other.partnershipId);
+            return other != null && uid.equals(other.uid) && profileId.equals(other.profileId) && partnershipId.equals(other.partnershipId);
         }
 
         @Nullable
@@ -56,7 +55,7 @@ final class DoodleWidgetStore {
             String uid = json.optString("uid");
             String profileId = json.optString("profileId");
             String partnershipId = json.optString("partnershipId");
-            if (uid.isEmpty() || partnershipId.isEmpty()) return null;
+            if (uid.isEmpty() || profileId.isEmpty() || partnershipId.isEmpty()) return null;
             return new Session(uid, profileId, partnershipId, json.optString("credential"));
         }
 
@@ -72,16 +71,12 @@ final class DoodleWidgetStore {
     /** What the widget shows at one moment. */
     static final class Snapshot {
         final boolean connected;
-        final String partnerName;
         final String authorName;
-        final boolean partnerDrawing;
         final List<DoodleStroke> strokes;
 
-        Snapshot(boolean connected, String partnerName, String authorName, boolean partnerDrawing, List<DoodleStroke> strokes) {
+        Snapshot(boolean connected, String authorName, List<DoodleStroke> strokes) {
             this.connected = connected;
-            this.partnerName = partnerName;
             this.authorName = authorName;
-            this.partnerDrawing = partnerDrawing;
             this.strokes = strokes;
         }
     }
@@ -100,14 +95,14 @@ final class DoodleWidgetStore {
     @Nullable private PartnerLocation partnerLocation;
     @Nullable private Bitmap partnerLocationMap;
     private String doodleKey = "";
-    private String updatedAt = "";
     private String authorName = "";
     private List<DoodleStroke> strokes = Collections.emptyList();
-    private final List<DoodleStroke> liveStrokes = new ArrayList<>();
+    private long doodleRevision;
 
     private DoodleWidgetStore(Context context) {
         this.context = context;
         this.prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        new AtomicFile(new File(context.getFilesDir(), "doodle_widget.json")).delete();
         JSONObject savedSession = readJson(sessionFile());
         this.session = Session.fromJson(savedSession);
         if (savedSession != null && savedSession.has("refreshToken")) {
@@ -119,8 +114,13 @@ final class DoodleWidgetStore {
             session.uid.equals(cached.optString("uid")) && session.partnershipId.equals(cached.optString("partnershipId"))) {
             partnerLocation = PartnerLocation.fromJson(cached.optJSONObject("location"));
         }
-        if (session != null && !session.credential.isEmpty()) applyDoodle(readJson(doodleFile()));
-        else new AtomicFile(doodleFile()).delete();
+        JSONObject cachedDoodle = readJson(doodleFile());
+        if (session != null && !session.credential.isEmpty() && cachedDoodle != null &&
+            session.uid.equals(cachedDoodle.optString("uid")) && isPartnerDoodle(session, cachedDoodle)) {
+            applyDoodle(cachedDoodle);
+        } else {
+            new AtomicFile(doodleFile()).delete();
+        }
     }
 
     @Nullable
@@ -133,13 +133,9 @@ final class DoodleWidgetStore {
         if (next == null) {
             session = null;
             clearPartnerLocation();
-            strokes = Collections.emptyList();
-            liveStrokes.clear();
-            doodleKey = "";
-            updatedAt = "";
-            authorName = "";
+            applyDoodle(null);
             new AtomicFile(sessionFile()).delete();
-            doodleFile().delete();
+            new AtomicFile(doodleFile()).delete();
             prefs.edit().clear().apply();
             return;
         }
@@ -147,7 +143,7 @@ final class DoodleWidgetStore {
         if (!sameAccount || !next.credential.equals(session.credential)) clearPartnerLocation();
         if (!sameAccount) {
             applyDoodle(null);
-            doodleFile().delete();
+            new AtomicFile(doodleFile()).delete();
         }
         session = next;
         writeJson(sessionFile(), next::toJson);
@@ -227,98 +223,47 @@ final class DoodleWidgetStore {
         if (sameLocationSession(expected)) setSession(null);
     }
 
-    synchronized String currentDoodleKey() {
-        return doodleKey;
+    synchronized long doodleRevision() {
+        return doodleRevision;
     }
 
-    synchronized boolean hasDoodleId(@Nullable String id) {
-        return id != null && !id.isEmpty() && doodleKey.startsWith(id + "@");
-    }
-
-    synchronized void finishPartnerDrawing() {
-        liveStrokes.clear();
-        setPartnerDrawingUntil(0);
-    }
-
-    synchronized void applyRefresh(Session account, String previousKey, @Nullable JSONObject doodle, boolean clearDrawing) {
-        if (!sameLocationSession(account)) return;
-        if (clearDrawing) {
-            liveStrokes.clear();
-            setPartnerDrawingUntil(0);
-        }
-        if (doodle == null) {
-            if (previousKey.equals(doodleKey)) setDoodle(null);
-            return;
-        }
-        String incomingUpdatedAt = doodle.optString("updated_at");
-        if (previousKey.equals(doodleKey) || isNewerTimestamp(incomingUpdatedAt, updatedAt)) {
-            setDoodle(doodle);
-        }
+    synchronized void applyRefresh(Session account, long previousRevision, @Nullable JSONObject doodle) {
+        // A newer app update may have saved or cleared the drawing while the request was in flight.
+        if (sameLocationSession(account) && previousRevision == doodleRevision) setDoodle(account, doodle);
     }
 
     synchronized void setPartnerName(String name) {
         prefs.edit().putString(PREF_PARTNER_NAME, name).apply();
     }
 
-    /** Accepts a partnership_doodles row ({@code null} when the board is empty). */
-    synchronized boolean setDoodle(@Nullable JSONObject doodle) {
-        if (doodle != null) {
-            String incomingUpdatedAt = doodle.optString("updated_at");
-            if (!updatedAt.isEmpty() && !incomingUpdatedAt.isEmpty() && incomingUpdatedAt.compareTo(updatedAt) < 0) {
-                return false;
-            }
-        }
-        boolean changed = applyDoodle(doodle);
+    synchronized void setDoodle(Session account, @Nullable JSONObject doodle) {
+        if (!account.sameAccount(session) || (doodle != null && !isPartnerDoodle(account, doodle)) || !applyDoodle(doodle)) return;
         if (doodle == null) {
-            doodleFile().delete();
+            new AtomicFile(doodleFile()).delete();
         } else {
-            writeJson(doodleFile(), () -> serializeDoodle());
+            writeJson(doodleFile(), () -> serializeDoodle(doodle).put("uid", account.uid));
         }
-        return changed;
     }
 
-    synchronized void addLiveStroke(DoodleStroke stroke) {
-        for (int i = liveStrokes.size() - 1; i >= 0; i--) {
-            if (liveStrokes.get(i).isContinuedBy(stroke)) {
-                liveStrokes.set(i, stroke);
-                return;
-            }
-        }
-        liveStrokes.add(stroke);
-    }
-
-    synchronized void clearLiveStrokes() {
-        liveStrokes.clear();
-    }
-
-    synchronized void setPartnerDrawingUntil(long untilMillis) {
-        prefs.edit().putLong(PREF_DRAWING_UNTIL, untilMillis).apply();
-    }
-
-    synchronized long partnerDrawingUntil() {
-        return prefs.getLong(PREF_DRAWING_UNTIL, 0);
+    static boolean isPartnerDoodle(Session account, JSONObject doodle) {
+        // Daily IDs carry the nest and author even in the compact widget response.
+        String[] parts = doodle.optString("id").split("~", -1);
+        return parts.length == 3 && parts[0].equals(account.partnershipId) &&
+            parts[1].matches("[0-9]{4}-[0-9]{2}-[0-9]{2}") &&
+            !parts[2].isEmpty() && !parts[2].equals(account.profileId);
     }
 
     synchronized Snapshot snapshot() {
-        List<DoodleStroke> all = new ArrayList<>(strokes.size() + liveStrokes.size());
-        all.addAll(strokes);
-        all.addAll(liveStrokes);
-        return new Snapshot(
-            session != null,
-            prefs.getString(PREF_PARTNER_NAME, ""),
-            authorName,
-            System.currentTimeMillis() < partnerDrawingUntil(),
-            all
-        );
+        return new Snapshot(session != null, authorName, strokes);
     }
 
     private boolean applyDoodle(@Nullable JSONObject doodle) {
-        String nextUpdatedAt = doodle == null ? "" : doodle.optString("updated_at");
-        String nextKey = doodle == null ? "" : doodle.optString("id") + "@" + nextUpdatedAt;
-        boolean keyChanged = !nextKey.equals(doodleKey);
+        String nextKey = doodle == null ? "" : doodle.optString("id") + "@" + doodle.optString("updated_at");
+        String nextAuthor = doodle == null ? "" : doodle.optString("author_name");
+        if (nextKey.equals(doodleKey) && nextAuthor.equals(authorName)) return false;
         doodleKey = nextKey;
-        updatedAt = nextUpdatedAt;
-        authorName = doodle == null ? "" : doodle.optString("author_name");
+        authorName = nextAuthor;
+        doodleRevision++;
 
         List<DoodleStroke> parsed = new ArrayList<>();
         JSONArray rawStrokes = doodle == null ? null : doodle.optJSONArray("strokes");
@@ -330,38 +275,21 @@ final class DoodleWidgetStore {
         }
         strokes = parsed;
 
-        if (doodle == null || System.currentTimeMillis() >= partnerDrawingUntil()) {
-            liveStrokes.clear();
-        } else if (keyChanged && !liveStrokes.isEmpty()) {
-            liveStrokes.removeIf(live -> {
-                for (DoodleStroke saved : parsed) {
-                    if (live.isContinuedBy(saved) || saved.equals(live)) return true;
-                }
-                return false;
-            });
-        }
-        return keyChanged;
+        return true;
     }
 
-    private static boolean isNewerTimestamp(String incoming, String existing) {
-        if (incoming.isEmpty()) return false;
-        if (existing.isEmpty()) return true;
-        return incoming.compareTo(existing) > 0;
-    }
-
-    private JSONObject serializeDoodle() throws JSONException {
-        int split = doodleKey.lastIndexOf('@');
+    private JSONObject serializeDoodle(JSONObject doodle) throws JSONException {
         JSONArray jsonStrokes = new JSONArray();
         for (DoodleStroke stroke : strokes) jsonStrokes.put(stroke.toJson());
         return new JSONObject()
-            .put("id", split < 0 ? "" : doodleKey.substring(0, split))
-            .put("updated_at", split < 0 ? "" : doodleKey.substring(split + 1))
+            .put("id", doodle.optString("id"))
+            .put("updated_at", doodle.optString("updated_at"))
             .put("author_name", authorName)
             .put("strokes", jsonStrokes);
     }
 
     private File doodleFile() {
-        return new File(context.getFilesDir(), DOODLE_FILE);
+        return new File(context.getNoBackupFilesDir(), DOODLE_FILE);
     }
 
     private File sessionFile() {

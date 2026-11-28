@@ -98,9 +98,12 @@ function readWidgetData(db: Firestore, auth: Auth, location: boolean): RequestHa
             profile.get('auth_user_id') !== session.uid || profile.get('partnership_id') !== session.partnershipId ||
             ![nest.get('partner1_id'), nest.get('partner2_id')].includes(session.profileId)) return null
 
+        const partnerId = nest.get('partner1_id') === session.profileId ? nest.get('partner2_id') : nest.get('partner1_id')
+        if (typeof partnerId !== 'string' || !partnerId || partnerId.includes('/') || partnerId === session.profileId) {
+          return location ? { location: null } : { doodle: null }
+        }
+
         if (location) {
-          const partnerId = nest.get('partner1_id') === session.profileId ? nest.get('partner2_id') : nest.get('partner1_id')
-          if (typeof partnerId !== 'string' || !partnerId || partnerId.includes('/')) return { location: null }
           const partner = await tx.get(db.collection('profiles').doc(partnerId))
           const partnerUid = partner.get('auth_user_id')
           if (partner.get('partnership_id') !== session.partnershipId || typeof partnerUid !== 'string' || !partnerUid || partnerUid.includes('/')) return { location: null }
@@ -118,11 +121,13 @@ function readWidgetData(db: Firestore, auth: Auth, location: boolean): RequestHa
           } : null }
         }
 
-        const snapshot = await tx.get(db.collection('partnership_doodles')
-          .where('partnership_id', '==', session.partnershipId).orderBy('updated_at', 'desc').limit(1))
+        const snapshot = await tx.get(db.collection('daily_doodles')
+          .where('partnership_id', '==', session.partnershipId)
+          .where('author_id', '==', partnerId)
+          .orderBy('day_key', 'desc').limit(1))
         const doc = snapshot.docs[0]
         const doodle = doc?.data()
-        return { doodle: doodle?.strokes?.length ? {
+        return { doodle: Array.isArray(doodle?.strokes) && doodle.strokes.length ? {
           id: doc.id,
           updated_at: doodle.updated_at,
           author_name: doodle.author_name,

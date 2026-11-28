@@ -219,6 +219,34 @@ service cloud.firestore {
         && reviewsAreValid();
     }
 
+    match /daily_doodles/{id} {
+      function isUtcIso(value) {
+        return value is string
+          && value.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]([.][0-9]{1,9})?Z');
+      }
+
+      function validDailyDoodle(data) {
+        return data.keys().hasOnly([
+          'id', 'partnership_id', 'author_id', 'author_name', 'day_key', 'created_at', 'updated_at', 'strokes'
+        ])
+          && data.author_id == get(memberPath()).data.profile_id
+          && data.author_name is string
+          && data.day_key is string
+          && data.day_key.matches('[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])')
+          && data.id == id && id == data.partnership_id + '~' + data.day_key + '~' + data.author_id
+          && (!data.keys().hasAny(['created_at']) || isUtcIso(data.created_at))
+          && isUtcIso(data.updated_at)
+          && data.strokes is list;
+      }
+
+      allow read: if inPartnership(resource.data.partnership_id);
+      allow create: if inPartnership(request.resource.data.partnership_id)
+        && validDailyDoodle(request.resource.data);
+      allow update: if samePartnership()
+        && changedOnly(['author_name', 'created_at', 'updated_at', 'strokes'])
+        && validDailyDoodle(request.resource.data);
+    }
+
     function isSharedCollection(collection) {
       return collection in ['shopping_items', 'events', 'mood_logs', 'partnership_doodles', 'meals'];
     }

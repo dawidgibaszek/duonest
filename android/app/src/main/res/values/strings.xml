@@ -4,12 +4,10 @@
     <string name="title_activity_main">DuoNest</string>
     <string name="package_name">com.belka.duonest</string>
     <string name="custom_url_scheme">com.belka.duonest</string>
-    <string name="widget_doodle_title">Wspólny rysunek</string>
-    <string name="widget_doodle_description">Wasz wspólny rysunek, aktualizowany na żywo</string>
-    <string name="widget_doodle_drawing">%1$s rysuje</string>
-    <string name="widget_doodle_partner">Druga osoba</string>
-    <string name="widget_doodle_empty">Dodaj coś do wspólnego rysunku</string>
-    <string name="widget_doodle_signed_out">Otwórz DuoNest, aby zobaczyć wspólny rysunek</string>
+    <string name="widget_doodle_title">Rysunek dla Ciebie</string>
+    <string name="widget_doodle_description">Ostatni zapisany rysunek od drugiej osoby</string>
+    <string name="widget_doodle_empty">Tu pojawi się rysunek od drugiej osoby</string>
+    <string name="widget_doodle_signed_out">Otwórz DuoNest, aby zobaczyć rysunek</string>
     <string name="widget_location_title">Lokalizacja drugiej osoby</string>
     <string name="widget_location_description">Ostatnia udostępniona pozycja, adres i czas odczytu</string>
     <string name="widget_location_unavailable">Brak udostępnionej pozycji</string>

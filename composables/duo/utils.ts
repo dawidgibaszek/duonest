@@ -1,4 +1,4 @@
-import type { DuoToastItem, ToastType, MovieItem, Profile, DuoDoodleStroke } from '~/types/duo'
+import type { DuoToastItem, ToastType, MovieItem, Profile } from '~/types/duo'
 import { getFirebaseBridge } from '../useFirebaseBridge'
 
 export const DEFAULT_SUPABASE_URL = 'https://wixmftffidwzbbidjydr.supabase.co'
@@ -195,20 +195,3 @@ export const toRealtimeProfileSnapshot = (profile: Profile) => ({
   grammatical_gender: profile.grammatical_gender,
   last_seen_at: profile.last_seen_at
 })
-
-export function isStrokeContinued(prev: DuoDoodleStroke | undefined, next: DuoDoodleStroke): boolean {
-  if (!prev) return false
-  if (prev.id && next.id) return prev.id === next.id && prev.points.length <= next.points.length
-  if (
-    (prev.isEraser === true) !== (next.isEraser === true) ||
-    prev.width !== next.width ||
-    prev.color.toLowerCase() !== next.color.toLowerCase() ||
-    next.points.length < prev.points.length
-  ) {
-    return false
-  }
-  return prev.points.every((point, index) => {
-    const other = next.points[index]
-    return other !== undefined && Math.abs(point - other) <= 0.0001
-  })
-}

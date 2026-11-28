@@ -1,8 +1,7 @@
 import { App } from '@capacitor/app'
 import { Capacitor } from '@capacitor/core'
 import { watch } from 'vue'
-import { authSession, currentDoodle, currentUser, isAuthLoading, isLoggingOut, isPartnerDrawing, partnerLiveStroke, partnerUser, partnership } from '~/composables/duo/state'
-import { isPartnershipRealtimeSuspended } from '~/composables/duo/useRealtimeSync'
+import { authSession, currentUser, isAuthLoading, isLoggingOut, partnerDoodle, partnerDoodleLoaded, partnerUser, partnership } from '~/composables/duo/state'
 import { getFirebaseBridge } from '~/composables/useFirebaseBridge'
 import { useDuoLocation } from '~/composables/useDuoLocation'
 import { needsPairingOnboarding } from '~/composables/useDuoPersonalization'
@@ -28,7 +27,8 @@ export default defineNuxtPlugin(() => {
     if (!user) return key === null && !authSession.value
     if (!authSession.value?.access_token || currentUser.value.auth_user_id !== user.uid) return false
     if (key === null) return !pid && !currentUser.value.partnership_id
-    return !needsPairingOnboarding.value && !!currentUser.value.id && pid === currentUser.value.partnership_id && key === `${user.uid}:${pid}`
+    const profileId = currentUser.value.id
+    return !needsPairingOnboarding.value && !!profileId && pid === currentUser.value.partnership_id && key === `${user.uid}:${pid}:${profileId}`
   }
 
   function queueSession(session: DuoWidgetSession, key: string | null) {
@@ -37,24 +37,31 @@ export default defineNuxtPlugin(() => {
       await DuoWidget.setSession(session)
       installedSession = key
       if (key) {
-        await pushDoodle(true)
+        await pushDoodle()
         if (!isIos && session.credential) void DuoWidget.refresh?.().catch(ignore)
       }
     })
     void sessionQueue.catch(ignore)
   }
 
-  function pushDoodle(verifyEmpty = false) {
-    if (!activeWidgetSession()) return
-    const doodle = currentDoodle.value?.strokes.length ? currentDoodle.value : null
-    if (doodle && doodle.partnership_id !== partnership.value?.id) return
-    return DuoWidget.setDoodle({
-      doodle: doodle
-        ? { id: doodle.id, updated_at: doodle.updated_at, author_name: doodle.author_name, strokes: doodle.strokes }
-        : null,
-      ...(!doodle && verifyEmpty ? { verifyEmpty: true } : {}),
-      ...(doodle && !verifyEmpty ? { finishDrawing: true } : {})
-    }).catch(ignore)
+  function pushDoodle() {
+    if (!activeWidgetSession() || !partnerDoodleLoaded.value) return
+    const nest = partnership.value
+    const uid = bridge.auth.currentUser?.uid
+    if (!nest || !uid) return
+    const profileId = currentUser.value.id
+    if (nest.partner1_id !== profileId && nest.partner2_id !== profileId) return
+    const partnerId = nest.partner1_id === profileId ? nest.partner2_id : nest.partner1_id
+    if (!partnerId || partnerId === profileId) return
+    const drawing = partnerDoodle.value
+    if (drawing && (drawing.partnership_id !== nest.id || drawing.author_id !== partnerId)) return
+    const update = {
+      uid, profileId, partnershipId: nest.id,
+      doodle: drawing?.strokes.length
+        ? { id: drawing.id, updated_at: drawing.updated_at, author_name: drawing.author_name, strokes: drawing.strokes }
+        : null
+    }
+    return DuoWidget.setDoodle(update).catch(ignore)
   }
 
   function sessionIdentity(user: NonNullable<typeof bridge.auth.currentUser>, pid: string) {
@@ -68,7 +75,7 @@ export default defineNuxtPlugin(() => {
     const user = bridge.auth.currentUser
     const pid = partnership.value?.id
     if (!user || currentUser.value.auth_user_id !== user.uid || !pid) return
-    const key = `${user.uid}:${pid}`
+    const key = `${user.uid}:${pid}:${currentUser.value.id}`
     if (!sessionMatches(key)) return
     accessInFlight = true
     try {
@@ -110,7 +117,7 @@ export default defineNuxtPlugin(() => {
         return
       }
       if (onboarding) return
-      const key = `${user.uid}:${pid}`
+      const key = `${user.uid}:${pid}:${currentUser.value.id}`
       queueSession(sessionIdentity(user, pid), key)
       void syncWidgetAccess()
     },
@@ -141,16 +148,8 @@ export default defineNuxtPlugin(() => {
     if (active && activeWidgetSession()) void DuoWidget.refreshLocation().catch(ignore)
   })
 
-  watch(currentDoodle, () => { void pushDoodle(false) })
-  watch(partnerLiveStroke, (live) => {
-    if (!activeWidgetSession()) return
-    if (!live && isPartnershipRealtimeSuspended()) return
-    void (live ? DuoWidget.addLiveStroke({ stroke: live.stroke }) : DuoWidget.clearLiveStrokes()).catch(ignore)
-  })
-  watch(isPartnerDrawing, (isDrawing) => {
-    if (!activeWidgetSession()) return
-    if (!isDrawing && isPartnershipRealtimeSuspended()) return
-    void DuoWidget.setPartnerDrawing({ isDrawing }).catch(ignore)
+  watch([partnerDoodle, partnerDoodleLoaded, () => partnership.value?.partner1_id, () => partnership.value?.partner2_id], () => {
+    sessionQueue = sessionQueue.catch(ignore).then(pushDoodle)
   })
 
   function activeWidgetSession() {

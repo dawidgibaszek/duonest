@@ -14,7 +14,7 @@ import {
   activeToastItem,
   shoppingItems, tasksList, eventsList, nudgesList, milestonesList,
   wishlistItems, moviesList, mealsList, savingsGoals, savingsContributions,
-  currentDoodle
+  clearDoodles
 } from './state'
 import {
   saveToStorage,
@@ -56,7 +56,7 @@ export function usePairingSecurity(options: {
     mealsList.value = []
     savingsGoals.value = []
     savingsContributions.value = []
-    currentDoodle.value = null
+    clearDoodles()
     isPartnerOnline.value = false
     partnerLastSeenAt.value = null
     if (typeof window !== 'undefined') {

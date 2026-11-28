@@ -22,8 +22,8 @@ struct DoodleWidget: Widget {
         StaticConfiguration(kind: DoodleWidgetConfig.kind, provider: DoodleProvider()) { entry in
             DoodleWidgetView(entry: entry)
         }
-        .configurationDisplayName("Wspólny rysunek")
-        .description("Wasz wspólny rysunek, odświeżany po zapisaniu zmian")
+        .configurationDisplayName("Rysunek dla Ciebie")
+        .description("Ostatni zapisany rysunek od drugiej osoby")
         .supportedFamilies([.systemSmall, .systemMedium, .systemLarge, .systemExtraLarge, .accessoryInline, .accessoryCircular, .accessoryRectangular])
     }
 }
@@ -46,45 +46,35 @@ struct DoodleWidgetPushHandler: WidgetPushHandler {
 struct DoodleEntry: TimelineEntry {
     let date: Date
     let connected: Bool
-    let partnerName: String
     let authorName: String
-    let partnerDrawing: Bool
     let image: UIImage?
 }
 
 struct DoodleProvider: TimelineProvider {
     private static let refreshInterval: TimeInterval = 15 * 60
     func placeholder(in context: Context) -> DoodleEntry {
-        DoodleEntry(date: Date(), connected: true, partnerName: "", authorName: "", partnerDrawing: false, image: nil)
+        DoodleEntry(date: Date(), connected: true, authorName: "", image: nil)
     }
 
     func getSnapshot(in context: Context, completion: @escaping (DoodleEntry) -> Void) {
-        completion(entry(at: Date(), state: DoodleWidgetStore.shared.state(), drawing: nil))
+        completion(entry(at: Date()))
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<DoodleEntry>) -> Void) {
         Task {
-            let store = DoodleWidgetStore.shared
-            let state = await DoodleWidgetSync.refresh() ?? store.state()
-
+            _ = await DoodleWidgetSync.refresh()
             let now = Date()
-            var entries = [entry(at: now, state: state, drawing: nil)]
-            if let until = state.partnerDrawingUntil, until > now {
-                entries.append(entry(at: until, state: state, drawing: false))
-            }
-            completion(Timeline(entries: entries, policy: .after(now.addingTimeInterval(Self.refreshInterval))))
+            completion(Timeline(entries: [entry(at: now)], policy: .after(now.addingTimeInterval(Self.refreshInterval))))
         }
     }
 
-    private func entry(at date: Date, state: DoodleWidgetState, drawing: Bool?) -> DoodleEntry {
-        let connected = DoodleWidgetStore.shared.session() != nil
-        let strokes = connected ? state.strokes : []
+    private func entry(at date: Date) -> DoodleEntry {
+        let (connected, doodle) = DoodleWidgetStore.shared.doodleSnapshot()
+        let strokes = doodle?.strokes ?? []
         return DoodleEntry(
             date: date,
             connected: connected,
-            partnerName: state.partnerName,
-            authorName: state.doodle?.authorName ?? "",
-            partnerDrawing: connected && (drawing ?? ((state.partnerDrawingUntil ?? .distantPast) > date)),
+            authorName: doodle?.authorName ?? "",
             image: strokes.isEmpty ? nil : DoodleRenderer.image(strokes: strokes)
         )
     }
@@ -95,19 +85,20 @@ private enum DuoColor {
     static let muted = Color(red: 0x6b / 255, green: 0x6e / 255, blue: 0x75 / 255)
     static let line = Color(red: 0xec / 255, green: 0xee / 255, blue: 0xf1 / 255)
     static let soft = Color(red: 0xf2 / 255, green: 0xf3 / 255, blue: 0xf5 / 255)
-    static let live = Color(red: 0x2f / 255, green: 0xa3 / 255, blue: 0x6b / 255)
 }
 
 struct DoodleWidgetView: View {
     @Environment(\.widgetFamily) private var family
     let entry: DoodleEntry
 
-    private var partnerLabel: String { entry.partnerName.isEmpty ? "Druga osoba" : entry.partnerName }
+    private var emptyLabel: String {
+        entry.connected ? "Tu pojawi się rysunek od drugiej osoby" : "Otwórz DuoNest, aby zobaczyć rysunek"
+    }
 
     var body: some View {
         switch family {
         case .accessoryInline:
-            Label(entry.authorName.isEmpty ? "Wspólny rysunek" : "Rysunek · \(entry.authorName)", systemImage: "paintbrush")
+            Label(entry.authorName.isEmpty ? "Rysunek dla Ciebie" : "Rysunek · \(entry.authorName)", systemImage: "paintbrush")
         case .systemSmall, .accessoryCircular, .accessoryRectangular:
             Group {
                 if let image = entry.image {
@@ -116,7 +107,7 @@ struct DoodleWidgetView: View {
                     Image(systemName: "paintbrush.pointed")
                 }
             }
-            .accessibilityLabel("Wspólny rysunek")
+            .accessibilityLabel(entry.image == nil ? emptyLabel : "Rysunek dla Ciebie")
             .containerBackground(for: .widget) { Color.white }
         default:
             fullBoard
@@ -126,20 +117,12 @@ struct DoodleWidgetView: View {
     private var fullBoard: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 12) {
-                Text("Wspólny rysunek")
+                Text("Rysunek dla Ciebie")
                     .font(.system(size: 20, weight: .semibold, design: .serif))
                     .foregroundColor(DuoColor.ink)
                     .lineLimit(1)
                 Spacer(minLength: 0)
-                if entry.partnerDrawing {
-                    HStack(spacing: 6) {
-                        Circle().fill(DuoColor.live).frame(width: 8, height: 8)
-                        Text("\(partnerLabel) rysuje")
-                            .font(.system(size: 13, weight: .medium))
-                            .foregroundColor(DuoColor.ink)
-                            .lineLimit(1)
-                    }
-                } else if entry.image != nil, !entry.authorName.isEmpty {
+                if entry.image != nil, !entry.authorName.isEmpty {
                     Text(entry.authorName)
                         .font(.system(size: 13))
                         .foregroundColor(DuoColor.muted)
@@ -160,7 +143,7 @@ struct DoodleWidgetView: View {
                     Image(systemName: "paintbrush.pointed")
                         .font(.system(size: 24))
                         .foregroundColor(DuoColor.ink)
-                    Text(entry.connected ? "Dodaj coś do wspólnego rysunku" : "Otwórz DuoNest, aby zobaczyć wspólny rysunek")
+                    Text(emptyLabel)
                         .font(.system(size: 14))
                         .foregroundColor(DuoColor.muted)
                         .multilineTextAlignment(.center)

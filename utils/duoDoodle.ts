@@ -14,10 +14,10 @@ export function doodleDayBounds(date: Date) {
   }
 }
 
-export function isDoodleOnDay(updatedAt: string, date: Date) {
-  const { start, end } = doodleDayBounds(date)
-  const time = Date.parse(updatedAt)
-  return time >= start.getTime() && time < end.getTime()
+export function doodleDayKey(date: Date) {
+  const month = String(date.getMonth() + 1).padStart(2, '0')
+  const day = String(date.getDate()).padStart(2, '0')
+  return `${date.getFullYear()}-${month}-${day}`
 }
 
 export function redrawDoodle(canvas: HTMLCanvasElement | null, strokes: readonly DuoDoodleStroke[]) {

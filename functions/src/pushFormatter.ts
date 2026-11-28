@@ -324,8 +324,8 @@ export function formatPartnerAction(
 
     case 'DOODLE_SAVE':
       return {
-        title: 'Wspólny rysunek',
-        body: `${subjectVerb('zapisał')} zmiany we wspólnym rysunku.`,
+        title: 'Rysunek dla Ciebie',
+        body: 'W Gniazdku czeka na Ciebie rysunek.',
         url: '/tabs/nest',
         category: 'nudges'
       }

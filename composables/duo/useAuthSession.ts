@@ -24,7 +24,7 @@ import {
   mealsList,
   savingsGoals,
   savingsContributions,
-  currentDoodle,
+  clearDoodles,
   lastNudgeSentAt,
   recentNudgeTimestamps,
   partnerLastSeenAt,
@@ -84,7 +84,7 @@ export function useAuthSession(options: {
     mealsList.value = []
     savingsGoals.value = []
     savingsContributions.value = []
-    currentDoodle.value = null
+    clearDoodles()
     lastNudgeSentAt.value = null
     recentNudgeTimestamps.value = []
     partnerLastSeenAt.value = null

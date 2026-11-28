@@ -25,7 +25,7 @@ export const NEST_CARD_DETAILS: Record<NestCard, { label: string; icon: string; 
   music: { label: 'Muzyka', icon: musicalNotesOutline, description: 'Udostępniona aktywność muzyczna', compact: true },
   gestures: { label: 'Drobny gest', icon: heartOutline, description: 'Szybki sposób na okazanie bliskości' },
   today: { label: 'Plan dnia', icon: calendarClearOutline, description: 'Zadania i wydarzenia w tym tygodniu' },
-  doodle: { label: 'Wspólny rysunek', icon: brushOutline, description: 'Szkicownik dla Was dwojga' },
+  doodle: { label: 'Rysunki dla siebie nawzajem', icon: brushOutline, description: 'Otrzymany rysunek i miejsce do rysowania dla drugiej osoby' },
   shortcuts: { label: 'Skróty', icon: appsOutline, description: 'Szybki dostęp do wybranych zakładek' },
   location: { label: 'Lokalizacja', icon: locationOutline, description: 'Odległość i ostatnia udostępniona pozycja' }
 }

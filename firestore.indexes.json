@@ -49,6 +49,15 @@
       ]
     },
     {
+      "collectionGroup": "daily_doodles",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "partnership_id", "order": "ASCENDING" },
+        { "fieldPath": "author_id", "order": "ASCENDING" },
+        { "fieldPath": "day_key", "order": "DESCENDING" }
+      ]
+    },
+    {
       "collectionGroup": "events",
       "queryScope": "COLLECTION",
       "fields": [

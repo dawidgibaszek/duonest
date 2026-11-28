@@ -1,6 +1,6 @@
 import { Capacitor, registerPlugin } from '@capacitor/core'
 import { getFirebaseBridge } from '~/composables/useFirebaseBridge'
-import type { DuoDoodle, DuoDoodleStroke } from '~/types/duo'
+import type { DuoDoodle } from '~/types/duo'
 
 export interface DuoWidgetSession {
   uid?: string
@@ -12,10 +12,12 @@ export interface DuoWidgetSession {
 
 interface DuoWidgetPlugin {
   setSession(session: DuoWidgetSession): Promise<void>
-  setDoodle(options: { doodle: Pick<DuoDoodle, 'id' | 'updated_at' | 'author_name' | 'strokes'> | null; verifyEmpty?: boolean; finishDrawing?: boolean }): Promise<void>
-  addLiveStroke(options: { stroke: DuoDoodleStroke }): Promise<void>
-  clearLiveStrokes(): Promise<void>
-  setPartnerDrawing(options: { isDrawing: boolean }): Promise<void>
+  setDoodle(options: {
+    uid: string
+    profileId: string
+    partnershipId: string
+    doodle: Pick<DuoDoodle, 'id' | 'updated_at' | 'author_name' | 'strokes'> | null
+  }): Promise<void>
   refresh?(): Promise<void>
   refreshLocation(): Promise<void>
   hasReadAccess(options: { uid: string; partnershipId: string }): Promise<{ valid: boolean }>

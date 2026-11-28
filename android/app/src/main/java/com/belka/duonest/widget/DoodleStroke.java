@@ -9,7 +9,7 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
-/** One stroke of the shared doodle; points are normalized x,y pairs in 0..1 (same shape as DuoDoodleStroke). */
+/** One saved stroke with normalized x,y pairs in 0..1 (same shape as DuoDoodleStroke). */
 final class DoodleStroke {
 
     private static final Pattern HEX_COLOR = Pattern.compile("^#[0-9a-fA-F]{6}$");
@@ -75,16 +75,5 @@ final class DoodleStroke {
     @Override
     public int hashCode() {
         return Objects.hash(width, isEraser, color, Arrays.hashCode(points));
-    }
-
-    /** Partner broadcasts resend the same stroke while it grows; true when {@code next} continues this one. */
-    boolean isContinuedBy(DoodleStroke next) {
-        if (next.points.length < points.length) return false;
-        if (!id.isEmpty() && !next.id.isEmpty()) return id.equals(next.id);
-        if (next.isEraser != isEraser || next.width != width || !next.color.equalsIgnoreCase(color)) return false;
-        for (int i = 0; i < points.length; i++) {
-            if (Math.abs(points[i] - next.points[i]) > 0.0001f) return false;
-        }
-        return true;
     }
 }

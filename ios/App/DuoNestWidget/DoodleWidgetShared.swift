@@ -9,7 +9,7 @@ enum DoodleWidgetConfig {
     static let kind = "DuoDoodleWidget"
 }
 
-/// One stroke of the shared doodle; points are normalized x,y pairs in 0...1 (same shape as DuoDoodleStroke).
+/// One saved stroke with normalized x,y pairs in 0...1 (same shape as DuoDoodleStroke).
 struct DoodleStroke: Codable, Equatable {
     var points: [Double]
     var color: String
@@ -36,13 +36,6 @@ struct DoodleStroke: Codable, Equatable {
         self.width = width
         self.isEraser = (raw["isEraser"] as? Bool) == true
     }
-
-    /// Partner broadcasts resend the same stroke while it grows.
-    func isContinued(by next: DoodleStroke) -> Bool {
-        next.isEraser == isEraser && next.width == width &&
-            next.color.caseInsensitiveCompare(color) == .orderedSame &&
-            next.points.count >= points.count && next.points[0] == points[0] && next.points[1] == points[1]
-    }
 }
 
 struct DoodleWidgetDoodle: Codable, Equatable {
@@ -51,7 +44,7 @@ struct DoodleWidgetDoodle: Codable, Equatable {
     var authorName: String
     var strokes: [DoodleStroke]
 
-    /// Accepts a partnership_doodles row as sent by the web app.
+    /// Accepts the saved drawing payload shared by the web app and widget endpoint.
     init?(json: [String: Any]?) {
         guard let json else { return nil }
         id = json["id"] as? String ?? ""
@@ -60,14 +53,12 @@ struct DoodleWidgetDoodle: Codable, Equatable {
         strokes = (json["strokes"] as? [Any] ?? []).compactMap { DoodleStroke(json: $0) }
     }
 
-    func isNewer(than other: DoodleWidgetDoodle) -> Bool {
-        let fractional = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
-        let whole = Date.ISO8601FormatStyle()
-        func date(_ value: String) -> Date? {
-            (try? fractional.parse(value)) ?? (try? whole.parse(value))
-        }
-        guard let incoming = date(updatedAt), let existing = date(other.updatedAt) else { return false }
-        return incoming > existing
+    func belongsToPartner(of session: DoodleWidgetSession) -> Bool {
+        // Daily IDs carry the nest and author even in the compact widget response.
+        let parts = id.split(separator: "~", omittingEmptySubsequences: false)
+        return parts.count == 3 && parts[0] == session.partnershipId &&
+            parts[1].range(of: "^[0-9]{4}-[0-9]{2}-[0-9]{2}$", options: .regularExpression) != nil &&
+            !parts[2].isEmpty && parts[2] != session.profileId
     }
 }
 
@@ -86,19 +77,17 @@ struct DoodleWidgetSession: Codable, Equatable {
     }
 
     func sameAccount(_ other: DoodleWidgetSession?) -> Bool {
-        other?.uid == uid && other?.partnershipId == partnershipId
+        other?.uid == uid && other?.profileId == profileId && other?.partnershipId == partnershipId
     }
 }
 
 struct DoodleWidgetState: Codable {
-    var doodle: DoodleWidgetDoodle?
-    var liveStrokes: [DoodleStroke] = []
+    // A new cache key skips shared drawings saved by older builds.
+    var partnerDoodle: DoodleWidgetDoodle?
+    var partnerDoodleRevision: UUID?
     var location: PartnerLocation?
     var locationStatus: String?
     var partnerName = ""
-    var partnerDrawingUntil: Date?
-
-    var strokes: [DoodleStroke] { (doodle?.strokes ?? []) + liveStrokes }
 }
 
 /// WidgetKit APNs token (iOS 26+); the app uploads it because only the app can pass App Check.
@@ -124,6 +113,14 @@ final class DoodleWidgetStore {
 
     func state() -> DoodleWidgetState {
         queue.sync { read(DoodleWidgetState.self, from: stateURL) ?? DoodleWidgetState() }
+    }
+
+    func doodleSnapshot() -> (connected: Bool, doodle: DoodleWidgetDoodle?) {
+        withSharedLock {
+            guard let session = read(DoodleWidgetSession.self, from: sessionURL) else { return (false, nil) }
+            let doodle = read(DoodleWidgetState.self, from: stateURL)?.partnerDoodle
+            return (true, doodle?.belongsToPartner(of: session) == true ? doodle : nil)
+        }
     }
 
     func pushToken() -> DoodleWidgetPushToken? {
@@ -164,19 +161,31 @@ final class DoodleWidgetStore {
         }
     }
 
-    func applyRefresh(_ doodle: DoodleWidgetDoodle?, session: DoodleWidgetSession, previous: DoodleWidgetDoodle?) -> DoodleWidgetState? {
+    func applyRefresh(_ doodle: DoodleWidgetDoodle?, session: DoodleWidgetSession, previousRevision: UUID?) -> DoodleWidgetState? {
         withSharedLock {
             guard read(DoodleWidgetSession.self, from: sessionURL) == session else { return nil }
             var state = read(DoodleWidgetState.self, from: stateURL) ?? DoodleWidgetState()
-            if let existing = state.doodle, let doodle, existing.isNewer(than: doodle) { return state }
-            if state.doodle?.id != previous?.id || state.doodle?.updatedAt != previous?.updatedAt {
-                // Another process wrote a revision while this request was in flight.
-                guard let doodle, let existing = state.doodle, doodle.isNewer(than: existing) else { return state }
+            // An in-flight request must not overwrite a save or a clear from the app.
+            guard state.partnerDoodleRevision == previousRevision else { return state }
+            if state.partnerDoodle != doodle {
+                state.partnerDoodle = doodle
+                state.partnerDoodleRevision = UUID()
+                write(state, to: stateURL)
             }
-            if state.doodle?.id != doodle?.id { state.liveStrokes = [] }
-            state.doodle = doodle
-            write(state, to: stateURL)
             return state
+        }
+    }
+
+    func setDoodle(_ doodle: DoodleWidgetDoodle?, session: DoodleWidgetSession) -> Bool {
+        withSharedLock {
+            guard session.sameAccount(read(DoodleWidgetSession.self, from: sessionURL)),
+                  doodle?.belongsToPartner(of: session) != false else { return false }
+            var state = read(DoodleWidgetState.self, from: stateURL) ?? DoodleWidgetState()
+            guard state.partnerDoodle != doodle else { return false }
+            state.partnerDoodle = doodle
+            state.partnerDoodleRevision = UUID()
+            write(state, to: stateURL)
+            return true
         }
     }
 
@@ -300,28 +309,30 @@ extension UIColor {
     }
 }
 
-/// The extension has read-only access to the latest doodle, scoped to its paired account.
+/// The extension has read-only access to the latest saved drawing from the other account.
 enum DoodleWidgetSync {
     private static let endpoint = URL(string: "https://duonestapp.pl/api/widget/doodle")!
 
     static func refresh() async -> DoodleWidgetState? {
         let store = DoodleWidgetStore.shared
         guard let session = store.session(), let credential = session.credential else { return nil }
-        let previous = store.state().doodle
+        let previousRevision = store.state().partnerDoodleRevision
         var request = URLRequest(url: endpoint, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 8)
         request.setValue("Bearer \(credential)", forHTTPHeaderField: "Authorization")
         do {
             let (data, response) = try await URLSession.shared.data(for: request)
-            let status = (response as? HTTPURLResponse)?.statusCode
+            guard let http = response as? HTTPURLResponse else { return nil }
+            let status = http.statusCode
             if status == 401 || status == 403 || status == 426 {
                 store.invalidateReadAccess(session)
                 return store.state()
             }
             guard status == 200,
                   let body = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-                  body.keys.contains("doodle") else { return nil }
-            let doodle = DoodleWidgetDoodle(json: body["doodle"] as? [String: Any])
-            return store.applyRefresh(doodle, session: session, previous: previous)
+                  let raw = body["doodle"] else { return nil }
+            let doodle = DoodleWidgetDoodle(json: raw as? [String: Any])
+            guard raw is NSNull || doodle?.belongsToPartner(of: session) == true else { return nil }
+            return store.applyRefresh(doodle, session: session, previousRevision: previousRevision)
         } catch {
             return nil
         }

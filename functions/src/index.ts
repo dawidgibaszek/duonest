@@ -16,7 +16,7 @@ import { processScrape } from './wishlistScraper'
 import { syncAccount, pairWithCode, disconnectPartnership, resolveCallerProfile, mirrorMembership, pairingRetryAfter } from './duoAccount'
 import { refreshPartnerProfile } from './partnerProfile'
 import { MAX_AVATAR_BYTES, readProfileAvatar, writeProfileAvatar } from './profileAvatar'
-import { handlePushAction, notifySavedDoodle, notifyLocationWidgets, PUSH_ACTIONS, type PushAction } from './pushCore'
+import { handlePushAction, notifyDailyDoodleWidgets, notifySavedDoodle, notifyLocationWidgets, PUSH_ACTIONS, type PushAction } from './pushCore'
 import { handleMusicAction, isMusicAction } from './musicCore'
 import { handleMoviesTrending, handleMoviesSearch, handleMoviesRandom } from './moviesCore'
 import { handleMealsCategories, handleMealsSearch, handleMealsLookup, handleMealsImport } from './mealsCore'
@@ -114,6 +114,20 @@ export const refreshSavedDoodleWidgets = region('europe-west1')
         authorName: typeof authorName === 'string' ? authorName : ''
       })
     }
+  })
+
+export const refreshDailyDoodleWidgets = region('europe-west1')
+  .runWith({ secrets: ['APNS_KEY_PRODUCTION', 'APNS_KEY_SANDBOX'], failurePolicy: true })
+  .firestore.document('daily_doodles/{id}').onWrite(async ({ after }, context) => {
+    if (!after.exists || Date.now() - Date.parse(context.timestamp) > 24 * 60 * 60_000) return
+    const pid = after.get('partnership_id')
+    const authorId = after.get('author_id')
+    const authorName = after.get('author_name')
+    const strokes = after.get('strokes')
+    if (typeof pid !== 'string' || !pid || pid.includes('/') ||
+        typeof authorId !== 'string' || !authorId || !Array.isArray(strokes)) return
+    await notifyDailyDoodleWidgets(db, getMessaging(), pid, authorId,
+      typeof authorName === 'string' ? authorName : '', strokes.length > 0)
   })
 
 // Updates and revocations both invalidate the partner's iOS widget. No coordinates in pushes.

@@ -328,7 +328,7 @@ async function deliverToProfile(db: Db, messaging: Messaging, profileId: string,
   return { sentCount, totalDevices: subs.size, message: failed?.error }
 }
 
-async function resolvePartner(db: Db, caller: PushCaller): Promise<string | null> {
+async function resolvePartner(db: Db, caller: Pick<PushCaller, 'profileId' | 'partnershipId'>): Promise<string | null> {
   if (!caller.partnershipId) return null
   const d = (await db.collection('partnerships').doc(caller.partnershipId).get()).data()
   if (!d) return null
@@ -397,11 +397,12 @@ async function refreshPartnerWidgets(
 ) {
   const senderName = caller.name || ''
   if (action === 'DOODLE_SAVE' || action === 'DOODLE_WIDGET_SYNC') {
-    // Saved drawings already wake iOS widgets via the Firestore onCreate trigger (notifySavedDoodle);
-    // wake Android immediately here so the partner's home-screen widget updates without waiting for the trigger.
+    const doodleId = cleanDoodleId(payload?.doodleId)
+    // Personal drawings send a visible save alert without an ID. Their writes wake the widgets.
+    if (action === 'DOODLE_SAVE' && !doodleId) return
     await wakePartnerApps(db, messaging, partnerId, 'DOODLE_SAVE', senderName, {
       androidOnly: true,
-      doodleId: cleanDoodleId(payload?.doodleId)
+      doodleId
     })
   } else if (action === 'DOODLE_DRAWING_STOP') {
     await wakePartnerApps(db, messaging, partnerId, action, senderName)
@@ -436,6 +437,23 @@ export async function notifySavedDoodle(
       wakePartnerApps(db, messaging, id, 'DOODLE_SAVE', authorId && id !== authorId ? authorName : '', { doodleId })
     ])
   ))
+}
+
+export async function notifyDailyDoodleWidgets(
+  db: Db,
+  messaging: Messaging,
+  partnershipId: string,
+  authorId: string,
+  authorName: string,
+  hasStrokes: boolean
+) {
+  const partnerId = await resolvePartner(db, { profileId: authorId, partnershipId })
+  if (typeof partnerId !== 'string' || !partnerId || partnerId === authorId) return
+  await Promise.all([
+    pushWidgetReloads(db, partnerId),
+    // Repeated saves use the same document ID. Omit it so Android fetches each revision.
+    wakePartnerApps(db, messaging, partnerId, hasStrokes ? 'DOODLE_SAVE' : 'DOODLE_CLEAR', authorName)
+  ])
 }
 
 /** Deliver only a refresh signal. The widget fetches the position with its read credential. */

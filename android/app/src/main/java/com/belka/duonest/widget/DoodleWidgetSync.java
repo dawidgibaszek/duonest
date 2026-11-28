@@ -19,24 +19,24 @@ import java.util.concurrent.TimeoutException;
 import org.json.JSONException;
 import org.json.JSONObject;
 
-/**
- * Loads the newest partnership_doodles row while the web app is not running, with a scoped widget credential.
- */
+/** Loads the latest saved partner drawing with the scoped widget credential. */
 final class DoodleWidgetSync {
 
     private static final String TAG = "DuoWidget";
     private static final int TIMEOUT_MS = 4000;
     private static final long PUSH_WAIT_MS = 6500;
-    private static final long PUSH_DRAWING_MS = 60_000;
     private static final ExecutorService EXECUTOR = Executors.newSingleThreadExecutor();
 
     private DoodleWidgetSync() {}
 
     static void refreshAsync(Context context, @Nullable Runnable done) {
-        Context app = context.getApplicationContext();
-        EXECUTOR.execute(() -> {
+        enqueueRefresh(context.getApplicationContext(), done);
+    }
+
+    private static Future<?> enqueueRefresh(Context app, @Nullable Runnable done) {
+        return EXECUTOR.submit(() -> {
             try {
-                if (!refreshInternal(app, false)) {
+                if (!refresh(app)) {
                     DoodleRefreshWorker.enqueue(app);
                 }
             } finally {
@@ -49,47 +49,14 @@ final class DoodleWidgetSync {
     /** Data-only FCM message sent by pushCore.ts to the partner's Android devices. */
     static void handlePush(Context context, Map<String, String> data) {
         Context app = context.getApplicationContext();
-        DoodleWidgetStore store = DoodleWidgetStore.get(app);
-        DoodleWidgetStore.Session session = store.session();
+        DoodleWidgetStore.Session session = DoodleWidgetStore.get(app).session();
         String recipient = data.get("recipientProfileId");
-        if (session == null || session.credential.isEmpty() || (!session.profileId.isEmpty() && recipient != null && !recipient.equals(session.profileId))) return;
-
-        String senderName = data.get("senderName");
-        if (senderName != null && !senderName.isEmpty()) store.setPartnerName(senderName);
+        if (session == null || session.credential.isEmpty() || !session.profileId.equals(recipient)) return;
 
         String action = data.get("action");
-        if ("DOODLE_DRAWING_STATUS".equals(action)) {
-            if ("false".equals(data.get("isDrawing"))) {
-                store.finishPartnerDrawing();
-                DoodleWidgetProvider.cancelDrawingExpiry(app);
-                DoodleWidgetProvider.requestRender(app);
-                return;
-            }
-            store.setPartnerDrawingUntil(System.currentTimeMillis() + PUSH_DRAWING_MS);
-            DoodleWidgetProvider.scheduleDrawingExpiry(app, PUSH_DRAWING_MS);
-            DoodleWidgetProvider.requestRender(app);
-        } else if ("DOODLE_DRAWING_STOP".equals(action)) {
-            store.finishPartnerDrawing();
-            DoodleWidgetProvider.cancelDrawingExpiry(app);
-            DoodleWidgetProvider.requestRender(app);
-        } else if ("DOODLE_SAVE".equals(action) || "DOODLE_CLEAR".equals(action)) {
-            String doodleId = data.get("doodleId");
-            if ("DOODLE_SAVE".equals(action) && store.hasDoodleId(doodleId)) {
-                store.finishPartnerDrawing();
-                DoodleWidgetProvider.cancelDrawingExpiry(app);
-                DoodleWidgetProvider.requestRender(app);
-                return;
-            }
-            Runnable syncTask = () -> {
-                boolean ok = refreshInternal(app, true);
-                if (!ok) {
-                    store.finishPartnerDrawing();
-                    DoodleRefreshWorker.enqueue(app);
-                }
-                DoodleWidgetProvider.cancelDrawingExpiry(app);
-                DoodleWidgetProvider.requestRender(app);
-            };
-            Future<?> future = EXECUTOR.submit(syncTask);
+        if ("DOODLE_SAVE".equals(action) || "DOODLE_CLEAR".equals(action)) {
+            // A day's ID is stable across revisions, so every save needs a fetch.
+            Future<?> future = enqueueRefresh(app, null);
             if (Looper.myLooper() != Looper.getMainLooper()) {
                 // Keep FCM's worker alive long enough for a cold-start HTTP fetch,
                 // while staying safely below Android's 10 s BroadcastReceiver limit.
@@ -107,17 +74,17 @@ final class DoodleWidgetSync {
     }
 
     static boolean refresh(Context context) {
-        return refreshInternal(context.getApplicationContext(), false);
+        return refreshInternal(context.getApplicationContext());
     }
 
-    private static synchronized boolean refreshInternal(Context context, boolean clearDrawing) {
+    private static synchronized boolean refreshInternal(Context context) {
         DoodleWidgetStore store = DoodleWidgetStore.get(context);
         DoodleWidgetStore.Session session = store.session();
         if (session == null || session.credential.isEmpty()) {
             return true;
         }
         try {
-            String previousKey = store.currentDoodleKey();
+            long previousRevision = store.doodleRevision();
             HttpURLConnection connection = (HttpURLConnection)
                 new URL("https://duonestapp.pl/api/widget/doodle").openConnection();
             connection.setConnectTimeout(TIMEOUT_MS);
@@ -133,7 +100,10 @@ final class DoodleWidgetSync {
                 }
                 if (status != 200) throw new IOException("Doodle request failed");
                 JSONObject response = new JSONObject(readAll(connection.getInputStream()));
-                store.applyRefresh(session, previousKey, response.optJSONObject("doodle"), clearDrawing);
+                JSONObject doodle = response.optJSONObject("doodle");
+                if (!response.has("doodle") || (doodle == null && !response.isNull("doodle")) ||
+                    (doodle != null && !DoodleWidgetStore.isPartnerDoodle(session, doodle))) return false;
+                store.applyRefresh(session, previousRevision, doodle);
             } finally {
                 connection.disconnect();
             }

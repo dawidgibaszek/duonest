@@ -46,35 +46,62 @@
             </div>
             <button v-if="!isToday" type="button" class="dn-header-btn dn-header-btn--soft" @click="selectToday">Wróć do dziś</button>
           </div>
-          <button v-if="doodle?.strokes.length" type="button" class="drawing-preview drawing-preview-button dn-button-preview" aria-label="Powiększ rysunek" @click="viewerOpen = true">
-            <canvas
-              ref="canvas"
-              :width="DOODLE_WIDTH" :height="DOODLE_HEIGHT"
-              aria-hidden="true"
-              @contextrestored="renderPreview"
-            />
-            <span class="drawing-preview-icon" aria-hidden="true">
-              <ion-icon :icon="expandOutline" />
-            </span>
-          </button>
-          <div v-else class="drawing-preview drawing-preview--empty">
+          <div v-if="statusMessage" class="drawing-preview drawing-preview--empty">
             <div class="drawing-empty">
-              <DuoNestIcon name="doodle" tile />
-              <p role="status">{{ previewMessage }}</p>
+              <p role="status">{{ statusMessage }}</p>
               <button v-if="loadFailed" type="button" class="dn-header-btn dn-header-btn--soft" @click="retryCount++">Spróbuj ponownie</button>
             </div>
           </div>
-          <button v-if="isToday && partnership" type="button" class="dn-button-primary drawing-edit" @click="editorOpen = true">
-            <ion-icon :icon="brushOutline" aria-hidden="true" />
-            {{ doodle?.strokes.length ? 'Edytuj' : 'Zacznij rysować' }}
-          </button>
+          <div v-else class="drawing-entries">
+            <section v-for="entry in drawingEntries" :key="entry.role" class="drawing-entry">
+              <h3>{{ entry.title }}</h3>
+              <button
+                v-if="entry.doodle?.strokes.length"
+                type="button"
+                class="drawing-preview drawing-preview-button dn-button-preview"
+                :aria-label="`Powiększ: ${entry.title}`"
+                @click="openViewer(entry)"
+              >
+                <canvas
+                  v-doodle-preview="entry.doodle.strokes"
+                  :width="DOODLE_WIDTH" :height="DOODLE_HEIGHT"
+                  aria-hidden="true"
+                  @contextrestored="redrawDoodle($event.currentTarget as HTMLCanvasElement, entry.doodle?.strokes ?? [])"
+                />
+                <span class="drawing-preview-icon" aria-hidden="true">
+                  <ion-icon :icon="expandOutline" />
+                </span>
+              </button>
+              <div v-else class="drawing-preview drawing-preview--empty">
+                <p class="drawing-empty">{{ entry.emptyMessage }}</p>
+              </div>
+              <button
+                v-if="entry.role === 'own' && isToday"
+                type="button"
+                class="dn-button-primary drawing-edit"
+                :disabled="!ownDoodleLoaded"
+                @click="editorOpen = true"
+              >
+                <ion-icon :icon="brushOutline" aria-hidden="true" />
+                {{ entry.doodle?.strokes.length ? 'Edytuj mój rysunek' : 'Narysuj dla drugiej osoby' }}
+              </button>
+            </section>
+          </div>
         </section>
       </main>
     </ion-content>
-    <ion-modal :is-open="viewerOpen" aria-labelledby="drawing-viewer-title" class="drawing-viewer" @didDismiss="viewerOpen = false">
+    <ion-modal
+      :is-open="viewerOpen"
+      aria-labelledby="drawing-viewer-title"
+      class="drawing-viewer dn-pastel-sheet section-page section-page--drawing"
+      @didDismiss="closeViewer"
+    >
       <div class="drawing-viewer-layout">
         <header class="drawing-viewer-header">
-          <h2 id="drawing-viewer-title">{{ dateFormat.format(selectedDay) }}</h2>
+          <div v-if="viewedDrawing">
+            <h2 id="drawing-viewer-title">{{ viewedDrawing.title }}</h2>
+            <p>{{ dateFormat.format(viewedDrawing.day) }}</p>
+          </div>
           <button type="button" class="dn-header-btn dn-header-btn--icon" aria-label="Zamknij podgląd" @click="viewerOpen = false">
             <ion-icon :icon="closeOutline" aria-hidden="true" />
           </button>
@@ -85,7 +112,7 @@
             :width="DOODLE_WIDTH" :height="DOODLE_HEIGHT"
             :style="{ width: zoom * 100 + '%' }"
             role="img"
-            aria-label="Zapisany rysunek"
+            :aria-label="viewedDrawing?.title"
             @contextrestored="renderZoom"
           />
         </div>
@@ -100,18 +127,23 @@
         </div>
       </div>
     </ion-modal>
-    <DuoDoodleModal :is-open="editorOpen" title="Dzienny rysunek" @close="editorOpen = false" />
+    <DuoDoodleModal
+      :is-open="editorOpen"
+      class="dn-pastel-sheet section-page section-page--drawing"
+      @close="editorOpen = false"
+    />
   </ion-page>
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, ref, shallowRef, watch } from 'vue'
+import type { Directive } from 'vue'
 import { addOutline, brushOutline, chevronBackOutline, chevronForwardOutline, closeOutline, expandOutline, removeOutline } from 'ionicons/icons'
-import type { DuoDoodle } from '~/types/duo'
+import type { DuoDoodle, DuoDoodleStroke } from '~/types/duo'
 import DuoNestIcon from '~/components/DuoNestIcon.vue'
-import { DOODLE_HEIGHT, DOODLE_WIDTH, isDoodleOnDay, redrawDoodle } from '~/utils/duoDoodle'
+import { DOODLE_HEIGHT, DOODLE_WIDTH, doodleDayKey, redrawDoodle } from '~/utils/duoDoodle'
 
-const { partnership, currentDoodle, readDoodleForDay } = useDuoState()
+const { partnership, currentUser, partnerUser, ownDoodle, partnerDoodle, ownDoodleLoaded, partnerDoodleLoaded, readDoodlesForDay } = useDuoState()
 const route = useRouter().currentRoute
 const active = computed(() => route.value.name === 'tabs-drawing')
 const today = useDoodleToday()
@@ -120,10 +152,10 @@ const editorOpen = ref(false)
 const viewerOpen = ref(false)
 const zoom = ref(1)
 const dayStrip = ref<HTMLDivElement | null>(null)
-const canvas = ref<HTMLCanvasElement | null>(null)
 const zoomStage = ref<HTMLDivElement | null>(null)
 const zoomCanvas = ref<HTMLCanvasElement | null>(null)
-const archivedDoodle = ref<DuoDoodle | null>(null)
+const archivedDrawings = shallowRef<Awaited<ReturnType<typeof readDoodlesForDay>> | null>(null)
+const viewedDrawing = shallowRef<{ title: string; day: Date; doodle: DuoDoodle } | null>(null)
 const loading = ref(false)
 const loadFailed = ref(false)
 const retryCount = ref(0)
@@ -132,6 +164,10 @@ const monthFormat = new Intl.DateTimeFormat('pl-PL', { month: 'long', year: 'num
 const weekdayFormat = new Intl.DateTimeFormat('pl-PL', { weekday: 'short' })
 const dateFormat = new Intl.DateTimeFormat('pl-PL', { day: 'numeric', month: 'long', year: 'numeric' })
 const isToday = computed(() => selectedDay.value.getTime() === today.value.getTime())
+const dayKey = computed(() => doodleDayKey(selectedDay.value))
+const needsDayQuery = computed(() => !isToday.value || [ownDoodle.value, partnerDoodle.value].some(
+  doodle => doodle && doodle.day_key > dayKey.value
+))
 const year = computed(() => selectedDay.value.getFullYear())
 const month = computed(() => selectedDay.value.getMonth())
 const isCurrentMonth = computed(() => year.value === today.value.getFullYear() && month.value === today.value.getMonth())
@@ -140,18 +176,37 @@ const days = computed(() => {
   return Array.from({ length: count }, (_, index) => new Date(year.value, month.value, index + 1))
 })
 
-const doodle = computed(() => {
-  if (!isToday.value) return archivedDoodle.value
-  const latest = currentDoodle.value
-  return latest && latest.partnership_id === partnership.value?.id &&
-    isDoodleOnDay(latest.updated_at, today.value) ? latest : null
+const drawings = computed(() => {
+  if (!isToday.value) return archivedDrawings.value
+  const pid = partnership.value?.id
+  const forToday = (doodle: typeof ownDoodle.value, authorId?: string) =>
+    doodle?.partnership_id === pid && doodle?.author_id === authorId && doodle?.day_key === dayKey.value ? doodle : null
+
+  return {
+    own: forToday(ownDoodle.value, currentUser.value.id) ?? archivedDrawings.value?.own,
+    partner: forToday(partnerDoodle.value, partnerUser.value?.id) ?? archivedDrawings.value?.partner,
+    legacy: null
+  }
 })
 
-const previewMessage = computed(() => {
-  if (!partnership.value) return 'Połączcie się w parę, aby korzystać ze wspólnego płótna.'
-  if (loading.value) return 'Wczytywanie rysunku…'
-  if (loadFailed.value) return 'Nie udało się wczytać rysunku.'
-  return isToday.value ? 'Płótno jest puste.' : 'Brak rysunku z tego dnia.'
+const drawingEntries = computed(() => {
+  const { own, partner, legacy } = drawings.value ?? {}
+  if (legacy && !own && !partner) return [{ role: 'legacy', title: 'Rysunek archiwalny', doodle: legacy, emptyMessage: '' }]
+  const emptyMessage = (loaded: boolean) => {
+    if (!isToday.value) return 'Brak rysunku z tego dnia.'
+    return loaded ? 'Jeszcze bez rysunku.' : 'Wczytywanie rysunku…'
+  }
+  return [
+    { role: 'own', title: 'Mój rysunek', doodle: own, emptyMessage: emptyMessage(ownDoodleLoaded.value) },
+    { role: 'partner', title: 'Rysunek od drugiej osoby', doodle: partner, emptyMessage: emptyMessage(partnerDoodleLoaded.value) }
+  ]
+})
+
+const statusMessage = computed(() => {
+  if (!partnership.value) return 'Połączcie się w parę, aby wysyłać sobie rysunki.'
+  if (loading.value) return 'Wczytywanie rysunków…'
+  if (loadFailed.value) return 'Nie udało się wczytać rysunków.'
+  return ''
 })
 
 function selectToday() {
@@ -165,12 +220,27 @@ function changeMonth(offset: number) {
   selectedDay.value = target > today.value ? today.value : target
 }
 
-function renderPreview() {
-  redrawDoodle(canvas.value, doodle.value?.strokes ?? [])
+const vDoodlePreview: Directive<HTMLCanvasElement, readonly DuoDoodleStroke[]> = {
+  mounted: (canvas, { value }) => redrawDoodle(canvas, value),
+  updated: (canvas, { value, oldValue }) => {
+    if (value !== oldValue) redrawDoodle(canvas, value)
+  }
+}
+
+function openViewer({ title, doodle }: { title: string; doodle?: DuoDoodle | null }) {
+  if (!doodle) return
+  viewedDrawing.value = { title, doodle, day: selectedDay.value }
+  zoom.value = 1
+  viewerOpen.value = true
+}
+
+function closeViewer() {
+  viewerOpen.value = false
+  viewedDrawing.value = null
 }
 
 function renderZoom() {
-  redrawDoodle(zoomCanvas.value, doodle.value?.strokes ?? [])
+  redrawDoodle(zoomCanvas.value, viewedDrawing.value?.doodle.strokes ?? [])
 }
 
 async function changeZoom(step: number) {
@@ -197,8 +267,15 @@ function centerSelectedDay() {
 
 watch(active, (visible) => {
   if (visible) selectToday()
-  else viewerOpen.value = false
+  else {
+    viewerOpen.value = false
+    editorOpen.value = false
+  }
 }, { immediate: true })
+watch(() => partnership.value?.id, () => {
+  viewerOpen.value = false
+  editorOpen.value = false
+})
 watch(today, (_next, previous) => {
   if (selectedDay.value.getTime() === previous.getTime()) selectToday()
 })
@@ -210,29 +287,25 @@ watch(dayStrip, (strip, _, onCleanup) => {
   onCleanup(() => observer.disconnect())
 }, { flush: 'post' })
 
-watch([active, selectedDay, isToday, () => partnership.value?.id, retryCount], async ([visible, day, current, pid], _, onCleanup) => {
-  archivedDoodle.value = null
+watch([active, selectedDay, needsDayQuery, () => partnership.value?.id, () => partnerUser.value?.id, retryCount], async ([visible, day, needsRead, pid], _, onCleanup) => {
+  archivedDrawings.value = null
   loading.value = false
   loadFailed.value = false
-  if (!visible || !pid || current) return
+  if (!visible || !pid || !needsRead) return
 
   let stale = false
   onCleanup(() => { stale = true })
   loading.value = true
   try {
-    const archived = await readDoodleForDay(pid, day)
-    if (!stale) archivedDoodle.value = archived
+    const archived = await readDoodlesForDay(pid, day)
+    if (!stale) archivedDrawings.value = archived
   } catch {
     if (!stale) loadFailed.value = true
   } finally {
     if (!stale) loading.value = false
   }
-})
-watch([canvas, doodle], renderPreview, { flush: 'post' })
-watch([zoomCanvas, doodle], renderZoom, { flush: 'post' })
-watch(viewerOpen, (open) => {
-  if (open) zoom.value = 1
-})
+}, { immediate: true })
+watch([zoomCanvas, viewedDrawing], renderZoom, { flush: 'post' })
 </script>
 
 <style scoped>
@@ -341,16 +414,41 @@ watch(viewerOpen, (open) => {
 .drawing-card-heading button { padding-inline: 9px; min-height: 44px; font-size: 12px; }
 .drawing-today-label { display: block; color: var(--dn-muted); font-size: 11px; font-weight: 700; }
 
+.drawing-entries {
+  display: grid;
+  gap: 16px;
+}
+
+@media (min-width: 520px) {
+  .drawing-entries {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.drawing-entry {
+  display: grid;
+  align-content: start;
+  gap: 6px;
+  min-width: 0;
+}
+
+.drawing-entry h3 {
+  margin: 0;
+  font-size: 0.9rem;
+  font-weight: 750;
+}
+
 .drawing-preview {
   display: grid;
   place-items: center;
   aspect-ratio: 2 / 1;
-  min-height: 150px;
   border: 1px solid var(--dn-line);
   border-radius: 20px;
   background: var(--dn-bg);
 }
 .drawing-preview--empty {
+  min-height: 104px;
+  padding: 8px;
   background: radial-gradient(circle, var(--dn-accent-deep) 1px, transparent 1.5px) 0 0 / 14px 14px, var(--dn-canvas);
 }
 
@@ -385,6 +483,7 @@ watch(viewerOpen, (open) => {
 .drawing-viewer {
   --width: min(100%, 1100px);
   --height: 100%;
+  --border-radius: 0;
   --background: var(--dn-canvas);
 }
 
@@ -408,11 +507,22 @@ watch(viewerOpen, (open) => {
 
 .drawing-viewer-header {
   justify-content: space-between;
+  background: var(--dn-accent);
 }
 
 .drawing-viewer-header h2 {
   margin: 0;
-  font: 600 1.25rem var(--dn-serif);
+  font: 600 clamp(1rem, 4.6vw, 1.25rem) var(--dn-serif);
+}
+
+.drawing-viewer-header p {
+  margin: 2px 0 0;
+  color: var(--dn-muted);
+  font-size: 0.8rem;
+}
+
+.drawing-viewer-header button {
+  flex: none;
 }
 
 .drawing-zoom-stage {
@@ -447,14 +557,13 @@ watch(viewerOpen, (open) => {
   display: grid;
   justify-items: center;
   gap: 6px;
+  margin: 0;
   padding: 12px;
   border-radius: 16px;
   background: var(--dn-bg);
   text-align: center;
   color: var(--dn-muted);
 }
-
-.drawing-empty > .nest-icon { font-size: 23px; }
 
 .drawing-empty p {
   margin: 0;

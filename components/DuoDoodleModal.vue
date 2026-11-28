@@ -15,17 +15,13 @@
         </button>
 
         <div class="doodle-heading">
-          <h2 :id="titleId">{{ title ?? 'Wspólny rysunek' }}</h2>
-          <p class="doodle-status" role="status" :class="{ drawing: isPartnerDrawing }">
-            <span class="doodle-status-dot" aria-hidden="true"></span>
-            {{ isPartnerDrawing ? 'Druga osoba rysuje' : isPartnerOnline ? 'Druga osoba online' : 'Druga osoba offline' }}
-          </p>
+          <h2 :id="titleId">Rysunek dla drugiej osoby</h2>
         </div>
 
         <button
           type="button"
           class="dn-button-primary doodle-save-btn"
-          :disabled="isSavingDoodle || (!hasLocalChanges && strokes.length === 0)"
+          :disabled="!editorReady || isSavingDoodle || (!hasLocalChanges && !savedInSession && strokes.length === 0)"
           @click="handleSave"
         >
           Gotowe
@@ -39,7 +35,7 @@
             class="doodle-touch-canvas"
             :width="DOODLE_WIDTH"
             :height="DOODLE_HEIGHT"
-            aria-label="Płótno wspólnego rysunku"
+            aria-label="Płótno Twojego rysunku"
             @pointerdown="handlePointerDown"
             @pointermove="handlePointerMove"
             @pointerup="handlePointerUp"
@@ -47,9 +43,9 @@
             @contextrestored="redrawFullCanvas"
           ></canvas>
 
-          <div v-if="strokes.length === 0 && !isPartnerDrawing" class="doodle-canvas-hint">
+          <div v-if="!editorReady || strokes.length === 0" class="doodle-canvas-hint">
             <ion-icon :icon="ioniconsBrushOutline" aria-hidden="true" />
-            <p>Dotknij płótna, aby zacząć rysować</p>
+            <p role="status">{{ editorReady ? 'Dotknij płótna, aby zacząć rysować' : editorLoadFailed ? 'Nie udało się wczytać rysunku' : 'Wczytywanie rysunku…' }}</p>
           </div>
         </div>
       </div>
@@ -133,15 +129,14 @@
 import { computed, ref, watch, onMounted, onUnmounted, nextTick, useId } from 'vue'
 import { useDuoState } from '~/composables/useDuoState'
 import type { DuoDoodleStroke } from '~/types/duo'
-import { isStrokeContinued, newDocumentId } from '~/composables/duo/utils'
+import { newDocumentId } from '~/composables/duo/utils'
 import { trackDuoEvent } from '~/composables/useDuoAnalytics'
 import DuoIcon from '~/components/DuoIcon.vue'
 import { hslToHex } from '~/utils/duoColors'
-import { DOODLE_HEIGHT, DOODLE_WIDTH, drawDoodleStroke, isDoodleOnDay, redrawDoodle } from '~/utils/duoDoodle'
+import { DOODLE_HEIGHT, DOODLE_WIDTH, doodleDayKey, redrawDoodle } from '~/utils/duoDoodle'
 
 const props = defineProps<{
   isOpen: boolean
-  title?: string
 }>()
 
 const emit = defineEmits<{
@@ -149,20 +144,19 @@ const emit = defineEmits<{
 }>()
 
 const {
+  partnership,
   currentUser,
-  currentDoodle,
-  partnerUser,
-  isPartnerOnline,
-  isPartnerDrawing,
-  partnerLiveStroke,
+  ownDoodle,
+  ownDoodleLoaded,
   triggerToast,
   saveDoodle,
-  broadcastLiveStroke,
-  broadcastDrawingStatus,
+  readOwnDoodleForDay,
   broadcastToPartner
 } = useDuoState()
 const today = useDoodleToday()
 let editorDay = today.value
+let editorPartnershipId: string | undefined
+let editorAuthorId: string | undefined
 const titleId = useId()
 const sizeLabelId = useId()
 const colorId = useId()
@@ -226,55 +220,25 @@ const colorSpectrum = `linear-gradient(to right, ${spectrumStops.join(', ')})`
 const strokes = ref<DuoDoodleStroke[]>([])
 let currentActiveStroke: DuoDoodleStroke | null = null
 let isDrawingActive = false
-let drawingSessionBroadcasted = false
-let drawingHeartbeatTimer: ReturnType<typeof setInterval> | null = null
+
 let resizeObserver: ResizeObserver | null = null
-let lastBroadcastTime = 0
 let autoSaveTimer: ReturnType<typeof setTimeout> | null = null
-let lastSavedStrokesJson = ''
-let savingStrokesJson: string | null = null
-let savedSilentlyInSession = false
+let lastSavedStrokesJson = '[]'
+let loadGeneration = 0
 const IDLE_AUTO_SAVE_MS = 4000
+const editorReady = ref(false)
+const editorLoadFailed = ref(false)
 const hasLocalChanges = ref(false)
 const isSavingDoodle = ref(false)
+const savedInSession = ref(false)
 let activeSavePromise: Promise<boolean> | null = null
 const isClosing = ref(false)
+const editorAccountMatches = () => !!editorPartnershipId &&
+  partnership.value?.id === editorPartnershipId && currentUser.value.id === editorAuthorId
 
 const cancelAutoSave = () => {
-  if (autoSaveTimer) {
-    clearTimeout(autoSaveTimer)
-    autoSaveTimer = null
-  }
-}
-
-const stopDrawingHeartbeat = () => {
-  if (drawingHeartbeatTimer) {
-    clearInterval(drawingHeartbeatTimer)
-    drawingHeartbeatTimer = null
-  }
-}
-
-const startDrawingSession = () => {
-  cancelAutoSave()
-  if (!drawingSessionBroadcasted) {
-    drawingSessionBroadcasted = true
-    broadcastDrawingStatus(true)
-  }
-  if (!drawingHeartbeatTimer) {
-    drawingHeartbeatTimer = setInterval(() => {
-      if (drawingSessionBroadcasted && isDrawingActive) {
-        broadcastDrawingStatus(true)
-      }
-    }, 2500)
-  }
-}
-
-const endDrawingSession = (stopRemoteWidget: boolean) => {
-  stopDrawingHeartbeat()
-  if (drawingSessionBroadcasted) {
-    drawingSessionBroadcasted = false
-    broadcastDrawingStatus(false, { stopRemoteWidget })
-  }
+  clearTimeout(autoSaveTimer ?? undefined)
+  autoSaveTimer = null
 }
 
 const scheduleAutoSave = (delayMs = IDLE_AUTO_SAVE_MS) => {
@@ -285,164 +249,94 @@ const scheduleAutoSave = (delayMs = IDLE_AUTO_SAVE_MS) => {
   }, delayMs)
 }
 
-const performSaveInternal = async (options: { silent?: boolean } = {}): Promise<boolean> => {
-  const currentJson = JSON.stringify(strokes.value)
-  if (currentJson === lastSavedStrokesJson) {
+const saveCurrentStrokes = async (): Promise<boolean> => {
+  const snapshot = JSON.stringify(strokes.value)
+  if (snapshot === lastSavedStrokesJson) {
     hasLocalChanges.value = false
     return true
   }
 
-  const canvas = canvasRef.value
-  let previewDataUrl: string | undefined = undefined
-  if (canvas && strokes.value.length) {
-    try {
-      previewDataUrl = canvas.toDataURL('image/png', 0.92)
-    } catch (_) {}
-  }
-
-  const strokesSnapshot = JSON.parse(currentJson)
-  savingStrokesJson = currentJson
-  try {
-    const saved = await saveDoodle(strokesSnapshot, previewDataUrl, { silent: options.silent, day: editorDay })
-    if (!saved) return false
-    lastSavedStrokesJson = currentJson
-    hasLocalChanges.value = JSON.stringify(strokes.value) !== lastSavedStrokesJson
-    savedSilentlyInSession = strokesSnapshot.length > 0 && Boolean(options.silent)
-    if (!isDrawingActive && !hasLocalChanges.value) {
-      endDrawingSession(false)
-    }
-    return true
-  } finally {
-    savingStrokesJson = null
-  }
+  if (!editorAccountMatches() || !await saveDoodle(JSON.parse(snapshot), editorDay)) return false
+  lastSavedStrokesJson = snapshot
+  hasLocalChanges.value = JSON.stringify(strokes.value) !== snapshot
+  savedInSession.value = true
+  return true
 }
 
 const performAutoSave = async () => {
-  if (!props.isOpen || isClosing.value || activeSavePromise) return
+  if (!props.isOpen || isClosing.value || activeSavePromise || !hasLocalChanges.value) return
   if (isDrawingActive) {
-    scheduleAutoSave(IDLE_AUTO_SAVE_MS)
+    scheduleAutoSave()
     return
   }
-  if (!hasLocalChanges.value) {
-    endDrawingSession(true)
-    return
-  }
+
   isSavingDoodle.value = true
   const snapshot = JSON.stringify(strokes.value)
-  const saving = performSaveInternal({ silent: true })
+  const saving = saveCurrentStrokes()
   activeSavePromise = saving
   try {
     await saving
   } catch {
-    // Keep the draft for the next edit or a manual save.
+    // A manual save or the next edit can retry.
   } finally {
     isSavingDoodle.value = false
     activeSavePromise = null
     if (props.isOpen && !isClosing.value && snapshot !== JSON.stringify(strokes.value) && hasLocalChanges.value) {
-      scheduleAutoSave(IDLE_AUTO_SAVE_MS)
+      scheduleAutoSave()
     }
   }
 }
 
-// Populate strokes from currentDoodle
-const loadStrokesFromDoodle = () => {
-  cancelAutoSave()
-  stopDrawingHeartbeat()
-  drawingSessionBroadcasted = false
-  savedSilentlyInSession = false
-  hasLocalChanges.value = false
-  const doodle = currentDoodle.value
-  if (doodle && isDoodleOnDay(doodle.updated_at, editorDay)) {
-    strokes.value = JSON.parse(JSON.stringify(doodle.strokes))
-  } else {
-    strokes.value = []
+const loadOwnStrokes = async () => {
+  const pid = partnership.value?.id
+  if (!props.isOpen || !pid || !editorAccountMatches() || !ownDoodleLoaded.value || hasLocalChanges.value || isDrawingActive || isSavingDoodle.value) return
+
+  const generation = ++loadGeneration
+  const day = editorDay
+  const dayKey = doodleDayKey(day)
+  const latest = ownDoodle.value
+  try {
+    // A device in another timezone may already have saved for the next local date.
+    const drawing = latest?.day_key === dayKey ? latest
+      : latest && latest.day_key > dayKey ? await readOwnDoodleForDay(pid, day) : null
+    if (generation !== loadGeneration || !editorAccountMatches() || hasLocalChanges.value || isDrawingActive) return
+    lastSavedStrokesJson = JSON.stringify(drawing?.strokes ?? [])
+    strokes.value = JSON.parse(lastSavedStrokesJson)
+    editorLoadFailed.value = false
+    editorReady.value = true
+    void nextTick(redrawFullCanvas)
+  } catch {
+    if (generation === loadGeneration) editorLoadFailed.value = true
   }
-  lastSavedStrokesJson = JSON.stringify(strokes.value)
 }
 
-const handleModalWillPresent = () => {
-  editorDay = today.value
-  loadStrokesFromDoodle()
-  void nextTick(redrawFullCanvas)
-}
+const handleModalWillPresent = () => { void nextTick(redrawFullCanvas) }
 
-const handleModalPresented = () => {
-  redrawFullCanvas()
-}
+const handleModalPresented = () => { redrawFullCanvas() }
 
-// Sync with currentDoodle on modal open
 watch(() => props.isOpen, (open) => {
   if (open) {
     editorDay = today.value
-    loadStrokesFromDoodle()
-    void nextTick(redrawFullCanvas)
+    editorPartnershipId = partnership.value?.id
+    editorAuthorId = currentUser.value.id
+    lastSavedStrokesJson = '[]'
+    strokes.value = []
+    editorReady.value = false
+    editorLoadFailed.value = false
+    hasLocalChanges.value = false
+    savedInSession.value = false
+    void loadOwnStrokes()
   } else {
+    loadGeneration++
     cancelAutoSave()
     isDrawingActive = false
     currentActiveStroke = null
-    endDrawingSession(true)
   }
 })
 
-// Sync if currentDoodle updates in background while modal is open
-watch(currentDoodle, (newDoodle, previousDoodle) => {
-  if (!props.isOpen || newDoodle?.id === previousDoodle?.id) return
-  if (newDoodle && !isDoodleOnDay(newDoodle.updated_at, editorDay)) return
-
-  if (newDoodle && newDoodle.author_id === currentUser.value?.id && JSON.stringify(newDoodle.strokes) === savingStrokesJson) {
-    lastSavedStrokesJson = savingStrokesJson
-    hasLocalChanges.value = JSON.stringify(strokes.value) !== lastSavedStrokesJson
-    return
-  }
-
-  if (!newDoodle || newDoodle.strokes.length === 0) {
-    cancelAutoSave()
-    strokes.value = []
-    lastSavedStrokesJson = '[]'
-    hasLocalChanges.value = false
-    savedSilentlyInSession = false
-    currentActiveStroke = null
-    isDrawingActive = false
-    endDrawingSession(false)
-    redrawFullCanvas()
-    return
-  }
-
-  const incomingStrokes: DuoDoodleStroke[] = JSON.parse(JSON.stringify(newDoodle.strokes))
-
-  if (!hasLocalChanges.value && !isDrawingActive) {
-    strokes.value = incomingStrokes
-    lastSavedStrokesJson = JSON.stringify(incomingStrokes)
-    redrawFullCanvas()
-  } else {
-    // Preserve local unsaved strokes and merge in new strokes from partner
-    let added = false
-    for (const inc of incomingStrokes) {
-      let matched = false
-      for (let i = 0; i < strokes.value.length; i++) {
-        const s = strokes.value[i]
-        if (!s) continue
-        if (isStrokeContinued(s, inc)) {
-          matched = true
-          if (inc.points.length > s.points.length) {
-            strokes.value[i] = inc
-            added = true
-          }
-          break
-        } else if (isStrokeContinued(inc, s)) {
-          matched = true
-          break
-        }
-      }
-      if (!matched) {
-        strokes.value.push(inc)
-        added = true
-      }
-    }
-    lastSavedStrokesJson = JSON.stringify(incomingStrokes)
-    hasLocalChanges.value = JSON.stringify(strokes.value) !== lastSavedStrokesJson
-    if (added) redrawFullCanvas()
-  }
+watch([ownDoodle, ownDoodleLoaded], () => { void loadOwnStrokes() })
+watch([() => partnership.value?.id, () => currentUser.value.id], () => {
+  if (props.isOpen && !editorAccountMatches()) emit('close')
 })
 
 // Setup ResizeObserver when containerRef is available
@@ -463,33 +357,8 @@ watch(containerRef, (el) => {
   }
 }, { flush: 'post' })
 
-// Listen to real-time strokes drawn by partner
-watch(() => partnerLiveStroke.value, (live) => {
-  if (live && live.stroke && props.isOpen && editorDay === today.value) {
-    const strokeCopy: DuoDoodleStroke = JSON.parse(JSON.stringify(live.stroke))
-    let foundIdx = -1
-    for (let i = strokes.value.length - 1; i >= 0; i--) {
-      if (isStrokeContinued(strokes.value[i], strokeCopy)) {
-        foundIdx = i
-        break
-      }
-    }
-    if (foundIdx >= 0) {
-      if (currentActiveStroke && strokes.value[foundIdx]?.id === currentActiveStroke.id) return
-      strokes.value[foundIdx] = strokeCopy
-      redrawFullCanvas()
-    } else {
-      strokes.value.push(strokeCopy)
-      const ctx = canvasRef.value?.getContext('2d')
-      if (ctx) drawDoodleStroke(ctx, strokeCopy)
-    }
-  }
-})
-
 const bumpDrawingIdleTimer = () => {
-  if (!drawingSessionBroadcasted && !hasLocalChanges.value) return
-  if (drawingSessionBroadcasted) broadcastDrawingStatus(true)
-  if (!isDrawingActive) scheduleAutoSave(IDLE_AUTO_SAVE_MS)
+  if (hasLocalChanges.value && !isDrawingActive) scheduleAutoSave()
 }
 
 const setTool = (tool: 'brush' | 'eraser') => {
@@ -508,7 +377,7 @@ const redrawFullCanvas = () => {
 }
 
 const handlePointerDown = (e: PointerEvent) => {
-  if (isClosing.value || isDrawingActive || editorDay !== today.value) return
+  if (!editorReady.value || !editorAccountMatches() || isClosing.value || isDrawingActive || editorDay !== today.value) return
   const canvas = canvasRef.value
   if (!canvas) return
 
@@ -519,7 +388,7 @@ const handlePointerDown = (e: PointerEvent) => {
   } catch (_) {}
 
   isDrawingActive = true
-  startDrawingSession()
+  cancelAutoSave()
 
   const rect = canvas.getBoundingClientRect()
   const normX = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width))
@@ -537,7 +406,6 @@ const handlePointerDown = (e: PointerEvent) => {
 
   strokes.value.push(currentActiveStroke)
   redrawFullCanvas()
-  lastBroadcastTime = Date.now()
 }
 
 const handlePointerMove = (e: PointerEvent) => {
@@ -558,14 +426,7 @@ const handlePointerMove = (e: PointerEvent) => {
 
   pts.push(normX, normY)
   redrawFullCanvas()
-
-  const now = Date.now()
-  if (now - lastBroadcastTime > 50) {
-    lastBroadcastTime = now
-    if (editorDay === today.value) broadcastLiveStroke(currentActiveStroke)
-  }
 }
-
 const handlePointerUp = (e: PointerEvent) => {
   if (!isDrawingActive) return
   isDrawingActive = false
@@ -577,11 +438,8 @@ const handlePointerUp = (e: PointerEvent) => {
     } catch (_) {}
   }
 
-  if (currentActiveStroke) {
-    if (editorDay === today.value) broadcastLiveStroke(currentActiveStroke)
-    currentActiveStroke = null
-  }
-  scheduleAutoSave(IDLE_AUTO_SAVE_MS)
+  currentActiveStroke = null
+  scheduleAutoSave()
 }
 
 const handleUndo = () => {
@@ -599,44 +457,33 @@ const handleClear = () => {
   scheduleAutoSave(1500)
 }
 
-const flushBeforeClosing = async (options: { silent?: boolean } = { silent: true }) => {
-  if (isClosing.value) return { ok: false, didSave: false }
+
+const flushBeforeClosing = async () => {
+  if (isClosing.value) return false
   isClosing.value = true
   try {
     cancelAutoSave()
-    stopDrawingHeartbeat()
-    if (isDrawingActive) {
-      isDrawingActive = false
-      if (currentActiveStroke && editorDay === today.value) broadcastLiveStroke(currentActiveStroke)
-      currentActiveStroke = null
-    }
-    await activeSavePromise
-    if (!hasLocalChanges.value) {
-      endDrawingSession(true)
-      return { ok: true, didSave: false }
-    }
+    isDrawingActive = false
+    currentActiveStroke = null
+    await activeSavePromise?.catch(() => false)
+    if (!hasLocalChanges.value || !editorAccountMatches()) return true
 
     isSavingDoodle.value = true
-    if (await performSaveInternal({ silent: options.silent })) {
-      endDrawingSession(false)
-      return { ok: true, didSave: true }
-    }
-    triggerToast('Nie udało się zapisać rysunku', { type: 'warning' })
-    return { ok: false, didSave: false }
+    if (await saveCurrentStrokes()) return true
   } catch {
-    triggerToast('Nie udało się zapisać rysunku', { type: 'warning' })
-    return { ok: false, didSave: false }
+    // Leave the editor open with the draft when the save fails.
   } finally {
     isSavingDoodle.value = false
     isClosing.value = false
   }
+  triggerToast('Nie udało się zapisać rysunku', { type: 'warning' })
+  return false
 }
 
-const canDismissDoodle = async () => !props.isOpen || (await flushBeforeClosing({ silent: true })).ok
+const canDismissDoodle = async () => !props.isOpen || await flushBeforeClosing()
 
 const handleClose = async () => {
-  const result = await flushBeforeClosing({ silent: true })
-  if (result.ok) emit('close')
+  if (await flushBeforeClosing()) emit('close')
 }
 
 watch(today, () => {
@@ -644,34 +491,25 @@ watch(today, () => {
 })
 
 const handleSave = async () => {
-  const wasSavedSilently = savedSilentlyInSession
-  const result = await flushBeforeClosing({ silent: false })
-  if (!result.ok) return
-  if (!result.didSave) {
-    trackDuoEvent('duo_doodle_saved')
-    triggerToast('Zapisano rysunek', { type: 'love' })
-    if (wasSavedSilently && currentDoodle.value?.id) {
-      void broadcastToPartner('DOODLE_SAVE', { doodleId: currentDoodle.value.id })
+  if (!await flushBeforeClosing()) return
+  if (savedInSession.value && editorAccountMatches()) {
+    if (strokes.value.length) {
+      trackDuoEvent('duo_doodle_saved')
+      void broadcastToPartner('DOODLE_SAVE', {})
+      triggerToast('Zapisano rysunek dla drugiej osoby', { type: 'love' })
+    } else {
+      triggerToast('Wyczyszczono Twój rysunek')
     }
   }
-  savedSilentlyInSession = false
   emit('close')
 }
 
 const handleDocumentVisibilityChange = () => {
-  if (!props.isOpen || isClosing.value || typeof document === 'undefined' || document.visibilityState !== 'hidden') return
+  if (!props.isOpen || isClosing.value || document.visibilityState !== 'hidden') return
   cancelAutoSave()
-  stopDrawingHeartbeat()
-  if (isDrawingActive) {
-    isDrawingActive = false
-    if (currentActiveStroke && editorDay === today.value) broadcastLiveStroke(currentActiveStroke)
-    currentActiveStroke = null
-  }
-  if (hasLocalChanges.value) {
-    void performAutoSave()
-  } else {
-    endDrawingSession(true)
-  }
+  isDrawingActive = false
+  currentActiveStroke = null
+  void performAutoSave()
 }
 
 onMounted(() => {
@@ -682,7 +520,6 @@ onMounted(() => {
 
 onUnmounted(() => {
   cancelAutoSave()
-  endDrawingSession(true)
   if (typeof document !== 'undefined') {
     document.removeEventListener('visibilitychange', handleDocumentVisibilityChange)
   }
@@ -728,37 +565,16 @@ onUnmounted(() => {
   background: var(--dn-bg);
 }
 
+.duo-doodle-modal.section-page--drawing .doodle-header {
+  background: var(--dn-accent);
+}
+
 .doodle-heading h2 {
   margin: 0;
   font-family: var(--dn-serif);
   font-size: clamp(1.125rem, 5vw, 1.625rem);
   font-weight: 600;
   line-height: 1.1;
-}
-
-.doodle-status {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin: 4px 0 0;
-  color: var(--dn-muted);
-  font-size: 0.75rem;
-  line-height: 1.2;
-}
-
-.doodle-status-dot {
-  flex: 0 0 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--dn-faint);
-}
-
-.doodle-status.drawing {
-  color: var(--dn-accent-ink);
-}
-
-.doodle-status.drawing .doodle-status-dot {
-  background: var(--dn-icon-mint);
 }
 
 .doodle-icon-btn,

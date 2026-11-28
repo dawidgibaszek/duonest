@@ -1,6 +1,5 @@
 package com.belka.duonest.widget;
 
-import android.app.AlarmManager;
 import android.app.PendingIntent;
 import android.appwidget.AppWidgetManager;
 import android.appwidget.AppWidgetProvider;
@@ -19,10 +18,8 @@ import androidx.annotation.Nullable;
 import com.belka.duonest.R;
 import java.util.List;
 
-/** Home-screen widget with the shared doodle ("Wspólny rysunek"). */
+/** Home-screen widget showing the latest saved drawing from the other account. */
 public class DoodleWidgetProvider extends AppWidgetProvider {
-
-    static final String ACTION_REFRESH = "com.belka.duonest.widget.DOODLE_REFRESH";
 
     private static final long MIN_RENDER_INTERVAL_MS = 120;
     private static final int PADDING_DP = 16;
@@ -37,8 +34,6 @@ public class DoodleWidgetProvider extends AppWidgetProvider {
     private static final class DisplayedState {
         final boolean connected;
         final List<DoodleStroke> strokes;
-        final boolean partnerDrawing;
-        final String liveLabel;
         final String authorName;
         final int widthDp;
         final int heightDp;
@@ -49,8 +44,6 @@ public class DoodleWidgetProvider extends AppWidgetProvider {
         DisplayedState(
             boolean connected,
             List<DoodleStroke> strokes,
-            boolean partnerDrawing,
-            String liveLabel,
             String authorName,
             int widthDp,
             int heightDp,
@@ -60,8 +53,6 @@ public class DoodleWidgetProvider extends AppWidgetProvider {
         ) {
             this.connected = connected;
             this.strokes = strokes;
-            this.partnerDrawing = partnerDrawing;
-            this.liveLabel = liveLabel;
             this.authorName = authorName;
             this.widthDp = widthDp;
             this.heightDp = heightDp;
@@ -83,6 +74,7 @@ public class DoodleWidgetProvider extends AppWidgetProvider {
     @Override
     public void onUpdate(Context context, AppWidgetManager manager, int[] appWidgetIds) {
         restore(context, appWidgetIds);
+        DoodleRefreshWorker.enqueue(context);
         DoodleRefreshWorker.schedulePeriodic(context);
     }
 
@@ -109,18 +101,7 @@ public class DoodleWidgetProvider extends AppWidgetProvider {
         requestRender(context);
     }
 
-    @Override
-    public void onReceive(Context context, Intent intent) {
-        if (ACTION_REFRESH.equals(intent.getAction())) {
-            requestRender(context);
-            PendingResult result = goAsync();
-            DoodleWidgetSync.refreshAsync(context, result::finish);
-            return;
-        }
-        super.onReceive(context, intent);
-    }
-
-    /** Coalesces bursts of live strokes into at most one widget update per interval. */
+    /** Coalesces widget updates that arrive together. */
     static void requestRender(Context context) {
         Context app = context.getApplicationContext();
         synchronized (LOCK) {
@@ -142,30 +123,6 @@ public class DoodleWidgetProvider extends AppWidgetProvider {
         }
     }
 
-    /** Hides the "rysuje" badge even if no other update arrives. */
-    static void scheduleDrawingExpiry(Context context, long delayMs) {
-        AlarmManager alarms = context.getSystemService(AlarmManager.class);
-        if (alarms == null) return;
-        PendingIntent pending = expiryPendingIntent(context);
-        alarms.set(AlarmManager.ELAPSED_REALTIME, SystemClock.elapsedRealtime() + delayMs + 500, pending);
-    }
-
-    static void cancelDrawingExpiry(Context context) {
-        AlarmManager alarms = context.getSystemService(AlarmManager.class);
-        if (alarms == null) return;
-        alarms.cancel(expiryPendingIntent(context));
-    }
-
-    private static PendingIntent expiryPendingIntent(Context context) {
-        Intent intent = new Intent(context, DoodleWidgetProvider.class).setAction(ACTION_REFRESH);
-        return PendingIntent.getBroadcast(
-            context,
-            1,
-            intent,
-            PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT
-        );
-    }
-
     static synchronized void renderAll(Context context) {
         AppWidgetManager manager = AppWidgetManager.getInstance(context);
         int[] ids = manager.getAppWidgetIds(new ComponentName(context, DoodleWidgetProvider.class));
@@ -181,9 +138,7 @@ public class DoodleWidgetProvider extends AppWidgetProvider {
                 if (heightDp <= 0) heightDp = 180;
                 boolean compact = widthDp < 205 || heightDp < 100;
                 boolean headerVisible = !compact;
-                boolean partnerDrawing = headerVisible && snapshot.connected && snapshot.partnerDrawing;
-                String liveLabel = partnerDrawing ? resolveLiveLabel(context, snapshot) : "";
-                String authorLabel = (headerVisible && !partnerDrawing && snapshot.connected && !snapshot.strokes.isEmpty())
+                String authorLabel = (headerVisible && snapshot.connected && !snapshot.strokes.isEmpty())
                     ? snapshot.authorName
                     : "";
 
@@ -195,10 +150,7 @@ public class DoodleWidgetProvider extends AppWidgetProvider {
                     previous.compact == compact &&
                     previous.headerVisible == headerVisible &&
                     previous.strokes.equals(snapshot.strokes);
-                boolean sameHeader = previous != null &&
-                    previous.partnerDrawing == partnerDrawing &&
-                    previous.liveLabel.equals(liveLabel) &&
-                    previous.authorName.equals(authorLabel);
+                boolean sameHeader = previous != null && previous.authorName.equals(authorLabel);
 
                 if (sameBoard && sameHeader) continue;
 
@@ -214,13 +166,13 @@ public class DoodleWidgetProvider extends AppWidgetProvider {
                 }
 
                 RemoteViews views = buildViews(
-                    context, snapshot, compact, partnerDrawing, liveLabel, authorLabel, bitmap,
+                    context, snapshot, compact, authorLabel, bitmap,
                     previous == null, !sameBoard, paddingDp(widthDp, heightDp)
                 );
                 if (previous == null) manager.updateAppWidget(id, views);
                 else manager.partiallyUpdateAppWidget(id, views);
                 displayed.put(id, new DisplayedState(
-                    snapshot.connected, snapshot.strokes, partnerDrawing, liveLabel, authorLabel,
+                    snapshot.connected, snapshot.strokes, authorLabel,
                     widthDp, heightDp, compact, headerVisible, bitmap
                 ));
             } catch (RuntimeException e) {
@@ -229,37 +181,10 @@ public class DoodleWidgetProvider extends AppWidgetProvider {
         }
     }
 
-    private static String resolveLiveLabel(Context context, DoodleWidgetStore.Snapshot snapshot) {
-        String partner = snapshot.partnerName.isEmpty()
-            ? context.getString(R.string.widget_doodle_partner)
-            : snapshot.partnerName;
-        return context.getString(R.string.widget_doodle_drawing, partner);
-    }
-
-    private static void applyHeaderState(
-        RemoteViews views,
-        boolean partnerDrawing,
-        String liveLabel,
-        String authorLabel
-    ) {
-        if (partnerDrawing) {
-            views.setTextViewText(R.id.widget_live_text, liveLabel);
-            views.setViewVisibility(R.id.widget_live, View.VISIBLE);
-            views.setViewVisibility(R.id.widget_meta, View.GONE);
-        } else {
-            views.setViewVisibility(R.id.widget_live, View.GONE);
-            boolean showAuthor = !authorLabel.isEmpty();
-            views.setViewVisibility(R.id.widget_meta, showAuthor ? View.VISIBLE : View.GONE);
-            if (showAuthor) views.setTextViewText(R.id.widget_meta, authorLabel);
-        }
-    }
-
     private static RemoteViews buildViews(
         Context context,
         DoodleWidgetStore.Snapshot snapshot,
         boolean compact,
-        boolean partnerDrawing,
-        String liveLabel,
         String authorLabel,
         @Nullable Bitmap bitmap,
         boolean firstRender,
@@ -272,7 +197,9 @@ public class DoodleWidgetProvider extends AppWidgetProvider {
             if (open != null) views.setOnClickPendingIntent(R.id.widget_root, open);
         }
 
-        applyHeaderState(views, partnerDrawing, liveLabel, authorLabel);
+        boolean showAuthor = !authorLabel.isEmpty();
+        views.setViewVisibility(R.id.widget_meta, showAuthor ? View.VISIBLE : View.GONE);
+        if (showAuthor) views.setTextViewText(R.id.widget_meta, authorLabel);
 
         views.setViewVisibility(R.id.widget_header, compact ? View.GONE : View.VISIBLE);
         views.setViewVisibility(R.id.widget_board_gap, compact ? View.GONE : View.VISIBLE);

@@ -12,8 +12,7 @@ import type {
   MealItem,
   SavingsGoal,
   SavingsContribution,
-  DuoDoodle,
-  DuoDoodleStroke,
+  DuoDailyDoodle,
   DuoToastItem
 } from '~/types/duo'
 import { createInitialProfile, getCleanAccentColor } from './utils'
@@ -51,10 +50,17 @@ export const mealsList = ref<MealItem[]>([])
 export const savingsGoals = ref<SavingsGoal[]>([])
 export const savingsContributions = ref<SavingsContribution[]>([])
 
-// Stan tablicy rysowania (Doodle)
-export const currentDoodle = ref<DuoDoodle | null>(null)
-export const isPartnerDrawing = ref(false)
-export const partnerLiveStroke = ref<{ stroke: DuoDoodleStroke; timestamp: number } | null>(null)
+export const ownDoodle = ref<DuoDailyDoodle | null>(null)
+export const partnerDoodle = ref<DuoDailyDoodle | null>(null)
+export const ownDoodleLoaded = ref(false)
+export const partnerDoodleLoaded = ref(false)
+
+export function clearDoodles() {
+  ownDoodle.value = null
+  partnerDoodle.value = null
+  ownDoodleLoaded.value = false
+  partnerDoodleLoaded.value = false
+}
 
 // Stan gestów (Nudge)
 export interface ActiveGestureAnimation {
