@@ -22,7 +22,8 @@ export interface MusicResult {
 }
 
 const VALID_SERVICES = ['spotify', 'apple_music', 'youtube_music', 'tidal', 'lastfm']
-const DEFAULT_DURATION = 210_000
+const OBSERVATION_WINDOW_MS = 20_000
+const DURATION_RETRY_MS = 60_000
 const SITE_ORIGIN = 'https://duonestapp.pl'
 
 const ok = (body: any): MusicResult => ({ status: 200, body })
@@ -67,28 +68,51 @@ async function exchangeLastFmToken(token: string) {
   return { username: String(data.session.name), sessionKey: String(data.session.key || '') }
 }
 
-async function getTrackDuration(artist: string, trackName: string, apiKey: string): Promise<number> {
+const trackLabel = (value: unknown) => typeof value === 'string' ? value.trim().toLowerCase() : ''
+
+async function getTrackDuration(artist: string, trackName: string, album: string | null, apiKey: string): Promise<number | null> {
   try {
     const res = await fetch(lastFmUrl({ method: 'track.getinfo', artist, track: trackName, api_key: apiKey }))
     if (res.ok) {
-      const dur = Number(((await res.json()) as any)?.track?.duration)
-      if (!isNaN(dur) && dur > 10_000) return dur
+      const track = ((await res.json()) as any)?.track
+      const dur = Number(track?.duration)
+      if (Number.isFinite(dur) && dur > 0 && (!album || !track?.album?.title || trackLabel(track.album.title) === trackLabel(album))) return dur
     }
   } catch {}
+  if (album) {
+    try {
+      const res = await fetch(lastFmUrl({ method: 'album.getinfo', artist, album, api_key: apiKey }))
+      if (res.ok) {
+        const release = ((await res.json()) as any)?.album
+        if (trackLabel(release?.name) === trackLabel(album) && trackLabel(release?.artist) === trackLabel(artist)) {
+          const listed = release?.tracks?.track
+          const tracks = Array.isArray(listed) ? listed : [listed]
+          const match = tracks.find(item => trackLabel(item?.name) === trackLabel(trackName) &&
+            (!item?.artist?.name || trackLabel(item.artist.name) === trackLabel(artist)))
+          const seconds = Number(match?.duration)
+          if (Number.isFinite(seconds) && seconds > 0) return seconds * 1000
+        }
+      }
+    } catch {}
+  }
   try {
-    const res = await fetch(`https://itunes.apple.com/search?term=${encodeURIComponent(`${artist} ${trackName}`)}&entity=song&limit=1`)
+    const term = [artist, trackName, album].filter(Boolean).join(' ')
+    const res = await fetch(`https://itunes.apple.com/search?term=${encodeURIComponent(term)}&entity=song&limit=8`)
     if (res.ok) {
-      const dur = Number(((await res.json()) as any)?.results?.[0]?.trackTimeMillis)
-      if (!isNaN(dur) && dur > 10_000) return dur
+      const results = ((await res.json()) as any)?.results
+      const match = Array.isArray(results) && results.find(item =>
+        trackLabel(item?.artistName) === trackLabel(artist) && trackLabel(item?.trackName) === trackLabel(trackName) &&
+        (!album || trackLabel(item?.collectionName) === trackLabel(album)))
+      const dur = Number(match?.trackTimeMillis)
+      if (Number.isFinite(dur) && dur > 0) return dur
     }
   } catch {}
-  return DEFAULT_DURATION
+  return null
 }
 
 interface LivePlayback {
   isPlaying: boolean
-  durationMs: number
-  prevTrackEndedAtMs: number | null
+  reportedStartMs: number | null
   track: {
     name: string
     artists: string[]
@@ -103,12 +127,11 @@ async function getLastFmUserPlayback(username: string): Promise<LivePlayback | n
   const config = lastFmConfig()
   if (!config) return null
   try {
-    const res = await fetch(lastFmUrl({ method: 'user.getrecenttracks', user: username.trim(), api_key: config.apiKey, limit: '2' }))
+    const res = await fetch(lastFmUrl({ method: 'user.getrecenttracks', user: username.trim(), api_key: config.apiKey, limit: '1' }))
     if (!res.ok) return null
     const raw = ((await res.json()) as any)?.recenttracks?.track
     if (!raw) return null
-    const tracks = Array.isArray(raw) ? raw : [raw]
-    const item = tracks[0]
+    const item = Array.isArray(raw) ? raw[0] : raw
     if (!item?.name) return null
 
     const isPlaying = item['@attr']?.nowplaying === 'true'
@@ -116,11 +139,7 @@ async function getLastFmUserPlayback(username: string): Promise<LivePlayback | n
     const artist = String(item.artist?.['#text'] || item.artist?.name || '').trim()
     const album = String(item.album?.['#text'] || item.album?.name || '').trim() || null
 
-    let prevTrackEndedAtMs: number | null = null
-    if (isPlaying && tracks[1]?.date?.uts) {
-      const uts = Number(tracks[1].date.uts)
-      if (!isNaN(uts) && uts > 0) prevTrackEndedAtMs = uts * 1000
-    }
+    const uts = Number(item.date?.uts)
 
     const images = item.image || []
     const albumImageUrl =
@@ -131,8 +150,7 @@ async function getLastFmUserPlayback(username: string): Promise<LivePlayback | n
 
     return {
       isPlaying,
-      durationMs: await getTrackDuration(artist, name, config.apiKey),
-      prevTrackEndedAtMs,
+      reportedStartMs: isPlaying && Number.isFinite(uts) && uts > 0 ? uts * 1000 : null,
       track: {
         name,
         artists: artist ? [artist] : [],
@@ -168,8 +186,10 @@ function frontendPlayback(playback: any, service = 'spotify') {
     album_name: playback.track?.album || null,
     album_image_url: playback.track?.albumImageUrl || null,
     track_url: playback.track?.externalUrl || null,
-    progress_ms: typeof playback.progressMs === 'number' ? playback.progressMs : 0,
-    duration_ms: typeof playback.durationMs === 'number' && playback.durationMs > 0 ? playback.durationMs : DEFAULT_DURATION,
+    progress_ms: playback.progressMs ?? null,
+    progress_estimated: typeof playback.progressMs === 'number',
+    detected_elapsed_ms: playback.detectedElapsedMs ?? null,
+    duration_ms: playback.durationMs ?? null,
     started_at: playback.track?.started_at || null,
     updated_at: playback.fetchedAt || new Date().toISOString(),
     music_service: playback.music_service || playback.track?.music_service || service || 'spotify'
@@ -222,71 +242,99 @@ async function fetchUserMusic(db: Db, profileId: string, partnershipId: string |
   }
 
   const live = await getLastFmUserPlayback(username)
+  // Ignore estimates saved by the old algorithm or by a previous Last.fm account.
+  const previous = presence?.lastfm_username === username ? presence : null
   if (live) {
-    const durationMs = live.durationMs || DEFAULT_DURATION
-    const isSameTrack = presence?.track?.name === live.track.name
-    const now = Date.now()
-    let progressMs = 0
-    let startedAt = now
+    const sameTrack = previous?.track?.name === live.track.name &&
+      previous.track.artists?.[0] === live.track.artists[0] && previous.track.album === live.track.album
+    const observedAt = Date.parse(live.fetchedAt)
+    let durationMs = sameTrack ? previous.duration_ms ?? null : null
+    let durationCheckedAt = sameTrack ? previous.duration_checked_at ?? null : null
+    const apiKey = lastFmConfig()?.apiKey
+    const checkDuration = apiKey && durationMs === null &&
+      (durationCheckedAt === null || observedAt - durationCheckedAt >= DURATION_RETRY_MS)
+    if (checkDuration) {
+      durationMs = await getTrackDuration(live.track.artists[0] || '', live.track.name, live.track.album, apiKey)
+      durationCheckedAt = observedAt
+    }
+    const lastObservedAt = Date.parse(previous?.fetched_at || '')
+    const gapMs = observedAt - lastObservedAt
+    const recent = gapMs >= 0 && gapMs <= OBSERVATION_WINDOW_MS
+    const continuing = sameTrack && previous?.is_playing && recent
+    const detectedAt = live.isPlaying ? (continuing ? previous.track.detected_at ?? observedAt : observedAt) : null
+    let startedAt: number | null = null
 
     if (live.isPlaying) {
-      const existingStart = Number(presence?.track?.started_at)
-      if (isSameTrack && existingStart > 0 && now - existingStart < durationMs * 2) {
-        startedAt = existingStart
-        progressMs = Math.max(0, now - startedAt) % durationMs
-      } else if (!isSameTrack && live.prevTrackEndedAtMs && now - live.prevTrackEndedAtMs > 0 && now - live.prevTrackEndedAtMs < durationMs) {
-        // Current track started when the previous scrobble ended
-        startedAt = live.prevTrackEndedAtMs
-        progressMs = now - startedAt
-      } else if (isSameTrack && typeof presence?.progress_ms === 'number' && presence?.fetched_at) {
-        const elapsed = Math.max(0, now - new Date(presence.fetched_at).getTime())
-        progressMs = (presence.progress_ms + elapsed) % durationMs
-        startedAt = now - progressMs
+      const reported = live.reportedStartMs
+      if (reported !== null && reported <= observedAt && (durationMs === null || observedAt - reported < durationMs)) {
+        startedAt = reported
+      } else if (continuing) {
+        startedAt = previous.track.started_at ?? null
+      } else if (recent && !sameTrack) {
+        // Last.fm can reveal a new track between two recent observations, not its playhead.
+        startedAt = lastObservedAt + Math.floor(gapMs / 2)
       }
-    } else {
-      progressMs = isSameTrack && typeof presence?.progress_ms === 'number' ? presence.progress_ms : 0
-      startedAt = now - progressMs
+      if (startedAt !== null && startedAt > observedAt) startedAt = null
     }
 
     const track = {
       ...live.track,
       started_at: startedAt,
+      detected_at: detectedAt,
       music_service: musicService,
       externalUrl: serviceSearchUrl(musicService, live.track.name, live.track.artists[0] || '', live.track.externalUrl)
     }
 
-    const changed = live.track.name !== presence?.track?.name || live.isPlaying !== presence?.is_playing
-    const stale = !presence?.fetched_at || now - new Date(presence.fetched_at).getTime() > 10_000
-    if (changed || stale) {
-      await presenceRef(db, profileId).set({
-        partnership_id: partnershipId,
-        is_visible: isVisible,
-        track,
-        is_playing: live.isPlaying,
-        progress_ms: progressMs,
-        duration_ms: durationMs,
-        fetched_at: live.fetchedAt,
-        updated_at: live.fetchedAt
-      }, { merge: true }).catch((err) => console.warn('[music] presence write failed:', err?.message))
+    const changed = !sameTrack || live.isPlaying !== previous?.is_playing ||
+      startedAt !== previous?.track?.started_at || detectedAt !== previous?.track?.detected_at
+    if (changed || checkDuration || gapMs >= 10_000) {
+      const ref = presenceRef(db, profileId)
+      await db.runTransaction(async (tx: any) => {
+        const latest = (await tx.get(ref)).data()
+        const latestObservedAt = Date.parse(latest?.fetched_at || '')
+        if (latestObservedAt > observedAt || (latestObservedAt === observedAt && latest?.lastfm_username === username)) return
+        tx.set(ref, {
+          partnership_id: partnershipId,
+          lastfm_username: username,
+          track,
+          is_playing: live.isPlaying,
+          progress_ms: startedAt === null ? null : Math.min(observedAt - startedAt, durationMs ?? Infinity),
+          duration_ms: durationMs,
+          duration_checked_at: durationCheckedAt,
+          fetched_at: live.fetchedAt,
+          updated_at: live.fetchedAt
+        }, { merge: true })
+      }).catch((err: any) => console.warn('[music] presence write failed:', err?.message))
     }
 
+    const now = Date.now()
+    const elapsed = startedAt === null ? null : now - startedAt
+    const progressMs = elapsed !== null && elapsed >= 0 ? Math.min(elapsed, durationMs ?? Infinity) : null
     return {
       connected: true,
       username,
       service: musicService,
       visible: isVisible,
-      playback: { ...live, progressMs, durationMs, track, music_service: musicService }
+      playback: {
+        ...live,
+        progressMs,
+        progressEstimated: progressMs !== null,
+        detectedElapsedMs: detectedAt === null ? null : Math.max(0, now - detectedAt),
+        durationMs,
+        track,
+        music_service: musicService
+      }
     }
   }
 
   // Last.fm unreachable – fall back to the cached presence
-  const cachedPlayback = presence?.track
+  const cachedPlayback = previous?.track
     ? {
-        track: { ...presence.track, music_service: musicService },
-        isPlaying: Boolean(presence.is_playing),
-        progressMs: presence.progress_ms || 0,
-        durationMs: presence.duration_ms || DEFAULT_DURATION,
-        fetchedAt: presence.fetched_at || nowIso(),
+        track: { ...previous.track, music_service: musicService },
+        isPlaying: Boolean(previous.is_playing) && Date.now() - Date.parse(previous.fetched_at) <= OBSERVATION_WINDOW_MS,
+        progressMs: null,
+        durationMs: previous.duration_ms ?? null,
+        fetchedAt: previous.fetched_at || nowIso(),
         music_service: musicService
       }
     : null
@@ -349,7 +397,8 @@ async function connect(db: Db, me: MusicCaller, body: any): Promise<MusicResult>
   }
 
   await saveConnection(db, me, username)
-  return ok({ success: true, username, playback: await getLastFmUserPlayback(username) })
+  const { playback } = await fetchUserMusic(db, me.id, me.partnership_id)
+  return ok({ success: true, username, playback })
 }
 
 async function callback(db: Db, me: MusicCaller, body: any): Promise<MusicResult> {
