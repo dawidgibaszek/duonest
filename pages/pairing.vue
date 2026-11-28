@@ -1,17 +1,12 @@
 <template>
   <ion-page>
     <ion-content :fullscreen="true" class="dn-auth-content">
-      <div class="dn-auth-page">
+      <div class="dn-auth-page dn-auth-page--entry">
+        <main class="dn-auth-body">
+          <DuoAuthBrand />
+          <DuoAuthIntro title="Połączcie się w parę" icon="gestures" description="Połączcie konta, żeby otworzyć wspólne Gniazdko." />
 
-        <div class="dn-auth-body">
-          <!-- HEADING -->
-          <header class="dn-auth-heading">
-            <h1 class="dn-auth-title">Połączcie się w parę</h1>
-            <DuoAuthHero :tiles="heroTiles" bare />
-            <p class="dn-auth-subtitle">Połączcie swoje konta, by wspólnie budować Wasze domowe gniazdko.</p>
-          </header>
-
-          <div v-if="!pairingProfileReady" class="dn-auth-status" role="status">
+          <div v-if="!pairingProfileReady" class="dn-auth-card dn-auth-status" role="status">
             <ion-spinner v-if="isSyncingProfile" name="crescent" aria-hidden="true" />
             <p>{{ isSyncingProfile ? 'Przygotowujemy Twój profil…' : 'Twój profil nie jest jeszcze gotowy.' }}</p>
             <button v-if="!isSyncingProfile" type="button" class="dn-auth-btn dn-auth-btn--outline" @click="preparePairingProfile">
@@ -19,125 +14,122 @@
             </button>
           </div>
           <template v-else>
-          <!-- USER NAME -->
-          <div class="name-field">
-            <DuoAuthField
-              v-model="myNameInput"
-              label="Twoje imię w aplikacji"
-              placeholder="np. Jan"
-              autocomplete="given-name"
-              maxlength="40"
-              :clearable="false"
-              @keyup.enter="saveMyName"
-            >
-              <template #trailing>
-                <button type="button" class="dn-auth-inline-btn" @click="saveMyName" :disabled="isSavingName || !myNameInput.trim()">
-                  Zapisz
-                </button>
-              </template>
-            </DuoAuthField>
-          </div>
+            <!-- USER NAME -->
+            <div class="dn-auth-card pair-name">
+              <DuoAuthField
+                v-model="myNameInput"
+                label="Twoje imię w aplikacji"
+                placeholder="np. Jan"
+                autocomplete="given-name"
+                maxlength="40"
+                :clearable="false"
+                @keyup.enter="saveMyName"
+              >
+                <template #trailing>
+                  <button type="button" class="dn-auth-inline-btn" @click="saveMyName" :disabled="isSavingName || !myNameInput.trim()">
+                    Zapisz
+                  </button>
+                </template>
+              </DuoAuthField>
+            </div>
 
-          <!-- SEGMENT SWITCHER: MÓJ KOD / DOŁĄCZ -->
-          <div class="dn-auth-segment" role="tablist">
-            <button
-              type="button"
-              role="tab"
-              :aria-selected="activeMode === 'share'"
-              :class="{ active: activeMode === 'share' }"
-              @click="activeMode = 'share'"
-            >
-              <ion-icon :icon="ioniconsQrCodeOutline" />
-              <span>Mój kod</span>
-            </button>
-            <button
-              type="button"
-              role="tab"
-              :aria-selected="activeMode === 'join'"
-              :class="{ active: activeMode === 'join' }"
-              @click="activeMode = 'join'"
-            >
-              <ion-icon :icon="ioniconsScanOutline" />
-              <span>Dołącz</span>
-            </button>
-          </div>
+            <!-- SEGMENT SWITCHER: MÓJ KOD / DOŁĄCZ -->
+            <div class="dn-auth-segment pair-switch" role="group" aria-label="Sposób parowania">
+              <button
+                type="button"
+                :aria-pressed="activeMode === 'share'"
+                @click="activeMode = 'share'"
+              >
+                <ion-icon :icon="ioniconsQrCodeOutline" />
+                <span>Mój kod</span>
+              </button>
+              <button
+                type="button"
+                :aria-pressed="activeMode === 'join'"
+                @click="activeMode = 'join'"
+              >
+                <ion-icon :icon="ioniconsScanOutline" />
+                <span>Dołącz</span>
+              </button>
+            </div>
 
-          <!-- MODE 1: MÓJ KOD & QR -->
-          <section v-if="activeMode === 'share'" class="pair-panel">
-            <div class="pair-qr">
-              <div class="pair-qr-frame">
-                <img v-if="qrCodeDataUrl" :src="qrCodeDataUrl" alt="Kod QR parowania" class="pair-qr-image" />
-                <div v-else class="pair-qr-loading">
-                  <ion-spinner name="crescent"></ion-spinner>
+            <!-- MODE 1: MÓJ KOD & QR -->
+            <section v-if="activeMode === 'share'" class="dn-auth-card pair-panel">
+              <p class="pair-panel-desc">Pokaż kod QR na drugim telefonie lub udostępnij kod parowania.</p>
+              <div class="pair-qr">
+                <div class="pair-qr-frame">
+                  <img v-if="qrCodeDataUrl" :src="qrCodeDataUrl" alt="Kod QR parowania" class="pair-qr-image" />
+                  <div v-else class="pair-qr-loading">
+                    <ion-spinner name="crescent"></ion-spinner>
+                  </div>
                 </div>
               </div>
-            </div>
 
-            <div class="pair-code">
-              <div class="pair-code-texts">
-                <span class="pair-code-label">Twój kod</span>
-                <span class="pair-code-value">{{ currentUser.pairing_code }}</span>
+              <div class="pair-code">
+                <div class="pair-code-texts">
+                  <span class="pair-code-label">Twój kod</span>
+                  <span class="pair-code-value">{{ currentUser.pairing_code }}</span>
+                </div>
+                <button type="button" class="pair-copy-btn" @click="copyCode">
+                  <ion-icon :icon="copied ? ioniconsCheckmarkOutline : ioniconsCopyOutline" />
+                  <span>{{ copied ? 'Skopiowano' : 'Kopiuj' }}</span>
+                </button>
               </div>
-              <button type="button" class="pair-copy-btn" @click="copyCode">
-                <ion-icon :icon="copied ? ioniconsCheckmarkOutline : ioniconsCopyOutline" />
-                <span>{{ copied ? 'Skopiowano' : 'Kopiuj' }}</span>
-              </button>
-            </div>
-          </section>
+            </section>
 
-          <!-- MODE 2: DOŁĄCZ DO PARTNERA -->
-          <section v-else class="pair-panel">
-            <p class="pair-panel-desc">Zeskanuj kod QR z drugiego telefonu albo wpisz kod ręcznie.</p>
+            <!-- MODE 2: DOŁĄCZ DO PARTNERA -->
+            <section v-else class="dn-auth-card pair-panel">
+              <p class="pair-panel-desc">Zeskanuj kod QR z drugiego telefonu albo wpisz kod ręcznie.</p>
 
-            <div class="dn-auth-stack">
-              <button type="button" class="dn-auth-btn" @click="startScanner">
-                <ion-icon :icon="ioniconsCameraOutline" />
-                <span>Skanuj kod QR</span>
-              </button>
+              <div class="dn-auth-stack">
+                <button type="button" class="dn-auth-btn" @click="startScanner">
+                  <ion-icon :icon="ioniconsCameraOutline" />
+                  <span>Skanuj kod QR</span>
+                </button>
 
-              <label for="direct-gallery-input" class="dn-auth-btn dn-auth-btn--outline">
-                <ion-icon :icon="ioniconsImageOutline" />
-                <span>Wczytaj kod ze zdjęcia</span>
-              </label>
-              <input
-                id="direct-gallery-input"
-                type="file"
-                accept="image/*"
-                class="hidden-file-input"
-                @change="handleFileUpload"
-              />
-            </div>
-
-            <div class="dn-auth-divider">lub wpisz kod ręcznie</div>
-
-            <form class="dn-auth-form" @submit.prevent="submitPairing(partnerCodeInput)">
-              <DuoAuthField
-                v-model="partnerCodeInput"
-                label="Kod parowania"
-                placeholder="np. 8K4P2QZ"
-                maxlength="20"
-                autocomplete="off"
-                autocorrect="off"
-                autocapitalize="off"
-                spellcheck="false"
-              />
-              <p class="dn-auth-help">Kod znajdziesz na tym samym ekranie w aplikacji na drugim telefonie.</p>
-
-              <div class="dn-auth-alert dn-auth-alert--error" v-if="pairingError" role="alert">
-                <ion-icon :icon="ioniconsAlertCircleOutline" />
-                <span>{{ pairingError }}</span>
+                <button type="button" class="dn-auth-btn dn-auth-btn--outline" @click="directGalleryInput?.click()">
+                  <ion-icon :icon="ioniconsImageOutline" />
+                  <span>Wczytaj kod ze zdjęcia</span>
+                </button>
+                <input
+                  ref="directGalleryInput"
+                  type="file"
+                  accept="image/*"
+                  class="hidden-file-input"
+                  @change="handleFileUpload"
+                />
               </div>
 
-              <button
-                type="submit"
-                class="dn-auth-btn"
-                :disabled="!partnerCodeInput.trim() || isPairingLoading"
-              >
-                <ion-spinner v-if="isPairingLoading" name="crescent"></ion-spinner>
-                <span v-else>Połącz</span>
-              </button>
-            </form>
-          </section>
+              <div class="dn-auth-divider">lub wpisz kod ręcznie</div>
+
+              <form class="dn-auth-form" @submit.prevent="submitPairing(partnerCodeInput)">
+                <DuoAuthField
+                  v-model="partnerCodeInput"
+                  label="Kod parowania"
+                  placeholder="np. 8K4P2QZ"
+                  maxlength="20"
+                  autocomplete="off"
+                  autocorrect="off"
+                  autocapitalize="off"
+                  spellcheck="false"
+                />
+                <p class="dn-auth-help">Kod znajdziesz na tym samym ekranie w aplikacji na drugim telefonie.</p>
+
+                <div class="dn-auth-alert dn-auth-alert--error" v-if="pairingError" role="alert">
+                  <ion-icon :icon="ioniconsAlertCircleOutline" />
+                  <span>{{ pairingError }}</span>
+                </div>
+
+                <button
+                  type="submit"
+                  class="dn-auth-btn"
+                  :disabled="!partnerCodeInput.trim() || isPairingLoading"
+                >
+                  <ion-spinner v-if="isPairingLoading" name="crescent"></ion-spinner>
+                  <span v-else>Połącz</span>
+                </button>
+              </form>
+            </section>
           </template>
 
           <!-- FOOTER: SESSION -->
@@ -149,10 +141,10 @@
               Wyloguj się
             </button>
           </footer>
-        </div>
+        </main>
 
         <!-- QR SCANNER (full-screen camera, Telegram / WhatsApp style) -->
-        <ion-modal :is-open="isScannerOpen" @didDismiss="stopScanner" class="qrs-modal">
+        <ion-modal :is-open="isScannerOpen" @didDismiss="stopScanner" class="qrs-modal" aria-labelledby="pair-scanner-title">
           <ion-content :scroll-y="false" class="qrs-content">
             <div class="qrs" :class="`qrs--${scanState}`">
               <!-- CAMERA -->
@@ -186,12 +178,13 @@
                 <button type="button" class="qrs-round" aria-label="Zamknij skaner" @click="stopScanner">
                   <ion-icon :icon="ioniconsClose" />
                 </button>
-                <span class="qrs-title">Zeskanuj kod parowania</span>
+                <h2 id="pair-scanner-title" class="qrs-title">Zeskanuj kod parowania</h2>
                 <button
                   v-if="isTorchSupported && scanState !== 'blocked'"
                   type="button"
                   class="qrs-round"
                   :class="{ 'qrs-round--on': isTorchOn }"
+                  :aria-pressed="isTorchOn"
                   :aria-label="isTorchOn ? 'Wyłącz latarkę' : 'Włącz latarkę'"
                   @click="toggleTorch"
                 >
@@ -212,7 +205,7 @@
                     <span class="qrs-card-label">Gotowe</span>
                     <span class="qrs-card-code">Połączono w parę</span>
                   </div>
-                  <div v-else-if="scanState === 'error'" key="error" class="qrs-card qrs-card--error">
+                  <div v-else-if="scanState === 'error'" key="error" class="qrs-card qrs-card--error" role="alert">
                     <span class="qrs-card-label">Nie udało się połączyć</span>
                     <span class="qrs-card-hint">{{ scanError }}</span>
                     <button type="button" class="qrs-card-btn" @click="resumeScanning">Skanuj ponownie</button>
@@ -223,16 +216,16 @@
                 </transition>
 
                 <div class="qrs-actions">
-                  <label for="scanner-modal-gallery-input" class="qrs-action">
-                    <span class="qrs-round qrs-round--lg"><ion-icon :icon="ioniconsImagesOutline" /></span>
+                  <button type="button" class="qrs-action dn-button-preview" @click="scannerGalleryInput?.click()">
+                    <span class="qrs-round qrs-round--lg dn-pastel-icon" data-tone="lilac"><ion-icon :icon="ioniconsImagesOutline" /></span>
                     <span>Galeria</span>
-                  </label>
-                  <button type="button" class="qrs-action" @click="enterCodeManually">
-                    <span class="qrs-round qrs-round--lg"><ion-icon :icon="ioniconsKeypadOutline" /></span>
+                  </button>
+                  <button type="button" class="qrs-action dn-button-preview" @click="enterCodeManually">
+                    <span class="qrs-round qrs-round--lg dn-pastel-icon" data-tone="mint"><ion-icon :icon="ioniconsKeypadOutline" /></span>
                     <span>Wpisz kod</span>
                   </button>
-                  <button v-if="hasMultipleCameras" type="button" class="qrs-action" @click="switchCamera">
-                    <span class="qrs-round qrs-round--lg"><ion-icon :icon="ioniconsCameraReverseOutline" /></span>
+                  <button v-if="hasMultipleCameras" type="button" class="qrs-action dn-button-preview" @click="switchCamera">
+                    <span class="qrs-round qrs-round--lg dn-pastel-icon" data-tone="rose"><ion-icon :icon="ioniconsCameraReverseOutline" /></span>
                     <span>Obróć</span>
                   </button>
                 </div>
@@ -240,29 +233,31 @@
 
               <!-- CAMERA BLOCKED: app-styled explanation -->
               <div v-else class="qrs-blocked">
-                <div class="qrs-blocked-icon"><ion-icon :icon="ioniconsCameraOutline" /></div>
-                <h2 class="qrs-blocked-title">{{ blockedTitle }}</h2>
-                <p class="qrs-blocked-text">{{ cameraBlockedMessage }}</p>
-                <ol v-if="blockedSteps.length" class="qrs-blocked-steps">
-                  <li v-for="step in blockedSteps" :key="step">{{ step }}</li>
-                </ol>
-                <div class="dn-auth-stack qrs-blocked-actions">
-                  <label for="scanner-modal-gallery-input" class="dn-auth-btn">
-                    <ion-icon :icon="ioniconsImagesOutline" />
-                    <span>Wybierz zdjęcie kodu</span>
-                  </label>
-                  <button type="button" class="dn-auth-btn dn-auth-btn--outline" @click="startScanner">
-                    <ion-icon :icon="ioniconsRefreshOutline" />
-                    <span>Spróbuj ponownie</span>
-                  </button>
-                  <button type="button" class="dn-auth-link dn-auth-link--muted" @click="enterCodeManually">
-                    Wpisz kod ręcznie
-                  </button>
+                <div class="dn-auth-card qrs-blocked-card">
+                  <div class="qrs-blocked-icon"><ion-icon :icon="ioniconsCameraOutline" /></div>
+                  <h2 class="qrs-blocked-title">{{ blockedTitle }}</h2>
+                  <p class="qrs-blocked-text">{{ cameraBlockedMessage }}</p>
+                  <ol v-if="blockedSteps.length" class="qrs-blocked-steps">
+                    <li v-for="step in blockedSteps" :key="step">{{ step }}</li>
+                  </ol>
+                  <div class="dn-auth-stack qrs-blocked-actions">
+                    <button type="button" class="dn-auth-btn" @click="scannerGalleryInput?.click()">
+                      <ion-icon :icon="ioniconsImagesOutline" />
+                      <span>Wybierz zdjęcie kodu</span>
+                    </button>
+                    <button type="button" class="dn-auth-btn dn-auth-btn--outline" @click="startScanner">
+                      <ion-icon :icon="ioniconsRefreshOutline" />
+                      <span>Spróbuj ponownie</span>
+                    </button>
+                    <button type="button" class="dn-auth-link dn-auth-link--muted" @click="enterCodeManually">
+                      Wpisz kod ręcznie
+                    </button>
+                  </div>
                 </div>
               </div>
 
               <input
-                id="scanner-modal-gallery-input"
+                ref="scannerGalleryInput"
                 type="file"
                 accept="image/*"
                 class="hidden-file-input"
@@ -284,20 +279,7 @@ import QRCode from 'qrcode'
 import { Html5Qrcode } from 'html5-qrcode'
 import { isPairingCode } from '~/functions/src/pairingCode'
 import { useDuoState } from '~/composables/useDuoState'
-import { usePushNotifications } from '~/composables/usePushNotifications'
 import { translateAppError } from '~/utils/errorTranslator'
-import {
-  heart as ioniconsHeart,
-  qrCode as ioniconsQrCode,
-  people as ioniconsPeople
-} from 'ionicons/icons'
-import type { DuoAuthHeroTile } from '~/components/DuoAuthHero.vue'
-
-const heroTiles: DuoAuthHeroTile[] = [
-  { icon: ioniconsHeart, color: '#e5484d' },
-  { icon: ioniconsQrCode, color: '#1c1b19' },
-  { icon: ioniconsPeople, color: '#7c5cff' }
-]
 
 const {
   authUser,
@@ -312,7 +294,6 @@ const {
   triggerToast
 } = useDuoState()
 
-const { askPermissionAfterPairing } = usePushNotifications()
 
 const router = useRouter()
 let pairingPollInterval: ReturnType<typeof setInterval> | undefined
@@ -328,13 +309,14 @@ watch(isPaired, (paired) => {
   finishPairingTimer = setTimeout(async () => {
     if (!uid || authUser.value?.id !== uid || router.currentRoute.value.path !== '/pairing') return
     if (isScannerOpen.value) await stopScanner()
-    const restored = syncUserProfileWithAuth(authUser.value)
+    void syncUserProfileWithAuth(authUser.value)
     await router.replace('/')
-    if (await restored && authUser.value?.id === uid) askPermissionAfterPairing()
   }, 850)
 }, { immediate: true })
 
 const activeMode = ref<'share' | 'join'>('share')
+const directGalleryInput = ref<HTMLInputElement | null>(null)
+const scannerGalleryInput = ref<HTMLInputElement | null>(null)
 const myNameInput = ref(currentUser.value?.name || '')
 const partnerCodeInput = ref('')
 const qrCodeDataUrl = ref('')
@@ -966,14 +948,28 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
-.name-field {
-  margin-bottom: 22px;
+.pair-name { padding: 10px; }
+.pair-name .dn-auth-inline-btn { --dn-button-ink: var(--dn-accent-ink); }
+
+.pair-switch {
+  padding: 4px;
+  gap: 4px;
+  border: 1px solid var(--dn-line);
+  border-radius: 24px;
+  background: var(--dn-bg);
 }
+.pair-switch button {
+  --dn-button-surface: var(--dn-button-state, transparent);
+  min-height: 44px;
+  font-weight: 650;
+}
+.pair-switch button[aria-pressed="true"] { outline: none; }
+.pair-switch button:focus-visible { outline: 2px solid var(--dn-accent-ink); outline-offset: -2px; }
 
 /* PANELS */
-.pair-panel {
-  margin-top: 20px;
-  animation: pairPanelIn 0.25s ease;
+.pair-panel { margin: 0; }
+@media (prefers-reduced-motion: no-preference) {
+  .pair-panel { animation: pairPanelIn 0.22s ease; }
 }
 
 @keyframes pairPanelIn {
@@ -982,8 +978,7 @@ onUnmounted(() => {
 }
 
 .pair-panel-desc {
-  margin: 0 0 18px;
-  text-align: center;
+  margin: 0 0 12px;
   font-size: 14px;
   line-height: 1.5;
   color: var(--dn-auth-muted);
@@ -993,21 +988,25 @@ onUnmounted(() => {
 .pair-qr {
   display: flex;
   justify-content: center;
-  margin-bottom: 16px;
+  margin-bottom: 12px;
+  padding: 12px;
+  border-radius: 18px;
+  background: var(--dn-soft);
 }
 
 .pair-qr-frame {
-  padding: 14px;
-  background: #ffffff;
-  border: 1.5px solid var(--dn-auth-line);
-  border-radius: 28px;
-  box-shadow: 0 16px 32px -20px rgba(28, 27, 25, 0.25);
+  width: min(100%, 216px);
+  padding: 10px;
+  background: var(--dn-bg);
+  border: 1px solid var(--dn-line);
+  border-radius: 18px;
 }
 
 .pair-qr-image,
 .pair-qr-loading {
-  width: 200px;
-  height: 200px;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1;
   display: block;
 }
 
@@ -1026,11 +1025,10 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  padding: 14px 14px 14px 18px;
-  background: var(--dn-auth-field);
-  border: 1px solid var(--dn-auth-field-line);
-  border-radius: 20px;
+  gap: 8px;
+  padding: 10px 12px;
+  background: var(--dn-accent);
+  border-radius: 18px;
 }
 
 .pair-code-texts {
@@ -1045,27 +1043,27 @@ onUnmounted(() => {
 }
 
 .pair-code-value {
-  font-family: var(--dn-auth-serif);
-  font-size: 20px;
+  font-family: var(--ion-font-family);
+  font-size: clamp(15px, 4vw, 20px);
   font-weight: 600;
   letter-spacing: 0.06em;
   color: var(--dn-auth-ink);
   font-variant-numeric: lining-nums;
   user-select: text;
   -webkit-user-select: text;
+  overflow-wrap: anywhere;
 }
 
 .pair-copy-btn {
+  --dn-button-surface: var(--dn-button-state, var(--dn-bg));
   flex-shrink: 0;
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  height: 40px;
-  padding: 0 16px;
-  border: none;
+  min-height: 44px;
+  padding: 0 10px;
+  border: 1px solid var(--dn-line);
   border-radius: 999px;
-  background: var(--dn-auth-ink);
-  color: #ffffff;
   font-size: 13px;
   font-weight: 600;
   cursor: pointer;
@@ -1078,32 +1076,6 @@ onUnmounted(() => {
 
 .pair-copy-btn ion-icon {
   font-size: 16px;
-}
-
-/* LIVE LISTENER */
-.pair-live {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin-top: 14px;
-  padding: 0 4px;
-  font-size: 13px;
-  line-height: 1.45;
-  color: var(--dn-auth-muted);
-}
-
-.pair-live-dot {
-  width: 8px;
-  height: 8px;
-  min-width: 8px;
-  border-radius: 50%;
-  background: #2f9e44;
-  animation: pulseGreenDot 1.8s infinite ease-in-out;
-}
-
-@keyframes pulseGreenDot {
-  0%, 100% { transform: scale(1); opacity: 1; }
-  50% { transform: scale(1.4); opacity: 0.4; }
 }
 
 .session-line {
@@ -1135,7 +1107,8 @@ onUnmounted(() => {
   overflow: hidden;
   background: #000;
   color: #fff;
-  --qrs-size: min(68vw, 290px);
+  --qrs-size: min(68vw, 42dvh, 290px);
+  --qrs-panel: color-mix(in srgb, var(--dn-bg) 94%, transparent);
 }
 
 /* Camera fills the whole screen */
@@ -1181,7 +1154,8 @@ onUnmounted(() => {
   position: relative;
   width: var(--qrs-size);
   height: var(--qrs-size);
-  border-radius: 30px;
+  border: 1px solid color-mix(in srgb, var(--dn-accent) 48%, transparent);
+  border-radius: 28px;
   box-shadow: 0 0 0 200vmax rgba(0, 0, 0, 0.55);
   transition: transform 0.35s cubic-bezier(0.2, 0.9, 0.3, 1.25), box-shadow 0.3s ease;
   display: flex;
@@ -1189,34 +1163,26 @@ onUnmounted(() => {
   justify-content: center;
 }
 
-.qrs--scanning .qrs-frame {
-  animation: qrsBreathe 2.6s ease-in-out infinite;
-}
-
 .qrs-frame--hit {
   transform: scale(0.9);
   box-shadow: 0 0 0 200vmax rgba(0, 0, 0, 0.66);
 }
 
-@keyframes qrsBreathe {
-  0%, 100% { transform: scale(1); }
-  50% { transform: scale(1.025); }
-}
-
 .qrs-corner {
   position: absolute;
-  width: 46px;
-  height: 46px;
-  border: 0 solid #fff;
+  width: 37px;
+  height: 37px;
+  border: 0 solid var(--dn-accent);
   transition: border-color 0.25s ease, width 0.35s ease, height 0.35s ease;
 }
 
-.qrs-corner.tl { top: 0; left: 0; border-top-width: 5px; border-left-width: 5px; border-top-left-radius: 30px; }
-.qrs-corner.tr { top: 0; right: 0; border-top-width: 5px; border-right-width: 5px; border-top-right-radius: 30px; }
-.qrs-corner.bl { bottom: 0; left: 0; border-bottom-width: 5px; border-left-width: 5px; border-bottom-left-radius: 30px; }
-.qrs-corner.br { bottom: 0; right: 0; border-bottom-width: 5px; border-right-width: 5px; border-bottom-right-radius: 30px; }
+.qrs-corner.tl { top: 0; left: 0; border-top-width: 3px; border-left-width: 3px; border-top-left-radius: 28px; }
+.qrs-corner.tr { top: 0; right: 0; border-top-width: 3px; border-right-width: 3px; border-top-right-radius: 28px; }
+.qrs-corner.bl { bottom: 0; left: 0; border-bottom-width: 3px; border-left-width: 3px; border-bottom-left-radius: 28px; }
+.qrs-corner.br { bottom: 0; right: 0; border-bottom-width: 3px; border-right-width: 3px; border-bottom-right-radius: 28px; }
 
 .qrs-frame--hit .qrs-corner {
+  border-color: color-mix(in srgb, var(--dn-icon-mint) 50%, var(--dn-bg));
   width: 50%;
   height: 50%;
 }
@@ -1228,8 +1194,8 @@ onUnmounted(() => {
   top: 10%;
   height: 34%;
   border-radius: 18px;
-  background: linear-gradient(to bottom, rgba(255, 255, 255, 0), rgba(255, 255, 255, 0.16));
-  border-bottom: 2px solid rgba(255, 255, 255, 0.75);
+  background: linear-gradient(to bottom, transparent, color-mix(in srgb, var(--dn-accent) 22%, transparent));
+  border-bottom: 2px solid var(--dn-accent);
   animation: qrsSweep 2.4s cubic-bezier(0.45, 0, 0.55, 1) infinite;
 }
 
@@ -1250,8 +1216,8 @@ onUnmounted(() => {
   width: 64px;
   height: 64px;
   border-radius: 50%;
-  background: #fff;
-  color: #1c1b19;
+  background: color-mix(in srgb, var(--dn-icon-mint) 18%, var(--dn-bg));
+  color: #23795e;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1279,10 +1245,16 @@ onUnmounted(() => {
 }
 
 .qrs-title {
-  font-size: 16px;
+  margin: 0;
+  padding: 8px 12px;
+  border: 1px solid var(--dn-line);
+  border-radius: 999px;
+  background: var(--dn-accent);
+  color: var(--dn-accent-ink);
+  font-size: 14px;
   font-weight: 700;
   letter-spacing: -0.01em;
-  text-shadow: 0 1px 8px rgba(0, 0, 0, 0.35);
+  text-align: center;
 }
 
 .qrs-round,
@@ -1293,12 +1265,14 @@ onUnmounted(() => {
 }
 
 .qrs-round {
+  --dn-button-surface: var(--dn-button-state, var(--qrs-panel));
+  --dn-button-ink: var(--dn-accent-ink);
   border-radius: 50%;
-  border: none;
-  background: rgba(255, 255, 255, 0.16);
+  border: 1px solid var(--dn-line);
+  background: var(--qrs-panel);
   -webkit-backdrop-filter: blur(16px);
   backdrop-filter: blur(16px);
-  color: #fff;
+  color: var(--dn-ink);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1312,14 +1286,17 @@ onUnmounted(() => {
 }
 
 .qrs-round--on {
-  background: #fff;
-  color: #1c1b19;
+  --dn-button-surface: var(--dn-accent-deep);
+  --dn-button-ink: var(--dn-accent-ink);
 }
 
 .qrs-round--lg {
-  width: 56px;
-  height: 56px;
-  font-size: 24px;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 15px;
+  background: color-mix(in srgb, var(--dn-icon-fill, var(--dn-icon-rose)) 17%, var(--dn-bg));
+  font-size: 23px;
 }
 
 /* Bottom */
@@ -1328,11 +1305,11 @@ onUnmounted(() => {
   left: 0;
   right: 0;
   bottom: 0;
-  padding: 0 20px calc(env(safe-area-inset-bottom) + 24px);
+  padding: 0 12px calc(env(safe-area-inset-bottom) + 12px);
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 22px;
+  gap: 8px;
   z-index: 2;
 }
 
@@ -1340,8 +1317,10 @@ onUnmounted(() => {
   margin: 0;
   max-width: 300px;
   padding: 10px 16px;
-  border-radius: 16px;
-  background: rgba(0, 0, 0, 0.35);
+  border: 1px solid var(--dn-line);
+  border-radius: 18px;
+  background: var(--qrs-panel);
+  color: var(--dn-ink);
   -webkit-backdrop-filter: blur(16px);
   backdrop-filter: blur(16px);
   text-align: center;
@@ -1352,8 +1331,8 @@ onUnmounted(() => {
 }
 
 .qrs-hint--warn {
-  background: #fff;
-  color: #1c1b19;
+  background: var(--dn-accent);
+  color: var(--dn-accent-ink);
   animation: qrsShake 0.35s ease;
 }
 
@@ -1366,16 +1345,16 @@ onUnmounted(() => {
 .qrs-card {
   width: 100%;
   max-width: 340px;
-  padding: 18px 20px;
-  border-radius: 24px;
-  background: #fff;
-  color: #1c1b19;
+  padding: 12px 14px;
+  border: 1px solid var(--dn-line);
+  border-radius: 20px;
+  background: var(--qrs-panel);
+  color: var(--dn-ink);
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 4px;
   text-align: center;
-  box-shadow: 0 20px 40px -18px rgba(0, 0, 0, 0.6);
 }
 
 .qrs-card-label {
@@ -1383,13 +1362,15 @@ onUnmounted(() => {
   font-weight: 700;
   letter-spacing: 0.12em;
   text-transform: uppercase;
-  color: #7a6a48;
+  color: var(--dn-accent-ink);
 }
 
+.qrs-card--error .qrs-card-label { color: var(--dn-danger); }
+
 .qrs-card-code {
-  font-family: var(--dn-auth-serif);
-  font-size: 26px;
-  font-weight: 600;
+  font-family: var(--ion-font-family);
+  font-size: 21px;
+  font-weight: 700;
   letter-spacing: 0.02em;
   line-height: 1.3;
 }
@@ -1397,16 +1378,15 @@ onUnmounted(() => {
 .qrs-card-hint {
   font-size: 13.5px;
   line-height: 1.45;
-  color: #6f6a60;
+  color: var(--dn-muted);
 }
 
 .qrs-card-btn {
+  --dn-button-ink: var(--dn-accent-ink);
   margin-top: 10px;
   padding: 12px 22px;
-  border: none;
-  border-radius: 14px;
-  background: #1c1b19;
-  color: #fff;
+  border: 1px solid var(--dn-accent-press);
+  border-radius: 999px;
   font: inherit;
   font-size: 14px;
   font-weight: 700;
@@ -1416,20 +1396,28 @@ onUnmounted(() => {
 .qrs-actions {
   display: flex;
   justify-content: center;
-  gap: 28px;
+  width: min(100%, 340px);
+  gap: 8px;
+  padding: 8px;
+  border: 1px solid var(--dn-line);
+  border-radius: 24px;
+  background: var(--qrs-panel);
+  backdrop-filter: blur(16px);
 }
 
 .qrs-action {
+  flex: 1;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 8px;
+  gap: 4px;
   background: none;
   border: none;
   padding: 0;
-  color: #fff;
+  color: var(--dn-ink);
   font: inherit;
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 600;
   cursor: pointer;
 }
@@ -1449,57 +1437,54 @@ onUnmounted(() => {
   transform: translateY(8px);
 }
 
-/* Camera blocked – app look (cream, ink, serif) */
 .qrs--blocked {
-  background: var(--dn-auth-cream);
+  background: var(--dn-canvas);
   color: var(--dn-auth-ink);
-}
-
-.qrs--blocked .qrs-round {
-  background: rgba(28, 27, 25, 0.07);
-  color: var(--dn-auth-ink);
-}
-
-.qrs--blocked .qrs-title {
-  text-shadow: none;
 }
 
 .qrs-blocked {
   position: absolute;
   inset: 0;
-  padding: calc(env(safe-area-inset-top) + 92px) 28px calc(env(safe-area-inset-bottom) + 28px);
+  padding: calc(env(safe-area-inset-top) + 76px) 16px calc(env(safe-area-inset-bottom) + 16px);
   display: flex;
   flex-direction: column;
   align-items: center;
-  text-align: center;
   overflow-y: auto;
 }
 
+.qrs-blocked-card {
+  flex: none;
+  width: min(100%, 430px);
+  padding: clamp(12px, 4vw, 18px);
+  border: 1px solid var(--dn-line);
+  border-radius: 24px;
+  background: var(--dn-bg);
+}
+
 .qrs-blocked-icon {
-  width: 72px;
-  height: 72px;
-  border-radius: 22px;
-  background: #fff;
-  box-shadow: 0 14px 30px -18px rgba(28, 27, 25, 0.35);
+  width: 50px;
+  height: 50px;
+  border-radius: 16px;
+  background: var(--dn-accent);
+  color: var(--dn-accent-ink);
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 32px;
-  margin-bottom: 22px;
+  font-size: 25px;
+  margin-bottom: 12px;
 }
 
 .qrs-blocked-title {
   margin: 0 0 10px;
-  font-family: var(--dn-auth-serif);
-  font-size: 28px;
-  font-weight: 600;
+  font-family: var(--ion-font-family);
+  font-size: 24px;
+  font-weight: 750;
   line-height: 1.2;
   letter-spacing: -0.01em;
 }
 
 .qrs-blocked-text {
   margin: 0 0 18px;
-  max-width: 320px;
   font-size: 14.5px;
   line-height: 1.55;
   color: var(--dn-auth-muted);
@@ -1509,9 +1494,8 @@ onUnmounted(() => {
   margin: 0 0 24px;
   padding: 16px 18px 16px 38px;
   width: 100%;
-  max-width: 340px;
   border-radius: 18px;
-  background: #fff;
+  background: var(--dn-soft);
   text-align: left;
   font-size: 14px;
   line-height: 1.5;
@@ -1522,10 +1506,17 @@ onUnmounted(() => {
   margin-top: 6px;
 }
 
-.qrs-blocked-actions {
-  width: 100%;
-  max-width: 340px;
-  margin-top: auto;
+.qrs-blocked-actions { width: 100%; }
+
+@media (max-height: 490px) and (orientation: landscape) {
+  .qrs { --qrs-size: min(38dvh, 30vw, 240px); }
+  .qrs-bottom { left: auto; width: min(33vw, 320px); }
+  .qrs-actions { gap: 4px; padding: 6px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .qrs-sweep, .qrs-hit-badge, .qrs-hint--warn { animation: none; }
+  .qrs-frame, .qrs-fade-enter-active, .qrs-fade-leave-active { transition: none; }
 }
 
 .qrs-sandbox {

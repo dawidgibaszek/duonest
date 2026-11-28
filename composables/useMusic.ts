@@ -1,4 +1,7 @@
 import { ref, computed } from 'vue'
+import { Capacitor } from '@capacitor/core'
+import { NATIVE_API_ORIGIN } from '~/utils/duoApiClient'
+import { prepareLastFmLogin } from '~/utils/lastFmLogin'
 
 export interface MusicPlayback {
   is_playing: boolean
@@ -8,7 +11,10 @@ export interface MusicPlayback {
   album_image_url?: string | null
   track_url?: string | null
   progress_ms?: number | null
+  progress_estimated?: boolean
+  detected_elapsed_ms?: number | null
   duration_ms?: number | null
+  received_at_ms?: number
   updated_at: string
   music_service?: string | null
 }
@@ -20,6 +26,14 @@ export interface MusicConnection {
   music_service?: string | null
   service?: string | null
 }
+
+export const MUSIC_SERVICES = [
+  { id: 'spotify', name: 'Spotify' },
+  { id: 'apple_music', name: 'Apple Music' },
+  { id: 'youtube_music', name: 'YouTube Music' },
+  { id: 'tidal', name: 'Tidal' },
+  { id: 'lastfm', name: 'Last.fm' }
+] as const
 
 // Backwards compatibility type aliases
 export type SpotifyPlayback = MusicPlayback
@@ -41,10 +55,16 @@ let pollingSubscribers = 0
 
 const normalizePlayback = (playback: any): MusicPlayback | null => {
   if (!playback) return null
+  const timing = {
+    progress_estimated: Boolean(playback.progress_estimated ?? playback.progressEstimated),
+    detected_elapsed_ms: playback.detected_elapsed_ms ?? playback.detectedElapsedMs ?? null,
+    received_at_ms: performance.now()
+  }
 
   // Nested track object shape
   if (playback.track) {
     return {
+      ...timing,
       is_playing: Boolean(playback.isPlaying ?? playback.is_playing),
       track_name: playback.track.name || 'Nieznany utwór',
       artist_name: Array.isArray(playback.track.artists)
@@ -63,6 +83,7 @@ const normalizePlayback = (playback: any): MusicPlayback | null => {
   // Flat frontend playback object shape
   if (playback.track_name) {
     return {
+      ...timing,
       is_playing: Boolean(playback.is_playing ?? playback.isPlaying),
       track_name: playback.track_name,
       artist_name: playback.artist_name || 'Nieznany wykonawca',
@@ -93,6 +114,7 @@ const callApi = async (path: string, options: RequestInit = {}) => {
 
   return await $fetch<any>(path, {
     ...options,
+    timeout: 10000,
     headers: {
       ...(options.headers || {}),
       Authorization: `Bearer ${accessToken}`,
@@ -119,6 +141,7 @@ export const refreshMusicStatus = async (showLoading = false) => {
     }
     myPlayback.value = normalizePlayback(data?.my_playback || data?.playback)
     partnerPlayback.value = normalizePlayback(data?.partner_playback || data?.partnerPlayback)
+    return connection.value
   } catch (error: any) {
     if (error?.statusCode !== 401) {
       errorMessage.value = error?.data?.error || error?.message || 'Nie udało się pobrać aktywności muzycznej'
@@ -197,15 +220,23 @@ export const stopMusicPolling = () => {
   }
 }
 
-export const connectMusic = async () => {
+export const connectMusic = async ({ target = 'settings', service }: { target?: 'onboarding' | 'settings'; service?: string } = {}) => {
   errorMessage.value = ''
   isLoading.value = true
   try {
+    const user = getFirebaseBridge().auth.currentUser
+    if (!user) throw new Error('Brak aktywnej sesji')
     const data = await callApi('/api/lastfm/start')
     if (!data?.authorization_url) throw new Error('Nie udało się wygenerować linku logowania Last.fm')
-    window.location.href = data.authorization_url
+    if (getFirebaseBridge().auth.currentUser?.uid !== user.uid) throw new Error('Sesja logowania się zmieniła.')
+    const native = Capacitor.isNativePlatform()
+    window.location.href = prepareLastFmLogin(
+      data.authorization_url, native ? NATIVE_API_ORIGIN : window.location.origin, native, user.uid, target, service
+    )
+    return true
   } catch (error: any) {
     errorMessage.value = error?.data?.error || error?.message || 'Nie udało się połączyć konta muzycznego'
+    return false
   } finally {
     isLoading.value = false
   }
@@ -291,8 +322,10 @@ export const setMusicService = async (service: string) => {
       myPlayback.value.music_service = service
     }
     await refreshMusicStatus()
+    return true
   } catch (err: any) {
     console.error('Błąd zapisu platformy muzycznej:', err)
+    return false
   }
 }
 

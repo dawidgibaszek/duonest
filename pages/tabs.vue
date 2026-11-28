@@ -48,14 +48,12 @@
             </div>
           </Transition>
         </div>
-        <div v-show="visibleTabs.includes(4)" class="tab-slide" :style="slideWidth" :inert="activeTabIndex !== 4" :class="{ 'is-active': activeTabIndex === 4 }">
-          <TabRelationship />
-        </div>
       </div>
     </div>
 
     <div class="duo-tab-bar-wrapper">
-      <nav class="duo-native-tab-bar" aria-label="Menu główne">
+      <nav class="duo-native-tab-bar" aria-label="Menu główne"
+        :style="{ '--tab-count': visibleTabs.length, '--tab-position': tabPosition(activeTabIndex) }">
         <button
           type="button"
           id="tab-btn-nest"
@@ -64,7 +62,7 @@
           @click="goToTab(0)"
         >
           <div class="tab-icon-wrap">
-            <ion-icon :icon="ioniconsHome" aria-hidden="true" />
+            <ion-icon class="dn-pastel-icon" :icon="ioniconsHome" aria-hidden="true" />
           </div>
           <span class="ion-sr-only">Gniazdko</span>
         </button>
@@ -78,7 +76,7 @@
           @click="goToTab(1)"
         >
           <div class="tab-icon-wrap">
-            <ion-icon :icon="ioniconsCheckbox" aria-hidden="true" />
+            <ion-icon class="dn-pastel-icon" data-tone="mint" :icon="ioniconsReader" aria-hidden="true" />
             <span v-if="dailyBadge > 0" class="tab-badge">
               {{ dailyBadge }}
             </span>
@@ -95,7 +93,7 @@
           @click="goToTab(2)"
         >
           <div class="tab-icon-wrap">
-            <ion-icon :icon="ioniconsPaw" aria-hidden="true" />
+            <ion-icon class="dn-pastel-icon" data-tone="honey" :icon="ioniconsPaw" aria-hidden="true" />
           </div>
           <span class="ion-sr-only">Zwierzak</span>
         </button>
@@ -109,7 +107,7 @@
           @click="goToTab(3)"
         >
           <div class="tab-icon-wrap">
-            <ion-icon :icon="ioniconsSparkles" aria-hidden="true" />
+            <ion-icon class="dn-pastel-icon" data-tone="lilac" :icon="ioniconsSparkles" aria-hidden="true" />
             <span v-if="leisureBadge > 0" class="tab-badge">
               {{ leisureBadge }}
             </span>
@@ -117,18 +115,6 @@
           <span class="ion-sr-only">Rozrywka</span>
         </button>
 
-        <button
-          type="button"
-          id="tab-btn-relationship"
-          class="duo-tab-btn"
-          :aria-current="activeTabIndex === 4 ? 'page' : undefined"
-          @click="goToTab(4)"
-        >
-          <div class="tab-icon-wrap">
-            <ion-icon :icon="ioniconsHeart" aria-hidden="true" />
-          </div>
-          <span class="ion-sr-only">Relacja</span>
-        </button>
       </nav>
     </div>
   </ion-page>
@@ -150,7 +136,6 @@ import TabLeisure from '~/pages/tabs/leisure.vue'
 import TabDrawing from '~/pages/tabs/drawing.vue'
 import TabWishlist from '~/pages/tabs/wishlist.vue'
 import TabMovies from '~/pages/tabs/movies.vue'
-import TabRelationship from '~/pages/tabs/relationship.vue'
 
 const router = useRouter()
 const route = router.currentRoute
@@ -183,7 +168,7 @@ const pendingMoviesCount = computed(() => {
   return moviesList.value.filter(m => m.status === 'planned').length
 })
 
-const TABS = ['nest', 'daily', 'pet', 'leisure', 'relationship']
+const TABS = ['nest', 'daily', 'pet', 'leisure']
 const dailySections = {
   shopping: TabShopping,
   tasks: TabTasks,
@@ -217,7 +202,7 @@ const leisureBadge = computed(() => (isFeatureEnabled('movies') ? pendingMoviesC
   + (isFeatureEnabled('wishlist') ? pendingWishlistCount.value : 0))
 const visibleTabs = computed(() => [
   0, ...(dailyFeatures.value.length ? [1] : []), ...(isFeatureEnabled('pet') ? [2] : []),
-  ...(leisureFeatures.value.length ? [3] : []), 4
+  ...(leisureFeatures.value.length ? [3] : [])
 ])
 const slideWidth = computed(() => ({ width: `${100 / visibleTabs.value.length}%` }))
 
@@ -228,7 +213,7 @@ function tabPosition(index: number) {
 function updateTabUrl(index: number) {
   const target = index === 2 ? featurePath('pet')
     : `/tabs/${TABS[index]}`
-  // Preserve contextual query parameters, such as the settings section.
+  // Keep query parameters when staying on the same tab.
   const currentPath = route.value.path
   const petChanged = currentPath === '/tabs/tasks' &&
     (route.value.query.view === 'pet') !== (target === featurePath('pet'))
@@ -569,8 +554,6 @@ const syncTabFromRoute = (animate: boolean = false) => {
     idx = 1
   } else if (leisureRouteFeature.value || tabPath.value === '/tabs/leisure') {
     idx = 3
-  } else if (path.includes('relationship')) {
-    idx = 4
   }
 
   if (!visibleTabs.value.includes(idx)) idx = 0
@@ -644,7 +627,7 @@ watch(enabledFeatures, () => {
   flex-direction: column;
   overflow: hidden;
   position: relative;
-  background-color: var(--dn-bg);
+  background-color: var(--dn-canvas);
 }
 
 .tabs-touch-container {
@@ -699,7 +682,7 @@ watch(enabledFeatures, () => {
 
 .section-view {
   z-index: 1;
-  background: var(--dn-bg);
+  background: var(--dn-canvas);
 }
 
 .section-menu-enter-active,
@@ -754,45 +737,63 @@ watch(enabledFeatures, () => {
 }
 
 .duo-native-tab-bar {
+  position: relative;
   pointer-events: auto;
   box-sizing: border-box;
   width: min(100%, 430px);
   display: flex;
   align-items: center;
-  gap: 4px;
-  padding: 5px;
-  border: 1px solid var(--dn-line);
+  padding: 6px;
   border-radius: 999px;
-  background: var(--dn-bg);
-  box-shadow: 0 8px 24px rgba(28, 27, 25, 0.09), 0 2px 6px rgba(28, 27, 25, 0.04);
+  background: linear-gradient(170deg, #fff, var(--dn-accent));
+  box-shadow: inset 0 0 0 1px #ffffffc9, inset 0 2px 3px #fff, inset 0 -1px 2px color-mix(in srgb, var(--dn-accent-ink) 13%, transparent),
+    0 8px 24px #38202726, 0 2px 5px #38202712;
+}
+
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .duo-native-tab-bar {
+    background: linear-gradient(170deg, #ffffffcc, color-mix(in srgb, var(--dn-accent) 74%, transparent));
+    -webkit-backdrop-filter: blur(20px) saturate(165%);
+    backdrop-filter: blur(20px) saturate(165%);
+  }
+}
+
+.duo-native-tab-bar::before {
+  content: '';
+  position: absolute;
+  inset-block: 6px;
+  inset-inline-start: 6px;
+  width: calc((100% - 12px) / var(--tab-count));
+  border-radius: inherit;
+  background: var(--dn-accent);
+  box-shadow: inset 0 1px 2px #fff, inset 0 0 0 1px var(--dn-accent-deep), 0 2px 5px color-mix(in srgb, var(--dn-accent-ink) 12%, transparent);
+  transform: translateX(calc(var(--tab-position) * 100%));
+  transition: transform 300ms cubic-bezier(.22, .75, .25, 1), width 300ms ease;
+  pointer-events: none;
 }
 
 .duo-tab-btn {
-  --tab-surface: var(--dn-bg);
+  --dn-button-surface: transparent;
+  position: relative;
   flex: 1 1 0;
   min-width: 0;
   min-height: 50px;
   display: grid;
   place-items: center;
-  background: var(--tab-surface);
   border: none;
   border-radius: 999px;
   padding: 0;
   cursor: pointer;
   color: var(--dn-ink-soft);
   touch-action: manipulation;
-  transition: background-color 0.2s ease, color 0.2s ease;
+  transition: color 180ms ease, background-color 180ms ease, transform 180ms ease;
   user-select: none;
   -webkit-tap-highlight-color: transparent;
 }
 
-.duo-tab-btn[aria-current="page"] {
-  --tab-surface: var(--dn-cream);
-  color: var(--dn-ink);
-}
-
 .duo-tab-btn:active {
-  --tab-surface: var(--dn-soft-press);
+  --dn-button-surface: color-mix(in srgb, var(--dn-accent-deep) 65%, transparent);
+  transform: scale(.95);
 }
 
 .duo-tab-btn:focus-visible {
@@ -804,7 +805,7 @@ watch(enabledFeatures, () => {
   position: relative;
   display: grid;
   place-items: center;
-  font-size: 25px;
+  font-size: 27px;
 }
 
 .duo-tab-btn .ion-sr-only {
@@ -818,8 +819,8 @@ watch(enabledFeatures, () => {
 
 .tab-badge {
   position: absolute;
-  top: -6px;
-  left: 17px;
+  top: -5px;
+  inset-inline-start: calc(100% - 2px);
   min-width: 16px;
   height: 16px;
   padding: 0 4px;
@@ -831,14 +832,16 @@ watch(enabledFeatures, () => {
   font-variant-numeric: tabular-nums;
   border-radius: 999px;
   color: var(--dn-bg);
-  background: var(--dn-ink);
-  box-shadow: 0 0 0 2px var(--tab-surface);
+  background: var(--dn-accent-ink);
+  box-shadow: 0 0 0 2px var(--dn-accent);
   line-height: 1;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .duo-tab-btn {
+  .duo-tab-btn,
+  .duo-native-tab-bar::before {
     transition: none;
   }
+  .duo-tab-btn:active { transform: none; }
 }
 </style>

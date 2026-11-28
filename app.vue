@@ -7,17 +7,18 @@
     />
     <template v-else>
       <ion-router-outlet />
-      <DuoToast />
-      <DuoGestureOverlay />
-      <DuoPushPromptModal />
-      <DuoConfirmModal />
+      <template v-if="!onboardingActive">
+        <DuoToast />
+        <DuoGestureOverlay />
+        <DuoConfirmModal />
+      </template>
     </template>
   </ion-app>
   <DuoOfflineScreen v-if="offline" :checking="checkingConnection" @retry="checkConnection" />
 </template>
 
 <script setup lang="ts">
-import { onMounted, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, onMounted, onBeforeUnmount, ref, watch } from 'vue'
 import { useBackButton } from '@ionic/vue'
 import { App } from '@capacitor/app'
 import { Capacitor, type PluginListenerHandle } from '@capacitor/core'
@@ -27,10 +28,11 @@ import { useDuoDiagnosticsUpload } from '~/composables/useDuoDiagnostics'
 import { useConfirm } from '~/composables/useConfirm'
 import { useDuoState } from '~/composables/useDuoState'
 import { watchDuoAvatars } from '~/composables/useDuoAvatars'
+import { needsPairingOnboarding } from '~/composables/useDuoPersonalization'
+import { stopPartnershipRealtime } from '~/composables/duo/useRealtimeSync'
 import { usePushNotifications } from '~/composables/usePushNotifications'
 import DuoToast from '~/components/DuoToast.vue'
 import DuoGestureOverlay from '~/components/DuoGestureOverlay.vue'
-import DuoPushPromptModal from '~/components/DuoPushPromptModal.vue'
 import DuoConfirmModal from '~/components/DuoConfirmModal.vue'
 import DuoRequiredUpdate from '~/components/DuoRequiredUpdate.vue'
 import DuoOfflineScreen from '~/components/DuoOfflineScreen.vue'
@@ -42,25 +44,23 @@ const {
 watchDuoAvatars()
 const appRuntime = import.meta.dev || Capacitor.isNativePlatform()
 const { confirmState, handleCancel } = useConfirm()
-const { initPushNotifications, clearAppBadge, isPostPairingPromptOpen, declinePostPairingPrompt } = usePushNotifications()
+const { initPushNotifications, clearAppBadge } = usePushNotifications()
 const { checking, requiredUpdate, checkForUpdate } = useAppUpdate()
 const { offline, checkingConnection, checkConnection, setConnectionForeground } = useAppConnection()
 const router = useRouter()
+const onboardingActive = computed(() => needsPairingOnboarding.value || router.currentRoute.value.path === '/onboarding')
 const foreground = ref(true)
 useDuoDiagnosticsUpload(() => foreground.value && !offline.value && !checking.value &&
-  !requiredUpdate.value && Boolean(authUser.value?.id))
+  !requiredUpdate.value && !onboardingActive.value && Boolean(authUser.value?.id))
 let appStateListener: PluginListenerHandle | undefined
 let disposed = false
 
 if (Capacitor.getPlatform() === 'android') {
   // Dismiss custom Teleported overlays before Ionic modals (100) and router (0)
   useBackButton(105, (processNextHandler) => {
+    if (onboardingActive.value) return processNextHandler()
     if (confirmState.value.isOpen) {
       handleCancel()
-      return
-    }
-    if (isPostPairingPromptOpen.value) {
-      declinePostPairingPrompt()
       return
     }
     if (typeof document !== 'undefined' && document.querySelector('.duo-sheet-overlay')) {
@@ -82,9 +82,14 @@ if (Capacitor.getPlatform() === 'android') {
 }
 
 watch(
-  [isAuthLoading, () => authUser.value?.id, () => currentUser.value.id, () => currentUser.value.partnership_id],
-  ([loading, uid, profileId, partnershipId]) => {
+  [isAuthLoading, () => authUser.value?.id, () => currentUser.value.id, () => currentUser.value.partnership_id, needsPairingOnboarding],
+  ([loading, uid, profileId, partnershipId, onboarding]) => {
     if (!appRuntime || loading || !uid || !profileId) return
+    if (onboarding) {
+      stopPartnershipRealtime()
+      if (confirmState.value.isOpen) handleCancel()
+      return
+    }
     if (partnershipId) subscribeToPartnershipRealtime(partnershipId)
   },
   { immediate: true }

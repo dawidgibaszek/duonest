@@ -47,7 +47,7 @@ export function formatPartnerAction(
       return {
         title,
         body,
-        url: '/tabs/relationship',
+        url: '/tabs/nest',
         category: 'nudges'
       }
     }

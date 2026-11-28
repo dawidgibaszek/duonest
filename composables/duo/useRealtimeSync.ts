@@ -1,4 +1,5 @@
 import { trackDuoEvent } from '~/composables/useDuoAnalytics'
+import { needsPairingOnboarding } from '~/composables/useDuoPersonalization'
 import { Capacitor } from '@capacitor/core'
 import { getFirebaseBridge } from '../useFirebaseBridge'
 import {
@@ -122,7 +123,7 @@ export function useRealtimeSync(options?: {
     const inferred = inferToastMetadata(rawMsg)
     const title = (typeof msgOrPayload === 'object' && msgOrPayload.title) || toastOptions?.title || inferred.title
     const type = (typeof msgOrPayload === 'object' && msgOrPayload.type) || toastOptions?.type || inferred.type
-    const duration = (typeof msgOrPayload === 'object' && msgOrPayload.duration) || toastOptions?.duration || 4200
+    const duration = (typeof msgOrPayload === 'object' && msgOrPayload.duration) || toastOptions?.duration || 2400
 
     activeToastMessage.value = rawMsg
     activeToastItem.value = {
@@ -299,7 +300,7 @@ export function useRealtimeSync(options?: {
   }
 
   const subscribeToPartnershipRealtime = (pid: string) => {
-    if (typeof window === 'undefined' || !pid || nativeRealtimeSuspended) return
+    if (typeof window === 'undefined' || !pid || nativeRealtimeSuspended || needsPairingOnboarding.value) return
     const bridge = getDb()
     const uid = bridge.auth.currentUser?.uid
     const profileId = currentUser.value.id
@@ -566,7 +567,7 @@ export function useRealtimeSync(options?: {
 
   const loadSupabaseData = async (partnershipId: string, serverOnly = false): Promise<boolean> => {
     const bridge = getDb()
-    if (!bridge || !partnershipId) return false
+    if (!bridge || !partnershipId || needsPairingOnboarding.value) return false
     const profileId = currentUser.value.id
     const uid = bridge.auth.currentUser?.uid
     // Native widgets can refresh the drawing in the background.
@@ -591,7 +592,7 @@ export function useRealtimeSync(options?: {
       ])
 
       if (serverOnly && [shops, tasks, evts, ndgs, movs, mls, mlsList, svgGoals, svgContribs, doodles].some(result => result.error)) return false
-      if (isLoggingOut.value || bridge.auth.currentUser?.uid !== uid || currentUser.value.id !== profileId ||
+      if (isLoggingOut.value || needsPairingOnboarding.value || bridge.auth.currentUser?.uid !== uid || currentUser.value.id !== profileId ||
           (partnership.value?.id || currentUser.value.partnership_id) !== partnershipId) return false
       if (shops.data) shoppingItems.value = shops.data
       if (tasks.data) tasksList.value = tasks.data.filter((row: { deleted_at?: string }) => !row.deleted_at)
@@ -618,7 +619,7 @@ export function useRealtimeSync(options?: {
 
   const sendHeartbeat = async (force: boolean = false) => {
     if (typeof window === 'undefined') return
-    if (isAuthLoading.value || isLoggingOut.value || !currentUser.value?.id || !authUser.value?.id) return
+    if (isAuthLoading.value || isLoggingOut.value || needsPairingOnboarding.value || !currentUser.value?.id || !authUser.value?.id) return
     const now = Date.now()
     if (!force && now - lastHeartbeatSentAt < 30000) return
     lastHeartbeatSentAt = now
@@ -666,7 +667,7 @@ export function useRealtimeSync(options?: {
       try {
         const pid = currentUser.value.partnership_id
         const profileId = currentUser.value.id
-        if (pid && profileId) {
+        if (pid && profileId && !needsPairingOnboarding.value) {
           await options?.loadPartnershipAndPartner?.(pid, profileId)
           await loadSupabaseData(pid)
           if (currentUser.value.id === profileId && currentUser.value.partnership_id === pid) {

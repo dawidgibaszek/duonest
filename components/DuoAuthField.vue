@@ -1,11 +1,11 @@
 <template>
   <div class="dn-field" :class="{ 'dn-field--disabled': disabled }">
-    <label class="dn-field-box" :for="inputId">
+    <div class="dn-field-box" @click.self="inputEl?.focus()">
       <span class="dn-field-main">
-        <span class="dn-field-label-row">
+        <label class="dn-field-label-row" :for="inputId">
           <span class="dn-field-label">{{ label }}</span>
           <span v-if="hint" class="dn-field-hint">{{ hint }}</span>
-        </span>
+        </label>
         <input
           :id="inputId"
           ref="inputEl"
@@ -21,7 +21,6 @@
         v-if="isPassword"
         type="button"
         class="dn-field-action"
-        tabindex="-1"
         :aria-label="revealed ? 'Ukryj hasło' : 'Pokaż hasło'"
         @click="revealed = !revealed"
       >
@@ -31,7 +30,6 @@
         v-else-if="clearable && model && !disabled"
         type="button"
         class="dn-field-action"
-        tabindex="-1"
         aria-label="Wyczyść"
         @click="clear"
       >
@@ -39,7 +37,7 @@
       </button>
 
       <slot name="trailing" />
-    </label>
+    </div>
   </div>
 </template>
 
@@ -88,19 +86,18 @@ const clear = () => {
   display: flex;
   align-items: center;
   gap: 6px;
-  min-height: 64px;
-  padding: 10px 10px 10px 18px;
+  min-height: 58px;
+  padding: 7px 8px 7px 12px;
   background: var(--dn-auth-field);
   border: 1px solid var(--dn-auth-field-line);
-  border-radius: 14px;
+  border-radius: 16px;
   cursor: text;
   transition: border-color 0.18s ease, background 0.18s ease, box-shadow 0.18s ease;
 }
 
 .dn-field-box:focus-within {
-  border-color: var(--dn-auth-ink);
-  background: #ffffff;
-  box-shadow: 0 0 0 3px rgba(28, 27, 25, 0.06);
+  border-color: var(--dn-accent-ink);
+  box-shadow: 0 0 0 3px var(--dn-accent);
 }
 
 .dn-field--disabled .dn-field-box {
@@ -118,14 +115,16 @@ const clear = () => {
 
 .dn-field-label-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
   gap: 8px;
   min-width: 0;
+  cursor: text;
 }
 
 .dn-field-label {
-  font-size: 13px;
-  font-weight: 500;
+  font-size: 12px;
+  font-weight: 650;
   line-height: 1.3;
   color: var(--dn-auth-muted);
 }
@@ -150,7 +149,7 @@ const clear = () => {
   background: transparent;
   font: inherit;
   font-size: 16px;
-  font-weight: 600;
+  font-weight: 500;
   color: var(--dn-auth-ink);
   user-select: text;
   -webkit-user-select: text;
@@ -162,6 +161,8 @@ const clear = () => {
 }
 
 .dn-field-action {
+  --dn-button-surface: transparent;
+  --dn-button-ink: var(--dn-muted);
   flex-shrink: 0;
   width: 38px;
   height: 38px;
@@ -172,13 +173,13 @@ const clear = () => {
   border: none;
   border-radius: 50%;
   background: transparent;
-  color: #b4b8c0;
-  font-size: 24px;
+  color: var(--dn-muted);
+  font-size: 20px;
   cursor: pointer;
   transition: color 0.15s ease;
 }
 
 .dn-field-action:active {
-  color: var(--dn-auth-ink);
+  --dn-button-surface: var(--dn-accent);
 }
 </style>

@@ -96,9 +96,9 @@ const RESEND_COOLDOWN_S = 60
 const POLL_INTERVAL_MS = 5000
 
 const heroTiles: DuoAuthHeroTile[] = [
-  { icon: ioniconsMail, color: '#3b82f6' },
-  { icon: ioniconsShieldCheckmark, color: '#2f9e44' },
-  { icon: ioniconsHeart, color: '#e5484d' }
+  { icon: ioniconsMail, color: 'var(--dn-icon-sky)' },
+  { icon: ioniconsShieldCheckmark, color: 'var(--dn-icon-mint)' },
+  { icon: ioniconsHeart, color: 'var(--dn-icon-rose)' }
 ]
 
 const email = computed(() => String(authUser.value?.email || ''))

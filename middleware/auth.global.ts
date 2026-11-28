@@ -1,7 +1,11 @@
 import { Capacitor } from '@capacitor/core'
 import { DUO_FEATURES, type DuoFeature } from '~/utils/duoPersonalization'
+import { LAST_FM_CALLBACK_PATH, readLastFmReturn } from '~/utils/lastFmLogin'
 
 export default defineNuxtRouteMiddleware((to) => {
+  if (to.path === LAST_FM_CALLBACK_PATH && (import.meta.dev || Capacitor.isNativePlatform() ||
+      (to.query.native === '1' && readLastFmReturn(to.query.state, to.query.token)))) return
+
   // The web site hosts the download page, administration and Firebase e-mail actions.
   if (!import.meta.dev && !Capacitor.isNativePlatform()) {
     if (to.path === '/' || to.path === '/admin') return
@@ -46,15 +50,16 @@ export default defineNuxtRouteMiddleware((to) => {
 
   // 4. Authenticated users without a partner -> must go to /pairing
   const hasPartner = isPaired.value
-  const { onboardingStage, needsPairingOnboarding, isFeatureEnabled } = useDuoPersonalization()
-  if (onboardingStage.value === 'profile' || needsPairingOnboarding.value) {
-    if (to.path !== '/onboarding') return navigateTo('/onboarding', { replace: true })
-    return
-  }
+  const { needsPairingOnboarding, isFeatureEnabled } = useDuoPersonalization()
   if (!hasPartner) {
     if (to.path !== '/pairing') {
       return navigateTo('/pairing', { replace: true })
     }
+    return
+  }
+
+  if (needsPairingOnboarding.value) {
+    if (to.path !== '/onboarding') return navigateTo('/onboarding', { replace: true })
     return
   }
 

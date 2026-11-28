@@ -46,6 +46,14 @@
 				<string>com.googleusercontent.apps.273218538953-2uuaih8j8k1spmbtpr5v656mn6ddovia</string>
 			</array>
 		</dict>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>lastfm-sign-in</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>com.belka.duonest</string>
+			</array>
+		</dict>
 	</array>
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>

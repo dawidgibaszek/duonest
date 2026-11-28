@@ -258,20 +258,22 @@ async function stop() {
 </script>
 
 <template>
-  <div class="location-card">
-    <button type="button" class="location-card-trigger" @click="isOpen = true">
-      <span class="location-glyph"><ion-icon :icon="ioniconsLocationOutline" aria-hidden="true" /></span>
+  <section class="location-card" aria-label="Lokalizacja">
+    <DuoLocationMap v-if="theirPosition" class="location-window" :mine="null" :partner="partnerMarker" preview @open="isOpen = true" />
+    <button type="button" class="location-open" @click="isOpen = true">
+      <DuoNestIcon name="location" tile class="location-pin" />
       <span class="location-card-copy">
         <strong>Lokalizacja</strong>
-        <span v-if="theirPosition">{{ address(theirPosition).join(', ') || 'Adres niedostępny' }}</span>
-        <span v-else>Brak udostępnionej pozycji</span>
-        <small v-if="theirPosition">{{ age(theirPosition) }}</small>
+        <span>{{ theirPosition ? address(theirPosition).join(', ') || 'Adres niedostępny' : 'Brak udostępnionej pozycji' }}</span>
+        <small v-if="theirPosition">{{ partnerName }} · {{ age(theirPosition) }}</small>
       </span>
-      <span v-if="distanceLabel" class="location-distance">{{ distanceLabel }}</span>
-      <ion-icon class="location-chevron" :icon="ioniconsChevronForwardOutline" aria-hidden="true" />
+      <span class="location-open-end">
+        <b v-if="distanceLabel">{{ distanceLabel }}</b>
+        <span>Otwórz mapę</span>
+      </span>
+      <ion-icon class="dn-pastel-icon" data-tone="mint" :icon="ioniconsChevronForwardOutline" aria-hidden="true" />
     </button>
-    <DuoLocationMap v-if="theirPosition" :mine="null" :partner="partnerMarker" preview @open="isOpen = true" />
-  </div>
+  </section>
 
   <ion-modal :is-open="isOpen" mode="ios" class="location-map-modal"
     :class="{ 'location-map-modal--ios': native && platform === 'ios', 'location-map-modal--android': native && platform === 'android' }"
@@ -282,6 +284,7 @@ async function stop() {
       <DuoLocationMap v-if="mapReady" class="location-map-full" :mine="ownMarker" :partner="partnerMarker"
         :details-top="detailsTop" :controls="mapControls" :interactive="!closing" />
       <header ref="mapControls" class="location-header">
+        <DuoNestIcon name="location" tile />
         <h2 :id="titleId">Lokalizacja</h2>
         <button type="button" class="location-close" aria-label="Zamknij mapę" @click="closeMap">
           <ion-icon :icon="ioniconsCloseOutline" aria-hidden="true" />
@@ -291,7 +294,7 @@ async function stop() {
         :style="dragOffset === undefined ? undefined : { transform: 'translateY(' + dragOffset + 'px)' }"
         :aria-labelledby="detailsTitleId" @pointerdown="startDrag" @pointermove="moveDrag" @pointerup="endDrag"
         @pointercancel="endDrag" @lostpointercapture.self="endDrag" @click.capture="guardClick">
-        <button class="sheet-handle" type="button" :aria-expanded="expanded" :aria-labelledby="detailsTitleId" @click="toggleSheet" />
+        <button class="sheet-handle dn-button-preview" type="button" :aria-expanded="expanded" :aria-labelledby="detailsTitleId" @click="toggleSheet" />
       <div class="location-details">
         <div class="location-details-heading">
           <div class="location-heading-title">
@@ -344,14 +347,61 @@ async function stop() {
 </template>
 
 <style scoped>
-.location-card { display: grid; gap: 12px; width: 100%; padding: 12px; border-radius: 20px; border: 1px solid var(--dn-line); background: white; }
-.location-card-trigger { display: flex; align-items: center; gap: 12px; padding: 0; width: 100%; text-align: left; background: transparent; color: var(--dn-ink); }
-.location-glyph { width: 44px; height: 44px; flex: 0 0 44px; border-radius: 14px; display: grid; place-items: center; background: var(--dn-cream); color: var(--dn-ink); font-size: 22px; }
-.location-card-copy { display: grid; gap: 3px; min-width: 0; flex: 1; }
-.location-card-copy > span, .location-details small, .location-note { font-size: .81rem; color: var(--dn-muted); line-height: 1.45; }
-.location-card-copy > small { font-size: .72rem; color: var(--dn-muted); }
-.location-distance { flex: none; padding: 6px 9px; border-radius: 999px; background: var(--dn-cream); font-size: .78rem; font-weight: 700; }
-.location-chevron { flex: none; color: var(--dn-muted); }
+.location-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-self: start;
+  min-width: 0;
+  border: 1px solid var(--dn-field-line);
+  border-radius: var(--nx-card-radius, 28px);
+  overflow: hidden;
+  background: transparent;
+}
+.location-card .location-window {
+  --dn-cream: transparent;
+  width: 100%;
+  height: clamp(140px, 24vw, 190px);
+  border-radius: 0;
+}
+.location-open {
+  --dn-button-surface: transparent;
+  display: flex;
+  width: 100%;
+  min-height: 72px;
+  align-items: center;
+  gap: 10px;
+  padding: 14px;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  font-family: inherit;
+  color: var(--dn-ink);
+  cursor: pointer;
+}
+.location-window + .location-open { border-top: 1px solid var(--dn-line); }
+.location-open .location-pin {
+  width: 37px;
+  height: 37px;
+  border: 1px solid var(--dn-line);
+  background: transparent;
+  border-radius: 50%;
+  font-size: 19px;
+}
+.location-card-copy {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  gap: 3px;
+  overflow-wrap: anywhere;
+}
+.location-card-copy strong { font-size: 17px; letter-spacing: -.035em; }
+.location-card-copy > span, .location-details small, .location-note {
+  color: var(--dn-muted); font-size: .81rem; line-height: 1.45;
+}
+.location-card-copy small { color: var(--dn-muted); font-size: .73rem; }
+.location-open-end { display: grid; justify-items: end; gap: 3px; padding-inline-start: 10px; border-inline-start: 1px solid var(--dn-line); color: var(--dn-accent-ink); font-size: 12px; }
+.location-open-end b { color: var(--dn-ink); font-size: 15px; }
+.location-open > ion-icon:last-child { flex: none; color: var(--dn-muted); }
 .location-map-modal { --location-controls-safe-top: max(env(safe-area-inset-top), var(--ion-safe-area-top, 0px), var(--location-native-top, 0px)); --width: 100%; --height: 100%; --max-width: none; --max-height: none; --border-radius: 0; --background: var(--dn-cream); --box-shadow: none; }
 .location-map-modal--ios { --location-native-top: 54px; }
 .location-map-modal--android { --location-native-top: 26px; --backdrop-opacity: 0; }
@@ -359,13 +409,14 @@ async function stop() {
 .location-map-screen::after { content: ''; position: absolute; inset: 0; z-index: 700; background: var(--dn-bg); opacity: 0; pointer-events: none; transition: opacity 300ms ease-in-out; }
 .location-map-screen.is-covering::after { opacity: 1; pointer-events: auto; }
 .location-map-full { position: absolute; inset: 0; height: 100%; }
-.location-header { position: absolute; top: calc(var(--location-controls-safe-top) + 10px); left: 14px; z-index: 600; display: flex; align-items: center; gap: 8px; padding: 4px 4px 4px 13px; background: white; border-radius: 24px; }
+.location-header { position: absolute; top: calc(var(--location-controls-safe-top) + 10px); left: 14px; z-index: 600; display: flex; align-items: center; gap: 8px; padding: 4px; background: var(--dn-bg); border: 1px solid var(--dn-line); border-radius: 999px; }
+.location-header .nest-icon { --wash: var(--dn-accent); --dn-icon-fill: var(--dn-icon-rose); font-size: 20px; border-radius: 50%; }
 .location-header h2 { font: 600 20px/1.1 var(--dn-serif); margin: 0; }
-.location-close { display: grid; place-items: center; width: 40px; height: 40px; font-size: 22px; border-radius: 50%; background: var(--dn-soft); }
-.location-sheet { position: absolute; bottom: 0; inset-inline: 0; margin-inline: auto; width: min(600px, 100%); z-index: 610; border-radius: 25px 25px 0 0; background: white; padding-bottom: env(safe-area-inset-bottom, 0px); touch-action: none; user-select: none; overflow: clip; box-shadow: 0 -2px 12px #0002; transform: translateY(0); transition: transform 220ms ease-out; }
+.location-close { --dn-button-ink: var(--dn-accent-ink); display: grid; place-items: center; width: 44px; height: 44px; font-size: 22px; border-radius: 50%; }
+.location-sheet { position: absolute; bottom: 0; inset-inline: 0; margin-inline: auto; width: min(600px, 100%); z-index: 610; border-radius: 28px 28px 0 0; background: var(--dn-canvas); border: 1px solid var(--dn-line); padding-bottom: env(safe-area-inset-bottom, 0px); touch-action: none; user-select: none; overflow: clip; box-shadow: 0 -2px 12px #0002; transform: translateY(0); transition: transform 220ms ease-out; }
 .location-sheet.collapsed { transform: translateY(max(0px, calc(100% - 72px - env(safe-area-inset-bottom, 0px)))); }
 .location-sheet.dragging { transition: none; }
-.sheet-handle { display: block; width: 100%; height: 24px; border: 0; background: linear-gradient(#d4d6db, #d4d6db) center / 36px 4px no-repeat; }
+.sheet-handle { display: block; width: 100%; height: 24px; border: 0; background: linear-gradient(var(--dn-accent-press), var(--dn-accent-press)) center / 36px 4px no-repeat; }
 .location-details { display: grid; gap: 12px; padding: 0 18px 20px; }
 .location-details-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 40px; }
 .location-heading-title { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
@@ -376,7 +427,7 @@ async function stop() {
 .location-route ion-icon { font-size: 16px; }
 .location-summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; background: var(--dn-cream); border-radius: 16px; padding: 12px 14px; font-size: .84rem; }
 .location-summary strong { font: 600 23px/1.2 var(--dn-serif); white-space: nowrap; }
-.location-person { display: flex; align-items: baseline; gap: 10px; border-bottom: 1px solid var(--dn-line); padding: 4px 2px 12px; }
+.location-person { display: flex; align-items: baseline; gap: 10px; border: 1px solid var(--dn-line); border-radius: 16px; padding: 10px; background: var(--dn-bg); }
 .location-person p { margin: 4px 0; font-size: .88rem; }
 .location-dot { width: 10px; height: 10px; border-radius: 50%; background: #51432c; flex: none; }
 .location-person + .location-person .location-dot { background: #23272e; }

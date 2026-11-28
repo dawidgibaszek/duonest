@@ -78,14 +78,14 @@ let timer: ReturnType<typeof setInterval> | null = null
 
 const heroTiles = computed<DuoAuthHeroTile[]>(() => status.value === 'error'
   ? [
-      { icon: ioniconsAlertCircle, color: '#e5484d' },
-      { icon: ioniconsMail, color: '#3b82f6' },
-      { icon: ioniconsRefreshCircle, color: '#1c1b19' }
+      { icon: ioniconsAlertCircle, color: 'var(--dn-icon-rose)' },
+      { icon: ioniconsMail, color: 'var(--dn-icon-sky)' },
+      { icon: ioniconsRefreshCircle, color: 'var(--dn-icon-lilac)' }
     ]
   : [
-      { icon: ioniconsCheckmarkCircle, color: '#2f9e44' },
-      { icon: ioniconsMail, color: '#3b82f6' },
-      { icon: ioniconsHeart, color: '#e5484d' }
+      { icon: ioniconsCheckmarkCircle, color: 'var(--dn-icon-mint)' },
+      { icon: ioniconsMail, color: 'var(--dn-icon-sky)' },
+      { icon: ioniconsHeart, color: 'var(--dn-icon-rose)' }
     ])
 
 const description = computed(() => {

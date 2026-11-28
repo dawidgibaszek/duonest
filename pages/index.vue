@@ -9,11 +9,11 @@
           <h1>DuoNest</h1>
           <p>Jedno gniazdko dla Was dwojga.</p>
           <div class="download-actions">
-            <button type="button" class="download-badge" disabled>
+            <button type="button" class="download-badge dn-button-preview" disabled>
               <ion-icon :icon="logoApple" aria-hidden="true" />
               <span><small>Download on the</small><strong>App Store</strong></span>
             </button>
-            <button type="button" class="download-badge" disabled>
+            <button type="button" class="download-badge dn-button-preview" disabled>
               <ion-icon :icon="logoGooglePlaystore" aria-hidden="true" />
               <span><small>Get it on</small><strong>Google Play</strong></span>
             </button>
@@ -49,6 +49,7 @@
 import { Capacitor } from '@capacitor/core'
 import { logoApple, logoGooglePlaystore } from 'ionicons/icons'
 import { onMounted, onScopeDispose, ref, watch } from 'vue'
+import { needsPairingOnboarding } from '~/composables/useDuoPersonalization'
 
 const showDownload = !import.meta.dev && !Capacitor.isNativePlatform()
 const { isAuthenticated, needsEmailVerification, isPaired, isAuthLoading, authRestoreFailed, isLoggingOut,
@@ -68,7 +69,8 @@ watch([canNavigate, isAuthLoading], ([visible, loading]) => {
   if (!visible || loading || router.currentRoute.value.path !== '/') return
   const next = !isAuthenticated.value ? '/welcome'
     : needsEmailVerification.value ? '/verify-email'
-      : isPaired.value ? '/tabs/nest' : '/pairing'
+      : !isPaired.value ? '/pairing'
+        : needsPairingOnboarding.value ? '/onboarding' : '/tabs/nest'
   void navigateTo(next, { replace: true })
 })
 </script>
@@ -154,7 +156,7 @@ watch([canNavigate, isAuthLoading], ([visible, loading]) => {
 }
 
 .dn-boot-name {
-  font-family: 'Outfit', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  font-family: var(--ion-font-family);
   font-size: 26px;
   font-weight: 700;
   letter-spacing: -0.01em;

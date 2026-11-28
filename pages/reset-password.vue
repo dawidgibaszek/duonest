@@ -1,140 +1,121 @@
 <template>
   <ion-page>
     <ion-content :fullscreen="true" class="dn-auth-content">
-      <div class="dn-auth-page">
+      <div class="dn-auth-page dn-auth-page--entry">
+        <main class="dn-auth-body">
+          <DuoAuthBrand />
+          <DuoAuthIntro :title="heading.title" :description="heading.description" :icon="heading.icon" />
 
-        <div class="dn-auth-body">
-          <!-- STATE 1: CHECKING LINK -->
-          <div v-if="pageStatus === 'checking'" class="dn-auth-status">
-            <ion-spinner name="crescent" />
-            <p class="status-text">Weryfikacja zabezpieczeń...</p>
+          <div class="dn-auth-card reset-card">
+            <!-- STATE 1: CHECKING LINK -->
+            <div v-if="pageStatus === 'checking'" class="dn-auth-status" role="status" aria-label="Sprawdzamy link do zmiany hasła">
+              <ion-spinner name="crescent" aria-hidden="true" />
+            </div>
+
+            <!-- STATE 2: LINK INVALID OR EXPIRED -->
+            <template v-else-if="pageStatus === 'expired'">
+              <form @submit.prevent="handleResendResetEmail" class="dn-auth-form">
+                <DuoAuthField
+                  v-model.trim="resendEmailInput"
+                  label="Adres e-mail"
+                  type="email"
+                  placeholder="twoj@email.pl"
+                  autocomplete="email"
+                  inputmode="email"
+                  autocapitalize="off"
+                  spellcheck="false"
+                  required
+                />
+
+                <div class="dn-auth-alert dn-auth-alert--error" v-if="resendErrorMessage" role="alert">
+                  <ion-icon :icon="ioniconsAlertCircleOutline" />
+                  <span>{{ resendErrorMessage }}</span>
+                </div>
+
+                <div class="dn-auth-alert dn-auth-alert--success" v-if="resendSuccessMessage" role="status">
+                  <ion-icon :icon="ioniconsCheckmarkCircle" />
+                  <span>{{ resendSuccessMessage }}</span>
+                </div>
+
+                <button
+                  type="submit"
+                  class="dn-auth-btn submit-btn"
+                  :disabled="isResendLoading || !resendEmailInput.includes('@')"
+                >
+                  <ion-spinner name="crescent" v-if="isResendLoading" />
+                  <template v-else>
+                    <ion-icon :icon="ioniconsSendOutline" />
+                    <span>Wyślij nowy link</span>
+                  </template>
+                </button>
+              </form>
+
+              <div class="dn-auth-stack">
+                <button type="button" class="dn-auth-btn dn-auth-btn--outline" @click="goToLogin">
+                  <span>{{ browserOnly ? 'Wróć na stronę DuoNest' : 'Wróć do logowania' }}</span>
+                </button>
+              </div>
+            </template>
+
+            <!-- STATE 3: SUCCESS -->
+            <template v-else-if="pageStatus === 'success'">
+              <button v-if="browserOnly" type="button" class="dn-auth-btn" @click="goToLogin">Wróć na stronę DuoNest</button>
+              <div v-else class="dn-auth-status">
+                <ion-spinner name="crescent" />
+              </div>
+            </template>
+
+            <!-- STATE 4: VALID TOKEN - SET NEW PASSWORD -->
+            <template v-else-if="pageStatus === 'valid'">
+              <!-- IMMUTABLE VERIFIED EMAIL (LOCKED TO CRYPTOGRAPHIC TOKEN) -->
+              <div class="dn-auth-account">
+                <ion-icon :icon="ioniconsMailOutline" />
+                <div class="dn-auth-account-texts">
+                  <span class="dn-auth-account-label">Konto powiązane z linkiem</span>
+                  <span class="dn-auth-account-value">{{ verifiedEmail }}</span>
+                </div>
+              </div>
+
+              <form @submit.prevent="handleSubmit" class="dn-auth-form">
+                <DuoAuthField
+                  v-model="newPassword"
+                  label="Nowe hasło"
+                  hint="min. 6 znaków"
+                  type="password"
+                  placeholder="••••••••"
+                  autocomplete="new-password"
+                  minlength="6"
+                  required
+                />
+
+                <DuoAuthField
+                  v-model="confirmPassword"
+                  label="Powtórz nowe hasło"
+                  type="password"
+                  placeholder="••••••••"
+                  autocomplete="new-password"
+                  minlength="6"
+                  required
+                />
+
+                <div class="dn-auth-alert dn-auth-alert--error" v-if="errorMessage" role="alert">
+                  <ion-icon :icon="ioniconsAlertCircleOutline" />
+                  <span>{{ errorMessage }}</span>
+                </div>
+
+                <button
+                  type="submit"
+                  class="dn-auth-btn submit-btn"
+                  :disabled="!isFormValid || isLoading"
+                >
+                  <ion-spinner name="crescent" v-if="isLoading" />
+                  <span v-else>{{ browserOnly ? 'Zapisz hasło' : 'Zapisz i zaloguj' }}</span>
+                </button>
+              </form>
+            </template>
+
           </div>
-
-          <!-- STATE 2: LINK INVALID OR EXPIRED -->
-          <template v-else-if="pageStatus === 'expired'">
-            <header class="dn-auth-heading">
-              <h1 class="dn-auth-title">Link wygasł</h1>
-              <DuoAuthHero :tiles="heroTiles" bare />
-              <p class="dn-auth-subtitle">
-                Ten link do zmiany hasła jest nieprawidłowy, został już użyty albo wygasł. Podaj adres e-mail, a wyślemy nowy.
-              </p>
-            </header>
-
-            <form @submit.prevent="handleResendResetEmail" class="dn-auth-form">
-              <DuoAuthField
-                v-model.trim="resendEmailInput"
-                label="Adres e-mail"
-                type="email"
-                placeholder="twoj@email.pl"
-                autocomplete="email"
-                inputmode="email"
-                autocapitalize="off"
-                spellcheck="false"
-                required
-              />
-
-              <div class="dn-auth-alert dn-auth-alert--error" v-if="resendErrorMessage" role="alert">
-                <ion-icon :icon="ioniconsAlertCircleOutline" />
-                <span>{{ resendErrorMessage }}</span>
-              </div>
-
-              <div class="dn-auth-alert dn-auth-alert--success" v-if="resendSuccessMessage" role="status">
-                <ion-icon :icon="ioniconsCheckmarkCircle" />
-                <span>{{ resendSuccessMessage }}</span>
-              </div>
-
-              <button
-                type="submit"
-                class="dn-auth-btn submit-btn"
-                :disabled="isResendLoading || !resendEmailInput.includes('@')"
-              >
-                <ion-spinner name="crescent" v-if="isResendLoading" />
-                <template v-else>
-                  <ion-icon :icon="ioniconsSendOutline" />
-                  <span>Wyślij nowy link</span>
-                </template>
-              </button>
-            </form>
-
-            <div class="dn-auth-stack">
-              <button type="button" class="dn-auth-btn dn-auth-btn--outline" @click="goToLogin">
-                <span>{{ browserOnly ? 'Wróć na stronę DuoNest' : 'Wróć do logowania' }}</span>
-              </button>
-            </div>
-          </template>
-
-          <!-- STATE 3: SUCCESS -->
-          <template v-else-if="pageStatus === 'success'">
-            <header class="dn-auth-heading">
-              <h1 class="dn-auth-title">Hasło zmienione</h1>
-              <DuoAuthHero :tiles="heroTiles" bare />
-              <p class="dn-auth-subtitle">{{ browserOnly ? 'Twoje nowe hasło zostało zapisane. Zaloguj się w aplikacji DuoNest na telefonie.' : 'Twoje nowe hasło zostało zapisane. Trwa logowanie do DuoNest…' }}</p>
-            </header>
-            <button v-if="browserOnly" type="button" class="dn-auth-btn" @click="goToLogin">Wróć na stronę DuoNest</button>
-            <div v-else class="dn-auth-status">
-              <ion-spinner name="crescent" />
-            </div>
-          </template>
-
-          <!-- STATE 4: VALID TOKEN - SET NEW PASSWORD -->
-          <template v-else-if="pageStatus === 'valid'">
-            <header class="dn-auth-heading">
-              <h1 class="dn-auth-title">Ustaw nowe hasło</h1>
-              <DuoAuthHero :tiles="heroTiles" bare />
-              <p class="dn-auth-subtitle">Wprowadź nowe hasło (min. 6 znaków) dla swojego konta w DuoNest.</p>
-            </header>
-
-            <!-- IMMUTABLE VERIFIED EMAIL (LOCKED TO CRYPTOGRAPHIC TOKEN) -->
-            <div class="dn-auth-account">
-              <ion-icon :icon="ioniconsMailOutline" />
-              <div class="dn-auth-account-texts">
-                <span class="dn-auth-account-label">Konto powiązane z linkiem</span>
-                <span class="dn-auth-account-value">{{ verifiedEmail }}</span>
-              </div>
-            </div>
-
-            <form @submit.prevent="handleSubmit" class="dn-auth-form">
-              <DuoAuthField
-                v-model="newPassword"
-                label="Nowe hasło"
-                hint="min. 6 znaków"
-                type="password"
-                placeholder="••••••••"
-                autocomplete="new-password"
-                minlength="6"
-                required
-              />
-
-              <DuoAuthField
-                v-model="confirmPassword"
-                label="Powtórz nowe hasło"
-                type="password"
-                placeholder="••••••••"
-                autocomplete="new-password"
-                minlength="6"
-                required
-              />
-
-              <div class="dn-auth-alert dn-auth-alert--error" v-if="errorMessage" role="alert">
-                <ion-icon :icon="ioniconsAlertCircleOutline" />
-                <span>{{ errorMessage }}</span>
-              </div>
-
-              <button
-                type="submit"
-                class="dn-auth-btn submit-btn"
-                :disabled="!isFormValid || isLoading"
-              >
-                <ion-spinner name="crescent" v-if="isLoading" />
-                <span v-else>{{ browserOnly ? 'Zapisz hasło' : 'Zapisz i zaloguj' }}</span>
-              </button>
-            </form>
-          </template>
-
-          <footer class="dn-auth-footer">
-            <p class="dn-auth-fineprint">DuoNest · Bezpieczna przestrzeń dla Ciebie i Twojej połówki</p>
-          </footer>
-        </div>
+        </main>
       </div>
     </ion-content>
   </ion-page>
@@ -153,15 +134,8 @@ import {
   mailOutline as ioniconsMailOutline,
   checkmarkCircle as ioniconsCheckmarkCircle,
   alertCircleOutline as ioniconsAlertCircleOutline,
-  sendOutline as ioniconsSendOutline,
-  key as ioniconsKey,
-  mail as ioniconsMail,
-  lockClosed as ioniconsLockClosed,
-  shieldCheckmark as ioniconsShieldCheckmark,
-  heart as ioniconsHeart,
-  sparkles as ioniconsSparkles
+  sendOutline as ioniconsSendOutline
 } from 'ionicons/icons'
-import type { DuoAuthHeroTile } from '~/components/DuoAuthHero.vue'
 import { useDuoState, getSupabaseClient, sanitizeEmail } from '~/composables/useDuoState'
 import { translateAppError } from '~/utils/errorTranslator'
 
@@ -182,28 +156,19 @@ const isResendLoading = ref(false)
 const resendErrorMessage = ref('')
 const resendSuccessMessage = ref('')
 
-const heroTiles = computed<DuoAuthHeroTile[]>(() => {
+const heading = computed(() => {
   switch (pageStatus.value) {
     case 'checking':
-      return [{ icon: ioniconsShieldCheckmark, color: '#1c1b19' }]
+      return { title: 'Sprawdzamy link', icon: 'settings-privacy' }
     case 'success':
-      return [
-        { icon: ioniconsCheckmarkCircle, color: '#2f9e44' },
-        { icon: ioniconsHeart, color: '#e5484d' },
-        { icon: ioniconsSparkles, color: '#e8a33d' }
-      ]
+      return {
+        title: 'Hasło zmienione', icon: 'auth-success',
+        description: browserOnly ? 'Zaloguj się nowym hasłem w aplikacji DuoNest na telefonie.' : 'Trwa logowanie do DuoNest…'
+      }
     case 'valid':
-      return [
-        { icon: ioniconsLockClosed, color: '#1c1b19' },
-        { icon: ioniconsKey, color: '#e8a33d' },
-        { icon: ioniconsShieldCheckmark, color: '#2f9e44' }
-      ]
+      return { title: 'Ustaw nowe hasło', icon: 'auth-key', description: 'Wybierz hasło składające się z co najmniej 6 znaków.' }
     default:
-      return [
-        { icon: ioniconsKey, color: '#e8a33d' },
-        { icon: ioniconsMail, color: '#3b82f6' },
-        { icon: ioniconsLockClosed, color: '#1c1b19' }
-      ]
+      return { title: 'Link wygasł', icon: 'auth-email', description: 'Podaj adres e-mail swojego konta, żeby otrzymać nowy link.' }
   }
 })
 
@@ -311,15 +276,9 @@ const handleSubmit = async () => {
 </script>
 
 <style scoped>
-.status-text {
-  margin: 0;
-}
-
 .submit-btn {
   margin-top: 8px;
 }
 
-.dn-auth-fineprint {
-  margin: 0;
-}
+.reset-card > .dn-auth-stack { margin-top: 10px; }
 </style>

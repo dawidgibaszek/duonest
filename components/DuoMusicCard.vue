@@ -1,16 +1,19 @@
 <template>
-  <div
+  <section
     v-if="playback"
     class="dn-card music-activity-card"
-    :class="{ 'is-preview': isPreview }"
+    :class="{ 'is-preview': isPreview, 'music-activity-card--compact': compact }"
   >
     <!-- Header Row -->
     <div class="card-header-row">
       <div class="header-left">
-        <span class="section-badge">
-          <DuoMusicLogo :service="currentService" size="xs" />
-          <span>{{ isSelf ? 'TWOJA MUZYKA' : `MUZYKA · ${partnerDisplayName}` }}</span>
-        </span>
+        <h3 v-if="compact" class="music-widget-title"><DuoNestIcon name="music" tile />Muzyka</h3>
+        <slot v-else name="heading">
+          <span class="section-badge">
+            <DuoMusicLogo :service="currentService" size="xs" />
+            <span>{{ isSelf ? 'TWOJA MUZYKA' : `MUZYKA · ${partnerDisplayName}` }}</span>
+          </span>
+        </slot>
         <h4 class="card-title">{{ titleText }}</h4>
       </div>
 
@@ -69,26 +72,32 @@
           >
             {{ playback.album_name }}
           </span>
-
-          <div class="platform-meta-tag">
-            <DuoMusicLogo :service="currentService" size="xs" />
-            <span>{{ servicePlatformName }}</span>
-          </div>
         </div>
       </div>
 
       <!-- Live Progress Bar -->
-      <div v-if="playback.is_playing || playback.duration_ms" class="music-progress">
-        <div class="music-progress-track">
+      <div v-if="playback.is_playing && (trackDurationMs !== null || currentProgress !== null || detectedElapsed !== null)" class="music-progress">
+        <div
+          v-if="trackDurationMs !== null"
+          class="music-progress-track"
+          :class="{ 'music-progress-track--minimum': currentProgress === null }"
+          :aria-hidden="progressPercent === null ? true : undefined"
+          :role="progressPercent !== null ? 'progressbar' : undefined"
+          :aria-label="progressPercent === null ? undefined : currentProgress === null ? 'Minimalny postęp od wykrycia' : 'Szacowany postęp utworu'"
+          :aria-valuenow="progressPercent !== null ? Math.round(progressPercent) : undefined"
+        >
           <div
+            v-if="progressPercent !== null"
             class="music-progress-fill"
-            :class="{ 'is-paused': !playback.is_playing }"
-            :style="{ width: `${progressPercent}%`, backgroundColor: progressFillColor }"
+            :style="{ width: `${progressPercent}%` }"
           ></div>
         </div>
         <div class="music-progress-times">
-          <span>{{ formatTime(currentProgress) }}</span>
-          <span>{{ formatTime(trackDurationMs) }}</span>
+          <span v-if="currentProgress !== null" :aria-label="`Szacowany czas odtwarzania ${formatTime(currentProgress)}`">≈ {{ formatTime(currentProgress) }}</span>
+          <span v-else-if="detectedElapsed !== null">Od wykrycia {{ formatTime(detectedElapsed) }}</span>
+          <span class="music-progress-duration" :aria-label="trackDurationMs !== null ? `Długość utworu ${formatTime(trackDurationMs)}` : 'Długość utworu nieznana'">
+            {{ trackDurationMs !== null ? formatTime(trackDurationMs) : '—' }}
+          </span>
         </div>
       </div>
 
@@ -105,13 +114,13 @@
           <span>{{ serviceMeta.open }}</span>
           <ion-icon :icon="ioniconsOpenOutline" class="open-icon" />
         </a>
-        <span v-else-if="isPreview" class="music-preview-pill">
+        <span v-else-if="isPreview && !compact" class="music-preview-pill">
           <ion-icon :icon="ioniconsEyeOutline" />
           <span>Podgląd aktywności dla {{ partnerDopelniacz.toLowerCase() }}</span>
         </span>
       </div>
     </div>
-  </div>
+  </section>
 </template>
 
 <script setup lang="ts">
@@ -119,34 +128,28 @@ import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
 import type { MusicPlayback } from '~/composables/useMusic'
 import DuoMusicLogo from '~/components/DuoMusicLogo.vue'
 import { useDuoState } from '~/composables/useDuoState'
+import { conjugateVerbPast3rd } from '~/composables/duo/useGrammar'
 
-const { partnerDopelniacz, partnerDisplayName, partnerGrammar, userGrammar, formatPartnerVerb, formatUserVerb } = useDuoState()
+const { partnerDopelniacz, partnerDisplayName, partnerGrammar, userGrammar, formatUserVerb } = useDuoState()
 
 const props = withDefaults(
   defineProps<{
     playback?: MusicPlayback | null
     userName?: string
     isPreview?: boolean
+    compact?: boolean
     service?: string | null
   }>(),
   {
     playback: null,
       isPreview: false,
+    compact: false,
     service: null
   }
 )
 
 const currentService = computed(() => {
   return props.playback?.music_service || props.service || 'spotify'
-})
-
-const servicePlatformName = computed(() => {
-  const s = currentService.value
-  if (s === 'apple_music') return 'Apple Music'
-  if (s === 'youtube_music') return 'YouTube Music'
-  if (s === 'tidal') return 'Tidal'
-  if (s === 'lastfm') return 'Last.fm'
-  return 'Spotify'
 })
 
 const serviceMeta = computed(() => {
@@ -196,35 +199,11 @@ const targetTrackUrl = computed(() => {
   return `https://open.spotify.com/search/${query}`
 })
 
-const localProgressMs = ref(0)
 const hasCoverError = ref(false)
+const currentTimeMs = ref(0)
 let clockTimer: ReturnType<typeof setInterval> | null = null
-let lastTickTimestamp = Date.now()
 
-// Track changes or play/pause state changes
-watch(
-  () => [props.playback?.track_name, props.playback?.is_playing],
-  () => {
-    hasCoverError.value = false
-    localProgressMs.value = Math.max(0, Number(props.playback?.progress_ms) || 0)
-    lastTickTimestamp = Date.now()
-  },
-  { immediate: true }
-)
-
-// Server progress polling sync: only adjust if drift exceeds 3.5s (prevents visual jump/stutter)
-watch(
-  () => props.playback?.progress_ms,
-  (newVal) => {
-    if (newVal === undefined || newVal === null) return
-    const serverVal = Math.max(0, Number(newVal))
-    const diff = Math.abs(localProgressMs.value - serverVal)
-    if (diff > 3500) {
-      localProgressMs.value = serverVal
-      lastTickTimestamp = Date.now()
-    }
-  }
-)
+watch(() => props.playback?.album_image_url, () => { hasCoverError.value = false })
 
 const isSelf = computed(() => {
   const name = props.userName?.trim().toLowerCase()
@@ -233,45 +212,48 @@ const isSelf = computed(() => {
 
 const titleText = computed(() => {
   const isPlaying = props.playback?.is_playing
-  if (isSelf.value) {
+  if (!props.compact && isSelf.value) {
     return isPlaying ? 'Ty teraz słuchasz' : (userGrammar.value === 'impersonal' ? 'Ostatnio odtwarzane u Ciebie' : `Ty ostatnio ${formatUserVerb('słuchałeś')}`)
   }
   const name = props.userName || partnerDisplayName.value
-  return isPlaying ? `${name} teraz słucha` : (partnerGrammar.value === 'impersonal' ? `${name} · ostatnio odtwarzane` : `${name} ostatnio ${formatPartnerVerb('słuchał')}`)
+  if (isPlaying) return `${name} teraz słucha`
+  const grammar = props.isPreview ? userGrammar.value : partnerGrammar.value
+  if (grammar === 'impersonal') return `${name} · ostatnio odtwarzane`
+  return `${name} ostatnio ${conjugateVerbPast3rd('słuchał', grammar)}`
 })
 
 const trackDurationMs = computed(() => {
   const dur = props.playback?.duration_ms
-  if (typeof dur === 'number' && dur > 0) return dur
-  return 210_000 // Standard fallback: 3:30
+  return typeof dur === 'number' && Number.isFinite(dur) && dur > 0 ? dur : null
 })
 
-const progressFillColor = computed(() => {
-  switch (currentService.value) {
-    case 'apple_music':
-      return '#fa243c'
-    case 'youtube_music':
-      return '#ff0000'
-    case 'tidal':
-      return '#0f172a'
-    case 'lastfm':
-      return '#d51007'
-    default:
-      return '#1db954'
-  }
+const sampleAge = computed(() => {
+  const playback = props.playback
+  const receivedAt = playback?.received_at_ms
+  if (!playback?.is_playing || typeof receivedAt !== 'number') return null
+  const age = Math.max(0, currentTimeMs.value - receivedAt)
+  return age <= 20_000 ? age : null
 })
 
 const currentProgress = computed(() => {
-  if (!props.playback?.is_playing) {
-    return Math.max(0, Number(props.playback?.progress_ms) || 0)
-  }
-  return localProgressMs.value
+  const progress = props.playback?.progress_ms
+  const age = sampleAge.value
+  if (!props.playback?.progress_estimated || typeof progress !== 'number' || age === null) return null
+  const elapsed = progress + age
+  const duration = trackDurationMs.value
+  return Number.isFinite(elapsed) && elapsed >= 0 ? Math.min(elapsed, duration ?? Infinity) : null
+})
+
+const detectedElapsed = computed(() => {
+  const elapsed = props.playback?.detected_elapsed_ms
+  const age = sampleAge.value
+  return typeof elapsed === 'number' && Number.isFinite(elapsed) && elapsed >= 0 && age !== null ? elapsed + age : null
 })
 
 const progressPercent = computed(() => {
-  const dur = trackDurationMs.value
-  if (!dur) return 0
-  return Math.min(100, Math.max(0, (currentProgress.value / dur) * 100))
+  const duration = trackDurationMs.value
+  const elapsed = currentProgress.value ?? detectedElapsed.value
+  return duration !== null && elapsed !== null ? Math.min(100, (elapsed / duration) * 100) : null
 })
 
 const formatTime = (milliseconds?: number | null) => {
@@ -285,19 +267,9 @@ const formatTime = (milliseconds?: number | null) => {
 }
 
 onMounted(() => {
-  lastTickTimestamp = Date.now()
-  localProgressMs.value = Math.max(0, Number(props.playback?.progress_ms) || 0)
-
-  // Smooth 250ms ticking for uninterrupted live playback progression
+  currentTimeMs.value = performance.now()
   clockTimer = setInterval(() => {
-    const now = Date.now()
-    const delta = now - lastTickTimestamp
-    lastTickTimestamp = now
-
-    if (props.playback?.is_playing) {
-      const dur = trackDurationMs.value
-      localProgressMs.value = Math.min(dur, localProgressMs.value + delta)
-    }
+    if (props.playback?.is_playing) currentTimeMs.value = performance.now()
   }, 250)
 })
 
@@ -557,17 +529,6 @@ onUnmounted(() => {
   padding-bottom: 1px;
 }
 
-.platform-meta-tag {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  font-size: 11px;
-  font-weight: 700;
-  color: #737373;
-  line-height: 1.35;
-  margin-top: 5px;
-}
-
 /* Progress bar */
 .music-progress {
   display: flex;
@@ -577,31 +538,37 @@ onUnmounted(() => {
 
 .music-progress-track {
   width: 100%;
-  height: 4.5px;
+  height: 6px;
   border-radius: 9999px;
-  background: #e5e6e8;
+  background: color-mix(in srgb, var(--dn-bg) 65%, var(--dn-icon-lilac));
   overflow: hidden;
-  position: relative;
 }
 
 .music-progress-fill {
   height: 100%;
-  border-radius: 9999px;
-  transition: width 0.25s linear;
+  border-radius: inherit;
+  background: linear-gradient(90deg, var(--dn-accent-press), var(--dn-icon-rose));
 }
 
-.music-progress-fill.is-paused {
-  opacity: 0.6;
+.music-progress-track--minimum .music-progress-fill {
+  background: var(--dn-icon-lilac);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .music-progress-fill { transition: width 250ms linear; }
 }
 
 .music-progress-times {
   display: flex;
   justify-content: space-between;
-  color: #a2a2a2;
+  gap: 6px;
+  color: var(--dn-muted);
   font-size: 10.5px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
+
+.music-progress-duration { margin-inline-start: auto; }
 
 /* Action button */
 .player-action-row {
@@ -679,4 +646,65 @@ onUnmounted(() => {
     font-size: 12.5px;
   }
 }
+
+.music-activity-card--compact,
+.music-activity-card--compact.is-preview {
+  margin: 0;
+  padding: 12px;
+  border: 0;
+  border-radius: 28px;
+  background: var(--dn-bg);
+  box-shadow: inset 0 0 0 1px #2822200c;
+}
+.music-widget-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  margin: 0;
+  color: var(--dn-ink);
+  font: 700 15px/1.18 var(--ion-font-family);
+  letter-spacing: -.025em;
+}
+.music-widget-title .nest-icon { font-size: 16px; }
+.music-activity-card--compact .card-header-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: 8px;
+}
+.music-activity-card--compact .header-left { display: contents; }
+.music-activity-card--compact .card-title { grid-area: 2 / 1 / 3 / -1; font-size: 12px; color: var(--dn-muted); }
+.music-activity-card--compact .music-status-tag {
+  position: relative;
+  padding: 5px;
+  border: 0;
+  background: var(--dn-soft);
+}
+.music-activity-card--compact .music-status-tag > span:last-child {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.music-activity-card--compact .music-player-surface { border: 0; gap: 8px; padding: 8px; border-radius: 18px; background: color-mix(in srgb, var(--dn-bg) 84%, var(--dn-icon-lilac)); }
+.music-activity-card--compact .player-main-row { align-items: stretch; gap: 8px; }
+.music-activity-card--compact .music-cover-wrap {
+  width: auto;
+  height: auto;
+  flex: 0 0 clamp(37px, 26%, 52px);
+  border: 0;
+  border-radius: 11px;
+}
+.music-activity-card--compact :is(.music-cover-img, .music-cover-fallback) { position: absolute; inset: 0; }
+.music-activity-card--compact .music-cover-fallback { background: var(--dn-bg); color: var(--dn-icon-lilac); }
+.music-activity-card--compact .fallback-note-icon { font-size: 20px; }
+.music-activity-card--compact .track-name { font-size: 12px; }
+.music-activity-card--compact .artist-name { font-size: 11px; }
+.music-activity-card--compact .album-name { color: var(--dn-muted); font-size: 11px; }
+.music-activity-card--compact .player-action-row:empty { display: none; }
+.music-activity-card--compact .music-open-btn { min-height: 40px; padding: 5px; gap: 4px; font-size: 11px; }
+.music-activity-card--compact .music-open-btn > span { min-width: 0; text-align: center; overflow-wrap: anywhere; }
 </style>

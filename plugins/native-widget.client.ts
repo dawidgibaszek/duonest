@@ -5,6 +5,7 @@ import { authSession, currentDoodle, currentUser, isAuthLoading, isLoggingOut, i
 import { isPartnershipRealtimeSuspended } from '~/composables/duo/useRealtimeSync'
 import { getFirebaseBridge } from '~/composables/useFirebaseBridge'
 import { useDuoLocation } from '~/composables/useDuoLocation'
+import { needsPairingOnboarding } from '~/composables/useDuoPersonalization'
 import { DuoWidget, getWidgetCredential, UPLOADED_WIDGET_PUSH_KEY, type DuoWidgetSession } from '~/utils/iosWidgetAccess'
 
 const ignore = () => {}
@@ -27,7 +28,7 @@ export default defineNuxtPlugin(() => {
     if (!user) return key === null && !authSession.value
     if (!authSession.value?.access_token || currentUser.value.auth_user_id !== user.uid) return false
     if (key === null) return !pid && !currentUser.value.partnership_id
-    return !!currentUser.value.id && pid === currentUser.value.partnership_id && key === `${user.uid}:${pid}`
+    return !needsPairingOnboarding.value && !!currentUser.value.id && pid === currentUser.value.partnership_id && key === `${user.uid}:${pid}`
   }
 
   function queueSession(session: DuoWidgetSession, key: string | null) {
@@ -99,8 +100,8 @@ export default defineNuxtPlugin(() => {
   }
 
   watch(
-    () => [isAuthLoading.value, isLoggingOut.value, authSession.value?.access_token, partnership.value?.id, partnerUser.value?.name, currentUser.value.auth_user_id, currentUser.value.id, currentUser.value.partnership_id] as const,
-    ([loading, loggingOut, accessToken, pid]) => {
+    () => [isAuthLoading.value, isLoggingOut.value, authSession.value?.access_token, partnership.value?.id, partnerUser.value?.name, currentUser.value.auth_user_id, currentUser.value.id, currentUser.value.partnership_id, needsPairingOnboarding.value] as const,
+    ([loading, loggingOut, accessToken, pid, , , , , onboarding]) => {
       if (loading || loggingOut) return
       const user = bridge.auth.currentUser
       if (!accessToken || !user || !pid || currentUser.value.auth_user_id !== user.uid) {
@@ -108,6 +109,7 @@ export default defineNuxtPlugin(() => {
         queueSession({}, null)
         return
       }
+      if (onboarding) return
       const key = `${user.uid}:${pid}`
       queueSession(sessionIdentity(user, pid), key)
       void syncWidgetAccess()

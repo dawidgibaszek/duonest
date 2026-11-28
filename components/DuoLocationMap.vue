@@ -181,7 +181,7 @@ onBeforeUnmount(() => {
     <button v-if="!apple && !android && !preview" type="button" class="duo-map-center" aria-label="Dopasuj mapę do pozycji" @click="fit">
       <ion-icon :icon="ioniconsLocateOutline" aria-hidden="true" />
     </button>
-    <button v-if="preview" type="button" class="duo-map-preview-link" aria-label="Otwórz mapę lokalizacji" @click="emit('open')" />
+    <button v-if="preview" type="button" class="duo-map-preview-link dn-button-preview" aria-label="Otwórz mapę lokalizacji" @click="emit('open')" />
     <a v-if="preview && !apple && (!android || androidPreviewFailed)" class="duo-map-credit" href="https://www.openstreetmap.org/copyright"
       target="_blank" rel="noopener">© OpenStreetMap</a>
     <span v-if="failed" class="duo-map-unavailable" role="status">Mapa jest chwilowo niedostępna</span>

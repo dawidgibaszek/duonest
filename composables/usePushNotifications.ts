@@ -5,6 +5,7 @@ import { FirebaseMessaging } from '@capacitor-firebase/messaging'
 import { activeToastItem, authSession, currentUser, isAuthLoading, isLoggingOut, isPaired } from './duo/state'
 import { useRealtimeSync } from './duo/useRealtimeSync'
 import { getFirebaseBridge } from '~/composables/useFirebaseBridge'
+import { needsPairingOnboarding } from '~/composables/useDuoPersonalization'
 
 export interface PushCategorySettings {
   nudges: boolean        // Puknięcia i gesty miłości
@@ -39,7 +40,6 @@ const isSupported = computed(() => isNativeApp() ||
   (typeof window !== 'undefined' && 'Notification' in window && 'serviceWorker' in navigator))
 const permission = ref<NotificationPermission>('default')
 const isPushEnabled = ref(false)
-const isPostPairingPromptOpen = ref(false)
 const isSubscribing = ref(false)
 export const pushSettings = reactive<PushCategorySettings>({ ...DEFAULT_PUSH_SETTINGS })
 
@@ -54,7 +54,6 @@ export const isNativeApp = () =>
 
 const STORAGE_KEY_ENABLED = 'duonest_push_enabled'
 const STORAGE_KEY_SETTINGS = 'duonest_push_settings'
-const STORAGE_KEY_PROMPT_SHOWN = 'duonest_push_prompt_shown'
 const STORAGE_KEY_NATIVE_DEVICE = 'duonest_push_native_device'
 
 const nativeRegistered = ref(false)
@@ -84,7 +83,7 @@ function queueNativeWork<T>(work: () => Promise<T>): Promise<T> {
 }
 
 const activeNativeAccount = () => {
-  if (isAuthLoading.value || isLoggingOut.value || !currentUser.value?.id) return null
+  if (isAuthLoading.value || isLoggingOut.value || needsPairingOnboarding.value || !currentUser.value?.id) return null
   return getFirebaseBridge()?.auth.currentUser ?? null
 }
 
@@ -278,6 +277,7 @@ export const initBadgeListeners = () => {
 export const usePushNotifications = () => {
   const { triggerToast } = useRealtimeSync()
   const router = useRouter()
+  const config = useRuntimeConfig()
 
   // Initialize environment detection and stored preferences
   const initPushNotifications = () => {
@@ -323,20 +323,15 @@ export const usePushNotifications = () => {
       return
     }
 
-    if (isPushEnabled.value && permission.value === 'granted') {
-      // Auto-register/sync subscription when user is authenticated and push is enabled
-      registerServiceWorkerSubscription()
-    }
-
-    watch(() => currentUser.value?.id, (newId) => {
-      if (newId && isPushEnabled.value && permission.value === 'granted') {
-        registerServiceWorkerSubscription()
+    watch([isAuthLoading, () => currentUser.value?.id, needsPairingOnboarding], ([loading, id, onboarding]) => {
+      if (!loading && id && !onboarding && isPushEnabled.value && permission.value === 'granted') {
+        void registerServiceWorkerSubscription()
       }
-    })
+    }, { immediate: true })
 
     // Listen to partner realtime events (via activeToastItem) and dispatch push notification
     watch(activeToastItem, (newToast) => {
-      if (!newToast) return
+      if (!newToast || needsPairingOnboarding.value) return
       if (!isPushEnabled.value || permission.value !== 'granted') return
 
       const m = newToast.message.toLowerCase()
@@ -419,8 +414,8 @@ export const usePushNotifications = () => {
   }
 
   // Request browser permission
-  const requestPermission = async (): Promise<boolean> => {
-    if (isNativeApp()) return requestNativePermission()
+  const requestPermission = async ({ deferRegistration = false } = {}): Promise<boolean> => {
+    if (isNativeApp()) return requestNativePermission(deferRegistration)
     if (typeof window === 'undefined' || !('Notification' in window)) {
       triggerToast('Powiadomienia nieobsługiwane', { type: 'warning' })
       return false
@@ -456,15 +451,15 @@ export const usePushNotifications = () => {
 
   // Register push subscription with active ServiceWorker & sync with database
   const registerServiceWorkerSubscription = async () => {
-    if (typeof window === 'undefined' || !('serviceWorker' in navigator)) return
+    if (typeof window === 'undefined' || !('serviceWorker' in navigator) || needsPairingOnboarding.value) return
     try {
       const reg = await Promise.race([
         navigator.serviceWorker.ready,
         new Promise<undefined>(resolve => setTimeout(() => resolve(undefined), 5000))
       ])
-      if (!reg || !('pushManager' in reg)) return
+      if (!reg || !('pushManager' in reg) || needsPairingOnboarding.value) return
 
-      const vapidPublicKey = (useRuntimeConfig().public as any)?.vapidPublicKey
+      const vapidPublicKey = config.public.vapidPublicKey
       if (vapidPublicKey) {
         isSubscribing.value = true
         let sub = await reg.pushManager.getSubscription()
@@ -601,7 +596,7 @@ export const usePushNotifications = () => {
     triggerToast('Nie udało się zapisać ustawień powiadomień. Spróbujemy ponownie po powrocie do aplikacji.', { type: 'warning' })
   })
 
-  const requestNativePermission = async (): Promise<boolean> => {
+  const requestNativePermission = async (deferRegistration = false): Promise<boolean> => {
     try {
       const current = await FirebaseMessaging.checkPermissions()
       const { receive } = current.receive === 'granted' ? current : await FirebaseMessaging.requestPermissions()
@@ -620,14 +615,19 @@ export const usePushNotifications = () => {
       return false
     }
 
-    isPushEnabled.value = true
-    persistSettings(false)
+    if (deferRegistration) return true
+    saveNativePushPreference(true)
     const registered = await registerNativeDevice()
     triggerToast(
       registered ? 'Włączono powiadomienia' : 'Nie udało się zarejestrować tego urządzenia. Spróbuj ponownie.',
       { type: registered ? 'success' : 'warning' }
     )
     return registered
+  }
+
+  const saveNativePushPreference = (enabled: boolean) => {
+    isPushEnabled.value = enabled
+    persistSettings(false)
   }
 
   const initNativePush = () => {
@@ -660,7 +660,7 @@ export const usePushNotifications = () => {
     try {
       let pendingRoute: { url: string; recipient?: string } | undefined
       const openPendingRoute = () => {
-        if (!pendingRoute || isAuthLoading.value || isLoggingOut.value) return
+        if (!pendingRoute || isAuthLoading.value || isLoggingOut.value || needsPairingOnboarding.value) return
         if (!isPaired.value || !activeNativeAccount() || !router.currentRoute.value.path.startsWith('/tabs/')) return
         const { url, recipient } = pendingRoute
         pendingRoute = undefined
@@ -668,11 +668,12 @@ export const usePushNotifications = () => {
       }
 
       void FirebaseMessaging.addListener('notificationActionPerformed', ({ actionId, notification }) => {
-        if (actionId !== 'tap') return
+        if (actionId !== 'tap' || needsPairingOnboarding.value || router.currentRoute.value.path === '/onboarding') return
         const data = notification.data as { url?: unknown; recipientProfileId?: string } | undefined
-        if (typeof data?.url !== 'string' ||
-            !/^\/tabs\/(nest|calendar|shopping|tasks|meals|movies|wishlist|savings|relationship)$/.test(data.url)) return
-        pendingRoute = { url: data.url, recipient: data.recipientProfileId }
+        if (typeof data?.url !== 'string') return
+        const url = data.url === '/tabs/relationship' ? '/tabs/nest' : data.url
+        if (!/^\/tabs\/(nest|calendar|shopping|tasks|meals|movies|wishlist|savings)$/.test(url)) return
+        pendingRoute = { url, recipient: data.recipientProfileId }
         openPendingRoute()
       }).catch(() => console.warn('[Push] Notification tap listener unavailable'))
 
@@ -690,6 +691,7 @@ export const usePushNotifications = () => {
         const { receive } = await FirebaseMessaging.checkPermissions()
         permission.value = mapNativePermission(receive)
         if (permission.value !== 'granted') nativeRegistered.value = false
+        if (needsPairingOnboarding.value) return
         if (isPushEnabled.value && permission.value === 'granted') {
           await registerNativeDevice()
         } else if (currentUser.value?.partnership_id && activeNativeAccount()) {
@@ -700,7 +702,8 @@ export const usePushNotifications = () => {
       }
       const refresh = () => { void refreshNativePush().catch(() => console.warn('[Push] Native refresh failed')) }
 
-      watch([isAuthLoading, () => authSession.value?.user?.id, () => currentUser.value?.id, () => currentUser.value?.partnership_id], () => {
+      watch([isAuthLoading, () => authSession.value?.user?.id, () => currentUser.value?.id, () => currentUser.value?.partnership_id, needsPairingOnboarding], () => {
+        if (needsPairingOnboarding.value) pendingRoute = undefined
         refresh()
         openPendingRoute()
       })
@@ -727,45 +730,6 @@ export const usePushNotifications = () => {
     return outputArray
   }
 
-  // One-time prompt triggered AFTER pairing
-  const askPermissionAfterPairing = () => {
-    if (typeof window === 'undefined') return
-    if (!isSupported.value) return
-    const hasAlreadyAsked = localStorage.getItem(STORAGE_KEY_PROMPT_SHOWN) === 'true'
-
-    // If already asked or user already granted/denied, do not prompt again
-    if (hasAlreadyAsked) return
-    if (permission.value === 'granted') {
-      localStorage.setItem(STORAGE_KEY_PROMPT_SHOWN, 'true')
-      return
-    }
-
-    setTimeout(() => {
-      isPostPairingPromptOpen.value = true
-    }, 1200)
-  }
-
-  const acceptPostPairingPrompt = async () => {
-    localStorage.setItem(STORAGE_KEY_PROMPT_SHOWN, 'true')
-    isPostPairingPromptOpen.value = false
-    const granted = await requestPermission()
-    if (granted) {
-      // Send pleasant welcome notification
-      setTimeout(() => {
-        sendDirectNotification(
-          'DuoNest - Witajcie w Gniazdku!',
-          'Powiadomienia ze wspólnego Gniazdka są aktywne.',
-          '/tabs/nest'
-        )
-      }, 500)
-    }
-  }
-
-  const declinePostPairingPrompt = () => {
-    localStorage.setItem(STORAGE_KEY_PROMPT_SHOWN, 'true')
-    isPostPairingPromptOpen.value = false
-  }
-
   // Master switch toggle
   const toggleMasterPush = async (val?: boolean) => {
     const target = val !== undefined ? val : !isPushEnabled.value
@@ -774,8 +738,7 @@ export const usePushNotifications = () => {
       if (target) {
         await requestNativePermission()
       } else {
-        isPushEnabled.value = false
-        persistSettings(false)
+        saveNativePushPreference(false)
         clearTimeout(nativeSyncTimer)
         if (currentUser.value?.partnership_id && activeNativeAccount()) {
           await FirebaseMessaging.removeAllDeliveredNotifications().catch(() => {})
@@ -872,7 +835,7 @@ export const usePushNotifications = () => {
     force: boolean = false
   ) => {
     if (typeof window === 'undefined') return
-    if (!isSupported.value || permission.value !== 'granted') return
+    if (!isSupported.value || permission.value !== 'granted' || needsPairingOnboarding.value) return
 
     // Ensure title, body and url are always valid strings (never DOM events or objects)
     const finalTitle = (typeof title === 'string' && title.trim()) ? title : 'DuoNest'
@@ -967,7 +930,7 @@ export const usePushNotifications = () => {
         headers,
         body: {
           ...device,
-          url: '/tabs/relationship',
+          url: '/tabs/nest',
           vibrate: pushSettings.vibrate ? [120, 60, 120, 60, 180] : [],
           silent: !pushSettings.sound
         },
@@ -991,15 +954,15 @@ export const usePushNotifications = () => {
     permission,
     isPushEnabled,
     pushSettings,
-    isPostPairingPromptOpen,
     isSubscribing,
     nativeRegistered,
     isTestingPush,
     initPushNotifications,
     requestPermission,
-    askPermissionAfterPairing,
-    acceptPostPairingPrompt,
-    declinePostPairingPrompt,
+    saveNativePushPreference,
+    hasSavedNativePushForCurrentAccount: () => Boolean(
+      isPushEnabled.value && nativeDevice?.uid && nativeDevice.uid === authSession.value?.user?.id
+    ),
     toggleMasterPush,
     toggleCategory,
     dispatchPushIfAllowed,

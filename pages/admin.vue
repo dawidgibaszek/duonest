@@ -11,9 +11,9 @@
         <form v-else-if="!dashboard" class="admin-card admin-login" @submit.prevent="login">
           <h1>Panel administratora</h1>
           <label for="admin-email">Adres e-mail</label>
-          <input id="admin-email" v-model.trim="email" type="email" autocomplete="username" required maxlength="254">
+          <input id="admin-email" name="email" type="email" autocomplete="username" required maxlength="254">
           <label for="admin-password">Hasło</label>
-          <input id="admin-password" v-model="password" type="password" autocomplete="current-password" required maxlength="4096">
+          <input id="admin-password" name="password" type="password" autocomplete="current-password" required maxlength="4096">
           <p v-if="loginError" class="admin-error" role="alert">{{ loginError }}</p>
           <button class="dn-button-primary" type="submit" :disabled="busy">{{ signInMethod === 'password' ? 'Logowanie…' : 'Zaloguj się' }}</button>
           <div class="dn-auth-divider">lub</div>
@@ -152,6 +152,7 @@ import { logoApple, logoGoogle } from 'ionicons/icons'
 import { computed, onMounted, onBeforeUnmount, ref } from 'vue'
 import { useFirebase } from '~/composables/useFirebase'
 import { createFirebaseOAuthProvider } from '~/utils/firebaseOAuth'
+import { translateAppError } from '~/utils/errorTranslator'
 import { compareAppVersions, normalizeIosUpdateUrl } from '~/functions/src/appVersion'
 
 type DiagnosticsPlatform = 'ios' | 'android'
@@ -167,8 +168,6 @@ type SignInMethod = 'password' | 'google' | 'apple'
 useHead({ title: 'Administracja DuoNest', meta: [{ name: 'robots', content: 'noindex, nofollow' }] })
 
 const { app } = useFirebase()
-const email = ref('')
-const password = ref('')
 const loading = ref(true)
 const busy = ref(false)
 const signInMethod = ref<SignInMethod | null>(null)
@@ -310,11 +309,19 @@ async function refresh() {
   }
 }
 
-function login() {
-  return signIn('password')
+async function login(event: SubmitEvent) {
+  const form = event.currentTarget as HTMLFormElement
+  const data = new FormData(form)
+  const password = form.elements.namedItem('password') as HTMLInputElement
+  await signIn('password', {
+    email: String(data.get('email') ?? '').trim(),
+    password: String(data.get('password') ?? '')
+  })
+  password.value = ''
 }
 
-async function signIn(method: SignInMethod) {
+async function signIn(...args: [method: 'password', credentials: { email: string; password: string }] | [method: 'google' | 'apple']) {
+  const [method, credentials] = args
   if (busy.value) return
   busy.value = true
   signInMethod.value = method
@@ -326,12 +333,11 @@ async function signIn(method: SignInMethod) {
     const adminAuth = existing ? getAuth(existing) : initializeAuth(initializeApp(app.options, name), { persistence: inMemoryPersistence })
     try {
       const credential = method === 'password'
-        ? await signInWithEmailAndPassword(adminAuth, email.value, password.value)
+        ? await signInWithEmailAndPassword(adminAuth, credentials.email, credentials.password)
         : await signInWithPopup(adminAuth, createFirebaseOAuthProvider(method), browserPopupRedirectResolver)
       const token = await credential.user.getIdToken()
       await adminRequest('/session', { method: 'POST', headers: { Authorization: 'Bearer ' + token } })
     } finally {
-      password.value = ''
       await signOut(adminAuth)
     }
     await loadDashboard()
@@ -339,17 +345,19 @@ async function signIn(method: SignInMethod) {
   } catch (error) {
     resetDashboard()
     const code = (error as { code?: string })?.code
-    if (code === 'auth/popup-blocked') {
-      loginError.value = 'Przeglądarka zablokowała okno logowania. Zezwól na jego otwarcie i spróbuj ponownie.'
-    } else if (code === 'auth/account-exists-with-different-credential') {
-      loginError.value = 'To konto korzysta z innej metody logowania. Wybierz ją, aby kontynuować.'
+    if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') return
+    if (code === 'auth/invalid-credential' || code === 'auth/invalid-login-credentials' || code === 'auth/wrong-password' || code === 'auth/user-not-found') {
+      loginError.value = 'Nieprawidłowy e-mail lub hasło. Jeśli zwykle logujesz się przez Google lub Apple, wybierz tę metodę.'
     } else if (errorStatus(error) === 403) {
       loginError.value = 'To konto nie ma dostępu do panelu. Wybierz konto administratora ze zweryfikowanym adresem e-mail.'
-    } else if (code !== 'auth/popup-closed-by-user' && code !== 'auth/cancelled-popup-request') {
-      loginError.value = errorStatus(error) === 503 ? 'Panel jest chwilowo niedostępny.' : 'Logowanie nie powiodło się.'
+    } else if (errorStatus(error) === 401) {
+      loginError.value = 'Nie udało się otworzyć sesji panelu. Sprawdź, czy przeglądarka zezwala na pliki cookie, i spróbuj ponownie.'
+    } else if (errorStatus(error) === 502 || errorStatus(error) === 503) {
+      loginError.value = 'Panel jest chwilowo niedostępny.'
+    } else {
+      loginError.value = translateAppError(error)
     }
   } finally {
-    password.value = ''
     signInMethod.value = null
     busy.value = false
   }

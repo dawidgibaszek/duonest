@@ -4,7 +4,7 @@ const screens: Record<string, string> = {
   '/welcome': 'welcome', '/login': 'login', '/register': 'register', '/verify-email': 'verify_email',
   '/pairing': 'pairing', '/tabs/nest': 'nest', '/tabs/shopping': 'shopping', '/tabs/tasks': 'tasks',
   '/tabs/meals': 'meals', '/tabs/savings': 'savings', '/tabs/calendar': 'calendar',
-  '/tabs/movies': 'movies', '/tabs/wishlist': 'wishlist', '/tabs/relationship': 'relationship'
+  '/tabs/movies': 'movies', '/tabs/wishlist': 'wishlist'
 }
 
 export default defineNuxtPlugin(() => {

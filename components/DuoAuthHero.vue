@@ -9,7 +9,7 @@
         :style="scatterStyle(tile, i)"
       >
         <img v-if="tile.image" :src="tile.image" alt="" class="dn-hero-tile-img" />
-        <ion-icon v-else-if="tile.icon" :icon="tile.icon" />
+        <ion-icon v-else-if="tile.icon" class="dn-pastel-icon" :icon="tile.icon" />
       </div>
     </div>
 
@@ -19,10 +19,10 @@
         v-for="(tile, i) in tiles"
         :key="i"
         class="dn-hero-tile"
-        :style="{ '--tile-color': tile.color || 'var(--dn-auth-ink)', '--tile-delay': `${i * -1.7}s` }"
+        :style="{ '--dn-icon-fill': tile.color || 'var(--dn-icon-rose)', '--tile-delay': `${i * -1.7}s` }"
       >
         <img v-if="tile.image" :src="tile.image" alt="" class="dn-hero-tile-img" />
-        <ion-icon v-else-if="tile.icon" :icon="tile.icon" />
+        <ion-icon v-else-if="tile.icon" class="dn-pastel-icon" :icon="tile.icon" />
       </div>
     </div>
   </div>
@@ -88,7 +88,7 @@ const scatterStyle = (tile: DuoAuthHeroTile, i: number) => {
   const slots = SCATTER_SLOTS[Math.max(1, visibleTiles.value.length)]
   const slot = slots[i]
   return {
-    '--tile-color': tile.color || 'var(--dn-auth-ink)',
+    '--dn-icon-fill': tile.color || 'var(--dn-icon-rose)',
     '--tile-delay': `${i * -1.3}s`,
     '--s': slot.s,
     '--r': `${slot.r}deg`,
@@ -195,7 +195,6 @@ const scatterStyle = (tile: DuoAuthHeroTile, i: number) => {
 
 .dn-hero-tile ion-icon {
   font-size: calc(var(--tile) * 0.46);
-  color: var(--tile-color);
 }
 
 .dn-hero-tile--scatter {
@@ -219,7 +218,7 @@ const scatterStyle = (tile: DuoAuthHeroTile, i: number) => {
 /* On white, tiles get a soft tint of their own colour – like the coloured bubbles in the inspiration */
 .dn-hero--bare .dn-hero-tile {
   background: var(--dn-auth-soft);
-  background: color-mix(in srgb, var(--tile-color) 13%, #ffffff);
+  background: color-mix(in srgb, var(--dn-icon-fill) 18%, var(--dn-bg));
   box-shadow: none;
 }
 

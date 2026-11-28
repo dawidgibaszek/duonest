@@ -1,14 +1,19 @@
 <template>
   <ion-page>
     <ion-content :fullscreen="true">
-      <div class="lastfm-callback-page">
+      <div class="lastfm-callback-page dn-auth-page--entry">
         <div class="callback-card">
           <div class="logo-wrap">
             <DuoMusicLogo service="lastfm" size="large" />
           </div>
 
-          <!-- State 1: Loading -->
-          <template v-if="status === 'loading'">
+          <template v-if="appReturnUrl">
+            <h3 class="status-title">Wróć do DuoNest</h3>
+            <p class="status-desc">Dokończ połączenie z Last.fm w aplikacji.</p>
+            <a :href="appReturnUrl" class="dn-auth-btn">Otwórz DuoNest</a>
+          </template>
+
+          <template v-else-if="status === 'loading'">
             <ion-spinner name="crescent" class="status-spinner" />
             <h3 class="status-title">Łączenie z Last.fm...</h3>
             <p class="status-desc">Weryfikujemy Twoją sesję w Last.fm, za moment wrócisz do aplikacji.</p>
@@ -24,7 +29,7 @@
               Zalogowano jako <strong>{{ username }}</strong>. Wracamy do aplikacji...
             </p>
 
-            <button type="button" class="primary-btn" @click="goToMusicSettings">
+            <button type="button" class="primary-btn" @click="returnToFlow(true)">
               Przejdź do aplikacji
             </button>
           </template>
@@ -38,11 +43,11 @@
             <p class="status-desc error-text">{{ errorMessage }}</p>
 
             <div class="actions-row">
-              <button type="button" class="retry-btn" @click="handleRetry">
+              <button type="button" class="retry-btn" @click="executeExchange">
                 Ponów próbę
               </button>
-              <button type="button" class="return-btn" @click="handleReturn">
-                Wróć do ustawień
+              <button type="button" class="return-btn" @click="returnToFlow(false)">
+                Wróć do aplikacji
               </button>
             </div>
           </template>
@@ -53,136 +58,73 @@
 </template>
 
 <script setup lang="ts">
+import { Capacitor } from '@capacitor/core'
 import { ref, onMounted } from 'vue'
 import DuoMusicLogo from '~/components/DuoMusicLogo.vue'
 import { useMusic } from '~/composables/useMusic'
+import { clearLastFmLogin, lastFmAppReturnUrl, pendingLastFmLogin, readLastFmReturn } from '~/utils/lastFmLogin'
 
-const route = useRoute()
-const { refreshMusicStatus } = useMusic()
+const { query } = useRouter().currentRoute.value
+const result = readLastFmReturn(query.state, query.token)
+const appReturnUrl = !Capacitor.isNativePlatform() && query.native === '1' && result ? lastFmAppReturnUrl(result) : ''
+const pending = result && !appReturnUrl ? pendingLastFmLogin(result.state) : null
+const auth = appReturnUrl ? null : useDuoState()
+const { refreshMusicStatus, setMusicService } = useMusic()
 
 const status = ref<'loading' | 'success' | 'error'>('loading')
 const username = ref('')
 const errorMessage = ref('')
 
-const goToMusicSettings = () => {
-  if (typeof window !== 'undefined') {
-    window.location.replace('/tabs/relationship?music=connected')
-  } else {
-    navigateTo('/tabs/relationship?music=connected')
-  }
+function returnToFlow(connected: boolean) {
+  if (pending) clearLastFmLogin(pending.state)
+  const path = pending?.target === 'onboarding' ? '/onboarding' : '/tabs/nest'
+  return navigateTo({ path, query: { music: connected ? 'connected' : 'profile' } }, { replace: true })
 }
 
-const handleReturn = () => {
-  if (typeof window !== 'undefined') {
-    window.location.replace('/tabs/relationship')
-  } else {
-    navigateTo('/tabs/relationship')
-  }
-}
-
-const resolveToken = (): string => {
-  if (typeof window !== 'undefined') {
-    try {
-      // 1. Direct from browser window.location.search (always available on URL landing)
-      const searchParams = new URLSearchParams(window.location.search)
-      const fromSearch = searchParams.get('token')
-      if (fromSearch && fromSearch.trim()) {
-        return fromSearch.trim()
-      }
-
-      // 2. Direct from full href
-      const fullUrl = new URL(window.location.href)
-      const fromHref = fullUrl.searchParams.get('token')
-      if (fromHref && fromHref.trim()) {
-        return fromHref.trim()
-      }
-
-      // 3. From hash in case of hash navigation
-      if (window.location.hash.includes('token=')) {
-        const hashQuery = window.location.hash.substring(window.location.hash.indexOf('?'))
-        const hashParams = new URLSearchParams(hashQuery)
-        const fromHash = hashParams.get('token')
-        if (fromHash && fromHash.trim()) {
-          return fromHash.trim()
-        }
-      }
-    } catch (e) {
-      console.warn('[lastfm callback] Błąd odczytu window.location:', e)
-    }
-  }
-
-  // 4. From Vue route query
-  return String(route.query.token || '').trim()
-}
-
-const resolveAccessToken = async (): Promise<string> => {
-  const client = getFirebaseBridge()
-  for (let i = 0; i < 6; i++) {
-    const { data } = await client.auth.getSession()
-    if (data?.session?.access_token) {
-      return data.session.access_token
-    }
-    await new Promise((resolve) => setTimeout(resolve, 250))
-  }
-  return ''
-}
-
-const executeExchange = async () => {
+async function executeExchange() {
   status.value = 'loading'
   errorMessage.value = ''
-
-  const token = resolveToken()
-
-  if (!token) {
+  if (!result?.token || !pending || !pendingLastFmLogin(pending.state) || !auth) {
     status.value = 'error'
-    errorMessage.value = 'Nie otrzymano tokenu autoryzacji z Last.fm. Spróbuj ponownie lub połącz wpisując swój login ręcznie.'
+    errorMessage.value = 'Rozpocznij logowanie do Last.fm ponownie w DuoNest.'
     return
   }
 
   try {
-    const accessToken = await resolveAccessToken()
-    if (!accessToken) {
-      status.value = 'error'
-      errorMessage.value = 'Brak aktywnej sesji użytkownika w aplikacji. Zaloguj się ponownie.'
-      return
+    auth.initializeClientState()
+    const client = getFirebaseBridge()
+    const { data } = await client.auth.getSession()
+    const session = data?.session
+    if (!session || session.user?.id !== pending.uid || !session.access_token) {
+      throw new Error('Zaloguj się w DuoNest na konto, z którego rozpoczęto połączenie.')
     }
 
-    const res = await $fetch<any>('/api/lastfm/callback', {
+    const res = await $fetch<{ success: boolean; username?: string }>('/api/lastfm/callback', {
       method: 'POST',
-      headers: {
-        Authorization: `Bearer ${accessToken}`,
-        'Content-Type': 'application/json'
-      },
-      body: { token }
+      headers: { Authorization: `Bearer ${session.access_token}` },
+      body: { token: result.token },
+      timeout: 10000
     })
-
-    if (!res?.success) {
-      throw new Error(res?.error || 'Nie udało się zweryfikować konta Last.fm')
-    }
+    if (!res?.success) throw new Error('Nie udało się zweryfikować konta Last.fm.')
 
     username.value = res.username || ''
+    if (pending.service) await setMusicService(pending.service)
+    else await refreshMusicStatus(true)
     status.value = 'success'
 
-    // Refresh music state in memory
-    try {
-      await refreshMusicStatus(true)
-    } catch {}
-
-    // Wait 1 second then redirect smoothly
-    await new Promise((resolve) => setTimeout(resolve, 1000))
-    goToMusicSettings()
+    // Wait for the initial profile restore so auth middleware keeps the return query.
+    for (let i = 0; auth.isAuthLoading.value && i < 30; i++) {
+      await new Promise(resolve => setTimeout(resolve, 250))
+    }
+    if (status.value === 'success') await returnToFlow(true)
   } catch (err: any) {
     status.value = 'error'
-    errorMessage.value = err?.data?.error || err?.message || 'Wystąpił błąd podczas autoryzacji z Last.fm'
+    errorMessage.value = err?.data?.error || err?.message || 'Wystąpił błąd podczas autoryzacji z Last.fm.'
   }
 }
 
-const handleRetry = () => {
-  executeExchange()
-}
-
 onMounted(() => {
-  executeExchange()
+  if (!appReturnUrl) void executeExchange()
 })
 </script>
 
@@ -193,14 +135,14 @@ onMounted(() => {
   align-items: center;
   justify-content: center;
   padding: 24px;
-  background: #f8f9fb;
+  background: var(--dn-canvas);
 }
 
 .callback-card {
   width: 100%;
   max-width: 380px;
-  background: #ffffff;
-  border: 1px solid #e5e6e8;
+  background: var(--dn-bg);
+  border: 1px solid var(--dn-line);
   border-radius: 20px;
   padding: 32px 24px;
   text-align: center;
@@ -215,7 +157,7 @@ onMounted(() => {
   height: 54px;
   border-radius: 14px;
   background: #f8f9fb;
-  border: 1px solid #e5e6e8;
+  border: 1px solid var(--dn-line);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -312,7 +254,7 @@ onMounted(() => {
 .return-btn {
   background: #f2f3f5;
   color: #404040;
-  border: 1px solid #e5e6e8;
+  border: 1px solid var(--dn-line);
   border-radius: 12px;
   padding: 10px 18px;
   font-size: 13.5px;

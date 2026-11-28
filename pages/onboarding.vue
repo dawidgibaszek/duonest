@@ -1,103 +1,431 @@
 <template>
-  <ion-page>
-    <ion-content ref="content" class="dn-auth-content" :fullscreen="true">
-      <main class="dn-auth-body setup-body">
-        <header class="setup-heading">
-          <div class="setup-icon"><ion-icon :icon="profileStep ? ioniconsPersonOutline : ioniconsAppsOutline" aria-hidden="true" /></div>
-          <h1 class="dn-auth-title">{{ profileStep ? 'Twój profil' : 'Twoje zakładki' }}</h1>
-          <p>{{ profileStep
-            ? 'Na podstawie wyboru dopasujemy formę językową. Możesz zmienić ją później w profilu.'
-            : 'Wybierz, czego chcesz używać w DuoNest. Zawsze możesz zmienić zakładki w ustawieniach.' }}</p>
-        </header>
+  <ion-page class="dn-auth-page--entry">
+    <ion-content ref="content" class="dn-auth-content">
+      <div class="dn-auth-page">
+        <main class="dn-auth-body">
+          <div class="setup-top">
+            <DuoAuthBrand />
+            <span class="setup-count">Krok {{ stepIndex + 1 }} z {{ steps.length }}</span>
+          </div>
 
-        <div v-if="profileStep">
-          <fieldset class="setup-group">
-            <legend>Płeć <span>(opcjonalnie)</span></legend>
-            <div class="setup-options">
-              <button v-for="option in GENDER_OPTIONS" :key="option.value" type="button"
-                class="setup-option" :aria-pressed="gender === option.value" :disabled="saving"
-                @click="gender = gender === option.value ? null : option.value">
-                <ion-icon :icon="option.icon" aria-hidden="true" />
-                {{ option.label }}
+          <ol class="setup-progress" aria-label="Kroki konfiguracji">
+            <li v-for="(item, index) in steps" :key="item.id"
+              :aria-current="item.id === step ? 'step' : undefined" :class="{ reached: index <= stepIndex }">
+              <DuoNestIcon :name="item.icon" tile />
+              <span>{{ item.label }}</span>
+            </li>
+          </ol>
+
+          <div ref="stepPanel" tabindex="-1" class="setup-step" :key="step">
+            <DuoAuthIntro :title="activeStep.title" :icon="activeStep.icon" :description="activeStep.description" />
+
+            <div v-if="step === 'profile'" class="dn-auth-card setup-card">
+              <div class="setup-avatar-row">
+                <span class="setup-avatar" :style="{ '--profile-color': color }" aria-hidden="true">
+                  <img v-if="ownAvatarImage" :src="ownAvatarImage" alt="" />
+                  <span v-else>{{ name.trim().charAt(0).toUpperCase() || '?' }}</span>
+                </span>
+                <div class="setup-avatar-actions">
+                  <strong>Zdjęcie profilowe <small>(opcjonalnie)</small></strong>
+                  <input ref="avatarInput" type="file" accept=".jpg,.jpeg,image/jpeg" hidden @change="pickAvatar" />
+                  <button type="button" class="dn-auth-btn dn-auth-btn--outline setup-small-button"
+                    :disabled="busy" @click="avatarInput?.click()">
+                    {{ avatarBusy ? 'Zapisywanie…' : currentUser.avatar_url ? 'Zmień zdjęcie' : 'Dodaj zdjęcie' }}
+                  </button>
+                  <button v-if="currentUser.avatar_url" type="button" class="dn-auth-link setup-remove"
+                    :disabled="busy" @click="changeAvatar()">Usuń zdjęcie</button>
+                  <small>JPG lub JPEG · do {{ AVATAR_MAX_FILE_MB }} MB</small>
+                </div>
+              </div>
+
+              <DuoAuthField v-model="name" label="Imię lub pseudonim" autocomplete="nickname" maxlength="60"
+                :disabled="busy" @keydown.enter.prevent="goNext" />
+
+              <fieldset class="setup-group">
+                <legend>Kolor akcentu profilu</legend>
+                <div class="setup-colors">
+                  <button v-for="swatch in profileColors" :key="swatch.hex" type="button" class="setup-color dn-button-preview"
+                    :style="{ '--swatch': swatch.hex }" :aria-label="swatch.label"
+                    :aria-pressed="color.toLowerCase() === swatch.hex" :disabled="busy" @click="color = swatch.hex">
+                    <span class="setup-color-swatch" aria-hidden="true">
+                      <ion-icon v-if="color.toLowerCase() === swatch.hex" :icon="checkmark" />
+                    </span>
+                  </button>
+                </div>
+                <DuoProfileColorPicker v-model="color" class="setup-custom-color" :selected="customColorSelected" :disabled="busy" />
+              </fieldset>
+
+              <fieldset class="setup-group">
+                <legend>Płeć <small>(opcjonalnie)</small></legend>
+                <div class="setup-options">
+                  <button v-for="option in GENDER_OPTIONS" :key="option.value" type="button"
+                    class="setup-option" :aria-pressed="gender === option.value" :disabled="busy"
+                    @click="gender = gender === option.value ? null : option.value">
+                    <ion-icon class="dn-pastel-icon" :icon="option.icon" aria-hidden="true" />
+                    {{ option.label }}
+                  </button>
+                </div>
+              </fieldset>
+
+              <div class="setup-group">
+                <label for="setup-grammar">Forma językowa</label>
+                <select id="setup-grammar" v-model="grammar" class="setup-select" :disabled="busy">
+                  <option :value="null">Automatyczna</option>
+                  <option v-for="option in GRAMMAR_OPTIONS" :key="option.value" :value="option.value">{{ option.label }}</option>
+                </select>
+              </div>
+            </div>
+
+            <div v-else-if="step === 'music'" class="dn-auth-card setup-card">
+              <p v-if="musicAccount" class="setup-status" role="status">
+                <ion-icon :icon="checkmarkCircle" aria-hidden="true" /> Połączono z Last.fm jako {{ musicAccount.display_name }}.
+              </p>
+
+              <fieldset class="setup-group">
+                <legend>Usługa muzyczna</legend>
+                <div class="setup-platforms">
+                  <button v-for="service in musicServices" :key="service.id" type="button" class="setup-platform"
+                    :aria-pressed="musicService === service.id" :disabled="musicFormBusy" @click="musicService = service.id">
+                    <DuoMusicLogo :service="service.id" size="xs" aria-hidden="true" />
+                    {{ service.name }}
+                  </button>
+                </div>
+              </fieldset>
+              <template v-if="!musicAccount">
+                <p v-if="musicService === 'spotify'" class="setup-hint">Spotify połączysz w <a href="https://www.last.fm/settings/applications" target="_blank" rel="noopener noreferrer">ustawieniach Last.fm</a>.</p>
+                <p v-else class="setup-hint">Włącz przesyłanie odsłuchów do Last.fm.</p>
+                <button type="button" class="dn-auth-btn" :disabled="musicFormBusy" @click="logInToLastFm">
+                  {{ musicBusy ? 'Łączenie…' : 'Zaloguj przez Last.fm' }}
+                </button>
+                <button type="button" class="dn-auth-link setup-music-alternative" :aria-expanded="showMusicLogin"
+                  :disabled="musicFormBusy" @click="showMusicLogin = !showMusicLogin">
+                  {{ showMusicLogin ? 'Ukryj pole loginu' : 'Wpisz login ręcznie' }}
+                </button>
+                <template v-if="showMusicLogin">
+                  <DuoAuthField v-model="musicLogin" label="Login Last.fm" maxlength="64"
+                    autocomplete="off" autocapitalize="none" :spellcheck="false" :disabled="musicFormBusy"
+                    @keydown.enter.prevent="connectAccount" />
+                  <button type="button" class="dn-auth-btn dn-auth-btn--outline" :disabled="musicFormBusy || !musicLogin.trim()"
+                    @click="connectAccount">Połącz Last.fm</button>
+                </template>
+              </template>
+              <button v-else-if="musicAccount.music_service !== musicService" type="button" class="dn-auth-btn dn-auth-btn--outline"
+                :disabled="musicFormBusy" @click="connectAccount">{{ musicBusy ? 'Zapisywanie…' : 'Zapisz usługę' }}</button>
+            </div>
+
+            <div v-else-if="step === 'location'" class="dn-auth-card setup-card">
+              <p>Po włączeniu udostępniania druga osoba w parze zobaczy ostatnią udostępnioną pozycję na mapie. Gdy obie osoby udostępniają lokalizację, Gniazdko pokazuje też odległość między nimi.</p>
+              <p v-if="isLocationNativeApp">Telefon może aktualizować pozycję w tle, jeśli zezwolisz na to w systemie.</p>
+              <p>Udostępnianie możesz zatrzymać w ustawieniach Gniazdka.</p>
+              <p v-if="locationAllowed" class="setup-status" role="status">
+                <ion-icon :icon="checkmarkCircle" aria-hidden="true" /> Udostępnianie pozycji jest włączone na tym urządzeniu.
+              </p>
+              <button v-else type="button" class="dn-auth-btn dn-auth-btn--outline" :disabled="busy" @click="enableLocation">
+                {{ locationBusy ? 'Włączanie…' : 'Udostępnij lokalizację' }}
               </button>
             </div>
-          </fieldset>
-          <label for="setup-grammar">Forma językowa</label>
-          <select id="setup-grammar" v-model="grammar" class="setup-select" :disabled="saving">
-            <option :value="null">Automatyczna</option>
-            <option v-for="option in GRAMMAR_OPTIONS" :key="option.value" :value="option.value">{{ option.label }}</option>
-          </select>
-        </div>
-        <template v-else>
-          <DuoFeaturePicker v-model="features" :disabled="saving" />
-          <button type="button" class="setup-option setup-location" :aria-pressed="locationSelected"
-            :disabled="saving" @click="locationSelected = !locationSelected">
-            <ion-icon :icon="ioniconsLocationOutline" aria-hidden="true" />
-            <span><strong>Lokalizacja w Gniazdku</strong><small>Udostępnianie pozycji włączysz osobno.</small></span>
-            <ion-icon :icon="locationSelected ? ioniconsCheckmarkCircle : ioniconsEllipseOutline" aria-hidden="true" />
-          </button>
-          <p class="setup-footnote">Gniazdko i Relacja są zawsze dostępne.</p>
-        </template>
 
-        <p v-if="error" class="dn-auth-alert dn-auth-alert--error" role="alert">{{ error }}</p>
-        <button class="dn-auth-btn setup-continue" type="button" :disabled="saving" @click="save">
-          {{ saving ? 'Zapisywanie…' : profileStep ? 'Dalej' : 'Przejdź do Gniazdka' }}
-        </button>
-      </main>
+            <div v-else class="dn-auth-card setup-card">
+              <p>DuoNest używa powiadomień, żeby informować o gestach, zmianach we wspólnych planach i innych aktualizacjach, gdy aplikacja jest zamknięta.</p>
+              <p>W ustawieniach możesz wybrać rodzaje powiadomień lub wyłączyć je na tym urządzeniu.</p>
+              <p v-if="pushAllowed" class="setup-status" role="status">
+                <ion-icon :icon="checkmarkCircle" aria-hidden="true" /> Zgoda zapisana. Powiadomienia włączą się po zakończeniu konfiguracji.
+              </p>
+              <p v-else-if="!isPushNativeApp" class="setup-hint">Powiadomienia możesz włączyć w aplikacji na iOS lub Androidzie.</p>
+              <p v-else-if="pushPermission === 'denied'" class="setup-hint">Powiadomienia są zablokowane. Zgodę możesz zmienić w ustawieniach telefonu.</p>
+              <button v-else type="button" class="dn-auth-btn dn-auth-btn--outline" :disabled="busy" @click="enablePush">
+                {{ pushBusy ? 'Sprawdzanie…' : 'Zezwól na powiadomienia' }}
+              </button>
+            </div>
+          </div>
+        </main>
+      </div>
     </ion-content>
+
+    <ion-footer class="setup-footer ion-no-border">
+      <div class="setup-footer-inner">
+        <p v-if="error" class="dn-auth-alert dn-auth-alert--error" role="alert">{{ error }}</p>
+        <p v-else-if="step === 'push' && !pushAllowed" class="setup-hint">Zgoda na powiadomienia jest opcjonalna.</p>
+        <div class="setup-navigation">
+          <button v-if="stepIndex > 0" type="button" class="dn-auth-btn dn-auth-btn--outline" :disabled="busy" @click="goBack">
+            <ion-icon :icon="chevronBack" aria-hidden="true" /> Cofnij
+          </button>
+          <button type="button" class="dn-auth-btn" :disabled="busy" @click="goNext">
+            {{ nextLabel }}
+            <ion-icon :icon="step === 'push' ? checkmark : chevronForward" aria-hidden="true" />
+          </button>
+        </div>
+      </div>
+    </ion-footer>
   </ion-page>
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { App } from '@capacitor/app'
+import { Capacitor } from '@capacitor/core'
+import { useBackButton } from '@ionic/vue'
+import { checkmark, checkmarkCircle, chevronBack, chevronForward } from 'ionicons/icons'
+import { computed, nextTick, ref, watch } from 'vue'
 import { normalizeGenderIdentity, type GenderIdentity, type GrammaticalGender } from '~/functions/src/duoGrammar'
 import { GENDER_OPTIONS, GRAMMAR_OPTIONS } from '~/composables/duo/useGrammar'
-import { starterNestCards } from '~/utils/duoPersonalization'
+import { loadFromStorage, saveToStorage } from '~/composables/duo/utils'
+import { AVATAR_MAX_FILE_MB } from '~/utils/avatarStorage'
+import { starterNestCards, type NestCard } from '~/utils/duoPersonalization'
 import { translateAppError } from '~/utils/errorTranslator'
+import { connectMusic, MUSIC_SERVICES, type MusicConnection } from '~/composables/useMusic'
 
-const { currentUser, isPaired, partnership, updateMyProfile } = useDuoState()
+const steps = [
+  { id: 'profile', label: 'Profil', icon: 'settings-profile', title: 'Twój profil', description: 'Ustaw, jak DuoNest ma się do Ciebie zwracać i jak widzi Cię druga osoba.' },
+  { id: 'music', label: 'Muzyka', icon: 'music', title: 'Połącz muzykę', description: 'Pokaż drugiej osobie, czego słuchasz.' },
+  { id: 'location', label: 'Lokalizacja', icon: 'location', title: 'Udostępniać lokalizację?', description: 'Możesz pokazywać swoją pozycję wyłącznie drugiej osobie w Waszym Gniazdku.' },
+  { id: 'push', label: 'Powiadomienia', icon: 'settings-notifications', title: 'Włączyć powiadomienia?', description: 'Otrzymuj powiadomienia z Waszego Gniazdka na telefonie.' }
+] as const
+type Step = typeof steps[number]['id']
+
+const profileColors = [
+  { hex: '#f080b3', label: 'Różowy' },
+  { hex: '#fa9976', label: 'Brzoskwiniowy' },
+  { hex: '#e9a934', label: 'Miodowy' },
+  { hex: '#4fc5a0', label: 'Miętowy' },
+  { hex: '#66b9eb', label: 'Błękitny' },
+  { hex: '#b395ed', label: 'Lawendowy' }
+]
+const musicServices = MUSIC_SERVICES
+const router = useRouter()
+const { currentUser, currentUserAccentColor, isPaired, partnership, updateMyProfile, uploadMyAvatar, removeMyAvatar } = useDuoState()
 const { onboardingStage, enabledFeatures } = useDuoPersonalization()
+const { ownAvatarImage } = useDuoAvatars()
+const { refreshMusicStatus, connectMusicUsername, setMusicService, errorMessage: musicError } = useMusic()
+const { sharing: locationSharing, sharingError, startSharing, isLocationNativeApp, hasRememberedSharing,
+  permissionState: locationPermission } = useDuoLocation()
+const { isNativeApp: isPushNativeApp, permission: pushPermission, requestPermission,
+  saveNativePushPreference, hasSavedNativePushForCurrentAccount } = usePushNotifications()
+
+const progressKey = `duonest_onboarding:${currentUser.value.id}:${currentUser.value.partnership_id}`
+const pushChoiceKey = `${progressKey}:push`
+const startingFromProfile = onboardingStage.value === 'profile'
+if (startingFromProfile) saveToStorage(pushChoiceKey, null)
+const remembered = loadFromStorage<Step | null>(progressKey, null)
+const resumeStep = onboardingStage.value === 'features' ? 'music' : 'profile'
+const step = ref<Step>(!startingFromProfile && remembered && steps.some(item => item.id === remembered)
+  ? remembered : resumeStep)
+const stepIndex = computed(() => steps.findIndex(item => item.id === step.value))
+const activeStep = computed(() => steps[stepIndex.value]!)
 const content = ref<{ $el: HTMLIonContentElement } | null>(null)
-const profileStep = computed(() => onboardingStage.value === 'profile')
+const stepPanel = ref<HTMLElement | null>(null)
+
+const name = ref(currentUser.value.name || '')
 const gender = ref<GenderIdentity | null>(normalizeGenderIdentity(currentUser.value.gender))
-const grammar = ref<GrammaticalGender | null>(
-  GRAMMAR_OPTIONS.find(option => option.value === currentUser.value.grammatical_gender)?.value ?? null
-)
-const features = ref([...enabledFeatures.value])
-const initialLocation = Boolean(currentUser.value.nest_cards?.includes('location'))
-const locationSelected = ref(initialLocation)
+const grammar = ref<GrammaticalGender | null>(GRAMMAR_OPTIONS.find(option => option.value === currentUser.value.grammatical_gender)?.value ?? null)
+const color = ref(/^#[\da-f]{6}$/i.test(currentUserAccentColor.value) ? currentUserAccentColor.value : '#0284c7')
+const customColorSelected = computed(() => !profileColors.some(swatch => swatch.hex === color.value.toLowerCase()))
+const avatarInput = ref<HTMLInputElement | null>(null)
+const avatarBusy = ref(false)
+const musicLogin = ref('')
+const showMusicLogin = ref(false)
+const musicService = ref<string>('spotify')
+const musicAccount = ref<MusicConnection | null>(null)
+const musicBusy = ref(false)
+const checkingMusic = ref(false)
+const locationBusy = ref(false)
+const locationAllowed = computed(() => locationSharing.value || (locationPermission.value !== 'denied' && hasRememberedSharing()))
+const pushBusy = ref(false)
+const pushChoice = ref(loadFromStorage(pushChoiceKey, false))
+const pushAllowed = computed(() => isPushNativeApp.value && pushChoice.value && pushPermission.value !== 'denied')
 const saving = ref(false)
 const error = ref('')
+const busy = computed(() => saving.value || avatarBusy.value || musicBusy.value || locationBusy.value || pushBusy.value)
+const musicFormBusy = computed(() => busy.value || checkingMusic.value)
+const returnedFromLastFm = computed(() => router.currentRoute.value.path === '/onboarding' && router.currentRoute.value.query.music === 'connected')
+const nextLabel = computed(() => {
+  if (saving.value) return 'Zapisywanie…'
+  if (step.value === 'push') return 'Zakończ'
+  if ((step.value === 'music' && !musicAccount.value) || (step.value === 'location' && !locationAllowed.value)) return 'Pomiń'
+  return 'Dalej'
+})
 
-async function save() {
-  if (saving.value) return
-  error.value = ''
-  saving.value = true
+watch([step, returnedFromLastFm], async ([current, connected]) => {
+  if (current !== 'music' || (musicAccount.value && !connected) || checkingMusic.value) return
+  checkingMusic.value = true
   try {
-    if (profileStep.value) {
-      if (!await updateMyProfile({ gender: gender.value, grammatical_gender: grammar.value, onboarding_stage: 'features' })) return
-      if (!isPaired.value) await navigateTo('/pairing', { replace: true })
-      else void content.value?.$el.scrollToTop(0)
-    } else {
-      const partnershipId = partnership.value?.id
-      if (!isPaired.value || !partnershipId) {
-        await navigateTo('/pairing', { replace: true })
+    const status = await refreshMusicStatus()
+    if (status?.connected) {
+      musicAccount.value = status
+      musicService.value = status.music_service || 'spotify'
+      if (connected) await addNestCard('music')
+    }
+  } catch (err) {
+    error.value = translateAppError(err)
+  } finally {
+    checkingMusic.value = false
+  }
+}, { immediate: true })
+
+async function openStep(next: Step) {
+  error.value = ''
+  step.value = next
+  saveToStorage(progressKey, next)
+  await nextTick()
+  void content.value?.$el.scrollToTop(0)
+  stepPanel.value?.focus({ preventScroll: true })
+}
+
+function goBack() {
+  const previous = steps[stepIndex.value - 1]
+  if (previous && !busy.value) void openStep(previous.id)
+}
+
+if (Capacitor.getPlatform() === 'android') {
+  useBackButton(105, processNextHandler => {
+    if (router.currentRoute.value.path !== '/onboarding') return processNextHandler()
+    if (busy.value) return
+    if (stepIndex.value > 0) goBack()
+    else void App.minimizeApp()
+  })
+}
+
+function pickAvatar(event: Event) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  if (file) void changeAvatar(file)
+}
+
+async function changeAvatar(file?: File) {
+  if (busy.value) return
+  error.value = ''
+  avatarBusy.value = true
+  try {
+    if (file) await uploadMyAvatar(file)
+    else await removeMyAvatar()
+  } catch (err) {
+    error.value = translateAppError(err)
+  } finally {
+    avatarBusy.value = false
+  }
+}
+
+async function connectAccount() {
+  const login = musicLogin.value.trim()
+  if (musicFormBusy.value || (!musicAccount.value && !login)) return
+  error.value = ''
+  musicBusy.value = true
+  try {
+    if (!musicAccount.value) {
+      if (!await connectMusicUsername(login)) {
+        error.value = musicError.value || 'Nie udało się połączyć z Last.fm.'
         return
       }
-      let cards = currentUser.value.nest_cards ?? starterNestCards(features.value)
-      const locationChanged = locationSelected.value !== initialLocation
-      if (locationChanged) {
-        cards = cards.filter(card => card !== 'location')
-        if (locationSelected.value) cards.push('location')
-      }
-      if (!await updateMyProfile({
-        enabled_features: features.value,
-        nest_cards: cards,
-        onboarding_stage: 'complete',
-        onboarding_partnership_id: partnershipId
-      })) return
-      await navigateTo('/tabs/nest', { replace: true })
+      musicAccount.value = { connected: true, visible_to_partner: true, display_name: login }
     }
+    if (!musicAccount.value.music_service) await addNestCard('music')
+    if (await setMusicService(musicService.value)) {
+      musicAccount.value.music_service = musicService.value
+    } else {
+      error.value = 'Nie udało się zapisać usługi muzycznej. Spróbuj ponownie.'
+    }
+  } catch (err) {
+    error.value = translateAppError(err)
+  } finally {
+    musicBusy.value = false
+  }
+}
+
+async function logInToLastFm() {
+  if (musicFormBusy.value) return
+  error.value = ''
+  musicBusy.value = true
+  try {
+    if (!await connectMusic({ target: 'onboarding', service: musicService.value })) {
+      error.value = musicError.value || 'Nie udało się otworzyć logowania do Last.fm.'
+    }
+  } finally {
+    musicBusy.value = false
+  }
+}
+
+async function addNestCard(card: NestCard) {
+  const cards = currentUser.value.nest_cards ?? starterNestCards(enabledFeatures.value)
+  if (!cards.includes(card)) await updateMyProfile({ nest_cards: [...cards, card] })
+}
+
+async function enableLocation() {
+  if (busy.value) return
+  error.value = ''
+  locationBusy.value = true
+  try {
+    await startSharing()
+    if (!locationSharing.value) {
+      error.value = sharingError.value || 'Nie udało się włączyć udostępniania lokalizacji.'
+      return
+    }
+    await addNestCard('location')
+  } catch (err) {
+    error.value = translateAppError(err)
+  } finally {
+    locationBusy.value = false
+  }
+}
+
+async function enablePush() {
+  if (busy.value || !isPushNativeApp.value) return
+  error.value = ''
+  pushBusy.value = true
+  try {
+    pushChoice.value = await requestPermission({ deferRegistration: true })
+    saveToStorage(pushChoiceKey, pushChoice.value)
+    if (!pushChoice.value && pushPermission.value !== 'denied') {
+      error.value = 'Zgoda na powiadomienia nie została zapisana. Możesz spróbować ponownie lub zakończyć konfigurację.'
+    }
+  } finally {
+    pushBusy.value = false
+  }
+}
+
+async function goNext() {
+  if (busy.value) return
+  error.value = ''
+  const partnershipId = partnership.value?.id
+  if (!isPaired.value || !partnershipId) {
+    await navigateTo('/pairing', { replace: true })
+    return
+  }
+  if (step.value === 'profile' && !name.value.trim()) {
+    error.value = 'Podaj imię lub pseudonim.'
+    return
+  }
+
+  const next = steps[stepIndex.value + 1]
+  saving.value = true
+  try {
+    if (step.value === 'profile') {
+      const saved = await updateMyProfile({
+        name: name.value.trim(),
+        avatar_color: color.value,
+        gender: gender.value,
+        grammatical_gender: grammar.value,
+        ...(onboardingStage.value === 'profile' ? { onboarding_stage: 'features' } : {})
+      })
+      if (!saved) throw new Error('Nie udało się zapisać profilu.')
+    }
+    if (next) {
+      await openStep(next.id)
+      return
+    }
+    const cards = currentUser.value.nest_cards ?? starterNestCards(enabledFeatures.value)
+    // Firebase Messaging can register only after Firestore confirms completion.
+    if (isPushNativeApp.value && (pushChoice.value || !hasSavedNativePushForCurrentAccount())) {
+      saveNativePushPreference(pushAllowed.value)
+    }
+    const saved = await updateMyProfile({
+      nest_cards: locationAllowed.value && !cards.includes('location') ? [...cards, 'location'] : cards,
+      onboarding_stage: 'complete',
+      onboarding_partnership_id: partnershipId
+    })
+    if (!saved) throw new Error('Nie udało się zakończyć konfiguracji.')
+    saveToStorage(progressKey, null)
+    saveToStorage(pushChoiceKey, null)
+    await navigateTo('/tabs/nest', { replace: true })
   } catch (err) {
     error.value = translateAppError(err)
   } finally {
@@ -107,22 +435,141 @@ async function save() {
 </script>
 
 <style scoped>
-.setup-body { max-width: 520px; padding-bottom: max(24px, env(safe-area-inset-bottom)); }
-.setup-heading { display: grid; gap: 10px; margin-bottom: 22px; }
-.setup-heading p, .setup-footnote { color: var(--dn-muted); margin: 0; }
-.setup-icon { display: grid; place-items: center; width: 48px; height: 48px; border-radius: 15px; background: var(--dn-cream); font-size: 23px; }
-.setup-group { padding: 0; margin: 0 0 20px; border: 0; min-width: 0; }
-.setup-group legend, label { font-weight: 600; margin-bottom: 8px; }
-.setup-group legend span { color: var(--dn-muted); font-weight: 400; }
-.setup-options { display: grid; gap: 8px; }
-.setup-option, .setup-select {
-  min-height: 48px; width: 100%; border: 1px solid var(--dn-line); border-radius: 12px; padding: 10px 12px;
-  background: var(--dn-field); color: var(--dn-ink); font-size: 15px;
+.setup-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.setup-count { color: var(--dn-accent-ink); font-size: 13px; font-weight: 750; }
+.setup-progress {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
-.setup-option { display: flex; align-items: center; gap: 10px; text-align: left; }
-.setup-option[aria-pressed="true"] { border-color: var(--dn-cream-deep); background: var(--dn-cream); }
-.setup-location { display: grid; grid-template-columns: 24px 1fr 20px; margin-top: 12px; }
-.setup-location small { display: block; color: var(--dn-muted); margin-top: 2px; }
-.setup-footnote { margin-top: 12px; font-size: 13px; }
-.setup-continue { width: 100%; margin-top: 20px; }
+.setup-progress li {
+  display: grid;
+  justify-items: center;
+  gap: 5px;
+  padding: 7px 2px 8px;
+  border-bottom: 3px solid var(--dn-line);
+  border-radius: 15px 15px 6px 6px;
+  color: var(--dn-muted);
+  font-size: clamp(10px, 3vw, 12px);
+  font-weight: 650;
+}
+.setup-progress li.reached { border-color: var(--dn-accent-press); }
+.setup-progress li[aria-current="step"] {
+  color: var(--dn-accent-ink);
+  border-color: var(--dn-accent-ink);
+  background: var(--dn-accent);
+}
+.setup-progress .nest-icon { font-size: 16px; }
+.setup-step, .setup-card { display: grid; gap: 12px; }
+.setup-step:focus { outline: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .setup-step { animation: setup-enter 180ms ease-out; }
+}
+@keyframes setup-enter {
+  from { opacity: 0; transform: translateY(5px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.setup-card > p { margin: 0; color: var(--dn-ink-soft); line-height: 1.5; }
+.setup-card a { color: var(--dn-accent-ink); text-decoration: underline; }
+.setup-card > .dn-auth-btn { width: 100%; }
+.setup-avatar-row { display: flex; align-items: center; gap: 12px; }
+.setup-avatar {
+  display: grid;
+  place-items: center;
+  width: 64px;
+  aspect-ratio: 1;
+  flex: none;
+  overflow: hidden;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--profile-color) 22%, var(--dn-bg));
+  border: 2px solid var(--profile-color);
+  font-size: 25px;
+  font-weight: 750;
+}
+.setup-avatar img { width: 100%; height: 100%; object-fit: cover; }
+.setup-avatar-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.setup-avatar-actions strong, .setup-avatar-actions > small { flex-basis: 100%; }
+.setup-avatar-actions small, .setup-group small { color: var(--dn-muted); font-weight: 500; }
+.setup-avatar-actions .setup-small-button, .setup-avatar-actions .setup-remove { min-height: 44px; margin: 0; }
+.setup-avatar-actions .setup-remove { padding-inline: 4px; }
+.setup-group { padding: 0; margin: 0; border: 0; min-width: 0; }
+.setup-group legend, .setup-group > label[for] { display: block; margin-bottom: 6px; font-weight: 700; }
+.setup-options, .setup-platforms { display: flex; flex-wrap: wrap; gap: 6px; }
+.setup-colors { display: grid; grid-template-columns: repeat(6, minmax(0, 44px)); gap: 4px; }
+.setup-color {
+  display: grid;
+  place-items: center;
+  min-height: 44px;
+  padding: 0 3px;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--dn-ink);
+}
+.setup-color-swatch {
+  display: grid;
+  place-items: center;
+  width: min(100%, 32px);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: var(--swatch);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--dn-ink) 12%, transparent);
+}
+.setup-color[aria-pressed="true"] .setup-color-swatch {
+  outline: 1px solid var(--dn-accent-ink);
+  outline-offset: 2px;
+}
+.setup-custom-color { margin-top: 6px; }
+.setup-color:focus-visible {
+  outline: 2px solid var(--dn-accent-ink);
+  outline-offset: 1px;
+}
+.setup-option, .setup-select {
+  min-height: 44px;
+  border: 1px solid var(--dn-line);
+  border-radius: 14px;
+  background: var(--dn-field);
+  color: var(--dn-ink);
+  font: inherit;
+}
+.setup-option { --dn-button-surface: var(--dn-button-state, var(--dn-bg)); display: flex; align-items: center; gap: 5px; padding: 5px 9px; font-size: 13px; }
+.setup-select { width: 100%; padding: 6px 10px; }
+.setup-select:focus-visible { outline: 2px solid var(--dn-accent-ink); }
+.setup-platform {
+  --dn-button-surface: var(--dn-button-state, var(--dn-soft));
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 36px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 650;
+}
+.setup-music-alternative { justify-self: center; min-height: 36px; }
+.setup-card .setup-status {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 10px;
+  border-radius: 14px;
+  background: var(--dn-accent);
+  color: var(--dn-accent-ink);
+}
+.setup-status ion-icon { flex: none; }
+.setup-card .setup-hint, .setup-hint { margin: 0; color: var(--dn-muted); font-size: 13px; }
+.setup-footer { background: var(--dn-bg); border-top: 1px solid var(--dn-line); }
+.setup-footer-inner {
+  display: grid;
+  gap: 7px;
+  width: min(100%, 480px);
+  margin-inline: auto;
+  padding: 9px 16px max(9px, env(safe-area-inset-bottom));
+}
+.setup-footer-inner .dn-auth-alert { margin: 0; }
+.setup-navigation { display: flex; gap: 8px; }
+.setup-navigation .dn-auth-btn { gap: 5px; margin: 0; width: auto; }
+.setup-navigation .dn-auth-btn:last-child { flex: 1; }
 </style>

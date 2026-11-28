@@ -1,11 +1,14 @@
 <template>
-  <ion-modal :is-open="isOpen" class="dn-form-sheet-modal" :breakpoints="[0, 0.9, 1]"
-    :initial-breakpoint="0.9" :can-dismiss="canDismiss" @didDismiss="emit('close')">
+  <ion-modal :is-open="isOpen" class="dn-form-sheet-modal dn-pastel-sheet" :breakpoints="[0, 0.9, 1]"
+    :initial-breakpoint="0.9" :can-dismiss="canDismiss" aria-labelledby="feature-settings-title" @didDismiss="emit('close')">
     <ion-header class="dn-form-sheet-header ion-no-border">
       <div class="dn-form-sheet-handle-spacer" aria-hidden="true"></div>
       <ion-toolbar>
         <div class="dn-form-sheet-heading">
-          <h2 class="dn-form-sheet-title">Twoje zakładki</h2>
+          <div class="dn-form-sheet-title-row">
+            <DuoNestIcon name="shortcuts" tile />
+            <h2 id="feature-settings-title" class="dn-form-sheet-title">Twoje zakładki</h2>
+          </div>
           <button type="button" class="dn-form-sheet-close" aria-label="Zamknij" :disabled="saving" @click="emit('close')">
             <ion-icon :icon="ioniconsCloseOutline" />
           </button>
@@ -13,8 +16,10 @@
       </ion-toolbar>
     </ion-header>
     <ion-content class="ion-padding">
-      <p class="feature-help">Ukryte zakładki znikną tylko z Twojego menu. Wspólne dane zostaną w Gniazdku.</p>
-      <DuoFeaturePicker v-model="draft" :disabled="saving" />
+      <div class="dn-sheet-section">
+        <p class="feature-help">Ukryte zakładki znikną tylko z Twojego menu. Wspólne dane zostaną w Gniazdku.</p>
+        <DuoFeaturePicker v-model="draft" :disabled="saving" />
+      </div>
       <p v-if="error" class="feature-error" role="alert">{{ error }}</p>
       <button class="dn-button-primary feature-save" type="button" :disabled="saving" @click="save">
         {{ saving ? 'Zapisywanie…' : 'Zapisz zakładki' }}

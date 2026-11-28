@@ -155,6 +155,7 @@ const deviceKey = computed(() => {
   if (isAuthLoading.value) return undefined
   return uid && pid ? `${uid}:${pid}` : ''
 })
+const hasRememberedSharing = () => import.meta.client && Boolean(deviceKey.value && localStorage.getItem(STORAGE_KEY) === deviceKey.value)
 const validPosition = (point: DuoPosition | null) => point && clock.value - point.captured_at < 24 * 60 * 60_000 ? point : null
 const myPosition = computed(() => activePair.value ? validPosition(ownShared.value) : null)
 const theirPosition = computed(() => activePair.value ? validPosition(partnerPosition.value) : null)
@@ -337,11 +338,11 @@ export function useDuoLocation() {
     activePair, deviceKey, clock, ownShared, myPosition, theirPosition, distance, sharing, updatingSharing, sharingError,
     permissionState, batteryUnrestricted, isLocationNativeApp: isNative(),
     isLocationStatusOn, isLocationAttentionNeeded, locationStatusLabel, locationModeInfo, locationSettingsButtonLabel,
-    refreshLocationStatus,
+    refreshLocationStatus, hasRememberedSharing,
     openLocationSettings,
     startSharing: () => startSharing('start'),
     resumeSharing: async () => {
-      if (!deviceKey.value || localStorage.getItem(STORAGE_KEY) !== deviceKey.value) return
+      if (!hasRememberedSharing()) return
       if (sharing.value && !isNative()) return
       if (sharing.value && Date.now() - renewedAt < 20 * 60 * 60_000) {
         const status = await nativeLocation.status().catch(() => null)

@@ -1,5 +1,6 @@
 import { stopDuoLocation } from '~/composables/useDuoLocation'
 import { trackDuoEmailVerified, trackDuoSignup } from '~/composables/useDuoAnalytics'
+import { needsPairingOnboarding } from '~/composables/useDuoPersonalization'
 import { getFirebaseBridge } from '../useFirebaseBridge'
 import { stopPartnershipRealtime } from './useRealtimeSync'
 import { detachNativePushOnLogout, isNativeApp } from '../usePushNotifications'
@@ -235,8 +236,10 @@ export function useAuthSession(options: {
       if (partnership.value && partnership.value.id !== member.partnership_id) clearAllDuoState()
       hydrateCurrentUserFromProfile(profile, user)
       if (member.partnership_id) {
-        if (!await options.loadPartnership(member.partnership_id, profile.id, true) ||
-            !await options.loadDashboard(member.partnership_id, true)) throw new Error('Partnership data is not ready')
+        const loaded = await options.loadPartnership(member.partnership_id, profile.id, true)
+        if (!loaded || (!needsPairingOnboarding.value && !await options.loadDashboard(member.partnership_id, true))) {
+          throw new Error('Partnership data is not ready')
+        }
       }
       if (!stillSignedIn()) return false
       if (currentUser.value.partnership_id !== member.partnership_id) throw new Error('Membership changed during loading')

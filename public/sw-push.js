@@ -170,6 +170,7 @@ self.addEventListener('notificationclick', (event) => {
   event.notification.close()
 
   let targetPath = (event.notification.data && event.notification.data.url) || '/tabs/nest'
+  if (targetPath === '/tabs/relationship') targetPath = '/tabs/nest'
 
   // Security guard: Only allow relative in-app paths starting with / (prevent open redirect to external phishing URLs)
   if (typeof targetPath !== 'string' || !targetPath.startsWith('/') || targetPath.startsWith('//') || targetPath.includes('://')) {

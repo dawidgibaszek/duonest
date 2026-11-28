@@ -9,7 +9,7 @@
       :disabled="disabled"
       @click="toggle(id)"
     >
-      <span class="feature-icon"><ion-icon :icon="FEATURE_DETAILS[id].icon" aria-hidden="true" /></span>
+      <DuoNestIcon :name="id" tile class="feature-icon" />
       <span>{{ FEATURE_DETAILS[id].label }}</span>
       <ion-icon :icon="model.includes(id) ? ioniconsCheckmarkCircle : ioniconsEllipseOutline" class="feature-mark" aria-hidden="true" />
     </button>
@@ -36,8 +36,8 @@ function toggle(id: DuoFeature) {
   border-radius: 14px; color: var(--dn-ink); font-size: 13px; font-weight: 600; line-height: 1.25;
 }
 .feature-choice[aria-pressed="true"] { background: var(--dn-cream); border-color: var(--dn-cream-deep); }
-.feature-icon {
-  width: 34px; height: 34px; display: grid; place-items: center; border-radius: 10px; background: #fff; font-size: 18px;
+.feature-choice .feature-icon {
+  width: 34px; height: 34px; border-radius: 10px; font-size: 18px;
 }
 .feature-mark { font-size: 17px; }
 </style>

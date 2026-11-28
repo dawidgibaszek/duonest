@@ -4,16 +4,16 @@
       <ion-toolbar>
         <div class="dn-page-header">
           <div class="header-action-row">
-            <div class="nx-brand" aria-label="DuoNest">
-              <img src="/logo.svg" alt="DuoNest" class="nx-brand-logo" />
+            <div class="nx-brand">
+              <span class="nx-date">{{ plannerDate }}</span>
+              <h1 class="nx-brand-name">Gniazdko</h1>
             </div>
             <div class="nest-header-actions">
-              <button
+              <div
                 v-if="partnerUser?.id"
-                type="button"
-                class="nest-partner-btn"
+                role="img"
+                class="nest-partner-status"
                 :class="{ 'is-offline': !isPartnerOnline }"
-                @click="navigateTo('/tabs/relationship')"
                 :aria-label="partnerActivityLabel"
               >
                 <span class="nest-partner-indicator" aria-hidden="true">
@@ -31,7 +31,7 @@
                 <span v-if="!isPartnerOnline" class="nest-partner-last-seen" aria-hidden="true">
                   {{ partnerLastActiveText || 'Offline' }}
                 </span>
-              </button>
+              </div>
               <button
                 v-else
                 type="button"
@@ -44,18 +44,18 @@
               <button
                 type="button"
                 class="dn-header-btn dn-header-btn--icon dn-header-btn--soft"
-                aria-label="Edytuj układ Gniazdka"
+                aria-label="Edytuj układ Gniazdka" title="Edytuj układ"
                 @click="isLayoutEditorOpen = true"
               >
-                <ion-icon :icon="ioniconsGridOutline" />
+                <ion-icon :icon="ioniconsGrid" />
               </button>
               <button
                 type="button"
                 class="dn-header-btn dn-header-btn--icon dn-header-btn--soft"
-                @click="navigateTo('/tabs/relationship?category=nest_settings')"
+                @click="isSettingsOpen = true"
                 aria-label="Ustawienia Gniazdka"
               >
-                <ion-icon :icon="ioniconsSettingsOutline" />
+                <ion-icon :icon="ioniconsSettings" />
               </button>
             </div>
           </div>
@@ -63,192 +63,221 @@
       </ion-toolbar>
     </ion-header>
 
-    <ion-content :fullscreen="true">
+    <ion-content :fullscreen="true" class="nest-content">
       <!-- Native Pull-To-Refresh -->
       <ion-refresher slot="fixed" @ionRefresh="handleRefresh($event)">
         <ion-refresher-content pulling-text="Przeciągnij, aby odświeżyć..." refreshing-spinner="crescent" />
       </ion-refresher>
 
-      <div class="nx-page">
+      <div ref="nestPage" class="nx-page">
         <section v-if="nestCards.length === 0" class="nx-section nx-empty-box">
           <h2 class="nx-section-title">Twoje Gniazdko</h2>
           <p class="nx-empty">Dodaj karty, które chcesz mieć pod ręką.</p>
           <button type="button" class="dn-button-secondary nx-empty-btn" @click="isLayoutEditorOpen = true">Dodaj kartę</button>
         </section>
         <template v-for="card in nestCards" :key="card">
-          <!-- ===== 1. COUPLE SUMMARY ===== -->
           <section v-if="card === 'summary'" class="nx-summary">
-            <!-- Who: avatars + names + level badge -->
-            <div class="nx-summary-top">
-              <button type="button" class="nx-couple" @click="navigateTo('/tabs/relationship')" aria-label="Profil relacji">
-                <span class="nx-duo-avatars">
-                  <span class="nx-avatar" :style="{ backgroundColor: currentUserAccentColor }">
-                    <img
-                      v-if="ownAvatarImage && !myAvatarImgError"
-                      :src="ownAvatarImage"
-                      alt=""
-                      class="nx-avatar-img"
-                      @error="myAvatarImgError = true"
-                    />
-                    <span v-else>{{ (currentUser.name || 'T').charAt(0).toUpperCase() }}</span>
+            <div class="nx-summary-card">
+              <div class="nx-summary-cover">
+                <div class="nx-identity">
+                  <div class="nx-people">
+                    <span class="nx-duo-avatars">
+                      <span class="nx-avatar" :style="{ backgroundColor: currentUserAccentColor }">
+                        <img
+                          v-if="ownAvatarImage && !myAvatarImgError"
+                          :src="ownAvatarImage"
+                          alt=""
+                          class="nx-avatar-img"
+                          @error="myAvatarImgError = true"
+                        />
+                        <span v-else>{{ (currentUser.name || 'T').charAt(0).toUpperCase() }}</span>
+                      </span>
+                      <span class="nx-avatar nx-avatar--second" :style="{ backgroundColor: partnerUserAccentColor }">
+                        <img
+                          v-if="partnerAvatarImage && !partnerAvatarImgError"
+                          :src="partnerAvatarImage"
+                          alt=""
+                          class="nx-avatar-img"
+                          @error="partnerAvatarImgError = true"
+                        />
+                        <span v-else>{{ partnerUser ? partnerDisplayName.charAt(0).toUpperCase() : '?' }}</span>
+                      </span>
+                      <span class="nx-avatar-heart"><ion-icon :icon="ioniconsHeart" /></span>
+                    </span>
+                    <span>{{ currentUser.name || 'Ty' }} i {{ partnerUser?.name || partnerTitle }}</span>
+                  </div>
+                  <h2>{{ partnership?.nest_name || 'Nasze Gniazdko' }}</h2>
+                </div>
+                <div class="nx-day-counter">
+                  <ion-icon :icon="ioniconsHeart" aria-hidden="true" />
+                  <strong>{{ daysTogether }}</strong>
+                  <span>{{ daysTogether === 1 ? 'dzień razem' : 'dni razem' }}</span>
+                </div>
+              </div>
+              <DuoNestDisclosure class="nx-level-details">
+                <template #summary>
+                  <ion-icon :icon="getStageIcon(nestLevel)" aria-hidden="true" />
+                  <span>Poziom {{ nestLevel }}</span>
+                  <span class="nx-level-track" role="progressbar" :aria-label="'Postęp poziomu ' + nestLevel"
+                    :aria-valuenow="Math.round(levelProgress * 100)" aria-valuemin="0" aria-valuemax="100">
+                    <span :style="{ width: levelProgress * 100 + '%' }"></span>
                   </span>
-                  <span class="nx-avatar nx-avatar--second" :style="{ backgroundColor: partnerUserAccentColor }">
-                    <img
-                      v-if="partnerAvatarImage && !partnerAvatarImgError"
-                      :src="partnerAvatarImage"
-                      alt=""
-                      class="nx-avatar-img"
-                      @error="partnerAvatarImgError = true"
-                    />
-                    <span v-else>{{ partnerUser ? partnerDisplayName.charAt(0).toUpperCase() : '?' }}</span>
-                  </span>
-                  <span class="nx-avatar-heart"><ion-icon :icon="ioniconsHeart" /></span>
-                </span>
-                <span class="nx-couple-text">
-                  <span class="nx-couple-names">{{ currentUser.name || 'Ty' }} & {{ partnerUser?.name || partnerTitle }}</span>
-                  <span class="nx-couple-nest">{{ partnership?.nest_name || 'Nasze Ciepłe Gniazdko' }}</span>
-                </span>
-              </button>
+                  <strong>{{ nestPoints }} pkt</strong>
+                </template>
+                <p>{{ currentStageName }} · jeszcze {{ pointsToNextLevel }} pkt do poziomu {{ nestLevel + 1 }}</p>
+              </DuoNestDisclosure>
             </div>
-
-            <!-- How long: big number + playful tile cluster -->
-            <div class="nx-days-row">
-              <div class="nx-days">
-                <span class="nx-days-num">{{ daysTogether }}</span>
-                <span class="nx-days-label">dni razem</span>
-              </div>
-              <div class="nx-tiles" aria-hidden="true">
-                <span class="nx-tile nx-tile--a"><ion-icon :icon="getStageIcon(nestLevel)" /></span>
-                <span class="nx-tile nx-tile--b"><ion-icon :icon="ioniconsHeart" /></span>
-                <span class="nx-tile nx-tile--c"><ion-icon :icon="ioniconsSparkles" /></span>
-              </div>
-            </div>
-
-            <!-- Progress: white inset panel -->
-            <div class="nx-level">
-              <div class="nx-level-row">
-                <span class="nx-level-badge">Poziom {{ nestLevel }}</span>
-                <span class="nx-level-name">{{ currentStageName }}</span>
-              </div>
-              <div class="nx-bar"><div class="nx-bar-fill" :style="{ width: Math.max(levelProgress, 2) + '%' }"></div></div>
-              <div class="nx-level-row nx-level-row--meta">
-                <span>{{ nestPoints }} pkt</span>
-                <span>jeszcze {{ pointsToNextLevel }} pkt do poziomu {{ nestLevel + 1 }}</span>
-              </div>
+            <div v-if="currentUser.love_note?.trim() || partnerUser?.love_note?.trim()" class="nx-notes">
+              <figure v-if="currentUser.love_note?.trim()" class="nx-message">
+                <blockquote>{{ currentUser.love_note }}</blockquote>
+                <figcaption>{{ currentUser.name || 'Ty' }}</figcaption>
+              </figure>
+              <figure v-if="partnerUser?.love_note?.trim()" class="nx-message nx-message--partner">
+                <blockquote>{{ partnerUser.love_note }}</blockquote>
+                <figcaption>{{ partnerDisplayName }}</figcaption>
+              </figure>
             </div>
           </section>
 
-          <!-- ===== 7. POINTS ===== -->
-          <section v-if="card === 'points'" class="nx-section">
-            <div class="nx-section-head">
-              <h3 class="nx-section-title">Punkty</h3>
-              <span class="nx-section-meta">Razem {{ nestPoints }}</span>
-            </div>
-            <div class="nx-points">
-              <div class="nx-points-col">
-                <span class="nx-points-num">{{ userPoints }}</span>
-                <span class="nx-row-sub">Ty · {{ userCompletedTasksCount }} zadań</span>
-              </div>
-              <div class="nx-points-col nx-points-col--right">
-                <span class="nx-points-num">{{ partnerPoints }}</span>
-                <span class="nx-row-sub">{{ partnerUser?.name || partnerTitle }} · {{ partnerCompletedTasksCount }} zadań</span>
+          <section v-if="card === 'points'" class="nx-section nx-widget nx-score" :class="{ 'nx-mini': NEST_CARD_DETAILS[card].compact }">
+            <h3 class="nx-section-title"><DuoNestIcon :name="card" tile />Punkty</h3>
+            <div class="nx-widget-panel nx-score-panel">
+              <strong class="nx-stat">{{ nestPoints }} <small>pkt</small></strong>
+              <div class="nx-score-people">
+                <div v-for="row in scoreRows" :key="row.key" class="nx-score-row" :style="{ '--nx-person-tone': row.color }">
+                  <span>{{ row.name }}</span><b>{{ row.points }}</b>
+                  <div class="nx-score-track" aria-hidden="true"><i :style="{ width: row.share + '%' }"></i></div>
+                </div>
               </div>
             </div>
-            <div class="nx-split">
-              <div class="nx-split-a" :style="{ width: userPointsPct + '%' }"></div>
-              <div class="nx-split-b" :style="{ width: partnerPointsPct + '%' }"></div>
-            </div>
-            <p class="nx-note">{{ duoHarmonyMessage }}</p>
+            <DuoNestDisclosure class="nx-disclosure" label="Bilans zadań">
+              <p v-for="row in scoreRows" :key="row.key">{{ row.name }} · {{ row.tasks }}</p>
+              <p>{{ duoHarmonyMessage }}</p>
+            </DuoNestDisclosure>
           </section>
 
-          <!-- ===== 8. GOALS & REWARDS ===== -->
-          <section v-if="card === 'rewards'" class="nx-section">
-            <div class="nx-section-head">
-              <h3 class="nx-section-title">Cele i nagrody</h3>
+          <section v-if="card === 'rewards'" class="nx-section nx-widget nx-rewards" :class="{ 'nx-mini': NEST_CARD_DETAILS[card].compact }">
+            <h3 class="nx-section-title"><DuoNestIcon :name="card" tile />Cele i nagrody</h3>
+
+            <div class="nx-widget-panel nx-reward-panel">
+              <span class="nx-reward-ring" aria-hidden="true"
+                :style="{ '--nx-goal-progress': (milestonesList.length ? completedMilestonesCount / milestonesList.length * 100 : 0) + '%' }">
+                <ion-icon :icon="ioniconsCheckmarkOutline" />
+              </span>
+              <div>
+                <strong class="nx-stat">{{ completedMilestonesCount }} <small>/ {{ milestonesList.length }}</small></strong>
+                <p class="nx-widget-caption">Ukończone cele</p>
+              </div>
+            </div>
+            <div v-if="milestonesList.length" class="nx-reward-actions">
+              <DuoNestDisclosure class="nx-disclosure nx-expandable" label="Lista celów"
+                @update:expanded="animateCardLayout">
+                <div class="nx-chips" data-no-swipe>
+                  <button type="button" class="dn-filter-chip" :class="{ active: activeMilestoneFilter === 'all' }" @click="activeMilestoneFilter = 'all'">
+                    Wszystkie <span class="nx-chip-count">{{ milestonesList.length }}</span>
+                  </button>
+                  <button type="button" class="dn-filter-chip" :class="{ active: activeMilestoneFilter === 'shared' }" @click="activeMilestoneFilter = 'shared'">
+                    Wspólne <span class="nx-chip-count">{{ sharedCount }}</span>
+                  </button>
+                  <button type="button" class="dn-filter-chip" :class="{ active: activeMilestoneFilter === 'mine' }" @click="activeMilestoneFilter = 'mine'">
+                    Dla Ciebie <span class="nx-chip-count">{{ mineCount }}</span>
+                  </button>
+                  <button v-if="partnerUser" type="button" class="dn-filter-chip" :class="{ active: activeMilestoneFilter === 'theirs' }" @click="activeMilestoneFilter = 'theirs'">
+                    Dla {{ partnerUser.name || partnerDopelniacz }} <span class="nx-chip-count">{{ theirsCount }}</span>
+                  </button>
+                </div>
+
+                <div v-if="filteredMilestones.length > 0" class="nx-goals">
+                  <div
+                    v-for="goal in filteredMilestones"
+                    :key="goal.id"
+                    class="nx-goal"
+                    :class="{ 'is-ready': isGoalReady(goal), 'is-claimed': goal.is_completed }"
+                  >
+                    <div class="nx-goal-top">
+                      <div class="nx-row-body">
+                        <span class="nx-row-title">{{ goal.title }}</span>
+                        <span class="nx-row-sub">{{ getGoalScopeInfo(goal).label }}<template v-if="goal.description"> · {{ goal.description }}</template></span>
+                      </div>
+                      <button type="button" class="nx-icon-btn" @click.stop="openEditMilestoneModal(goal)" aria-label="Edytuj cel">
+                        <ion-icon :icon="ioniconsCreateOutline" />
+                      </button>
+                    </div>
+                    <div class="nx-bar"><div class="nx-bar-fill" :style="{ width: getGoalProgressPct(goal) + '%' }"></div></div>
+                    <div class="nx-level-row nx-level-row--meta">
+                      <span>{{ goal.is_completed ? 'Zrealizowano' : `${Math.min(getGoalCurrentPoints(goal), goal.target_points)} / ${goal.target_points} pkt` }}</span>
+                      <span v-if="!goal.is_completed">{{ isGoalReady(goal) ? 'Gotowe' : `${getGoalProgressPct(goal)}%` }}</span>
+                      <button v-else type="button" class="nx-text-btn" @click="handleReactivateMilestone(goal)">Ustaw ponownie</button>
+                    </div>
+                    <button v-if="isGoalReady(goal)" type="button" class="dn-button-primary nx-claim" @click="handleClaimMilestone(goal)">
+                      <ion-icon :icon="ioniconsGiftOutline" />
+                      <span>Odbierzcie nagrodę</span>
+                    </button>
+                  </div>
+                </div>
+                <div v-else class="nx-empty-box">
+                  <p class="nx-empty">Brak celów w tej kategorii.</p>
+                  <button type="button" class="dn-button-secondary nx-empty-btn" @click="openCreateMilestoneModal">Dodaj cel</button>
+                </div>
+              </DuoNestDisclosure>
               <button type="button" class="nx-round-btn" @click="openCreateMilestoneModal" aria-label="Dodaj cel">
                 <ion-icon :icon="ioniconsAddOutline" />
               </button>
             </div>
-
-            <div class="nx-chips" data-no-swipe>
-              <button type="button" class="dn-filter-chip" :class="{ active: activeMilestoneFilter === 'all' }" @click="activeMilestoneFilter = 'all'">
-                Wszystkie <span class="nx-chip-count">{{ milestonesList.length }}</span>
-              </button>
-              <button type="button" class="dn-filter-chip" :class="{ active: activeMilestoneFilter === 'shared' }" @click="activeMilestoneFilter = 'shared'">
-                Wspólne <span class="nx-chip-count">{{ sharedCount }}</span>
-              </button>
-              <button type="button" class="dn-filter-chip" :class="{ active: activeMilestoneFilter === 'mine' }" @click="activeMilestoneFilter = 'mine'">
-                Dla Ciebie <span class="nx-chip-count">{{ mineCount }}</span>
-              </button>
-              <button v-if="partnerUser" type="button" class="dn-filter-chip" :class="{ active: activeMilestoneFilter === 'theirs' }" @click="activeMilestoneFilter = 'theirs'">
-                Dla {{ partnerUser.name || partnerDopelniacz }} <span class="nx-chip-count">{{ theirsCount }}</span>
-              </button>
+            <button v-else class="nx-inline-action" type="button" @click="openCreateMilestoneModal">Dodaj pierwszy cel</button>
+          </section>
+          <section v-if="card === 'mood'" class="nx-section nx-widget nx-mood" :class="{ 'nx-mini': NEST_CARD_DETAILS[card].compact }">
+            <h3 class="nx-section-title"><DuoNestIcon :name="card" tile />Nastrój</h3>
+            <div v-if="partnerUser" class="nx-widget-panel nx-mood-panel">
+              <div class="nx-mood-person">
+                <DuoNestIcon :name="'mood-' + (partnerUser.current_mood || 'happy')" tile />
+                <div>
+                  <strong>{{ moodChoices.find(mood => mood.id === partnerUser?.current_mood)?.label || 'Dobry nastrój' }}</strong>
+                  <p class="nx-widget-caption">{{ partnerDisplayName }} · {{ formattedMoodTime }}</p>
+                </div>
+              </div>
+              <p v-if="partnerUser.mood_note?.trim()" class="nx-mood-note">„{{ partnerUser.mood_note }}”</p>
             </div>
-
-            <div v-if="filteredMilestones.length > 0" class="nx-goals">
-              <div
-                v-for="goal in filteredMilestones"
-                :key="goal.id"
-                class="nx-goal"
-                :class="{ 'is-ready': isGoalReady(goal), 'is-claimed': goal.is_completed }"
-              >
-                <div class="nx-goal-top">
-                  <div class="nx-row-body">
-                    <span class="nx-row-title">{{ goal.title }}</span>
-                    <span class="nx-row-sub">{{ getGoalScopeInfo(goal).label }}<template v-if="goal.description"> · {{ goal.description }}</template></span>
-                  </div>
-                  <button type="button" class="nx-icon-btn" @click.stop="openEditMilestoneModal(goal)" aria-label="Edytuj cel">
-                    <ion-icon :icon="ioniconsCreateOutline" />
+            <DuoNestDisclosure class="nx-disclosure nx-expandable" label="Ustaw mój nastrój"
+              @update:expanded="animateCardLayout">
+              <form class="nx-card-form" @submit.prevent="updateMood(selectedMood, moodNote)">
+                <div class="nx-chips" role="group" aria-label="Jak się dziś czujesz?" data-no-swipe>
+                  <button
+                    v-for="mood in moodChoices"
+                    :key="mood.id"
+                    type="button"
+                    class="dn-filter-chip"
+                    :class="{ active: selectedMood === mood.id }"
+                    :aria-pressed="selectedMood === mood.id"
+                    @click="selectedMood = mood.id"
+                  >
+                    <DuoNestIcon :name="'mood-' + mood.id" />
+                    {{ mood.label }}
                   </button>
                 </div>
-                <div class="nx-bar"><div class="nx-bar-fill" :style="{ width: getGoalProgressPct(goal) + '%' }"></div></div>
-                <div class="nx-level-row nx-level-row--meta">
-                  <span>{{ goal.is_completed ? 'Zrealizowano' : `${Math.min(getGoalCurrentPoints(goal), goal.target_points)} / ${goal.target_points} pkt` }}</span>
-                  <span v-if="!goal.is_completed">{{ isGoalReady(goal) ? 'Gotowe' : `${getGoalProgressPct(goal)}%` }}</span>
-                  <button v-else type="button" class="nx-text-btn" @click="handleReactivateMilestone(goal)">Ustaw ponownie</button>
-                </div>
-                <button v-if="isGoalReady(goal)" type="button" class="dn-button-primary nx-claim" @click="handleClaimMilestone(goal)">
-                  <ion-icon :icon="ioniconsGiftOutline" />
-                  <span>Odbierzcie nagrodę</span>
-                </button>
-              </div>
-            </div>
-            <div v-else class="nx-empty-box">
-              <p class="nx-empty">Brak celów w tej kategorii.</p>
-              <button type="button" class="dn-button-secondary nx-empty-btn" @click="openCreateMilestoneModal">Dodaj cel</button>
-            </div>
+                <ion-input
+                  v-model="moodNote"
+                  class="nx-card-input"
+                  aria-label="Notatka do nastroju"
+                  placeholder="Notatka do nastroju (opcjonalnie)"
+                  :clear-input="true"
+                />
+                <button type="submit" class="dn-button-primary">Zapisz nastrój</button>
+              </form>
+            </DuoNestDisclosure>
           </section>
-          <!-- ===== 2. PARTNER MOOD ===== -->
-          <section class="nx-section" v-if="card === 'mood' && partnerUser">
-            <div class="nx-section-head">
-              <h3 class="nx-section-title">Nastrój</h3>
-              <span class="nx-section-meta">{{ formattedMoodTime }}</span>
-            </div>
-            <div class="nx-row">
-              <div class="nx-row-icon">
-                <DuoIcon :name="'mood-' + (partnerUser.current_mood || 'happy')" :size="22" />
-              </div>
-              <div class="nx-row-body">
-                <span class="nx-row-title">{{ partnerDisplayName }} · {{ getMoodLabel(partnerUser.current_mood) }}</span>
-                <span class="nx-row-sub">{{ partnerUser.mood_note ? `„${partnerUser.mood_note}”` : 'Bez notatki na dziś' }}</span>
-              </div>
+
+          <DuoMusicCard v-if="card === 'music' && partnerPlayback" :class="{ 'nx-mini': NEST_CARD_DETAILS[card].compact }"
+            :playback="partnerPlayback" :user-name="partnerUser?.name || partnerTitle" compact />
+          <section v-if="card === 'music' && !partnerPlayback" class="nx-section nx-widget nx-music" :class="{ 'nx-mini': NEST_CARD_DETAILS[card].compact }">
+            <h3 class="nx-section-title"><DuoNestIcon :name="card" tile />Muzyka</h3>
+            <div class="nx-widget-panel nx-music-empty">
+              <span class="nx-music-disc" aria-hidden="true"></span>
+              <p class="nx-widget-caption">Brak udostępnionej muzyki</p>
             </div>
           </section>
 
-          <!-- ===== 3. PARTNER MUSIC ===== -->
-          <DuoMusicCard
-            v-if="card === 'music' && partnerPlayback"
-            :playback="partnerPlayback"
-            :user-name="partnerUser?.name || partnerTitle"
-          />
-
-          <section v-if="card === 'music' && !partnerPlayback" class="nx-section">
-            <div class="nx-section-head"><h3 class="nx-section-title">Muzyka</h3></div>
-            <p class="nx-empty">Brak udostępnionej aktywności muzycznej.</p>
-          </section>
-
-          <!-- ===== 4. GESTURES ===== -->
-          <section v-if="card === 'gestures'" class="nx-section">
+          <section v-if="card === 'gestures'" class="nx-section nx-gesture-tray dn-local-button-colors">
             <div class="nx-section-head">
               <h3 class="nx-section-title">Drobny gest</h3>
               <span v-if="isNudgeRateLimited" class="nx-section-meta">Limit · {{ formattedNextNudgeTime }}</span>
@@ -263,23 +292,50 @@
                 :disabled="isNudgeRateLimited"
                 @click="sendQuickNudge(n.id, n.defaultMsg)"
               >
-                <span class="nx-gesture-icon"><DuoIcon :name="'nudge-' + n.id" :size="22" /></span>
+                <DuoNestIcon :name="'nudge-' + n.id" class="nx-gesture-icon" />
                 <span class="nx-gesture-label">{{ n.title }}</span>
               </button>
             </div>
+            <DuoNestDisclosure class="nx-disclosure" :label="nudgeMessage.trim() ? 'Edytuj wiadomość' : 'Dołącz wiadomość'">
+              <ion-input
+                v-model="nudgeMessage"
+                class="nx-card-input"
+                aria-label="Wiadomość do gestu"
+                placeholder="Wiadomość do gestu (opcjonalnie)"
+                :clear-input="true"
+              />
+            </DuoNestDisclosure>
             <p v-if="isNudgeRateLimited" class="nx-gesture-limit">
               Maksymalnie 5 gestów na minutę. Kolejny za {{ formattedNextNudgeTime }}.
             </p>
+            <DuoNestDisclosure v-if="nudgesList.length" class="nx-disclosure nx-nudge-history" label="Ostatnie gesty">
+              <div v-for="nudge in nudgesList.slice(0, 4)" :key="nudge.id" class="nx-list-row">
+                <span class="nx-row-icon"><DuoNestIcon :name="'nudge-' + nudge.nudge_type" /></span>
+                <span class="nx-row-body">
+                  <span class="nx-row-title">{{ nudge.message || getDuoGestureMeta(nudge.nudge_type).title }}</span>
+                  <span class="nx-row-sub">
+                    {{ nudge.sender_id === currentUser.id ? 'Od Ciebie' : 'Od ' + partnerDopelniaczName }}
+                    <template v-if="formatNudgeDateTime(nudge.created_at)"> · {{ formatNudgeDateTime(nudge.created_at) }}</template>
+                  </span>
+                </span>
+              </div>
+            </DuoNestDisclosure>
           </section>
 
-          <!-- ===== 5. TODAY ===== -->
-          <section v-if="card === 'today'" class="nx-section">
+          <section v-if="card === 'today'" class="nx-section nx-agenda dn-local-button-colors">
             <div class="nx-section-head">
-              <h3 class="nx-section-title">Na dziś</h3>
-              <NuxtLink v-if="isFeatureEnabled('tasks')" to="/tabs/tasks" class="nx-link">Wszystkie</NuxtLink>
+              <h3 class="nx-section-title">Plan dnia</h3>
+              <NuxtLink v-if="isFeatureEnabled('tasks')" to="/tabs/tasks" class="nx-link">Zadania</NuxtLink>
             </div>
 
-            <div v-if="isFeatureEnabled('tasks') && pendingChores.length > 0" class="nx-list">
+            <div v-if="isFeatureEnabled('calendar')" class="nx-week" role="group" aria-label="Dni tygodnia">
+              <button v-for="day in weekDays" :key="day.key" type="button"
+                :aria-label="day.label" :aria-pressed="day.key === agendaDay" :aria-current="day.key === todayKey ? 'date' : undefined"
+                @click="pickedDay = day.key">
+                <span>{{ day.weekday }}</span><b>{{ day.number }}</b><i :class="{ marked: day.hasEvents }"></i>
+              </button>
+            </div>
+            <div v-if="agendaDay === todayKey && isFeatureEnabled('tasks') && pendingChores.length > 0" class="nx-list">
               <button
                 v-for="task in pendingChores.slice(0, 3)"
                 :key="task.id"
@@ -299,53 +355,60 @@
                 <span class="nx-row-trail">+{{ task.points }}</span>
               </button>
             </div>
-            <p v-else-if="isFeatureEnabled('tasks')" class="nx-empty">Wszystko zrobione. Czas na relaks.</p>
+            <p v-else-if="agendaDay === todayKey && isFeatureEnabled('tasks')" class="nx-empty">Wszystko zrobione. Czas na relaks.</p>
 
-            <NuxtLink v-if="isFeatureEnabled('calendar') && upcomingEvent" to="/tabs/calendar" class="nx-event">
+            <NuxtLink v-for="event in agendaEvents" :key="event.id" to="/tabs/calendar" class="nx-event">
               <span class="nx-event-date">
-                <span class="nx-event-day">{{ new Date(upcomingEvent.start_time).getDate() }}</span>
-                <span class="nx-event-month">{{ new Date(upcomingEvent.start_time).toLocaleDateString('pl-PL', { month: 'short' }).replace('.', '') }}</span>
+                <span class="nx-event-day">{{ new Date(event.start_time).getDate() }}</span>
+                <span class="nx-event-month">{{ new Date(event.start_time).toLocaleDateString('pl-PL', { month: 'short' }).replace('.', '') }}</span>
               </span>
               <span class="nx-row-body">
-                <span class="nx-row-title">{{ upcomingEvent.title }}</span>
-                <span class="nx-row-sub">{{ formatEventDate(upcomingEvent.start_time) }}</span>
+                <span class="nx-row-title">{{ event.title }}</span>
+                <span class="nx-row-sub">{{ formatEventDate(event.start_time) }}</span>
               </span>
               <ion-icon :icon="ioniconsChevronForwardOutline" class="nx-chevron" />
             </NuxtLink>
-            <p v-if="!isFeatureEnabled('tasks') && !(isFeatureEnabled('calendar') && upcomingEvent)" class="nx-empty">
+            <NuxtLink v-if="nextAgendaEvent" to="/tabs/calendar" class="nx-event">
+              <DuoNestIcon name="today" tile />
+              <span class="nx-row-body">
+                <span class="nx-row-sub">Najbliższe wydarzenie · {{ formatEventDate(nextAgendaEvent.start_time) }}</span>
+                <span class="nx-row-title">{{ nextAgendaEvent.title }}</span>
+              </span>
+              <ion-icon :icon="ioniconsChevronForwardOutline" class="nx-chevron" aria-hidden="true" />
+            </NuxtLink>
+            <p v-else-if="!agendaEvents.length && (agendaDay !== todayKey || !isFeatureEnabled('tasks'))" class="nx-empty">
               Brak wydarzeń do pokazania.
             </p>
           </section>
 
-          <!-- ===== 6. SHARED DOODLE ===== -->
-          <section v-if="card === 'doodle'" class="nx-section">
-            <div class="nx-section-head">
-              <h3 class="nx-section-title">Wspólny rysunek</h3>
-              <span v-if="isPartnerDrawing" class="nx-live">
-                <span class="nx-live-dot"></span>{{ partnerUser?.name || partnerTitle }} rysuje
-              </span>
-              <span v-else-if="hasDoodleContent" class="nx-section-meta">{{ currentDoodle?.author_name }}</span>
-            </div>
-            <button type="button" class="nx-doodle" @click="isDoodleModalOpen = true">
+          <section v-if="card === 'doodle'" class="nx-sketch" aria-label="Wspólny rysunek">
+            <button type="button" class="nx-doodle dn-button-preview" :class="{ 'has-sketch': hasDoodleContent }" @click="isDoodleModalOpen = true">
               <canvas
                 v-show="hasDoodleContent"
                 :ref="setPreviewCanvas"
                 :width="DOODLE_WIDTH"
                 :height="DOODLE_HEIGHT"
                 class="nx-doodle-canvas"
+                aria-hidden="true"
               ></canvas>
-              <span v-show="!hasDoodleContent" class="nx-doodle-empty">
-                <ion-icon :icon="ioniconsBrushOutline" />
-                <span>Narysuj coś dla {{ partnerUser?.name || partnerDopelniacz.toLowerCase() }}</span>
+              <span class="nx-sketch-caption">
+                <DuoNestIcon name="doodle" tile />
+                <span class="nx-sketch-copy">
+                  <strong>Wspólny rysunek</strong>
+                  <span v-if="isPartnerDrawing">{{ partnerUser?.name || partnerTitle }} rysuje…</span>
+                  <span v-else-if="hasDoodleContent">{{ currentDoodle?.author_name || 'Dzisiejszy szkic' }}</span>
+                  <span v-else>Miejsce na Wasz dzisiejszy szkic</span>
+                </span>
+                <span class="nx-sketch-action">{{ hasDoodleContent ? 'Rysuj dalej' : 'Rysuj' }}</span>
               </span>
             </button>
           </section>
           <DuoLocationCard v-if="card === 'location' && partnership" :partner-name="partnerDisplayName" />
-          <section v-if="card === 'shortcuts'" class="nx-section">
-            <div class="nx-section-head"><h3 class="nx-section-title">Skróty</h3></div>
+          <section v-if="card === 'shortcuts'" class="nx-section nx-launcher">
+            <div class="nx-section-head"><h3 class="nx-section-title"><DuoNestIcon :name="card" />Skróty</h3></div>
             <div v-if="enabledFeatures.length" class="nx-shortcuts">
               <NuxtLink v-for="feature in enabledFeatures" :key="feature" :to="featurePath(feature)" class="nx-shortcut">
-                <ion-icon :icon="FEATURE_DETAILS[feature].icon" aria-hidden="true" />
+                <DuoNestIcon :name="feature" tile />
                 {{ FEATURE_DETAILS[feature].label }}
               </NuxtLink>
             </div>
@@ -359,20 +422,22 @@
       <ion-modal
         :is-open="isMilestoneModalOpen"
         @didDismiss="closeMilestoneModal"
-        class="dn-form-sheet-modal"
+        class="dn-form-sheet-modal dn-pastel-sheet"
         :expand-to-scroll="false"
         :breakpoints="[0, 0.92, 1]"
         :initial-breakpoint="0.92"
         :handle="true"
         data-no-swipe="true"
+        aria-labelledby="milestone-sheet-title"
       >
         <ion-header class="dn-form-sheet-header ion-no-border">
           <div class="dn-form-sheet-handle-spacer" aria-hidden="true"></div>
           <ion-toolbar>
             <div class="dn-form-sheet-heading">
               <div class="dn-form-sheet-title-row">
+                <DuoNestIcon name="rewards" tile />
                 <div class="dn-form-sheet-title-text">
-                  <h3 class="dn-form-sheet-title">{{ editingMilestoneId ? 'Edytuj cel' : 'Nowy cel' }}</h3>
+                  <h3 id="milestone-sheet-title" class="dn-form-sheet-title">{{ editingMilestoneId ? 'Edytuj cel' : 'Nowy cel' }}</h3>
                   <span class="dn-form-sheet-subtitle">Nagroda za wspólnie zebrane punkty</span>
                 </div>
               </div>
@@ -388,7 +453,7 @@
 
           <div class="modal-form-body">
             <!-- 1. DLA KOGO JEST TEN CEL? (WSPÓLNY / TY / PARTNER) -->
-            <div class="form-group">
+            <div class="form-group dn-sheet-section">
               <label class="form-label">Dla kogo jest ten cel / nagroda? *</label>
               <div class="scope-choice-grid">
                 <button
@@ -424,7 +489,7 @@
                   @click="milestoneForm.assigned_to = partnerUser?.id || 'partner'"
                   v-if="partnerUser"
                 >
-                  <ion-icon :icon="ioniconsHeartOutline" class="scope-btn-icon" />
+                  <ion-icon :icon="ioniconsHeart" class="scope-btn-icon" />
                   <div class="scope-btn-texts">
                     <span class="scope-btn-title">Dla {{ partnerDisplayName }}</span>
                     <span class="scope-btn-sub">Nagroda za punkty {{ partnerDopelniacz.toLowerCase() }}</span>
@@ -434,7 +499,7 @@
             </div>
 
             <!-- 2. QUICK TEXT SUGGESTIONS -->
-            <div class="form-group">
+            <div class="form-group dn-sheet-section">
               <label class="form-label">Szybkie propozycje nagród dla par</label>
               <div class="presets-scroll-row">
                 <button
@@ -540,6 +605,7 @@
       </ion-modal>
 
       <!-- SHARED DOODLE / LIVE DRAWING STUDIO MODAL -->
+      <DuoNestSettings :is-open="isSettingsOpen" :music-return="musicReturn" @close="closeSettings" />
       <DuoNestLayoutEditor :is-open="isLayoutEditorOpen" @close="isLayoutEditorOpen = false" />
       <DuoDoodleModal :is-open="isDoodleModalOpen" @close="isDoodleModalOpen = false" />
 
@@ -555,14 +621,13 @@ import { ref, computed, onMounted, onUnmounted, watch, nextTick } from 'vue'
 import { useDuoState } from '~/composables/useDuoState'
 import type { DuoDoodleStroke } from '~/types/duo'
 import { isStrokeContinued } from '~/composables/duo/utils'
-import { usePushNotifications } from '~/composables/usePushNotifications'
 import { useMusic } from '~/composables/useMusic'
 import { useConfirm } from '~/composables/useConfirm'
-import DuoIcon from '~/components/DuoIcon.vue'
+import DuoNestIcon from '~/components/DuoNestIcon.vue'
 import DuoDoodleModal from '~/components/DuoDoodleModal.vue'
 import { featurePath } from '~/utils/duoPersonalization'
-import { FEATURE_DETAILS } from '~/utils/duoPersonalizationUi'
-import { DUO_GESTURE_PRESETS } from '~/utils/duoGestures'
+import { FEATURE_DETAILS, NEST_CARD_DETAILS } from '~/utils/duoPersonalizationUi'
+import { DUO_GESTURE_PRESETS, formatNudgeDateTime, getDuoGestureMeta } from '~/utils/duoGestures'
 import { DOODLE_HEIGHT, DOODLE_WIDTH, isDoodleOnDay, redrawDoodle } from '~/utils/duoDoodle'
 
 const { ownAvatarImage, partnerAvatarImage } = useDuoAvatars()
@@ -580,7 +645,9 @@ const {
   eventsList,
   isPartnerOnline,
   partnerLastSeenAt,
+  updateMood,
   sendNudge,
+  nudgesList,
   isNudgeRateLimited,
   formattedNextNudgeTime,
   toggleTask,
@@ -612,6 +679,54 @@ const {
 
 const { confirm } = useConfirm()
 const { nestCards, enabledFeatures, isFeatureEnabled } = useDuoPersonalization()
+const nestPage = ref<HTMLElement | null>(null)
+
+async function animateCardLayout() {
+  if (!nestPage.value || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+
+  const cards = Array.from(nestPage.value.children).filter((el): el is HTMLElement => el instanceof HTMLElement)
+  // Capture the visible positions first, including any move interrupted by this click.
+  const before = cards.map(card => card.getBoundingClientRect())
+  for (const card of cards) {
+    card.getAnimations().find(animation => animation.id === 'nest-card-layout')?.cancel()
+  }
+  await nextTick()
+  const after = cards.map(card => card.getBoundingClientRect())
+  cards.forEach((card, index) => {
+    const from = before[index]!
+    const to = after[index]!
+    if (!from.width || !to.width || !from.height || !to.height) return
+    if (from.x === to.x && from.y === to.y && from.width === to.width && from.height === to.height) return
+
+    card.animate([
+      { transform: `translate(${from.x - to.x}px, ${from.y - to.y}px) scale(${from.width / to.width}, ${from.height / to.height})` },
+      { transform: 'none' }
+    ], { id: 'nest-card-layout', duration: 280, easing: 'cubic-bezier(.22,.7,.25,1)' })
+  })
+}
+const router = useRouter()
+const isSettingsOpen = ref(false)
+const musicReturn = ref<'connected' | 'profile'>()
+
+function closeSettings() {
+  isSettingsOpen.value = false
+  musicReturn.value = undefined
+}
+
+watch(() => router.currentRoute.value.fullPath, () => {
+  const { path, query, hash } = router.currentRoute.value
+  if (path.replace(/\/$/, '') !== '/tabs/nest') {
+    closeSettings()
+    return
+  }
+  const { music, ...otherQuery } = query
+  if (music !== 'connected' && music !== 'profile') return
+
+  musicReturn.value = music
+  isSettingsOpen.value = true
+  void router.replace({ path, query: otherQuery, hash })
+}, { immediate: true })
+
 const isLayoutEditorOpen = ref(false)
 const myAvatarImgError = ref(false)
 const partnerAvatarImgError = ref(false)
@@ -622,7 +737,6 @@ watch(partnerAvatarImage, () => {
   partnerAvatarImgError.value = false
 })
 
-const { askPermissionAfterPairing } = usePushNotifications()
 const {
   partnerPlayback,
   startMusicPolling,
@@ -733,10 +847,6 @@ onMounted(async () => {
     await initSupabaseSync()
   } catch (_) {}
 
-  if (partnership.value) {
-    askPermissionAfterPairing()
-  }
-
   nextTick(() => {
     renderPreviewCanvas()
   })
@@ -795,23 +905,54 @@ const currentStageDescription = computed(() => {
 
 const getStageIcon = (level: number) => {
   const icons: Record<number, any> = {
-    1: ioniconsLeafOutline,
-    2: ioniconsSparklesOutline,
-    3: ioniconsHomeOutline,
-    4: ioniconsStarOutline,
-    5: ioniconsHeartOutline
+    1: ioniconsLeaf,
+    2: ioniconsSparkles,
+    3: ioniconsHome,
+    4: ioniconsStar,
+    5: ioniconsHeart
   }
   const lvl = Math.min(Math.max(level, 1), 5)
-  return icons[lvl] || ioniconsLeafOutline
+  return icons[lvl] || ioniconsLeaf
 }
 
 const pendingChores = computed(() => {
   return tasksList.value.filter(t => !t.is_completed)
 })
 
-const upcomingEvent = computed(() => {
-  return eventsList.value[0] || null
+const todayKey = computed(() => new Date(liveNowMs.value).toDateString())
+const plannerDate = computed(() => new Date(liveNowMs.value).toLocaleDateString('pl-PL', {
+  weekday: 'long', day: 'numeric', month: 'long'
+}))
+const pickedDay = ref('')
+watch(todayKey, () => { pickedDay.value = '' })
+const agendaDay = computed(() => pickedDay.value || todayKey.value)
+const weekDays = computed(() => {
+  const monday = new Date(liveNowMs.value)
+  monday.setDate(monday.getDate() - (monday.getDay() + 6) % 7)
+  const eventDays = new Set(eventsList.value.map(event => new Date(event.start_time).toDateString()))
+  return Array.from({ length: 7 }, (_, index) => {
+    const date = new Date(monday)
+    date.setDate(monday.getDate() + index)
+    const key = date.toDateString()
+    return { key, number: date.getDate(), weekday: date.toLocaleDateString('pl-PL', { weekday: 'short' }),
+      label: date.toLocaleDateString('pl-PL', { dateStyle: 'full' }), hasEvents: eventDays.has(key) }
+  })
 })
+const agendaEvents = computed(() => isFeatureEnabled('calendar')
+  ? eventsList.value.filter(event => new Date(event.start_time).toDateString() === agendaDay.value)
+  : [])
+const nextAgendaEvent = computed(() =>
+  isFeatureEnabled('calendar') && agendaDay.value === todayKey.value && !agendaEvents.value.length
+    ? eventsList.value.find(event => Date.parse(event.start_time) > liveNowMs.value)
+    : undefined
+)
+
+const scoreRows = computed(() => [
+  { key: 'mine', name: currentUser.value.name || 'Ty', points: userPoints.value, share: userPointsPct.value,
+    color: currentUserAccentColor.value, tasks: userCompletedTasksCount.value },
+  { key: 'partner', name: partnerUser.value?.name || partnerTitle.value, points: partnerPoints.value, share: partnerPointsPct.value,
+    color: partnerUserAccentColor.value, tasks: partnerCompletedTasksCount.value }
+])
 
 const formattedMoodTime = computed(() => {
   if (!partnerUser.value?.mood_updated_at) return 'Dzisiaj'
@@ -821,18 +962,21 @@ const formattedMoodTime = computed(() => {
   return `${hh}:${mm}`
 })
 
-const getMoodLabel = (mood?: string | null) => {
-  switch (mood) {
-    case 'happy': return 'Radosny / Spokojny'
-    case 'loved': return 'Zakochany / Doceniony'
-    case 'romantic': return 'Romantyczny nastrój'
-    case 'cozy': return 'Przytulnie / Chill'
-    case 'tired': return 'Zmęczony po całym dniu'
-    case 'stressed': return 'Potrzebuje wsparcia'
-    case 'excited': return 'Pełen energii i ekscytacji'
-    default: return 'Dobry nastrój'
-  }
-}
+const moodChoices = [
+  { id: 'happy', label: 'Radość' },
+  { id: 'loved', label: 'Bliskość' },
+  { id: 'romantic', label: 'Romantycznie' },
+  { id: 'cozy', label: 'Przytulnie' },
+  { id: 'tired', label: 'Zmęczenie' },
+  { id: 'stressed', label: 'Potrzeba wsparcia' },
+  { id: 'excited', label: 'Ekscytacja' }
+]
+const selectedMood = ref('happy')
+const moodNote = ref('')
+watch([() => currentUser.value.current_mood, () => currentUser.value.mood_note], ([mood, note]) => {
+  selectedMood.value = mood || 'happy'
+  moodNote.value = note || ''
+}, { immediate: true })
 
 const formatEventDate = (dateStr: string) => {
   try {
@@ -844,9 +988,13 @@ const formatEventDate = (dateStr: string) => {
 }
 
 const nudgePresets = DUO_GESTURE_PRESETS
+const nudgeMessage = ref('')
 
 const sendQuickNudge = async (type: string, msg: string) => {
-  await sendNudge(type, msg)
+  const draft = nudgeMessage.value
+  if (await sendNudge(type, draft.trim() || msg) && nudgeMessage.value === draft) {
+    nudgeMessage.value = ''
+  }
 }
 
 // --- DUO POINTS & MILESTONES STATE ---
@@ -1108,7 +1256,7 @@ ion-header {
 }
 
 ion-toolbar {
-  --background: rgba(255, 255, 255, 0.88);
+  --background: color-mix(in srgb, var(--dn-canvas) 88%, transparent);
   --border-width: 0;
   backdrop-filter: blur(20px) saturate(180%);
   -webkit-backdrop-filter: blur(20px) saturate(180%);
@@ -1148,7 +1296,7 @@ ion-toolbar {
 }
 
 .brand-name {
-  font-family: var(--ion-heading-font-family, 'Outfit', sans-serif);
+  font-family: var(--ion-heading-font-family);
   font-size: 19px;
   font-weight: 700;
   color: #1c1b19;
@@ -3109,7 +3257,8 @@ ion-toolbar {
 }
 
 /* Modal Inputs */
-.modal-styled-input {
+.modal-styled-input,
+.nx-card-input {
   width: 100%;
   --padding-start: 14px;
   --padding-end: 14px;
@@ -3123,7 +3272,8 @@ ion-toolbar {
   min-height: 52px;
 }
 
-.modal-styled-input:focus-within {
+.modal-styled-input:focus-within,
+.nx-card-input:focus-within {
   border-color: var(--dn-ink);
   box-shadow: 0 0 0 3px rgba(28, 27, 25, 0.06);
 }
@@ -3384,7 +3534,7 @@ ion-toolbar {
 }
 
 .empty-doodle-title {
-  font-family: 'Outfit', sans-serif;
+  font-family: var(--ion-font-family);
   font-size: 15px;
   font-weight: 700;
   color: #1c1b19;
@@ -3445,7 +3595,7 @@ ion-toolbar {
   flex-shrink: 0;
 }
 
-.nest-partner-btn {
+.nest-partner-status {
   display: inline-flex;
   align-items: center;
   gap: 7px;
@@ -3454,17 +3604,11 @@ ion-toolbar {
   border: none;
   border-radius: 999px;
   background: transparent;
-  cursor: pointer;
 }
 
-.nest-partner-btn.is-offline {
+.nest-partner-status.is-offline {
   padding-inline-end: 10px;
   background: var(--dn-cream);
-}
-
-.nest-partner-btn:focus-visible {
-  outline: 2px solid var(--dn-ink);
-  outline-offset: 2px;
 }
 
 .nest-partner-indicator {
@@ -3525,61 +3669,104 @@ ion-toolbar {
 /* =========================================================
    GNIAZDKO – Minimal layout (nx-*)
    ========================================================= */
-.nx-brand {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-}
-
-.nx-brand-logo {
-  width: 48px;
-  height: 48px;
-  object-fit: contain;
-  flex-shrink: 0;
-}
-
-.nx-brand-name {
-  font-family: var(--dn-serif);
-  font-size: 26px;
+.nx-brand { min-width: 0; }
+.nx-date {
+  display: block;
+  color: var(--dn-muted);
+  font-size: 12px;
   font-weight: 600;
-  letter-spacing: -0.02em;
+}
+.nx-date::first-letter { text-transform: uppercase; }
+.nx-brand-name {
+  margin: 3px 0 0;
   color: var(--dn-ink);
+  font-size: clamp(26px, 6vw, 34px);
+  letter-spacing: -.055em;
+  font-weight: 750;
+  line-height: 1.06;
 }
-
+.nest-content { --background: var(--dn-canvas); }
+.dn-page-header, .nx-page { max-width: 960px; margin-inline: auto; }
 .nx-page {
-  padding: 4px 20px 24px;
+  --dn-serif: var(--ion-font-family);
+  --nest-gap: 10px;
+  --nx-card-radius: 28px;
+  --nx-panel-radius: 18px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: var(--nest-gap);
+  padding: 8px clamp(12px, 4vw, 24px) 24px;
 }
-
-/* --- Summary --- */
+.nx-page > section, .nx-page :deep(.location-card) {
+  box-sizing: border-box;
+  min-width: 0;
+  flex: 1 1 100%;
+  transform-origin: top left;
+}
+.nx-page > .nx-mini { flex-basis: calc((100% - var(--nest-gap)) / 2); }
+.nx-page > .nx-mini:has(.nx-expandable[data-expanded="true"]) { flex-basis: 100%; }
+@media (min-width: 760px) {
+  .nx-page > section, .nx-page :deep(.location-card) {
+    flex-basis: calc((100% - var(--nest-gap)) / 2);
+  }
+  .nx-page > .nx-mini { flex-basis: calc((100% - 2 * var(--nest-gap)) / 3); }
+}
 .nx-summary {
-  position: relative;
-  margin: 4px 0 8px;
-  padding: 18px 18px 14px;
-  border-radius: 28px;
-  background: var(--dn-cream);
-  overflow: hidden;
+  display: grid;
+  align-self: start;
+  gap: 10px;
 }
-
-.nx-summary-top {
-  display: flex;
-  align-items: center;
+.nx-summary-card {
+  display: grid;
+  gap: 12px;
+  padding: clamp(14px, 4vw, 20px);
+  border: 1px solid var(--dn-accent-deep);
+  border-radius: var(--nx-card-radius);
+  background: var(--dn-accent);
 }
-
-.nx-couple {
-  display: flex;
+.nx-summary-cover {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   gap: 12px;
-  min-width: 0;
-  padding: 0;
-  border: none;
-  background: transparent;
-  color: var(--dn-ink);
-  font-family: inherit;
-  text-align: left;
-  cursor: pointer;
+  padding-block: 4px;
 }
-
+.nx-identity { min-width: 0; }
+.nx-day-counter {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-width: 90px;
+  padding: 24px 9px 9px;
+  border-radius: 9px;
+  background: linear-gradient(#ec7183 16px, white 16px);
+  box-shadow: 0 3px 0 #e9c9c8, 0 5px 0 #f8e0de;
+  transform: rotate(-3deg);
+}
+.nx-day-counter::before, .nx-day-counter::after {
+  content: '';
+  position: absolute;
+  top: -4px;
+  width: 4px;
+  height: 10px;
+  border-radius: 4px;
+  background: #843e50;
+}
+.nx-day-counter::before { left: 18%; }
+.nx-day-counter::after { right: 18%; }
+.nx-day-counter ion-icon { position: absolute; top: 4px; font-size: 9px; color: white; }
+.nx-day-counter strong { font-size: clamp(28px, 8vw, 44px); line-height: 1; letter-spacing: -.06em; }
+.nx-day-counter > span { color: #764954; margin-top: 3px; font-size: 11px; font-weight: 650; }
+.nx-identity h2 {
+  margin: 10px 0 0;
+  font-family: var(--ion-font-family);
+  font-size: clamp(19px, 5.6vw, 26px);
+  line-height: 1.05;
+  letter-spacing: -.045em;
+  overflow-wrap: anywhere;
+}
+.nx-people { display: flex; align-items: center; gap: 7px; color: #654c51; font-size: 12px; overflow-wrap: anywhere; }
 .nx-duo-avatars {
   position: relative;
   display: flex;
@@ -3587,8 +3774,8 @@ ion-toolbar {
 }
 
 .nx-avatar {
-  width: 40px;
-  height: 40px;
+  width: 27px;
+  height: 27px;
   border-radius: 50%;
   border: 2px solid var(--dn-cream);
   overflow: hidden;
@@ -3615,9 +3802,9 @@ ion-toolbar {
   position: absolute;
   left: 50%;
   bottom: -4px;
-  width: 20px;
-  height: 20px;
-  margin-left: -10px;
+  width: 13px;
+  height: 13px;
+  margin-left: -6px;
   border-radius: 50%;
   background: #ffffff;
   display: flex;
@@ -3628,113 +3815,51 @@ ion-toolbar {
   box-shadow: 0 1px 3px rgba(28, 27, 25, 0.12);
 }
 
-.nx-couple-text {
+.nx-level-details {
+  padding-inline: 10px;
+  border-radius: var(--nx-panel-radius);
+  background: color-mix(in srgb, var(--dn-bg) 72%, var(--dn-accent));
+}
+.nx-notes {
   display: flex;
   flex-direction: column;
-  min-width: 0;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 0 8px;
 }
-
-.nx-couple-names {
+.nx-message { max-width: 88%; margin: 0; min-width: 0; }
+.nx-message blockquote {
+  margin: 0;
+  padding: 9px 15px;
+  border-radius: 20px 20px 20px 4px;
+  background: var(--dn-accent);
+  color: var(--dn-ink);
   font-size: 15px;
-  font-weight: 600;
-  color: var(--dn-ink);
+  line-height: 1.4;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+.nx-message figcaption { margin: 3px 8px 0; color: var(--dn-muted); font-size: 11px; }
+.nx-message--partner { align-self: flex-end; }
+.nx-message--partner blockquote { border-radius: 20px 20px 4px 20px; background: var(--dn-soft); }
+.nx-message--partner figcaption { text-align: right; }
+.nx-level-details :deep(.nest-disclosure-trigger) {
+  min-height: 44px;
+  padding: 6px;
+  color: var(--dn-accent-ink);
+  font-size: 12px;
+  cursor: pointer;
+}
+.nx-level-details p, .nx-disclosure p { font-size: 13px; color: var(--dn-muted); margin: 6px 0; }
+.nx-level-track, .nx-score-track {
+  height: 5px;
+  background: #ffffffb3;
+  border-radius: 9px;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
-
-.nx-couple-nest {
-  font-size: 13px;
-  color: var(--dn-cream-ink);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.nx-days-row {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 12px;
-  margin: 18px 0 16px;
-}
-
-.nx-days {
-  display: flex;
-  flex-direction: column;
-}
-
-.nx-days-num {
-  font-family: var(--dn-serif);
-  font-size: 60px;
-  font-weight: 600;
-  line-height: 0.95;
-  letter-spacing: -0.03em;
-  color: var(--dn-ink);
-}
-
-.nx-days-label {
-  margin-top: 6px;
-  font-size: 14px;
-  font-weight: 500;
-  color: var(--dn-cream-ink);
-}
-
-/* Small "artistic mess" of tiles – echoes the welcome screen */
-.nx-tiles {
-  position: relative;
-  width: 116px;
-  height: 84px;
-  flex-shrink: 0;
-}
-
-.nx-tile {
-  position: absolute;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 30%;
-  background: #ffffff;
-  color: var(--dn-ink);
-  box-shadow: 0 8px 18px -12px rgba(28, 27, 25, 0.35);
-}
-
-.nx-tile--a {
-  left: 18px;
-  top: 14px;
-  width: 58px;
-  height: 58px;
-  font-size: 26px;
-  transform: rotate(-8deg);
-  z-index: 2;
-}
-
-.nx-tile--b {
-  right: 0;
-  top: 0;
-  width: 40px;
-  height: 40px;
-  font-size: 18px;
-  color: var(--dn-danger);
-  transform: rotate(12deg);
-  z-index: 1;
-}
-
-.nx-tile--c {
-  left: 0;
-  bottom: 0;
-  width: 32px;
-  height: 32px;
-  font-size: 14px;
-  color: var(--dn-cream-ink);
-  transform: rotate(-16deg);
-  z-index: 3;
-}
-
-.nx-level {
-  padding: 14px 14px 12px;
-  border-radius: 20px;
-  background: #ffffff;
+.nx-level-track { flex: 1; background: #f7d8dd; }
+.nx-level-track span, .nx-score-track i {
+  display: block; height: 100%; background: #e76c83; border-radius: inherit;
 }
 
 .nx-level-row {
@@ -3754,25 +3879,7 @@ ion-toolbar {
   color: var(--dn-muted);
 }
 
-.nx-level-badge {
-  flex-shrink: 0;
-  padding: 3px 10px;
-  border-radius: 999px;
-  background: var(--dn-ink);
-  color: #ffffff;
-  font-size: 12px;
-  font-weight: 600;
-}
-
-.nx-level-name {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  text-align: right;
-}
-
-.nx-level-row + .nx-bar {
+.nx-bar {
   margin-top: 12px;
 }
 
@@ -3792,9 +3899,14 @@ ion-toolbar {
 
 /* --- Sections --- */
 .nx-section {
+  min-width: 0;
   margin: 0;
-  padding: 22px 0;
+  padding: 16px;
+  border-radius: var(--nx-card-radius);
+  background: var(--dn-bg);
+  box-shadow: inset 0 0 0 1px #2822200c;
 }
+.nx-section { overflow: hidden; }
 
 .nx-section-head {
   display: flex;
@@ -3805,13 +3917,18 @@ ion-toolbar {
 }
 
 .nx-section-title {
+  display: flex;
+  align-items: center;
+  gap: 9px;
   margin: 0;
   font-family: var(--dn-serif);
-  font-size: 22px;
-  font-weight: 600;
-  letter-spacing: -0.01em;
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: -0.025em;
   color: var(--dn-ink);
 }
+
+.nx-section-title .nest-icon { font-size: 18px; }
 
 .nx-section-meta {
   font-size: 13px;
@@ -3927,7 +4044,7 @@ ion-toolbar {
 .nx-event {
   margin-top: 14px;
   padding: 12px 14px 12px 12px;
-  border-radius: 20px;
+  border-radius: var(--nx-panel-radius);
   background: var(--dn-cream);
   text-decoration: none;
 }
@@ -3967,8 +4084,8 @@ ion-toolbar {
 
 /* --- Gestures --- */
 .nx-gestures {
-  display: flex;
-  justify-content: space-between;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 6px;
 }
 
@@ -3978,27 +4095,32 @@ ion-toolbar {
   flex-direction: column;
   align-items: center;
   gap: 8px;
-  padding: 0;
+  padding: 6px 2px;
+  border-radius: 12px;
   border: none;
   background: transparent;
   font-family: inherit;
   cursor: pointer;
 }
 
-.nx-gesture-icon {
-  width: 56px;
-  height: 56px;
+.nx-gesture .nx-gesture-icon {
+  width: 42px;
+  height: 42px;
   border-radius: 50%;
-  background: var(--dn-soft);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  transition: transform 0.15s ease, background 0.15s ease;
+  font-size: 23px;
 }
 
-.nx-gesture:active .nx-gesture-icon {
-  transform: scale(0.94);
-  background: var(--dn-soft-press);
+.nx-gesture .nx-gesture-icon,
+.nx-shortcut .nest-icon {
+  background: color-mix(in srgb, var(--dn-icon-fill, var(--dn-icon-rose)) var(--nx-icon-tint, 16%), transparent);
+}
+
+.nx-gesture:active:not(:disabled) .nx-gesture-icon,
+.nx-shortcut:active .nest-icon { --nx-icon-tint: 24%; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .nx-gesture-icon, .nx-shortcut .nest-icon { transition: scale 150ms ease, background-color 150ms ease; }
+  .nx-gesture:active:not(:disabled) .nx-gesture-icon, .nx-shortcut:active .nest-icon { scale: .94; }
 }
 
 .nx-gesture:disabled {
@@ -4019,114 +4141,139 @@ ion-toolbar {
   text-align: center;
 }
 
-/* --- Doodle --- */
+/* Shared sketch */
+.nx-sketch { align-self: start; }
 .nx-doodle {
-  width: 100%;
-  height: 180px;
-  padding: 8px;
-  border: 1px solid var(--dn-line);
-  border-radius: 24px;
-  background: var(--dn-bg);
-  overflow: hidden;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  font-family: inherit;
-}
-
-.nx-doodle-canvas {
-  width: 100%;
-  height: 100%;
   display: block;
+  width: 100%;
+  padding: 0;
+  border: 1px solid var(--dn-field-line);
+  border-radius: var(--nx-card-radius);
+  overflow: hidden;
+  background: transparent;
+  color: var(--dn-ink);
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.nx-doodle-canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 210px;
   object-fit: contain;
 }
-
-.nx-doodle-empty {
+.nx-sketch-caption {
   display: flex;
-  flex-direction: column;
   align-items: center;
   gap: 10px;
-  color: var(--dn-muted);
-  font-size: 14px;
+  padding: 14px;
+}
+.nx-doodle.has-sketch .nx-sketch-caption { border-top: 1px solid var(--dn-line); }
+.nx-doodle:focus-visible { outline: 2px solid var(--dn-accent-ink); outline-offset: 2px; }
+.nx-sketch-caption .nest-icon { background: transparent; border: 1px solid var(--dn-line); border-radius: 50%; font-size: 20px; }
+.nx-sketch-copy { flex: 1; display: grid; gap: 3px; min-width: 0; overflow-wrap: anywhere; }
+.nx-sketch-copy strong { font-size: 17px; letter-spacing: -.035em; }
+.nx-sketch-copy > span { color: var(--dn-muted); font-size: 13px; }
+.nx-sketch-action {
+  flex-shrink: 0;
+  color: var(--dn-accent-ink);
+  border-inline-start: 1px solid var(--dn-line);
+  padding-inline-start: 10px;
+  font-size: 12px;
+  font-weight: 650;
 }
 
-.nx-doodle-empty ion-icon {
-  font-size: 26px;
-  color: var(--dn-ink);
-}
-
-.nx-live {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--dn-ink);
-}
-
-.nx-live-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: #2fa36b;
-  animation: nxPulse 1.4s ease-in-out infinite;
-}
-
-@keyframes nxPulse {
-  50% { opacity: 0.35; }
-}
-
-/* --- Points --- */
-.nx-points {
-  display: flex;
-  justify-content: space-between;
-  gap: 16px;
-}
-
-.nx-points-col {
+/* Compact widgets */
+.nx-widget {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 10px;
+  padding: 12px;
+}
+.nx-widget .nx-section-title { font-size: 15px; gap: 6px; line-height: 1.18; min-width: 0; }
+.nx-widget .nx-section-title .nest-icon { font-size: 16px; }
+.nx-score { --nx-widget-tone: var(--dn-icon-rose); }
+.nx-rewards { --nx-widget-tone: var(--dn-icon-peach); }
+.nx-mood { --nx-widget-tone: var(--dn-icon-honey); }
+.nx-music { --nx-widget-tone: var(--dn-icon-lilac); }
+.nx-widget-panel {
+  background: color-mix(in srgb, var(--dn-bg) 84%, var(--nx-widget-tone));
+  border-radius: var(--nx-panel-radius);
+  padding: 10px;
   min-width: 0;
 }
-
-.nx-points-col--right {
-  align-items: flex-end;
-  text-align: right;
+.nx-stat {
+  display: block;
+  font-size: 26px;
+  line-height: 1.05;
+  letter-spacing: -.04em;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
 }
-
-.nx-points-num {
-  font-family: var(--dn-serif);
-  font-size: 34px;
-  font-weight: 600;
-  line-height: 1.1;
-  color: var(--dn-ink);
-}
-
-.nx-split {
+.nx-stat small { color: var(--dn-muted); font-size: 12px; letter-spacing: 0; font-weight: 600; }
+.nx-widget-caption { margin: 2px 0 0; color: var(--dn-muted); font-size: 11px; line-height: 1.35; }
+.nx-score-people { display: grid; gap: 7px; margin-top: 8px; }
+.nx-score-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 6px; font-size: 11px; }
+.nx-score-row span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nx-score-track { grid-column: 1 / -1; height: 4px; background: var(--dn-bg); }
+.nx-score-track i { background: color-mix(in srgb, var(--nx-person-tone) 45%, var(--dn-bg)); }
+.nx-reward-panel, .nx-music-empty {
   display: flex;
-  gap: 3px;
-  height: 6px;
-  margin-top: 14px;
+  align-items: center;
+  gap: 7px;
+  flex: 1;
+  min-height: 62px;
 }
-
-.nx-split-a,
-.nx-split-b {
-  height: 100%;
-  min-width: 6px;
-  border-radius: 999px;
-  transition: width 0.4s ease;
+.nx-reward-panel { padding-inline: 8px; }
+.nx-reward-panel > div { min-width: 0; }
+.nx-reward-ring, .nx-music-disc {
+  width: 34px;
+  aspect-ratio: 1;
+  display: grid;
+  place-items: center;
+  flex: none;
+  border-radius: 50%;
 }
-
-.nx-split-a {
-  background: var(--dn-ink);
+.nx-reward-ring {
+  background: conic-gradient(var(--nx-widget-tone) var(--nx-goal-progress), var(--dn-bg) 0);
 }
-
-.nx-split-b {
-  background: var(--dn-cream-deep);
+.nx-reward-ring ion-icon {
+  font-size: 13px;
+  padding: 5px;
+  border-radius: inherit;
+  background: var(--dn-bg);
+  color: var(--dn-muted);
 }
-
+.nx-mood-person { display: flex; align-items: center; gap: 7px; }
+.nx-mood-person > div { min-width: 0; overflow-wrap: anywhere; }
+.nx-mood-person strong { display: block; font-size: 13px; line-height: 1.25; }
+.nx-mood-note {
+  margin: 7px 0 0;
+  color: var(--dn-ink);
+  font-size: 12px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.nx-music-disc {
+  --nx-groove: color-mix(in srgb, var(--nx-widget-tone) 36%, var(--dn-bg));
+  background: radial-gradient(circle, var(--dn-bg) 0 8%, var(--nx-widget-tone) 9% 21%, transparent 22%),
+    repeating-radial-gradient(circle, var(--nx-groove) 0 4px, var(--dn-soft) 5px 6px);
+}
+.nx-disclosure, .nx-inline-action { margin-top: 8px; }
+.nx-widget > :is(.nx-disclosure, .nx-inline-action, .nx-reward-actions) {
+  margin-top: auto;
+}
+.nx-disclosure :deep(.nest-disclosure-trigger), .nx-inline-action {
+  min-height: 40px; align-content: center; cursor: pointer;
+  color: var(--dn-ink); font-size: 12px; font-weight: 650;
+}
+.nx-widget > .nx-disclosure, .nx-reward-actions { border-top: 1px solid var(--dn-line); }
+.nx-reward-actions { position: relative; }
+.nx-reward-actions > .nx-disclosure { margin: 0; }
+.nx-reward-actions :deep(.nest-disclosure-trigger) { width: calc(100% - 40px); }
+.nx-reward-actions .nx-round-btn { position: absolute; inset: 4px 0 auto auto; width: 32px; height: 32px; padding: 0; }
+.nx-inline-action { border-radius: 12px; padding-inline: 8px; }
 .nx-note {
   margin: 12px 0 0;
   font-size: 13.5px;
@@ -4159,14 +4306,35 @@ ion-toolbar {
 .nx-chips {
   display: flex;
   gap: 8px;
-  margin: 0 -20px 14px;
-  padding: 0 20px;
+  margin: 0 0 14px;
+  padding: 2px;
   overflow-x: auto;
   scrollbar-width: none;
 }
 
 .nx-chips::-webkit-scrollbar {
   display: none;
+}
+
+.nx-card-form {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.nx-card-form .nx-chips {
+  margin-bottom: 0;
+}
+
+.nx-card-input + .nx-gestures,
+.nx-nudge-history {
+  margin-top: 12px;
+}
+
+.nx-nudge-history .nx-list-row {
+  cursor: inherit;
 }
 
 .nx-chip-count {
@@ -4183,26 +4351,8 @@ ion-toolbar {
 .nx-goal {
   padding: 16px;
   border: 1px solid var(--dn-line);
-  border-radius: 20px;
+  border-radius: var(--nx-panel-radius);
   background: transparent;
-}
-
-.nx-page :deep(.location-card) {
-  border: none;
-  background: transparent;
-  padding: 12px 0;
-}
-
-.nx-page :deep(.music-activity-card) {
-  margin-inline: 0;
-}
-
-.nx-page :deep(.music-activity-card),
-.nx-page :deep(.music-player-surface),
-.nx-page :deep(.music-cover-wrap),
-.nx-page :deep(.music-preview-pill),
-.nx-page :deep(.music-status-tag) {
-  border: none;
 }
 
 .nx-goal-top {
@@ -4242,43 +4392,93 @@ ion-toolbar {
   padding: 0 18px;
 }
 
-/* Always dark icons/text in nx buttons – never inherit the system (dark-mode) button colour */
-.nx-gesture,
-.nx-gesture-icon,
-.nx-list-row,
-.nx-duo-avatars,
-.nx-doodle,
-.nx-round-btn,
-.nx-text-btn {
-  color: var(--dn-ink);
-}
-
-.nx-gesture-icon .duo-icon,
-.nx-gesture-icon svg {
-  color: var(--dn-ink);
-  stroke: var(--dn-ink);
-}
-
-.nx-icon-btn {
-  color: var(--dn-muted);
-}
 .nx-shortcuts {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr));
-  gap: 8px;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 5.25rem), 1fr));
+  gap: 12px 8px;
 }
 .nx-shortcut {
   display: flex;
+  flex-direction: column;
+  text-align: center;
   align-items: center;
   gap: 8px;
   min-height: 48px;
-  padding: 8px 12px;
+  padding: 5px 2px;
   border-radius: 12px;
-  background: var(--dn-field);
+  background: transparent;
   color: var(--dn-ink);
   text-decoration: none;
   font-size: 13px;
   font-weight: 600;
+  line-height: 1.35;
+  word-break: normal;
+  overflow-wrap: normal;
+  text-wrap: balance;
 }
-.nx-shortcut ion-icon { font-size: 18px; flex-shrink: 0; }
+.nx-shortcut .nest-icon { font-size: 18px; }
+.nx-page .dn-filter-chip.active { background: var(--dn-accent); color: var(--dn-accent-ink); }
+.nest-header-actions .dn-header-btn { width: 44px; height: 44px; --dn-icon-fill: var(--dn-icon-lilac); }
+.nest-header-actions .dn-header-btn:last-child { --dn-icon-fill: var(--dn-icon-sky); }
+@media (max-width: 360px) {
+  .nx-people { flex-wrap: wrap; }
+  .nx-brand, .nest-header-actions { gap: 4px; }
+  .dn-page-header { padding-inline: 12px; }
+}
+
+.nx-week {
+  display: grid;
+  grid-template-columns: repeat(7,minmax(0,1fr));
+  gap: 2px;
+  margin-block: 8px 14px;
+}
+.nx-week button {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  min-height: 48px;
+  padding: 5px 0;
+  border: 0;
+  background: transparent;
+  color: var(--dn-muted);
+  border-radius: 14px;
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+.nx-week b {
+  display: grid; place-items: center; width: 30px; height: 30px;
+  border: 1px solid var(--dn-accent-press); border-radius: 50%; background: var(--dn-canvas); color: var(--dn-accent-ink); font-size: 14px;
+}
+.nx-week button[aria-pressed="true"] { background: var(--dn-accent-deep); color: var(--dn-accent-ink); }
+.nx-week button[aria-pressed="true"] b { background: var(--dn-accent-press); border-color: var(--dn-accent-ink); color: var(--dn-accent-ink); }
+@media (prefers-reduced-motion: no-preference) {
+  .nx-round-btn, .nx-doodle, .nx-week button b,
+  .nx-page :deep(.location-open) { transition: scale 140ms ease-out; }
+  .nx-round-btn:active, .nx-week button:active b { scale: .94; }
+  .nx-doodle:active, .nx-page :deep(.location-open:active) { scale: .985; }
+  .nx-week button { transition: background-color 160ms ease; }
+  .nx-week button b { transition: scale 140ms ease-out, color 160ms ease, background-color 160ms ease, border-color 160ms ease; }
+}
+.nx-week i { width: 4px; height: 4px; border-radius: 50%; }
+.nx-week i.marked { background: var(--dn-accent-ink); }
+.nx-section.nx-agenda { background: var(--dn-accent); }
+.nx-agenda :is(.nx-link, .nx-event-day, .nx-event-month, .nx-chevron, .nx-row-trail) { color: var(--dn-accent-ink); }
+.nx-agenda :is(.nx-list-row, .nx-event) {
+  border: 1px solid var(--dn-accent-deep);
+  border-radius: var(--nx-panel-radius);
+  background: var(--dn-canvas);
+}
+.nx-agenda .nx-list-row:active { background: var(--dn-accent-deep); }
+.nx-agenda .nx-list-row { padding-inline: 12px; }
+.nx-agenda .nx-list-row + .nx-list-row { margin-top: 5px; }
+.nx-agenda :is(.nx-event-date, .nx-check) { background: var(--dn-accent); border: 1px solid var(--dn-accent-press); }
+.nx-agenda .nx-check.checked { background: var(--dn-accent-press); color: var(--dn-accent-ink); }
+.nx-agenda .nx-event > .nest-icon { --wash: var(--dn-accent); --dn-icon-fill: var(--dn-icon-rose); }
+.nx-section.nx-launcher, .nx-section.nx-gesture-tray, .nx-section.nx-agenda {
+  box-shadow: none;
+  padding-inline: 5px;
+}
+.nx-gesture-label { overflow-wrap: anywhere; font-size: 11px; }
+.nx-gesture-tray .nx-disclosure { border-top: 1px solid var(--dn-line); }
 </style>

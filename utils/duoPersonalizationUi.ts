@@ -1,13 +1,13 @@
 import {
-  brushOutline, calendarClearOutline, cartOutline, checkboxOutline, filmOutline, giftOutline,
-  happyOutline, heartOutline, homeOutline, musicalNotesOutline, pawOutline, restaurantOutline,
+  brushOutline, calendarClearOutline, cartOutline, filmOutline, giftOutline,
+  happyOutline, heartOutline, homeOutline, listCircle, musicalNotesOutline, pawOutline, restaurantOutline,
   starOutline, trophyOutline, walletOutline, appsOutline, locationOutline
 } from 'ionicons/icons'
 import type { DuoFeature, NestCard } from './duoPersonalization'
 
 export const FEATURE_DETAILS: Record<DuoFeature | 'drawing', { label: string; icon: string }> = {
   shopping: { label: 'Zakupy', icon: cartOutline },
-  tasks: { label: 'Zadania', icon: checkboxOutline },
+  tasks: { label: 'Zadania', icon: listCircle },
   meals: { label: 'Obiady', icon: restaurantOutline },
   savings: { label: 'Skarbonki', icon: walletOutline },
   pet: { label: 'Zwierzak', icon: pawOutline },
@@ -17,14 +17,14 @@ export const FEATURE_DETAILS: Record<DuoFeature | 'drawing', { label: string; ic
   drawing: { label: 'Dzienny rysunek', icon: brushOutline }
 }
 
-export const NEST_CARD_DETAILS: Record<NestCard, { label: string; icon: string; description: string }> = {
+export const NEST_CARD_DETAILS: Record<NestCard, { label: string; icon: string; description: string; compact?: true }> = {
   summary: { label: 'Podsumowanie relacji', icon: homeOutline, description: 'Czas razem i poziom Gniazdka' },
-  points: { label: 'Punkty', icon: starOutline, description: 'Podział punktów za zadania' },
-  rewards: { label: 'Cele i nagrody', icon: trophyOutline, description: 'Wspólne cele i ich postęp' },
-  mood: { label: 'Nastrój', icon: happyOutline, description: 'Samopoczucie i ostatnia notatka' },
-  music: { label: 'Muzyka', icon: musicalNotesOutline, description: 'Udostępniona aktywność muzyczna' },
+  points: { label: 'Punkty', icon: starOutline, description: 'Podział punktów za zadania', compact: true },
+  rewards: { label: 'Cele i nagrody', icon: trophyOutline, description: 'Wspólne cele i ich postęp', compact: true },
+  mood: { label: 'Nastrój', icon: happyOutline, description: 'Samopoczucie i ostatnia notatka', compact: true },
+  music: { label: 'Muzyka', icon: musicalNotesOutline, description: 'Udostępniona aktywność muzyczna', compact: true },
   gestures: { label: 'Drobny gest', icon: heartOutline, description: 'Szybki sposób na okazanie bliskości' },
-  today: { label: 'Na dziś', icon: calendarClearOutline, description: 'Najbliższe wydarzenie i zadania' },
+  today: { label: 'Plan dnia', icon: calendarClearOutline, description: 'Zadania i wydarzenia w tym tygodniu' },
   doodle: { label: 'Wspólny rysunek', icon: brushOutline, description: 'Szkicownik dla Was dwojga' },
   shortcuts: { label: 'Skróty', icon: appsOutline, description: 'Szybki dostęp do wybranych zakładek' },
   location: { label: 'Lokalizacja', icon: locationOutline, description: 'Odległość i ostatnia udostępniona pozycja' }
