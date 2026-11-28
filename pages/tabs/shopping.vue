@@ -45,7 +45,7 @@
             <button
               v-if="searchQuery"
               type="button"
-              class="search-clear-btn"
+              class="search-clear-btn dn-input-clear"
               aria-label="Wyczyść wyszukiwanie"
               @click="searchQuery = ''"
             >
@@ -239,7 +239,7 @@
     <ion-modal
       :is-open="isAddSheetOpen"
       @didDismiss="isAddSheetOpen = false"
-      class="dn-form-sheet-modal"
+      class="dn-form-sheet-modal dn-pastel-sheet section-page section-page--shopping"
       :expand-to-scroll="false"
       :breakpoints="[0, 0.72, 0.92, 1]"
       :initial-breakpoint="0.72"
@@ -341,7 +341,7 @@
     <ion-modal
       :is-open="isEditModalOpen"
       @didDismiss="closeEditModal"
-      class="dn-form-sheet-modal"
+      class="dn-form-sheet-modal dn-pastel-sheet section-page section-page--shopping"
       :expand-to-scroll="false"
       :breakpoints="[0, 0.72, 0.92, 1]"
       :initial-breakpoint="0.72"
@@ -789,7 +789,6 @@ const handleRefresh = async (event: any) => {
 
 .search-clear-btn,
 .item-action-btn {
-  --dn-button-surface: var(--dn-button-state, transparent);
   --dn-button-ink: var(--dn-muted);
   display: inline-grid;
   place-items: center;
@@ -803,7 +802,7 @@ const handleRefresh = async (event: any) => {
   font-size: 18px;
   cursor: pointer;
 }
-.search-clear-btn:active,
+.item-action-btn { --dn-button-surface: var(--dn-button-state, transparent); }
 .item-action-btn:active { background: var(--dn-accent); }
 .delete-btn:active { --dn-button-ink: var(--dn-danger); }
 

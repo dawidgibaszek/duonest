@@ -165,7 +165,7 @@
       <ion-modal
         :is-open="showAddModal"
         @didDismiss="showAddModal = false"
-        class="dn-form-sheet-modal"
+        class="dn-form-sheet-modal dn-pastel-sheet section-page section-page--tasks"
         :expand-to-scroll="false"
         :breakpoints="[0, 0.92, 1]"
         :initial-breakpoint="0.92"

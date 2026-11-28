@@ -29,7 +29,7 @@
       <button
         v-else-if="clearable && model && !disabled"
         type="button"
-        class="dn-field-action"
+        class="dn-field-action dn-input-clear"
         aria-label="Wyczyść"
         @click="clear"
       >
@@ -179,7 +179,7 @@ const clear = () => {
   transition: color 0.15s ease;
 }
 
-.dn-field-action:active {
+.dn-field-action:not(.dn-input-clear):active {
   --dn-button-surface: var(--dn-accent);
 }
 </style>

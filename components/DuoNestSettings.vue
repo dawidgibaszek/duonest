@@ -52,7 +52,7 @@
               <ion-input aria-label="Nazwa gniazdka"
                 v-model="nestNameInput"
                 placeholder="np. Nasze Ciepłe Gniazdko"
-                class="rl-input rl-input--nest-name"
+                class="rl-input"
                 :clear-input="true"
               />
             </div>
@@ -1864,8 +1864,6 @@ const handleSignOut = async () => {
 .rl-input--date {
   text-align: left;
 }
-
-.rl-input--nest-name :deep(.input-clear-icon) { --dn-button-surface: transparent; }
 
 .rl-input--date :deep(.native-input::-webkit-datetime-edit) {
   flex: none;

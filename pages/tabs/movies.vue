@@ -107,7 +107,7 @@
             <button
               v-if="collectionSearchQuery"
               type="button"
-              class="clear-search-btn"
+              class="clear-search-btn dn-input-clear"
               aria-label="Wyczyść wyszukiwanie na liście"
               @click="collectionSearchQuery = ''"
             >
@@ -242,7 +242,7 @@
         :breakpoints="[0, 0.92, 1]"
         :initial-breakpoint="0.92"
         handle-behavior="cycle"
-        class="dn-form-sheet-modal cinema-sheet"
+        class="dn-form-sheet-modal cinema-sheet dn-pastel-sheet section-page section-page--movies"
         @didDismiss="onSearchDismiss"
       >
         <div class="dn-modal-container search-modal-layout">
@@ -288,7 +288,7 @@
               <button
                 v-if="tmdbSearchQuery"
                 type="button"
-                class="clear-btn"
+                class="clear-btn dn-input-clear"
                 @click="clearSearch"
                 aria-label="Wyczyść wyszukiwanie"
               >
@@ -560,7 +560,7 @@
         :breakpoints="[0, 0.92, 1]"
         :initial-breakpoint="0.92"
         handle-behavior="cycle"
-        class="dn-form-sheet-modal cinema-sheet"
+        class="dn-form-sheet-modal cinema-sheet dn-pastel-sheet section-page section-page--movies"
         @didDismiss="closeReviewModal"
       >
         <div class="dn-modal-container review-modal-content" v-if="selectedMovieForReview">
@@ -675,7 +675,7 @@
         :breakpoints="[0, 0.95, 1]"
         :initial-breakpoint="0.95"
         handle-behavior="cycle"
-        class="dn-form-sheet-modal cinema-sheet"
+        class="dn-form-sheet-modal cinema-sheet dn-pastel-sheet section-page section-page--movies"
         @didDismiss="onRandomDismiss"
       >
         <div class="dn-modal-container random-modal-layout">
@@ -975,7 +975,7 @@
         :breakpoints="[0, 0.88, 1]"
         :initial-breakpoint="0.88"
         handle-behavior="cycle"
-        class="dn-form-sheet-modal cinema-sheet"
+        class="dn-form-sheet-modal cinema-sheet dn-pastel-sheet section-page section-page--movies"
         @didDismiss="closeManualModal"
       >
         <div class="dn-modal-container manual-modal-content">
@@ -1133,7 +1133,7 @@
         :breakpoints="[0, 0.9, 1]"
         :initial-breakpoint="0.9"
         handle-behavior="cycle"
-        class="dn-form-sheet-modal cinema-sheet"
+        class="dn-form-sheet-modal cinema-sheet dn-pastel-sheet section-page section-page--movies"
         @didDismiss="onDetailsDismiss"
       >
         <div class="dn-modal-container details-modal-layout" v-if="selectedMovieForDetails">
@@ -1437,7 +1437,7 @@
         :breakpoints="[0, 0.65, 0.95]"
         :initial-breakpoint="0.65"
         handle-behavior="cycle"
-        class="dn-form-sheet-modal cinema-sheet"
+        class="dn-form-sheet-modal cinema-sheet dn-pastel-sheet section-page section-page--movies"
         @didDismiss="closeEpisodeModal"
       >
         <div class="dn-modal-container ep-modal-container" v-if="selectedMovieForEpisode">
@@ -1577,6 +1577,7 @@
 
       <!-- Floating bottom tab bar spacer so content never gets obscured -->
       <DuoActionSheet
+        section="movies"
         :is-open="movieSheet.open"
         :title="movieSheet.title"
         :subtitle="movieSheet.subtitle"
@@ -2789,10 +2790,8 @@ onMounted(() => {
 }
 
 .clear-search-btn {
-  --dn-button-surface: var(--dn-button-state, transparent);
   position: absolute;
   right: 10px;
-  background: none;
   border: none;
   color: #a2a2a2;
   font-size: 18px;
@@ -3458,7 +3457,7 @@ ion-modal.cinema-sheet {
   gap: 10px;
   padding: 14px clamp(12px, 4vw, 20px) 10px;
   border-bottom: 1px solid var(--dn-line);
-  background: var(--dn-bg);
+  background: var(--dn-accent);
 }
 .modal-title-col { min-width: 0; }
 .modal-title-col h3,.search-modal-heading,.random-modal-heading {
@@ -3558,7 +3557,6 @@ ion-modal.cinema-sheet {
 .clear-btn {
   position: absolute;
   right: 12px;
-  background: none;
   border: none;
   color: #a2a2a2;
   font-size: 21px;

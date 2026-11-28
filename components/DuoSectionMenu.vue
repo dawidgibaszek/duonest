@@ -15,6 +15,7 @@
           :key="feature"
           :to="featurePath(feature)"
           class="dn-card section-menu-tile"
+          :class="`section-page--${feature}`"
           :data-feature="feature"
         >
           <DuoNestIcon :name="feature" tile class="section-menu-tile-symbol" />
@@ -79,7 +80,7 @@ const descriptions: Record<SectionFeature, string> = {
 }
 
 .section-menu-tile {
-  --menu-tone: var(--dn-icon-rose);
+  --menu-tone: var(--dn-icon-fill, var(--dn-icon-rose));
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
@@ -89,7 +90,7 @@ const descriptions: Record<SectionFeature, string> = {
   padding: 12px 14px;
   border-radius: 24px;
   border-color: color-mix(in srgb, var(--menu-tone) 24%, var(--dn-bg));
-  background: color-mix(in srgb, var(--menu-tone) 10%, var(--dn-bg));
+  background: var(--dn-section-tile);
   color: var(--dn-ink);
   text-decoration: none;
   touch-action: manipulation;
@@ -101,15 +102,6 @@ const descriptions: Record<SectionFeature, string> = {
   place-items: center;
   background: color-mix(in srgb, var(--menu-tone) 12%, var(--dn-bg));
 }
-
-.section-menu-tile[data-feature="shopping"] { --menu-tone: var(--dn-icon-sky); }
-.section-menu-tile[data-feature="tasks"] { --menu-tone: var(--dn-icon-mint); }
-.section-menu-tile[data-feature="meals"] { --menu-tone: var(--dn-icon-peach); }
-.section-menu-tile[data-feature="savings"] { --menu-tone: var(--dn-icon-periwinkle); }
-.section-menu-tile[data-feature="calendar"] { --menu-tone: var(--dn-icon-teal); }
-.section-menu-tile[data-feature="movies"] { --menu-tone: var(--dn-icon-lilac); }
-.section-menu-tile[data-feature="wishlist"] { --menu-tone: var(--dn-icon-rose); }
-.section-menu-tile[data-feature="drawing"] { --menu-tone: var(--dn-icon-coral); }
 
 .section-menu-tile .section-menu-tile-symbol {
   width: 50px;

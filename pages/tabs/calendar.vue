@@ -629,7 +629,7 @@
                 <div class="form-group">
                   <div class="calendar-end-heading">
                     <label class="form-label">Zakończenie</label>
-                    <button v-if="modalForm.endTime" type="button" class="calendar-clear-time" @click="modalForm.endTime = ''">
+                    <button v-if="modalForm.endTime" type="button" class="calendar-clear-time dn-input-clear" @click="modalForm.endTime = ''">
                       Usuń godzinę
                     </button>
                   </div>

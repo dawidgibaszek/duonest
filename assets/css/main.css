@@ -100,6 +100,11 @@
 }
 
 /* Ionic renders IonPage as a div, so themes attach to the page's class. */
+.section-page,
+.section-menu-tile {
+  --dn-section-tile: color-mix(in srgb, var(--dn-icon-fill, var(--dn-icon-rose)) 10%, var(--dn-bg));
+}
+
 .section-page {
   --dn-accent-ink: rgb(var(--dn-accent-ink-rgb));
   --dn-canvas: color-mix(in srgb, var(--dn-accent) 50%, var(--dn-bg));
@@ -151,10 +156,6 @@
   --dn-accent-press: #c2e5e5;
   --dn-accent-ink-rgb: 56, 105, 106;
 }
-.section-page--calendar:is(.dn-pastel-sheet, .dn-pastel-actions, .duo-confirm-overlay) {
-  --dn-soft: var(--dn-accent);
-  --dn-soft-press: var(--dn-accent-deep);
-}
 .section-page--movies {
   --dn-icon-fill: var(--dn-icon-lilac);
   --dn-accent: #f3edfc;
@@ -179,6 +180,17 @@
 .section-page--pet {
   --dn-icon-fill: var(--dn-icon-rose);
   --dn-accent-ink-rgb: 120, 59, 96;
+}
+
+:is(
+  .section-page--shopping, .section-page--tasks, .section-page--meals,
+  .section-page--savings, .section-page--calendar, .section-page--movies,
+  .section-page--wishlist, .section-page--drawing
+):is(.dn-pastel-sheet, .dn-pastel-actions, .duo-confirm-overlay) {
+  --dn-accent: var(--dn-section-tile);
+  --dn-soft: var(--dn-accent);
+  --dn-soft-press: var(--dn-accent-deep);
+  --dn-sheet-chrome: var(--dn-canvas);
 }
 
 /* Global resets & typography */
@@ -262,6 +274,11 @@ button {
   .dn-header-btn, .music-open-btn, .quick-action-pill):not(.dn-button-preview, :where(.dn-local-button-colors, .dn-local-button-colors *)):focus-visible {
   outline: 2px solid var(--dn-accent-ink);
   outline-offset: -2px;
+}
+
+ion-input .input-clear-icon,
+.dn-input-clear {
+  --dn-button-surface: transparent;
 }
 
 :where(button, [role="button"]):not(.dn-button-preview):is(
@@ -584,6 +601,14 @@ ion-modal.dn-pastel-sheet {
 
 .dn-pastel-sheet .dn-form-sheet-header {
   border-bottom: 1px solid var(--dn-line);
+}
+
+.dn-pastel-sheet :is(.dn-form-sheet-header, .dn-form-sheet-header ion-toolbar) {
+  --background: var(--dn-sheet-chrome, var(--dn-bg));
+}
+
+.dn-pastel-sheet .dn-form-sheet-handle-spacer {
+  background: var(--dn-sheet-chrome, var(--dn-bg));
 }
 
 .dn-pastel-sheet .dn-form-sheet-header ion-toolbar {

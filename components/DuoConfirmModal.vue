@@ -155,10 +155,10 @@ import { useConfirm } from '~/composables/useConfirm'
 import { DUO_FEATURES, LEISURE_FEATURES } from '~/utils/duoPersonalization'
 
 const { confirmState, handleConfirm, handleCancel } = useConfirm()
-const route = useRoute()
+const route = useRouter().currentRoute
 const section = computed(() => {
-  const match = /^\/tabs\/([^/]+)$/.exec(route.path)?.[1]
-  if (match === 'tasks' && route.query.view === 'pet') return 'pet'
+  const match = /^\/tabs\/([^/]+)\/?$/.exec(route.value.path)?.[1]
+  if (match === 'tasks' && route.value.query.view === 'pet') return 'pet'
   return [...DUO_FEATURES, ...LEISURE_FEATURES].find(feature => feature === match)
 })
 

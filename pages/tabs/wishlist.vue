@@ -122,6 +122,7 @@
       </main>
 
       <DuoActionSheet
+        section="wishlist"
         :is-open="wishSheet.open"
         :title="wishSheet.title"
         :subtitle="wishSheet.subtitle"
@@ -138,7 +139,7 @@
     <ion-modal
       :is-open="isAddSheetOpen"
       @didDismiss="onImportDismiss"
-      class="dn-form-sheet-modal wishlist-sheet"
+      class="dn-form-sheet-modal wishlist-sheet dn-pastel-sheet section-page section-page--wishlist"
       :expand-to-scroll="false"
       :breakpoints="[0, 0.75, 0.92]"
       :initial-breakpoint="0.75"
@@ -181,6 +182,7 @@
             @keydown.enter.prevent="handleScrapeUrl"
           >
             <ion-icon slot="start" :icon="ioniconsLinkOutline" class="wi-input-icon" />
+            <DuoPasteButton v-if="!urlInput && !isScraping" slot="end" @paste="applyPastedProductUrl" />
           </ion-input>
 
           <div v-if="scrapeError" class="wi-error">
@@ -204,7 +206,7 @@
     <ion-modal
       :is-open="isModalOpen"
       @didDismiss="onItemFormDismiss"
-      class="dn-form-sheet-modal wishlist-sheet"
+      class="dn-form-sheet-modal wishlist-sheet dn-pastel-sheet section-page section-page--wishlist"
       :expand-to-scroll="false"
       :breakpoints="[0, 0.92, 1]"
       :initial-breakpoint="0.92"
@@ -459,6 +461,7 @@ import {
 } from 'ionicons/icons'
 import DuoActionSheet, { type DuoActionSheetButton } from '~/components/DuoActionSheet.vue'
 import DuoNestIcon from '~/components/DuoNestIcon.vue'
+import DuoPasteButton from '~/components/DuoPasteButton.vue'
 import { useDuoState } from '~/composables/useDuoState'
 import type { WishlistItem } from '~/types/duo'
 import { useConfirm } from '~/composables/useConfirm'
@@ -672,6 +675,12 @@ const getEmptyDescription = (): string => {
     default:
       return 'Dodaj pomysł ręcznie lub wklej link do produktu.'
   }
+}
+
+const applyPastedProductUrl = (url: string) => {
+  if (!isAddSheetOpen.value || urlInput.value) return
+  urlInput.value = url
+  scrapeError.value = null
 }
 
 // Scrape URL Action

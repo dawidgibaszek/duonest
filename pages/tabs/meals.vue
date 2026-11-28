@@ -154,7 +154,7 @@
             <button
               v-if="savedSearchQuery"
               type="button"
-              class="search-clear-ico"
+              class="search-clear-ico dn-input-clear"
               @click="savedSearchQuery = ''"
               aria-label="Wyczyść szukanie"
             >
@@ -595,7 +595,7 @@
             <button
               v-if="searchQuery"
               type="button"
-              class="search-clear-ico"
+              class="search-clear-ico dn-input-clear"
               @click="searchQuery = ''; triggerSearch()"
             >
               <ion-icon :icon="ioniconsCloseCircle" />
@@ -1375,7 +1375,7 @@
               <button
                 v-if="pickModalSearch"
                 type="button"
-                class="search-clear-ico"
+                class="search-clear-ico dn-input-clear"
                 @click="pickModalSearch = ''"
               >
                 <ion-icon :icon="ioniconsCloseCircle" />
@@ -1588,14 +1588,7 @@
                 :clear-input="true"
                 @keyup.enter="handleFetchRecipeFromUrl"
               />
-              <button
-                v-if="canPasteClipboard && !importUrlInput"
-                type="button"
-                class="paste-clipboard-btn"
-                @click="handlePasteFromClipboard"
-              >
-                <span>Wklej</span>
-              </button>
+              <DuoPasteButton v-if="!importUrlInput" @paste="applyPastedRecipeUrl" />
             </div>
           </div>
 
@@ -1793,6 +1786,7 @@ import {
   trashOutline as ioniconsTrashOutline
 } from 'ionicons/icons'
 import DuoActionSheet, { type DuoActionSheetButton } from '~/components/DuoActionSheet.vue'
+import DuoPasteButton from '~/components/DuoPasteButton.vue'
 import { useDuoState } from '~/composables/useDuoState'
 import type { MealItem, MealIngredient } from '~/types/duo'
 import { useConfirm } from '~/composables/useConfirm'
@@ -2972,11 +2966,6 @@ const importedRecipePreview = ref<any | null>(null)
 const importTargetDate = ref('')
 const isSavingImportedRecipe = ref(false)
 
-const canPasteClipboard = computed(() => {
-  if (process.server) return false
-  return typeof navigator !== 'undefined' && !!navigator.clipboard?.readText
-})
-
 const openImportRecipeModal = () => {
   importUrlInput.value = ''
   importErrorMessage.value = ''
@@ -2992,16 +2981,10 @@ const closeImportModal = () => {
   importUrlInput.value = ''
 }
 
-const handlePasteFromClipboard = async () => {
-  try {
-    if (navigator?.clipboard?.readText) {
-      const text = await navigator.clipboard.readText()
-      if (text && text.trim()) {
-        importUrlInput.value = text.trim()
-        importErrorMessage.value = ''
-      }
-    }
-  } catch (_) {}
+const applyPastedRecipeUrl = (url: string) => {
+  if (!showImportModal.value || importUrlInput.value) return
+  importUrlInput.value = url
+  importErrorMessage.value = ''
 }
 
 const handleFetchRecipeFromUrl = async () => {
@@ -3599,7 +3582,6 @@ onMounted(() => {
 
 .search-clear-ico {
   border: none;
-  background: transparent;
   color: #a2a2a2;
   font-size: 17px;
   cursor: pointer;
@@ -4087,7 +4069,6 @@ onMounted(() => {
 }
 
 .saved-search-box .search-clear-ico {
-  background: none;
   border: none;
   padding: 0;
   display: flex;
@@ -5907,32 +5888,6 @@ onMounted(() => {
 
 .import-link-input-box .modal-input {
   flex: 1;
-}
-
-.paste-clipboard-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 5px 11px;
-  margin-right: 8px;
-  border-radius: 8px;
-  background: #1c1b19;
-  color: #ffffff;
-  font-size: 11.5px;
-  font-weight: 700;
-  border: none;
-  cursor: pointer;
-  transition: all 0.15s ease;
-  touch-action: manipulation;
-  flex-shrink: 0;
-}
-
-.paste-clipboard-btn:hover {
-  background: #1c1b19;
-}
-
-.paste-clipboard-btn:active {
-  transform: scale(0.95);
 }
 
 .import-error-banner {
