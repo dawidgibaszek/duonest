@@ -5,7 +5,10 @@
         <div class="dn-page-header">
           <div class="header-action-row">
             <div class="nx-brand">
-              <span class="nx-date">{{ plannerDate }}</span>
+              <span class="nx-date" :title="plannerDate.full">
+                <span class="nx-date-full">{{ plannerDate.full }}</span>
+                <span class="nx-date-short">{{ plannerDate.short }}</span>
+              </span>
               <h1 class="nx-brand-name">Gniazdko</h1>
             </div>
             <div class="nest-header-actions">
@@ -872,9 +875,13 @@ const pendingChores = computed(() => {
 })
 
 const todayKey = computed(() => new Date(liveNowMs.value).toDateString())
-const plannerDate = computed(() => new Date(liveNowMs.value).toLocaleDateString('pl-PL', {
-  weekday: 'long', day: 'numeric', month: 'long'
-}))
+const plannerDate = computed(() => {
+  const date = new Date(liveNowMs.value)
+  return {
+    full: date.toLocaleDateString('pl-PL', { weekday: 'long', day: 'numeric', month: 'long' }),
+    short: date.toLocaleDateString('pl-PL', { weekday: 'short', day: 'numeric', month: 'short' })
+  }
+})
 const pickedDay = ref('')
 watch(todayKey, () => { pickedDay.value = '' })
 const agendaDay = computed(() => pickedDay.value || todayKey.value)
@@ -3527,31 +3534,43 @@ ion-toolbar {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-}
-
-.header-action-row .dn-header-title {
-  min-width: 0;
-}
-
-.header-action-row .dn-header-title span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  gap: 8px;
 }
 
 .nest-header-actions {
   display: flex;
   align-items: center;
-  gap: 8px;
-  flex-shrink: 0;
+  min-width: 0;
 }
+
+.nest-header-actions .dn-header-btn {
+  position: relative;
+  isolation: isolate;
+  width: 44px;
+  height: 44px;
+  --dn-button-surface: transparent;
+  --dn-icon-fill: var(--dn-icon-lilac);
+}
+
+.nest-header-actions .dn-header-btn::before {
+  position: absolute;
+  z-index: -1;
+  inset: 5px;
+  border-radius: inherit;
+  background: var(--dn-button-state, var(--dn-accent));
+  content: '';
+}
+
+.nest-header-actions .dn-header-btn:last-child { --dn-icon-fill: var(--dn-icon-sky); }
+.nest-header-actions .dn-header-btn ion-icon { font-size: 17px; }
 
 .nest-partner-status {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
-  height: 40px;
+  gap: 5px;
+  min-width: 0;
+  height: 34px;
+  margin-inline-end: 3px;
   padding: 0;
   border: none;
   border-radius: 999px;
@@ -3559,7 +3578,7 @@ ion-toolbar {
 }
 
 .nest-partner-status.is-offline {
-  padding-inline-end: 10px;
+  padding-inline-end: 7px;
   background: var(--dn-cream);
 }
 
@@ -3570,24 +3589,26 @@ ion-toolbar {
 }
 
 .nest-partner-last-seen {
+  overflow: hidden;
   color: var(--dn-ink);
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 600;
   line-height: 1;
   font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .nest-partner-avatar {
-  width: 40px;
-  height: 40px;
+  width: 34px;
+  height: 34px;
   border-radius: 50%;
   display: flex;
   align-items: center;
   justify-content: center;
   overflow: hidden;
   color: #ffffff;
-  font-size: 16px;
+  font-size: 14px;
   font-weight: 600;
 }
 
@@ -3601,8 +3622,8 @@ ion-toolbar {
   position: absolute;
   right: -1px;
   bottom: -1px;
-  width: 12px;
-  height: 12px;
+  width: 10px;
+  height: 10px;
   border-radius: 50%;
   border: 2px solid #ffffff;
   background: #c3c6cc;
@@ -3621,21 +3642,31 @@ ion-toolbar {
 /* =========================================================
    GNIAZDKO – Minimal layout (nx-*)
    ========================================================= */
-.nx-brand { min-width: 0; }
+.nx-brand { flex: 1 0 min-content; }
 .nx-date {
   display: block;
+  container-type: inline-size;
+  overflow: hidden;
   color: var(--dn-muted);
   font-size: 12px;
   font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .nx-date::first-letter { text-transform: uppercase; }
+.nx-date-short { display: none; }
+@container (max-width: 160px) {
+  .nx-date-full { display: none; }
+  .nx-date-short { display: inline; }
+}
 .nx-brand-name {
   margin: 3px 0 0;
   color: var(--dn-ink);
-  font-size: clamp(26px, 6vw, 34px);
+  font-size: clamp(22px, 7vw, 34px);
   letter-spacing: -.055em;
   font-weight: 750;
   line-height: 1.06;
+  white-space: nowrap;
 }
 .nest-content { --background: var(--dn-canvas); }
 .dn-page-header, .nx-page { max-width: 960px; margin-inline: auto; }
@@ -4370,12 +4401,9 @@ ion-toolbar {
 }
 .nx-shortcut .nest-icon { font-size: 18px; }
 .nx-page .dn-filter-chip.active { background: var(--dn-accent); color: var(--dn-accent-ink); }
-.nest-header-actions .dn-header-btn { width: 44px; height: 44px; --dn-icon-fill: var(--dn-icon-lilac); }
-.nest-header-actions .dn-header-btn:last-child { --dn-icon-fill: var(--dn-icon-sky); }
 @media (max-width: 360px) {
   .nx-people { flex-wrap: wrap; }
-  .nx-brand, .nest-header-actions { gap: 4px; }
-  .dn-page-header { padding-inline: 12px; }
+  .dn-page-header { padding-inline: 10px; }
 }
 
 .nx-week {
