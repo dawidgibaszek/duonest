@@ -87,6 +87,9 @@ const finished = computed(() => lathered.value && !foam.value.length)
 const bathHint = computed(() => {
   if (finished.value && held.value === 'shower') return 'Odłóż słuchawkę, aby zakończyć kąpiel.'
   if (lathered.value && foam.value.length) return 'Przeciągnij słuchawkę nad pianę, aby ją spłukać.'
+  if (!held.value && foam.value.length && !lathered.value && stains.value.length) {
+    return 'Przesuń mydłem po pozostałych plamach.'
+  }
   if (!held.value && !foam.value.length && props.ready && !props.disabled) {
     return 'Nałóż mydło, następnie spłucz.'
   }
@@ -154,27 +157,32 @@ function rubSoap(previous: Point, next: Point, room: DOMRect) {
   const distance = Math.hypot(to.x - from.x, to.y - from.y)
   if (!distance) return
 
-  const onSpot = (spot: Point) =>
-    Math.hypot(to.x - spot.x, to.y - spot.y) <= scrubRadius &&
-    Math.hypot(from.x - spot.x, from.y - spot.y) <= scrubRadius
-  const stain = stains.value.find(spot => (rubbed.value[spot.id] ?? 0) < scrubDistance && onSpot(props.dirtPosition(spot.id) ?? spot))
-  if (stain) rubbed.value[stain.id] = Math.min(scrubDistance, (rubbed.value[stain.id] ?? 0) + distance)
-
   // Sample the whole stroke, including fast swipes, but keep only one tuft per cell.
-  const steps = Math.ceil(distance * 24)
-  for (let step = 1; step <= steps; step++) {
-    const x = from.x + (to.x - from.x) * step / steps
-    const y = from.y + (to.y - from.y) * step / steps
+  const steps = Math.ceil(distance * 40)
+  const stepDistance = distance / steps
+  const dirtySpots = stains.value.filter(spot => (rubbed.value[spot.id] ?? 0) < scrubDistance)
+    .map(spot => ({ id: spot.id, position: props.dirtPosition(spot.id) ?? spot }))
+  let hitPet = false
+  for (let step = 0; step < steps; step++) {
+    const progress = (step + .5) / steps
+    const x = from.x + (to.x - from.x) * progress
+    const y = from.y + (to.y - from.y) * progress
     if (x < 0 || x >= 1 || y < 0 || y >= 1) continue
+    for (const { id, position } of dirtySpots) {
+      if (Math.hypot(x - position.x, y - position.y) > scrubRadius) continue
+      rubbed.value[id] = Math.min(scrubDistance, (rubbed.value[id] ?? 0) + stepDistance)
+      hitPet = true
+    }
     const pixel = Math.floor(y * maskSize) * maskSize + Math.floor(x * maskSize)
     if (!silhouette || silhouette[pixel * 4 + 3] < 100) continue
     const id = Math.floor(y * foamGridSize) * foamGridSize + Math.floor(x * foamGridSize)
     const patch = lather.get(id)
-    const amount = Math.min(1, (patch?.amount ?? .12) + distance / steps * 5)
+    const amount = Math.min(1, (patch?.amount ?? .12) + stepDistance * 5)
     if (patch) patch.amount = amount
     else lather.set(id, { id, x, y, amount, angle: id * 47 % 80 - 40 })
-    reactToContact('soap')
+    hitPet = true
   }
+  if (hitPet) reactToContact('soap')
 }
 
 function liftTool(tool: BathTool, button: HTMLButtonElement) {
