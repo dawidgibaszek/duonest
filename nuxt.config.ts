@@ -13,7 +13,6 @@ if (firebaseUseEmulators && (!/^demo-[a-z0-9-]+$/.test(firebaseProjectId) ||
 const androidProperties = 'android/local.properties'
 const androidMapsConfigured = Boolean(process.env.MAPS_API_KEY?.trim()) ||
   (existsSync(androidProperties) && /^MAPS_API_KEY\s*=\s*\S+/m.test(readFileSync(androidProperties, 'utf8')))
-const cezarState = '**/.ai/cezar/**'
 
 export default defineNuxtConfig({
   compatibilityDate: '2025-07-15',
@@ -21,7 +20,6 @@ export default defineNuxtConfig({
   // Cream boot screen shown before the JS bundle loads (mirrored by pages/index.vue)
   spaLoadingTemplate: 'spa-loading-template.html',
   devtools: { enabled: false },
-  ignore: [cezarState],
 
   experimental: {
     appManifest: false
@@ -46,8 +44,7 @@ export default defineNuxtConfig({
     },
     server: {
       watch: {
-        usePolling: false,
-        ignored: [cezarState]
+        usePolling: false
       },
       ws: {
         clientPort: 3000,
