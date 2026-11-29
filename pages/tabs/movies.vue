@@ -275,7 +275,7 @@
                 <ion-icon :icon="ioniconsSearchOutline" />
               </div>
               <input
-                v-model="tmdbSearchQuery"
+                v-model="tmdbSearchQuery" maxlength="80"
                 type="text"
                 aria-label="Tytuł w katalogu"
                 placeholder="Wpisz tytuł"
@@ -637,7 +637,7 @@
                 <span class="textarea-hint">Będzie widoczna dla {{ partnerUser?.name || partnerDopelniacz.toLowerCase() }}</span>
               </label>
               <textarea
-                v-model="reviewForm.comment"
+                v-model="reviewForm.comment" maxlength="2000"
                 rows="4"
                 placeholder="Co najbardziej podobało Ci się w tym seansie? Warto było obejrzeć? Ulubiona scena..."
                 class="review-textarea"
@@ -993,7 +993,7 @@
             <div class="form-group">
               <label class="form-label">Tytuł *</label>
               <input
-                v-model="manualForm.title"
+                v-model="manualForm.title" maxlength="160"
                 type="text"
                 placeholder="np. Władca Pierścieni: Drużyna Pierścienia"
                 class="form-input"
@@ -1071,7 +1071,7 @@
               <div class="form-group">
                 <label class="form-label">Rok premiery</label>
                 <input
-                  v-model="manualForm.release_year"
+                  v-model="manualForm.release_year" maxlength="10"
                   type="text"
                   placeholder="np. 2024"
                   class="form-input"
@@ -1080,7 +1080,7 @@
               <div class="form-group">
                 <label class="form-label">Gatunek</label>
                 <input
-                  v-model="manualForm.genreInput"
+                  v-model="manualForm.genreInput" maxlength="480"
                   type="text"
                   placeholder="np. Fantasy, Przygodowy"
                   class="form-input"
@@ -1092,7 +1092,7 @@
             <div class="form-group">
               <label class="form-label">Link do plakatu / zdjęcia (opcjonalnie)</label>
               <input
-                v-model="manualForm.poster_path"
+                v-model="manualForm.poster_path" maxlength="2048"
                 type="url"
                 placeholder="https://..."
                 class="form-input"
@@ -1103,7 +1103,7 @@
             <div class="form-group">
               <label class="form-label">Krótki opis / dlaczego warto obejrzeć</label>
               <textarea
-                v-model="manualForm.overview"
+                v-model="manualForm.overview" maxlength="2000"
                 rows="3"
                 placeholder="Krótki opis..."
                 class="form-textarea"
@@ -2335,7 +2335,7 @@ const isSubmittingManual = ref(false)
 
 const submitManualAdd = async () => {
   if (isSubmittingManual.value) return
-  const title = manualForm.value.title.trim().slice(0, 150)
+  const title = manualForm.value.title.trim().slice(0, 160)
   if (!title) {
     if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
       navigator.vibrate(40)
@@ -2354,7 +2354,7 @@ const submitManualAdd = async () => {
   isSubmittingManual.value = true
   try {
     const genres = manualForm.value.genreInput
-      ? manualForm.value.genreInput.split(',').map(s => s.trim().slice(0, 40)).filter(Boolean)
+      ? manualForm.value.genreInput.split(',').map(s => s.trim().slice(0, 40)).filter(Boolean).slice(0, 12)
       : []
 
     const rawSeason = parseInt(String(manualForm.value.season), 10)
@@ -2368,8 +2368,8 @@ const submitManualAdd = async () => {
       status: manualForm.value.status,
       release_year: manualForm.value.release_year.trim().slice(0, 10) || null,
       genres,
-      poster_path: manualForm.value.poster_path.trim().slice(0, 500) || null,
-      overview: manualForm.value.overview.trim().slice(0, 1000) || null,
+      poster_path: manualForm.value.poster_path.trim() || null,
+      overview: manualForm.value.overview.trim().slice(0, 2000) || null,
       last_watched_season: isSeries(manualForm.value) ? cleanSeason : null,
       last_watched_episode: isSeries(manualForm.value) ? cleanEpisode : null
     })

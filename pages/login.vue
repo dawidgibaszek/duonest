@@ -33,7 +33,7 @@
 
               <!-- EMAIL FIELD -->
               <DuoAuthField
-                v-model.trim="emailInput"
+                v-model.trim="emailInput" maxlength="254"
                 label="Adres e-mail"
                 type="email"
                 placeholder="twoj@email.pl"
@@ -47,7 +47,7 @@
               <!-- PASSWORD FIELD (LOGIN & REGISTER) -->
               <DuoAuthField
                 v-if="mode === 'login' || mode === 'register'"
-                v-model="passwordInput"
+                v-model="passwordInput" maxlength="4096"
                 label="Hasło"
                 :hint="mode !== 'login' ? 'min. 6 znaków' : undefined"
                 type="password"

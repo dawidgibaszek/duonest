@@ -331,7 +331,6 @@ export const useDuoState = () => {
     // Posiłki
     mealsList,
     addMeal: meals.addMeal,
-    updateMeal: meals.updateMeal,
     deleteMeal: meals.deleteMeal,
     deleteSavedRecipe: meals.deleteSavedRecipe,
     toggleMealCompleted: meals.toggleMealCompleted,

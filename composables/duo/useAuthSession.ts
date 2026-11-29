@@ -257,6 +257,9 @@ export function useAuthSession(options: {
 
     if (!bridge) return { data: null, error: new Error('Brak połączenia z systemem') }
     if (!cleanEmail) return { data: null, error: new Error('Wprowadź adres e-mail') }
+    if (cleanEmail.length > 254 || password.length > 4096) {
+      return { data: null, error: new Error('Adres e-mail lub hasło jest za długie.') }
+    }
 
     if (loginLockoutUntil.value > Date.now()) {
       const waitSec = Math.ceil((loginLockoutUntil.value - Date.now()) / 1000)
@@ -288,13 +291,16 @@ export function useAuthSession(options: {
     const bridge = getDb()
     if (!bridge) return { data: null, error: new Error('Brak połączenia z systemem') }
     const cleanEmail = sanitizeEmail(email)
-    const cleanName = (name || '').trim() || 'Użytkownik'
+    const cleanName = (name || '').trim().slice(0, 60) || 'Użytkownik'
 
-    if (!cleanEmail || !cleanEmail.includes('@')) {
+    if (!cleanEmail || cleanEmail.length > 254 || !cleanEmail.includes('@')) {
       return { data: null, error: new Error('Wprowadź prawidłowy adres e-mail.') }
     }
     if (password.length < 6) {
       return { data: null, error: new Error('Hasło musi mieć co najmniej 6 znaków.') }
+    }
+    if (password.length > 4096) {
+      return { data: null, error: new Error('Hasło jest za długie.') }
     }
 
     try {
@@ -408,6 +414,7 @@ export function useAuthSession(options: {
    * - Without it: changes the password of the signed-in user.
    */
   const completePasswordReset = async (password: string, email?: string, _accessToken?: string, oobCode?: string) => {
+    if (password.length > 4096) return { data: null, error: new Error('Hasło jest za długie.') }
     const bridge = getDb()
     if (!bridge) return { data: null, error: new Error('Brak połączenia z systemem') }
     try {

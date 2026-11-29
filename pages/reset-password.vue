@@ -16,7 +16,7 @@
             <template v-else-if="pageStatus === 'expired'">
               <form @submit.prevent="handleResendResetEmail" class="dn-auth-form">
                 <DuoAuthField
-                  v-model.trim="resendEmailInput"
+                  v-model.trim="resendEmailInput" maxlength="254"
                   label="Adres e-mail"
                   type="email"
                   placeholder="twoj@email.pl"
@@ -78,7 +78,7 @@
 
               <form @submit.prevent="handleSubmit" class="dn-auth-form">
                 <DuoAuthField
-                  v-model="newPassword"
+                  v-model="newPassword" maxlength="4096"
                   label="Nowe hasło"
                   hint="min. 6 znaków"
                   type="password"
@@ -89,7 +89,7 @@
                 />
 
                 <DuoAuthField
-                  v-model="confirmPassword"
+                  v-model="confirmPassword" maxlength="4096"
                   label="Powtórz nowe hasło"
                   type="password"
                   placeholder="••••••••"

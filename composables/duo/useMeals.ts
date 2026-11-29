@@ -11,6 +11,15 @@ type MealInput = Pick<MealItem, 'title'> & Partial<Pick<MealItem,
 type SavedRecipeKey = { key?: string; api_id?: string; title?: string; rawTitle?: string; titlePl?: string }
 
 const lower = (value?: string) => value?.trim().toLocaleLowerCase('pl-PL') || ''
+const limitedUrl = (value?: string) => value && value.length <= 2048 ? value : ''
+
+const limitedIngredients = (ingredients: MealIngredient[]) => ingredients.map(ingredient => ({
+  ...ingredient,
+  name: ingredient.name.slice(0, 100),
+  measure: ingredient.measure?.slice(0, 80),
+  amount: ingredient.amount?.slice(0, 30),
+  unit: ingredient.unit?.slice(0, 30)
+}))
 const matchesRecipe = (meal: MealItem, recipe: SavedRecipeKey) => {
   if (recipe.api_id) return Boolean(meal.api_id && String(meal.api_id) === String(recipe.api_id))
   if (meal.api_id) return false
@@ -37,34 +46,26 @@ export function useMeals(options: {
     if (date && !/^\d{4}-\d{2}-\d{2}$/.test(date)) return null
     const current = mealsList.value.find(meal => meal.partnership_id === pid &&
       (date ? meal.date === date : !meal.date && matchesRecipe(meal, input)))
-    const now = new Date().toISOString()
-    const meal: MealItem = {
-      id: current?.id || (date ? `meal_${pid}_${date}` : newDocumentId('meal_')),
+    const id = current?.id || (date ? `meal_${pid}_${date}` : newDocumentId('meal_'))
+    const recipe = {
       partnership_id: pid,
       date,
       day_name: input.day_name || '',
       title,
-      titlePl: input.titlePl,
-      category: input.category || '',
-      area: input.area || '',
+      titlePl: input.titlePl?.slice(0, 100),
+      category: input.category?.slice(0, 100) || '',
+      area: input.area?.slice(0, 100) || '',
       cook_id: input.cook_id || 'me',
-      image_url: input.image_url?.trim() || '',
+      image_url: limitedUrl(input.image_url?.trim()),
       source: input.source || 'custom',
       api_id: input.api_id ? String(input.api_id) : '',
-      ingredients: input.ingredients || [],
-      instructions: input.instructions || '',
-      youtube_url: input.youtube_url || '',
-      recipe_url: input.recipe_url || '',
-      is_completed: date ? false : current?.is_completed ?? false,
-      completed_at: date ? null : current?.completed_at ?? null,
-      is_saved_recipe: true,
-      created_by: current?.created_by || currentUser.value.id,
-      created_at: current?.created_at || now,
-      updated_at: now
+      ingredients: limitedIngredients(input.ingredients || []),
+      instructions: input.instructions?.slice(0, 3000) || '',
+      youtube_url: limitedUrl(input.youtube_url),
+      recipe_url: limitedUrl(input.recipe_url)
     }
     try {
-      const { error } = await getDb().from('meals').upsert(meal)
-      if (error) throw error
+      const meal = await getDb().callApi<MealItem>('/api/duo/mutate', { action: 'meals/save', id, meal: recipe })
       if (partnership.value?.id !== pid) return null
       mealsList.value = [meal, ...mealsList.value.filter(item => item.id !== meal.id)]
       syncMeals()
@@ -72,13 +73,14 @@ export function useMeals(options: {
       options.triggerToast(date ? 'Zaplanowano obiad' : 'Zapisano przepis', { type: 'meals' })
       trackDuoEvent(date ? 'duo_meal_planned' : 'duo_recipe_saved')
       return meal
-    } catch {
-      notifyFailure()
+    } catch (error) {
+      if (error instanceof Error) options.triggerToast(error.message, { type: 'warning' })
+      else notifyFailure()
       return null
     }
   }
 
-  const persistMealUpdate = async (meal: MealItem, updates: Partial<MealItem>) => {
+  const persistMealUpdate = async (meal: MealItem, updates: Pick<MealItem, 'is_completed' | 'completed_at'>) => {
     try {
       const patch = { ...updates, updated_at: new Date().toISOString() }
       const { error } = await getDb().from('meals').update(patch).eq('id', meal.id)
@@ -91,14 +93,6 @@ export function useMeals(options: {
       notifyFailure()
       return false
     }
-  }
-
-  const updateMeal = async (id: string, updates: Partial<MealItem>) => {
-    const meal = mealsList.value.find(item => item.id === id)
-    if (!meal || !(await persistMealUpdate(meal, updates))) return false
-    options.broadcastToPartner('MEAL_UPDATE', { ...meal, ...updates })
-    options.triggerToast('Zaktualizowano posiłek')
-    return true
   }
 
   const toggleMealCompleted = async (id: string) => {
@@ -157,9 +151,9 @@ export function useMeals(options: {
     const items: ShoppingItem[] = ingredients.filter(ingredient => ingredient.name?.trim()).map(ingredient => ({
       id: newDocumentId('shop_'),
       partnership_id: pid,
-      title: ingredient.name.trim(),
+      title: ingredient.name.trim().slice(0, 100),
       category: 'Spożywcze',
-      quantity: ingredient.measure || [ingredient.amount, ingredient.unit].filter(Boolean).join(' ') || null,
+      quantity: (ingredient.measure || [ingredient.amount, ingredient.unit].filter(Boolean).join(' ')).slice(0, 30) || null,
       is_completed: false,
       added_by: currentUser.value.id,
       created_at: new Date().toISOString()
@@ -195,5 +189,5 @@ export function useMeals(options: {
     }
   }
 
-  return { addMeal, updateMeal, toggleMealCompleted, deleteMeal, deleteSavedRecipe, addIngredientsToShopping, refreshMeals }
+  return { addMeal, toggleMealCompleted, deleteMeal, deleteSavedRecipe, addIngredientsToShopping, refreshMeals }
 }

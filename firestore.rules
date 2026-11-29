@@ -48,6 +48,30 @@ service cloud.firestore {
         && inPartnership(request.resource.data.partnership_id);
     }
 
+
+    function writtenFields() {
+      return resource == null ? request.resource.data.keys()
+        : request.resource.data.diff(resource.data).affectedKeys();
+    }
+
+    function text(value, limit) {
+      return value == null || (value is string && value.size() <= limit);
+    }
+
+    function textField(data, fields, key, limit) {
+      return !(key in fields) || text(data.get(key, null), limit);
+    }
+
+    function numberField(data, fields, key) {
+      let value = data.get(key, null);
+      return !(key in fields) || value == null || value is number;
+    }
+
+    function boolField(data, fields, key) {
+      let value = data.get(key, null);
+      return !(key in fields) || value == null || value is bool;
+    }
+
     match /members/{uid} {
       allow get: if signedIn() && request.auth.uid == uid;
     }
@@ -70,6 +94,14 @@ service cloud.firestore {
           'enabled_features', 'nest_cards', 'onboarding_stage', 'onboarding_partnership_id', 'show_location_widget',
           'last_seen_at', 'updated_at'
         ])
+        && textField(request.resource.data, writtenFields(), 'name', 60)
+        && textField(request.resource.data, writtenFields(), 'avatar_color', 16)
+        && textField(request.resource.data, writtenFields(), 'current_mood', 40)
+        && textField(request.resource.data, writtenFields(), 'mood_note', 120)
+        && textField(request.resource.data, writtenFields(), 'mood_updated_at', 40)
+        && textField(request.resource.data, writtenFields(), 'love_note', 200)
+        && textField(request.resource.data, writtenFields(), 'last_seen_at', 40)
+        && textField(request.resource.data, writtenFields(), 'updated_at', 40)
         && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['gender'])
           || request.resource.data.get('gender', null) in [null, 'male', 'female', 'nonbinary'])
         && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['grammatical_gender'])
@@ -112,6 +144,9 @@ service cloud.firestore {
           'nest_name', 'anniversary_date', 'pet_name', 'updated_at',
           'pet_fur', 'pet_headwear', 'pet_eyewear', 'pet_neckwear'
         ])
+        && textField(request.resource.data, writtenFields(), 'nest_name', 60)
+        && textField(request.resource.data, writtenFields(), 'anniversary_date', 10)
+        && textField(request.resource.data, writtenFields(), 'updated_at', 40)
         && (
           !request.resource.data.diff(resource.data).affectedKeys().hasAny(['pet_name']) ||
           (request.resource.data.pet_name is string
@@ -133,9 +168,271 @@ service cloud.firestore {
         && (resource == null || resource.data.expires_at > request.time);
     }
 
+    function validTaskFields() {
+      let data = request.resource.data;
+      let fields = writtenFields();
+      return fields.hasOnly([
+        'due_date', 'recurrence_interval', 'completed_at', 'created_at', 'updated_at',
+        'deleted_at', 'title', 'id', 'partnership_id', 'assigned_to', 'created_by',
+        'completed_by', 'description', 'points', 'points_awarded', 'is_recurring',
+        'is_completed'
+      ])
+        && textField(data, fields, 'due_date', 40)
+        && textField(data, fields, 'recurrence_interval', 40)
+        && textField(data, fields, 'completed_at', 40)
+        && textField(data, fields, 'created_at', 40)
+        && textField(data, fields, 'updated_at', 40)
+        && textField(data, fields, 'deleted_at', 40)
+        && textField(data, fields, 'title', 100)
+        && textField(data, fields, 'id', 160)
+        && textField(data, fields, 'partnership_id', 160)
+        && textField(data, fields, 'assigned_to', 160)
+        && textField(data, fields, 'created_by', 160)
+        && textField(data, fields, 'completed_by', 160)
+        && textField(data, fields, 'description', 500)
+        && numberField(data, fields, 'points')
+        && numberField(data, fields, 'points_awarded')
+        && boolField(data, fields, 'is_recurring')
+        && boolField(data, fields, 'is_completed');
+    }
+
+    function validMilestoneFields() {
+      let data = request.resource.data;
+      let fields = writtenFields();
+      return fields.hasOnly([
+        'completed_at', 'created_at', 'updated_at', 'title', 'id', 'partnership_id',
+        'assigned_to', 'created_by', 'description', 'target_points', 'is_completed'
+      ])
+        && textField(data, fields, 'completed_at', 40)
+        && textField(data, fields, 'created_at', 40)
+        && textField(data, fields, 'updated_at', 40)
+        && textField(data, fields, 'title', 100)
+        && textField(data, fields, 'id', 160)
+        && textField(data, fields, 'partnership_id', 160)
+        && textField(data, fields, 'assigned_to', 160)
+        && textField(data, fields, 'created_by', 160)
+        && textField(data, fields, 'description', 500)
+        && numberField(data, fields, 'target_points')
+        && boolField(data, fields, 'is_completed');
+    }
+
+    function validWishFields() {
+      let data = request.resource.data;
+      let fields = writtenFields();
+      return fields.hasOnly([
+        'currency', 'price', 'price_estimate', 'completed_at', 'created_at', 'updated_at',
+        'site_name', 'title', 'id', 'partnership_id', 'created_by', 'for_user_id', 'note',
+        'description', 'url', 'image_url', 'link_url', 'is_visible_to_partner', 'is_completed'
+      ])
+        && textField(data, fields, 'currency', 8)
+        && textField(data, fields, 'price', 20)
+        && textField(data, fields, 'price_estimate', 20)
+        && textField(data, fields, 'completed_at', 40)
+        && textField(data, fields, 'created_at', 40)
+        && textField(data, fields, 'updated_at', 40)
+        && textField(data, fields, 'site_name', 60)
+        && textField(data, fields, 'title', 120)
+        && textField(data, fields, 'id', 160)
+        && textField(data, fields, 'partnership_id', 160)
+        && textField(data, fields, 'created_by', 160)
+        && textField(data, fields, 'for_user_id', 160)
+        && textField(data, fields, 'note', 500)
+        && textField(data, fields, 'description', 500)
+        && textField(data, fields, 'url', 2048)
+        && textField(data, fields, 'image_url', 2048)
+        && textField(data, fields, 'link_url', 2048)
+        && boolField(data, fields, 'is_visible_to_partner')
+        && boolField(data, fields, 'is_completed');
+    }
+
+    function validNudgeFields() {
+      let data = request.resource.data;
+      let fields = writtenFields();
+      return fields.hasOnly([
+        'created_at', 'nudge_type', 'id', 'partnership_id', 'sender_id', 'receiver_id',
+        'message'
+      ])
+        && textField(data, fields, 'created_at', 40)
+        && textField(data, fields, 'nudge_type', 40)
+        && textField(data, fields, 'id', 160)
+        && textField(data, fields, 'partnership_id', 160)
+        && textField(data, fields, 'sender_id', 160)
+        && textField(data, fields, 'receiver_id', 160)
+        && textField(data, fields, 'message', 200);
+    }
+
+    function validMovieFields() {
+      let data = request.resource.data;
+      let fields = writtenFields();
+      let updating = resource != null;
+      return fields.hasOnly([
+        'release_year', 'media_type', 'status', 'target_date', 'watched_at', 'created_at',
+        'updated_at', 'genre', 'last_watched_at', 'streaming_platform', 'id', 'partnership_id',
+        'added_by', 'title', 'original_title', 'overview', 'description', 'poster_path',
+        'backdrop_path', 'poster_url', 'tmdb_id', 'vote_average', 'last_watched_season',
+        'last_watched_episode', 'year', 'runtime_minutes', 'watch_progress_minutes', 'genres',
+        'reviews'
+      ])
+        && ((updating && !('release_year' in fields)) || text(data.get('release_year', null), 10))
+        && ((updating && !('media_type' in fields)) || text(data.get('media_type', null), 40))
+        && ((updating && !('status' in fields)) || text(data.get('status', null), 40))
+        && ((updating && !('target_date' in fields)) || text(data.get('target_date', null), 40))
+        && ((updating && !('watched_at' in fields)) || text(data.get('watched_at', null), 40))
+        && ((updating && !('created_at' in fields)) || text(data.get('created_at', null), 40))
+        && ((updating && !('updated_at' in fields)) || text(data.get('updated_at', null), 40))
+        && ((updating && !('genre' in fields)) || text(data.get('genre', null), 40))
+        && ((updating && !('last_watched_at' in fields)) || text(data.get('last_watched_at', null), 40))
+        && ((updating && !('streaming_platform' in fields)) || text(data.get('streaming_platform', null), 100))
+        && ((updating && !('id' in fields)) || text(data.get('id', null), 160))
+        && ((updating && !('partnership_id' in fields)) || text(data.get('partnership_id', null), 160))
+        && ((updating && !('added_by' in fields)) || text(data.get('added_by', null), 160))
+        && ((updating && !('title' in fields)) || text(data.get('title', null), 160))
+        && ((updating && !('original_title' in fields)) || text(data.get('original_title', null), 160))
+        && ((updating && !('overview' in fields)) || text(data.get('overview', null), 2000))
+        && ((updating && !('description' in fields)) || text(data.get('description', null), 2000))
+        && ((updating && !('poster_path' in fields)) || text(data.get('poster_path', null), 2048))
+        && ((updating && !('backdrop_path' in fields)) || text(data.get('backdrop_path', null), 2048))
+        && ((updating && !('poster_url' in fields)) || text(data.get('poster_url', null), 2048))
+        && ((updating && !('tmdb_id' in fields)) || data.get('tmdb_id', null) == null || data.get('tmdb_id', null) is number)
+        && ((updating && !('vote_average' in fields)) || data.get('vote_average', null) == null || data.get('vote_average', null) is number)
+        && ((updating && !('last_watched_season' in fields)) || data.get('last_watched_season', null) == null || data.get('last_watched_season', null) is number)
+        && ((updating && !('last_watched_episode' in fields)) || data.get('last_watched_episode', null) == null || data.get('last_watched_episode', null) is number)
+        && ((updating && !('year' in fields)) || data.get('year', null) == null || data.get('year', null) is number)
+        && ((updating && !('runtime_minutes' in fields)) || data.get('runtime_minutes', null) == null || data.get('runtime_minutes', null) is number)
+        && ((updating && !('watch_progress_minutes' in fields)) || data.get('watch_progress_minutes', null) == null || data.get('watch_progress_minutes', null) is number)
+        && (!('genres' in fields) || validGenres(data.get('genres', null)))
+        && (!('reviews' in fields) || data.get('reviews', {}) is map);
+    }
+
+    function validShoppingFields() {
+      let data = request.resource.data;
+      let fields = writtenFields();
+      return fields.hasOnly([
+        'quantity', 'created_at', 'updated_at', 'category', 'title', 'id', 'partnership_id',
+        'added_by', 'completed_by', 'is_completed'
+      ])
+        && textField(data, fields, 'quantity', 30)
+        && textField(data, fields, 'created_at', 40)
+        && textField(data, fields, 'updated_at', 40)
+        && textField(data, fields, 'category', 60)
+        && textField(data, fields, 'title', 100)
+        && textField(data, fields, 'id', 160)
+        && textField(data, fields, 'partnership_id', 160)
+        && textField(data, fields, 'added_by', 160)
+        && textField(data, fields, 'completed_by', 160)
+        && boolField(data, fields, 'is_completed');
+    }
+
+    function validEventFields() {
+      let data = request.resource.data;
+      let fields = writtenFields();
+      return fields.hasOnly([
+        'start_time', 'end_time', 'category', 'completed_at', 'created_at', 'updated_at',
+        'planner_name', 'title', 'location', 'id', 'partnership_id', 'created_by',
+        'completed_by', 'description', 'points_awarded', 'is_completed', 'is_surprise'
+      ])
+        && textField(data, fields, 'start_time', 40)
+        && textField(data, fields, 'end_time', 40)
+        && textField(data, fields, 'category', 40)
+        && textField(data, fields, 'completed_at', 40)
+        && textField(data, fields, 'created_at', 40)
+        && textField(data, fields, 'updated_at', 40)
+        && textField(data, fields, 'planner_name', 60)
+        && textField(data, fields, 'title', 100)
+        && textField(data, fields, 'location', 100)
+        && textField(data, fields, 'id', 160)
+        && textField(data, fields, 'partnership_id', 160)
+        && textField(data, fields, 'created_by', 160)
+        && textField(data, fields, 'completed_by', 160)
+        && textField(data, fields, 'description', 500)
+        && numberField(data, fields, 'points_awarded')
+        && boolField(data, fields, 'is_completed')
+        && boolField(data, fields, 'is_surprise');
+    }
+
+    function validMealFields() {
+      let data = request.resource.data;
+      let fields = writtenFields();
+      return fields.hasOnly([
+        'date', 'day_name', 'source', 'meal_type', 'completed_at', 'created_at', 'updated_at',
+        'title', 'titlePl', 'category', 'area', 'id', 'partnership_id', 'api_id', 'cook_id',
+        'created_by', 'image_url', 'youtube_url', 'recipe_url', 'instructions', 'description',
+        'is_completed', 'is_saved_recipe', 'ingredients'
+      ])
+        && textField(data, fields, 'date', 40)
+        && textField(data, fields, 'day_name', 40)
+        && textField(data, fields, 'source', 40)
+        && textField(data, fields, 'meal_type', 40)
+        && textField(data, fields, 'completed_at', 40)
+        && textField(data, fields, 'created_at', 40)
+        && textField(data, fields, 'updated_at', 40)
+        && textField(data, fields, 'title', 100)
+        && textField(data, fields, 'titlePl', 100)
+        && textField(data, fields, 'category', 100)
+        && textField(data, fields, 'area', 100)
+        && textField(data, fields, 'id', 160)
+        && textField(data, fields, 'partnership_id', 160)
+        && textField(data, fields, 'api_id', 160)
+        && textField(data, fields, 'cook_id', 160)
+        && textField(data, fields, 'created_by', 160)
+        && textField(data, fields, 'image_url', 2048)
+        && textField(data, fields, 'youtube_url', 2048)
+        && textField(data, fields, 'recipe_url', 2048)
+        && textField(data, fields, 'instructions', 3000)
+        && textField(data, fields, 'description', 3000)
+        && boolField(data, fields, 'is_completed')
+        && boolField(data, fields, 'is_saved_recipe')
+        // Recipes with ingredients are validated and written by Firebase Functions.
+        && (!('ingredients' in fields) || data.get('ingredients', []) == []);
+    }
+
+    function validMoodFields() {
+      let data = request.resource.data;
+      let fields = writtenFields();
+      return fields.hasOnly([
+        'mood', 'created_at', 'note', 'id', 'partnership_id', 'user_id'
+      ])
+        && textField(data, fields, 'mood', 40)
+        && textField(data, fields, 'created_at', 40)
+        && textField(data, fields, 'note', 120)
+        && textField(data, fields, 'id', 160)
+        && textField(data, fields, 'partnership_id', 160)
+        && textField(data, fields, 'user_id', 160);
+    }
+
+    function validLegacyDrawingFields() {
+      let data = request.resource.data;
+      let fields = writtenFields();
+      return fields.hasOnly([
+        'created_at', 'updated_at', 'author_name', 'id', 'partnership_id', 'author_id',
+        'preview_svg', 'strokes'
+      ])
+        && textField(data, fields, 'created_at', 40)
+        && textField(data, fields, 'updated_at', 40)
+        && textField(data, fields, 'author_name', 60)
+        && textField(data, fields, 'id', 160)
+        && textField(data, fields, 'partnership_id', 160)
+        && textField(data, fields, 'author_id', 160)
+        && textField(data, fields, 'preview_svg', 160000)
+        && (!('strokes' in fields) || data.strokes is list);
+    }
+
+    function validGenres(values) {
+      return values == null || (values is list && values.size() <= 12
+        && values.join('\n').matches('[^\n]{0,40}(\n[^\n]{0,40}){0,11}'));
+    }
+
+    function validSharedFields(collection) {
+      return (collection == 'shopping_items' && validShoppingFields())
+        || (collection == 'events' && validEventFields())
+        || (collection == 'meals' && validMealFields())
+        || (collection == 'mood_logs' && validMoodFields())
+        || (collection == 'partnership_doodles' && validLegacyDrawingFields());
+    }
+
     match /tasks/{id} {
       allow read: if inPartnership(resource.data.partnership_id);
-      allow create: if newShared(id)
+      allow create: if newShared(id) && validTaskFields()
         && isMe(request.resource.data.created_by)
         && request.resource.data.get('deleted_at', null) == null
         && request.resource.data.points is int
@@ -145,19 +442,19 @@ service cloud.firestore {
         && request.resource.data.get('completed_by', null) == null
         && request.resource.data.get('completed_at', null) == null
         && request.resource.data.get('points_awarded', 0) == 0;
-      allow update: if samePartnership() && changedOnly([
+      allow update: if samePartnership() && validTaskFields() && changedOnly([
         'title', 'description', 'assigned_to', 'due_date', 'is_recurring', 'recurrence_interval', 'updated_at'
       ]) && resource.data.get('deleted_at', null) == null;
     }
 
     match /milestones/{id} {
       allow read, delete: if inPartnership(resource.data.partnership_id);
-      allow create: if newShared(id)
+      allow create: if newShared(id) && validMilestoneFields()
         && isMe(request.resource.data.created_by)
         && request.resource.data.is_completed == false
         && request.resource.data.get('completed_at', null) == null
         && request.resource.data.target_points is number && request.resource.data.target_points >= 10;
-      allow update: if samePartnership()
+      allow update: if samePartnership() && validMilestoneFields()
         && changedOnly(['title', 'description', 'assigned_to', 'target_points', 'updated_at'])
         && request.resource.data.target_points is number && request.resource.data.target_points >= 10;
     }
@@ -177,10 +474,10 @@ service cloud.firestore {
       }
 
       allow read, delete: if mayRead(resource.data);
-      allow create: if newShared(id)
+      allow create: if newShared(id) && validWishFields()
         && isMe(request.resource.data.created_by)
         && request.resource.data.is_visible_to_partner is bool;
-      allow update: if samePartnership() && mayRead(resource.data)
+      allow update: if samePartnership() && validWishFields() && mayRead(resource.data)
         && request.resource.data.get('id', null) == resource.data.get('id', null)
         && request.resource.data.get('created_by', null) == resource.data.get('created_by', null)
         && request.resource.data.get('is_visible_to_partner', false) is bool
@@ -190,7 +487,7 @@ service cloud.firestore {
 
     match /nudges/{id} {
       allow read, delete: if inPartnership(resource.data.partnership_id);
-      allow create: if newShared(id)
+      allow create: if newShared(id) && validNudgeFields()
         && isMe(request.resource.data.sender_id)
         && !isMe(request.resource.data.receiver_id)
         && request.resource.data.receiver_id in [
@@ -207,13 +504,18 @@ service cloud.firestore {
         let mine = after.get(me, null);
         return before == after || (after.diff(before).affectedKeys().hasOnly([me])
           && mine is map && mine.user_id == me
+          && mine.keys().hasOnly(['user_id', 'rating', 'comment', 'author_name', 'reviewed_at', 'updated_at'])
+          && text(mine.get('comment', null), 2000)
+          && text(mine.get('author_name', null), 60)
+          && text(mine.get('reviewed_at', null), 40)
+          && text(mine.get('updated_at', null), 40)
           && mine.rating is int && mine.rating >= 1 && mine.rating <= 10);
       }
 
       allow read, delete: if inPartnership(resource.data.partnership_id);
-      allow create: if newShared(id) && isMe(request.resource.data.added_by)
+      allow create: if newShared(id) && validMovieFields() && isMe(request.resource.data.added_by)
         && request.resource.data.get('reviews', {}) == {};
-      allow update: if samePartnership()
+      allow update: if samePartnership() && validMovieFields()
         && request.resource.data.id == resource.data.id
         && request.resource.data.get('added_by', null) == resource.data.get('added_by', null)
         && reviewsAreValid();
@@ -230,7 +532,7 @@ service cloud.firestore {
           'id', 'partnership_id', 'author_id', 'author_name', 'day_key', 'created_at', 'updated_at', 'strokes'
         ])
           && data.author_id == get(memberPath()).data.profile_id
-          && data.author_name is string
+          && data.author_name is string && data.author_name.size() <= 60
           && data.day_key is string
           && data.day_key.matches('[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])')
           && data.id == id && id == data.partnership_id + '~' + data.day_key + '~' + data.author_id
@@ -256,8 +558,8 @@ service cloud.firestore {
       // Older clients clear the board by deleting every saved drawing.
       allow delete: if collection != 'partnership_doodles'
         && isSharedCollection(collection) && inPartnership(resource.data.partnership_id);
-      allow create: if isSharedCollection(collection) && newShared(id);
-      allow update: if isSharedCollection(collection) && samePartnership()
+      allow create: if isSharedCollection(collection) && newShared(id) && validSharedFields(collection);
+      allow update: if isSharedCollection(collection) && samePartnership() && validSharedFields(collection)
         && request.resource.data.get('id', null) == resource.data.get('id', null);
     }
   }

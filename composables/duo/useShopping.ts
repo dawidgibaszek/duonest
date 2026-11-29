@@ -65,7 +65,7 @@ export function useShopping(options: {
       item.category === cleanCategory && normalize(item.title) === normalize(cleanTitle))
     if (duplicate) {
       const merged = mergeShoppingQuantities(duplicate.quantity, cleanQty)
-      if (merged !== null) {
+      if (merged !== null && merged.length <= 30) {
         if (merged !== (duplicate.quantity || '') && !(await persistUpdate(duplicate, { quantity: merged }))) return null
         trackDuoEvent('duo_shopping_added')
         options.triggerToast('Połączono z pozycją na liście')

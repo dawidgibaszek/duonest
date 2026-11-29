@@ -50,7 +50,7 @@
             <label class="rl-label">Nazwa</label>
             <div class="rl-field">
               <ion-input aria-label="Nazwa gniazdka"
-                v-model="nestNameInput"
+                v-model="nestNameInput" maxlength="60"
                 placeholder="np. Nasze Ciepłe Gniazdko"
                 class="rl-input"
                 :clear-input="true"
@@ -292,7 +292,7 @@
               <form v-if="isPasswordChangeOpen" class="rl-pwd-form" @submit.prevent="handleChangePassword">
                 <div class="rl-pwd-field">
                   <input
-                    v-model="currentPasswordInput"
+                    v-model="currentPasswordInput" maxlength="4096"
                     :type="showCurrentPassword ? 'text' : 'password'"
                     placeholder="Obecne hasło"
                     class="rl-native-input"
@@ -305,7 +305,7 @@
                 </div>
                 <div class="rl-pwd-field">
                   <input
-                    v-model="newPasswordInput"
+                    v-model="newPasswordInput" maxlength="4096"
                     :type="showNewPassword ? 'text' : 'password'"
                     placeholder="Nowe hasło (min. 6 znaków)"
                     class="rl-native-input"
@@ -319,7 +319,7 @@
                 </div>
                 <div class="rl-pwd-field">
                   <input
-                    v-model="confirmNewPasswordInput"
+                    v-model="confirmNewPasswordInput" maxlength="4096"
                     :type="showConfirmNewPassword ? 'text' : 'password'"
                     placeholder="Powtórz nowe hasło"
                     class="rl-native-input"
@@ -436,7 +436,7 @@
 
               <label class="rl-label">Imię lub pseudonim</label>
               <div class="rl-field">
-                <ion-input aria-label="Imię lub pseudonim" v-model="editProfileForm.name" placeholder="np. Dawid, Kasia..." class="rl-input" :clear-input="true" />
+                <ion-input aria-label="Imię lub pseudonim" v-model="editProfileForm.name" maxlength="60" placeholder="np. Dawid, Kasia..." class="rl-input" :clear-input="true" />
               </div>
             </section>
 
@@ -587,7 +587,7 @@
               </div>
               <div class="rl-note-panel">
                 <ion-textarea aria-label="Czuła myśl"
-                  v-model="editProfileForm.love_note"
+                  v-model="editProfileForm.love_note" maxlength="200"
                   placeholder="np. Zawsze przy Tobie!"
                   class="rl-input rl-textarea"
                   :rows="2"
@@ -642,7 +642,7 @@
                 </button>
                 <div v-if="showManualNickInput" class="rl-inline-form">
                   <input
-                    v-model="lastFmUsernameInput"
+                    v-model="lastFmUsernameInput" maxlength="64"
                     type="text"
                     placeholder="Login Last.fm"
                     class="rl-native-input"

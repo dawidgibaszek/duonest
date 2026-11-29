@@ -39,6 +39,9 @@ export async function revokeDuoLocation(db: Firestore, uid: string) {
 export async function locationSession(db: Firestore, uid: string, authenticatedAt: number, action: unknown, expectedPid: unknown, client?: { platform: 'ios' | 'android'; version: string; build: string }) {
   if (action === 'stop') return revokeDuoLocation(db, uid)
   if (action !== 'start' && action !== 'resume') throw new DuoDataError(400, 'Nieprawidłowe ustawienie lokalizacji.')
+  if (client && (client.version.length > 32 || client.build.length > 32)) {
+    throw new DuoDataError(400, 'Nieprawidłowa wersja aplikacji.')
+  }
   const token = `${encodeURIComponent(uid)}.${randomBytes(32).toString('base64url')}`
   return db.runTransaction(async tx => {
     const member = await membership(db, tx, uid)

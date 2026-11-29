@@ -35,6 +35,7 @@ export function useMovies(options: {
     }
 
     if (!title) return null
+    title = title.slice(0, 160)
 
     const rawStatus = (payload.status as any) || 'planned'
     const statusVal: 'planned' | 'watching' | 'watched' =
@@ -45,14 +46,14 @@ export function useMovies(options: {
       id: `movie_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
       partnership_id: partnership.value.id,
       title,
-      original_title: payload.original_title || null,
+      original_title: payload.original_title?.slice(0, 160) || null,
       tmdb_id: payload.tmdb_id !== undefined ? payload.tmdb_id : null,
       media_type: payload.media_type || 'movie',
       poster_path: payload.poster_path || payload.poster_url || null,
       backdrop_path: payload.backdrop_path || null,
       release_year: payload.release_year || (payload.year ? String(payload.year) : null),
-      genres: payload.genres || (payload.genre ? [payload.genre] : null),
-      overview: payload.overview || payload.description || null,
+      genres: (payload.genres || (payload.genre ? [payload.genre] : null))?.slice(0, 12).map(genre => genre.slice(0, 40)) ?? null,
+      overview: (payload.overview || payload.description)?.slice(0, 2000) || null,
       vote_average: payload.vote_average !== undefined ? payload.vote_average : null,
       status: statusVal,
       target_date: payload.target_date || null,
@@ -65,9 +66,9 @@ export function useMovies(options: {
       updated_at: nowIso,
       // Legacy compatibility:
       year: payload.year || (payload.release_year ? parseInt(payload.release_year, 10) || null : null),
-      genre: payload.genre || (payload.genres && payload.genres[0]) || null,
+      genre: (payload.genre || payload.genres?.[0])?.slice(0, 40) || null,
       poster_url: payload.poster_url || payload.poster_path || null,
-      description: payload.description || payload.overview || null,
+      description: (payload.description || payload.overview)?.slice(0, 2000) || null,
       runtime_minutes: payload.runtime_minutes || null,
       streaming_platform: payload.streaming_platform || null
     }
@@ -148,7 +149,7 @@ export function useMovies(options: {
     const updatedAt = new Date().toISOString()
     const review: MovieReview = {
       user_id: profileId,
-      author_name: currentUser.value.name || 'Ja',
+      author_name: (currentUser.value.name || 'Ja').slice(0, 60),
       rating: Math.max(1, Math.min(10, Math.round(rating))),
       comment: comment.trim().slice(0, 2000) || null,
       reviewed_at: updatedAt,

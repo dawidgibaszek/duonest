@@ -497,6 +497,10 @@ const handleFileDrop = (event: DragEvent) => {
 }
 
 const processIcsFile = async (file: File) => {
+  if (file.size > 2 * 1024 * 1024) {
+    triggerToast('Plik kalendarza może mieć maksymalnie 2 MB.', { type: 'warning' })
+    return
+  }
   uploadedFileName.value = file.name
   try {
     const text = await file.text()

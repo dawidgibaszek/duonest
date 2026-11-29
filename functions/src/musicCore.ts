@@ -386,7 +386,7 @@ async function connect(db: Db, me: MusicCaller, body: any): Promise<MusicResult>
   const config = lastFmConfig()
   if (!config) return fail(503, NOT_CONFIGURED)
 
-  const username = String(body?.username || '').trim()
+  const username = typeof body?.username === 'string' ? body.username.trim() : ''
   if (!username || username.length > 64) return fail(400, 'Podaj poprawny login Last.fm')
 
   try {
@@ -402,8 +402,8 @@ async function connect(db: Db, me: MusicCaller, body: any): Promise<MusicResult>
 }
 
 async function callback(db: Db, me: MusicCaller, body: any): Promise<MusicResult> {
-  const token = String(body?.token || '').trim()
-  if (!token) return fail(400, 'Brak tokenu autoryzacji')
+  const token = typeof body?.token === 'string' ? body.token.trim() : ''
+  if (!token || token.length > 256) return fail(400, 'Nieprawidłowy token autoryzacji')
   try {
     const session = await exchangeLastFmToken(token)
     await saveConnection(db, me, session.username, session.sessionKey)

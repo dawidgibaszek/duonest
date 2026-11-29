@@ -256,7 +256,7 @@
                   </button>
                 </div>
                 <ion-input
-                  v-model="moodNote"
+                  v-model="moodNote" maxlength="120"
                   class="nx-card-input"
                   aria-label="Notatka do nastroju"
                   placeholder="Notatka do nastroju (opcjonalnie)"
@@ -298,7 +298,7 @@
             </div>
             <DuoNestDisclosure class="nx-disclosure" :label="nudgeMessage.trim() ? 'Edytuj wiadomość' : 'Dołącz wiadomość'">
               <ion-input
-                v-model="nudgeMessage"
+                v-model="nudgeMessage" maxlength="200"
                 class="nx-card-input"
                 aria-label="Wiadomość do gestu"
                 placeholder="Wiadomość do gestu (opcjonalnie)"
@@ -520,7 +520,7 @@
             <div class="form-group">
               <label class="form-label">Nazwa nagrody / celu *</label>
               <ion-input aria-label="Nazwa nagrody"
-                v-model="milestoneForm.title"
+                v-model="milestoneForm.title" maxlength="100"
                 placeholder="np. Wspólny seans filmowy z pizzą, Masaż pleców..."
                 class="modal-styled-input"
                 :clear-input="true"
@@ -570,7 +570,7 @@
             <div class="form-group">
               <label class="form-label">Dodatkowe ustalenia / opis (opcjonalnie)</label>
               <ion-textarea aria-label="Dodatkowe ustalenia"
-                v-model="milestoneForm.description"
+                v-model="milestoneForm.description" maxlength="500"
                 placeholder="np. Kto przegrał w sprzątaniu robi kolację i deser..."
                 class="modal-styled-input modal-textarea-styled"
                 :rows="2"

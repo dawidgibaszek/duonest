@@ -586,7 +586,7 @@
           <div class="explore-search-field">
             <ion-icon :icon="ioniconsSearchOutline" class="search-ico" />
             <input
-              v-model="searchQuery"
+              v-model="searchQuery" maxlength="80"
               type="text"
               placeholder="Szukaj dania lub składnika (np. kurczak, makaron)..."
               class="search-input-el"
@@ -1200,7 +1200,7 @@
             </div>
             <div class="input-container-box">
               <ion-input aria-label="Link do zdjęcia potrawy"
-                v-model="customImageUrl"
+                v-model="customImageUrl" maxlength="2048"
                 type="url"
                 placeholder="https://... (link do zdjęcia dania)"
                 class="modal-input"
@@ -1581,7 +1581,7 @@
             </label>
             <div class="input-container-box import-link-input-box">
               <ion-input aria-label="Link do przepisu"
-                v-model="importUrlInput"
+                v-model="importUrlInput" maxlength="2048"
                 type="url"
                 placeholder="https://www.tiktok.com/... lub https://youtube.com/shorts/... lub strona z przepisem"
                 class="modal-input"
@@ -1801,7 +1801,6 @@ const {
   getUserAccentColor,
   hexToRgba,
   addMeal,
-  updateMeal,
   deleteMeal,
   deleteSavedRecipe,
   toggleMealCompleted,

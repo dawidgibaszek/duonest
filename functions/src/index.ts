@@ -142,6 +142,9 @@ const app = express()
 app.use(cors({ origin: true }))
 // Native background updates authenticate with the location-only grant, not the WebView.
 app.post('/api/location/update', express.json({ limit: '3kb' }), async (req, res) => {
+  if (((req as { rawBody?: Buffer }).rawBody?.length ?? 0) > 3 * 1024) {
+    return res.status(413).json({ error: 'Dane żądania są za duże.' })
+  }
   res.set('Cache-Control', 'no-store')
   try {
     res.json(await publishDuoLocation(db, auth, req.get('Authorization') || '', req.body || {}))
@@ -150,7 +153,15 @@ app.post('/api/location/update', express.json({ limit: '3kb' }), async (req, res
   }
 })
 app.use(requireDuoClient)
-app.use(express.json())
+const maxJsonBytes = 100 * 1024
+app.use((req, res, next) => {
+  const rawBody = (req as { rawBody?: Buffer }).rawBody
+  if (req.is('application/json') && rawBody && rawBody.length > maxJsonBytes) {
+    return res.status(413).json({ error: 'Dane żądania są za duże.' })
+  }
+  next()
+})
+app.use(express.json({ limit: maxJsonBytes }))
 app.use('/api/admin', createAdminRouter(db))
 
 // Middleware uwierzytelniania tokenu Firebase

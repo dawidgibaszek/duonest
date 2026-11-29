@@ -187,7 +187,7 @@ export function useRealtimeSync(options?: {
       day_key: dayKey,
       strokes,
       author_id: authorId,
-      author_name: currentUser.value.name || '',
+      author_name: (currentUser.value.name || '').slice(0, 60),
       created_at: previous?.id === id ? previous.created_at : now,
       updated_at: now
     }

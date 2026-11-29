@@ -31,9 +31,9 @@ export function useEvents(options: {
     const event: EventItem = {
       id: newDocumentId('event_'),
       partnership_id: pid,
-      title: title.trim(),
-      description: description.trim() || null,
-      location: location.trim() || null,
+      title: title.trim().slice(0, 100),
+      description: description.trim().slice(0, 500) || null,
+      location: location.trim().slice(0, 100) || null,
       start_time: start,
       end_time: end ? toIso(end) : null,
       category,
@@ -41,7 +41,7 @@ export function useEvents(options: {
       completed_at: null,
       completed_by: null,
       is_surprise: isSurprise,
-      planner_name: plannerName || currentUser.value.name || '',
+      planner_name: (plannerName || currentUser.value.name || '').slice(0, 60),
       created_by: currentUser.value.id,
       created_at: new Date().toISOString()
     }

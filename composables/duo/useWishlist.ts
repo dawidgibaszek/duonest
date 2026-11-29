@@ -50,7 +50,7 @@ export function useWishlist(options: {
     'url' | 'image_url' | 'price' | 'currency' | 'site_name' | 'note' | 'for_user_id' | 'is_visible_to_partner'
   >>) => {
     const pid = partnership.value?.id
-    const title = input?.title?.trim()
+    const title = input?.title?.trim().slice(0, 120)
     if (!title || !pid) return null
     const author = currentUser.value.id
     const item: WishlistItem = {
@@ -59,10 +59,10 @@ export function useWishlist(options: {
       title,
       url: input.url?.trim() || null,
       image_url: input.image_url?.trim() || null,
-      price: input.price?.trim() || null,
+      price: input.price?.trim().slice(0, 20) || null,
       currency: input.currency || 'PLN',
-      site_name: input.site_name?.trim() || null,
-      note: input.note?.trim() || null,
+      site_name: input.site_name?.trim().slice(0, 60) || null,
+      note: input.note?.trim().slice(0, 500) || null,
       for_user_id: input.for_user_id === undefined ? author : input.for_user_id,
       is_completed: false,
       completed_at: null,

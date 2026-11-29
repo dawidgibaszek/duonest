@@ -172,7 +172,7 @@
         <form @submit.prevent="handleScrapeUrl" class="wi-form">
           <label class="form-label">Link</label>
           <ion-input aria-label="Link do produktu"
-            v-model="urlInput"
+            v-model="urlInput" maxlength="2048"
             type="url"
             inputmode="url"
             placeholder="https://"

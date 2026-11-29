@@ -1,6 +1,7 @@
 import type { Firestore, Transaction, DocumentSnapshot, DocumentData } from 'firebase-admin/firestore'
 import { documentId, DuoDataError, requirePartnership, type PartnershipAccess } from './partnershipAccess'
 import { managePetCare } from './petCareMutations'
+import { saveMealRecipe } from './mealMutations'
 
 function ownedDocument(snapshot: DocumentSnapshot, access: PartnershipAccess): DocumentData & { id: string } {
   const data = snapshot.data()
@@ -213,6 +214,7 @@ export function mutateDuoData(db: Firestore, uid: string, body: Record<string, a
   return db.runTransaction(async tx => {
     const access = await requirePartnership(tx, db, uid)
     switch (body.action) {
+      case 'meals/save': return saveMealRecipe(tx, db, access, id, body.meal, now)
       case 'pet/read':
       case 'pet/care': return managePetCare(tx, db, access, id, body)
       case 'tasks/complete': return setTaskCompleted(tx, db, access, id, desiredState(body.completed), now)
