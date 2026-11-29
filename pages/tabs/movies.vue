@@ -311,19 +311,6 @@
               </button>
             </div>
 
-            <!-- Sleek API Key Alert Banner (if needed) -->
-            <div v-if="apiKeyWarning" class="api-key-warning-card">
-              <div class="warning-icon-pill">
-                <ion-icon :icon="ioniconsAlertCircleOutline" />
-              </div>
-              <div class="warning-text">
-                <span class="warning-title">Klucz katalogu filmów</span>
-                <span class="warning-desc">{{ apiKeyWarning }}</span>
-              </div>
-              <button type="button" class="warning-action-btn" @click="openApiKeyPrompt">
-                Ustaw klucz
-              </button>
-            </div>
           </div>
 
           <!-- Modal Scrollable Content -->
@@ -1772,7 +1759,6 @@ const isSearchFocused = ref(false)
 const searchError = ref('')
 const searchResults = ref<any[]>([])
 const trendingList = ref<any[]>([])
-const apiKeyWarning = ref('')
 const isTrendingLoading = ref(false)
 const trendingCache = ref<Record<string, any[]>>({})
 
@@ -1808,17 +1794,9 @@ const searchCategoryTabs = mediaTypeFilters
 
 let searchDebounceTimeout: any = null
 
-const getStoredTmdbApiKey = (): string => {
-  if (typeof window !== 'undefined') {
-    return localStorage.getItem('duonest_tmdb_api_key') || ''
-  }
-  return ''
-}
-
 const openSearchModal = () => {
   isSearchModalOpen.value = true
   searchError.value = ''
-  apiKeyWarning.value = ''
   loadTrendingForCategory(searchCategory.value)
 }
 
@@ -1862,10 +1840,8 @@ const onSearchInput = () => {
 }
 
 const fetchTmdbApi = async (path: string, params: URLSearchParams): Promise<any> => {
-  const customKey = getStoredTmdbApiKey()
   const queryString = params.toString() ? `?${params.toString()}` : ''
   const headers: Record<string, string> = { Accept: 'application/json' }
-  if (customKey) headers['X-TMDB-API-Key'] = customKey
 
   const endpoints = [`${path}${queryString}`]
 
@@ -1892,7 +1868,6 @@ const executeSearch = async () => {
 
   isSearching.value = true
   searchError.value = ''
-  apiKeyWarning.value = ''
 
   try {
     const params = new URLSearchParams({
@@ -1904,11 +1879,7 @@ const executeSearch = async () => {
     if (res && res.success) {
       searchResults.value = res.results || []
     } else {
-      if (res?.error === 'NO_API_KEY') {
-        apiKeyWarning.value = 'Aby wyszukiwać w internetowej bazie filmów, podaj klucz dostępu TMDB.'
-      } else {
-        searchError.value = res?.message || 'Wystąpił błąd podczas wyszukiwania.'
-      }
+      searchError.value = 'Katalog film?w jest chwilowo niedost?pny.'
       searchResults.value = []
     }
   } catch (err: any) {
@@ -1943,26 +1914,6 @@ const loadTrendingForCategory = async (catId: 'all' | 'movie' | 'tv' | 'anime' =
 
 const loadTrendingIfEmpty = async () => {
   return loadTrendingForCategory(searchCategory.value)
-}
-
-const openApiKeyPrompt = () => {
-  const currentKey = getStoredTmdbApiKey()
-  const entered = window.prompt('Wprowadź swój klucz dostępu TMDB (v3 key lub token):', currentKey)
-  if (entered !== null) {
-    const clean = entered.trim()
-    if (clean) {
-      localStorage.setItem('duonest_tmdb_api_key', clean)
-      apiKeyWarning.value = ''
-      triggerToast('Zapisano klucz API', { type: 'movies' })
-      if (tmdbSearchQuery.value) {
-        executeSearch()
-      } else {
-        loadTrendingForCategory(searchCategory.value, true)
-      }
-    } else {
-      localStorage.removeItem('duonest_tmdb_api_key')
-    }
-  }
 }
 
 const normalizeMovieTitle = (str?: string | null): string => {
@@ -2642,6 +2593,7 @@ const handleRefresh = async (event: any) => {
 }
 
 onMounted(() => {
+  try { localStorage.removeItem('duonest_tmdb_api_key') } catch {}
   refreshMovies()
 })
 </script>
@@ -3629,65 +3581,6 @@ html.plt-android .cinema-search-sheet .search-modal-layout {
   color: var(--dn-accent-ink);
   border-color: var(--dn-accent-deep);
   box-shadow: none;
-}
-
-/* API Key Warning */
-.api-key-warning-card {
-  padding: 10px 14px;
-  background: #f9fafc;
-  border: 1px solid #e4e5e7;
-  border-radius: 14px;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  color: #585858;
-}
-
-.warning-icon-pill {
-  width: 28px;
-  height: 28px;
-  border-radius: 8px;
-  background: #f1f2f4;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 18px;
-  color: #909090;
-  flex-shrink: 0;
-}
-
-.warning-text {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-}
-
-.warning-title {
-  font-size: 12px;
-  font-weight: 700;
-  color: #585858;
-}
-
-.warning-desc {
-  font-size: 11px;
-  color: #6f6f6f;
-}
-
-.warning-action-btn {
-  padding: 6px 12px;
-  background: #b1b1b1;
-  color: #ffffff;
-  border: none;
-  border-radius: 8px;
-  font-size: 11px;
-  font-weight: 700;
-  cursor: pointer;
-  white-space: nowrap;
-  transition: transform 0.15s ease, background 0.15s ease;
-}
-
-.warning-action-btn:active {
-  transform: scale(0.94);
 }
 
 /* Scrollable Content Container */

@@ -193,8 +193,7 @@ app.post('/api/auth/password-reset', async (req, res) => {
 // -----------------------------------------------------------------------------
 app.get('/api/movies/trending', limit('movie_trending', 40, 'Zbyt wiele zapytań o trendy filmowe. Spróbuj ponownie za chwilę.'), async (req, res) => {
   try {
-    const requestKey = req.headers['x-tmdb-api-key'] as string | undefined
-    const result = await handleMoviesTrending(req.query, requestKey)
+    const result = await handleMoviesTrending(req.query)
     res.json(result)
   } catch (err: any) {
     res.status(500).json({ success: false, error: err.message, results: [] })
@@ -203,8 +202,7 @@ app.get('/api/movies/trending', limit('movie_trending', 40, 'Zbyt wiele zapytań
 
 app.get('/api/movies/search', limit('movie_search', 40, 'Zbyt wiele zapytań o filmy. Spróbuj ponownie za chwilę.'), async (req, res) => {
   try {
-    const requestKey = req.headers['x-tmdb-api-key'] as string | undefined
-    const result = await handleMoviesSearch(req.query, requestKey)
+    const result = await handleMoviesSearch(req.query)
     res.json(result)
   } catch (err: any) {
     res.status(500).json({ success: false, error: err.message, results: [] })
@@ -213,8 +211,7 @@ app.get('/api/movies/search', limit('movie_search', 40, 'Zbyt wiele zapytań o f
 
 app.get('/api/movies/random', limit('movie_random', 30, 'Zbyt wiele prób losowania. Spróbuj ponownie za chwilę.'), async (req, res) => {
   try {
-    const requestKey = req.headers['x-tmdb-api-key'] as string | undefined
-    const result = await handleMoviesRandom(req.query, requestKey)
+    const result = await handleMoviesRandom(req.query)
     res.json(result)
   } catch (err: any) {
     res.status(500).json({ success: false, error: err.message })
