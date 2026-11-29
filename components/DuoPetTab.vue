@@ -57,20 +57,24 @@
                 <DuoPetCharacter
                   ref="character"
                   class="briar-animation"
-                  :active="active"
+                  :active="active && !wardrobeOpen"
                   :outfit="outfit"
+                  :outfit-ready="!partnership || wardrobeReady"
                   :items="items"
                   @status="status = $event"
                 />
               </button>
             </div>
-            <div v-if="status !== 'ready'" class="briar-status" role="status">
-              <div v-if="status === 'loading'" class="briar-loading">
-                <ion-spinner name="crescent" aria-hidden="true" />
-                Wczytywanie zwierzaka
+            <Transition name="briar-status-fade">
+              <div v-if="status !== 'ready'" class="briar-status" role="status">
+                <span v-if="wardrobeLoadFailed && !wardrobeReady">Nie udało się wczytać stroju zwierzaka.</span>
+                <div v-else-if="status === 'loading'" class="briar-loading">
+                  <ion-spinner name="crescent" aria-hidden="true" />
+                  Wczytywanie zwierzaka…
+                </div>
+                <span v-else>Nie udało się wczytać wyglądu zwierzaka.</span>
               </div>
-              <span v-else>Nie udało się wczytać animacji zwierzaka.</span>
-            </div>
+            </Transition>
           </div>
           <span id="briar-room-help" hidden>Przesuń w lewo lub w prawo albo użyj strzałek, aby zmienić pokój.</span>
 
@@ -147,85 +151,22 @@
       </main>
     </ion-content>
 
-    <ion-modal
-      :is-open="wardrobeOpen"
-      class="dn-form-sheet-modal dn-pastel-sheet section-page section-page--pet bunny-wardrobe"
-      :breakpoints="[0, 1]"
-      :initial-breakpoint="1"
-      aria-labelledby="bunny-wardrobe-title"
-      @didDismiss="wardrobeOpen = false"
-    >
-      <ion-header class="dn-form-sheet-header ion-no-border">
-        <div class="dn-form-sheet-handle-spacer" aria-hidden="true"></div>
-        <ion-toolbar>
-          <div class="dn-form-sheet-heading">
-            <div class="dn-form-sheet-title-row">
-              <DuoNestIcon name="pet" tile />
-              <h2 id="bunny-wardrobe-title" class="dn-form-sheet-title">Garderoba</h2>
-            </div>
-            <button type="button" class="dn-form-sheet-close" aria-label="Zamknij" @click="wardrobeOpen = false">
-              <ion-icon :icon="closeOutline" aria-hidden="true" />
-            </button>
-          </div>
-        </ion-toolbar>
-        <div class="bunny-wardrobe-categories" role="group" aria-label="Kategorie ubioru">
-          <button
-            v-for="(category, field) in wardrobeCategories"
-            :key="field"
-            type="button"
-            class="dn-button-secondary"
-            :aria-pressed="wardrobeCategory === field"
-            @click="selectWardrobeCategory(field)"
-          >
-            {{ category }}
-          </button>
-        </div>
-      </ion-header>
-      <div :key="wardrobeCategory" class="bunny-wardrobe-scroll ion-content-scroll-host">
-        <div v-if="wardrobeItems.length || (!wardrobeLoading && !wardrobeLoadFailed)" class="bunny-wardrobe-items">
-          <details v-for="section in wardrobeSections" :key="section.label" class="bunny-wardrobe-section">
-            <summary class="bunny-wardrobe-section-summary">
-              <span>{{ section.label }}</span>
-              <span class="bunny-wardrobe-section-count">{{ section.items.length }}</span>
-              <ion-icon :icon="chevronDownOutline" aria-hidden="true" />
-            </summary>
-            <div v-if="section.items.length" class="bunny-wardrobe-items bunny-wardrobe-section-items">
-              <button
-                v-for="item in section.items"
-                :key="item.id"
-                type="button"
-                class="bunny-wardrobe-item dn-local-button-colors"
-                :data-pet-rarity="item.rarity"
-                :aria-pressed="selectedWardrobeItem === item.id"
-                :aria-busy="savingWardrobeItem === item.id"
-                :disabled="!partnership || !item.active || !ownedIds.has(item.id) || Boolean(savingWardrobeItem)"
-                @click="equip(item)"
-              >
-                <DuoPetItemArt v-if="item.art" :art="item.art" class="bunny-wardrobe-thumbnail" aria-hidden="true" />
-                <img v-else-if="item.previewPath" :src="assetUrl(item.previewPath)"
-                  class="bunny-wardrobe-thumbnail" alt="" width="64" height="48" loading="lazy" />
-                <span v-else class="bunny-wardrobe-thumbnail" aria-hidden="true"><ion-icon :icon="shirtOutline" /></span>
-                <span class="bunny-wardrobe-item-name">
-                  <span class="bunny-wardrobe-item-label">{{ item.label }}</span>
-                  <DuoPetRarityBadge :rarity="item.rarity" />
-                </span>
-                <span class="bunny-wardrobe-item-action">
-                  <ion-icon v-if="!ownedIds.has(item.id)" :icon="lockClosedOutline" aria-hidden="true" />
-                  {{ wardrobeItemAction(item) }}
-                </span>
-              </button>
-            </div>
-            <p v-else class="bunny-wardrobe-empty bunny-wardrobe-section-items">Brak elementów w tej sekcji.</p>
-          </details>
-        </div>
-        <p v-if="wardrobeLoading" class="bunny-wardrobe-empty" role="status">Wczytywanie garderoby…</p>
-        <div v-if="wardrobeLoadFailed" class="bunny-wardrobe-empty">
-          <p role="alert">Nie udało się wczytać garderoby.</p>
-          <button type="button" class="dn-button-secondary" @click="refreshWardrobe">Spróbuj ponownie</button>
-        </div>
-        <p v-if="wardrobeSaveFailed" class="bunny-wardrobe-error" role="alert">Nie udało się zapisać wyglądu. Spróbuj ponownie.</p>
-      </div>
-    </ion-modal>
+    <DuoPetWardrobeModal
+      v-model:open="wardrobeOpen"
+      v-model:category="wardrobeCategory"
+      :active="active"
+      :available="Boolean(partnership)"
+      :name="displayName"
+      :items="items"
+      :owned-ids="ownedIds"
+      :outfit="previewOutfit"
+      :ready="wardrobeReady"
+      :load-failed="wardrobeLoadFailed"
+      :saving="wardrobeSaving"
+      :save-failed="wardrobeSaveFailed"
+      @equip="equip"
+      @refresh="refreshWardrobe"
+    />
 
     <ion-modal
       :is-open="editorOpen"
@@ -273,20 +214,18 @@
 </template>
 
 <script setup lang="ts">
-import { chevronDownOutline, closeOutline, flashOutline, gameControllerOutline, happyOutline, heartOutline, leafOutline, lockClosedOutline, moonOutline, pawOutline, pencilOutline, restaurantOutline, shirtOutline, sparklesOutline, waterOutline } from 'ionicons/icons'
+import { closeOutline, flashOutline, gameControllerOutline, happyOutline, heartOutline, leafOutline, moonOutline, pencilOutline, restaurantOutline, shirtOutline, sparklesOutline, waterOutline } from 'ionicons/icons'
 import { useDuoState } from '~/composables/useDuoState'
 import { useDuoPetCare } from '~/composables/useDuoPetCare'
 import { useDuoPetWardrobe } from '~/composables/useDuoPetWardrobe'
 import DuoNestIcon from '~/components/DuoNestIcon.vue'
 import DuoPetCharacter from '~/components/DuoPetCharacter.vue'
-import DuoPetItemArt from '~/components/DuoPetItemArt.vue'
+import DuoPetWardrobeModal from '~/components/DuoPetWardrobeModal.vue'
 import { loadFromStorage, saveToStorage } from '~/composables/duo/utils'
 import { getPetMood, PET_ACTIONS, PET_LIMITS, type PetActionType, type PetStats } from '~/functions/src/petCare'
-import { PET_WARDROBE_SLOTS, type PetWardrobeItem, type PetWardrobeSlot } from '~/functions/src/petWardrobe'
-import { usePetWardrobeAssetUrl } from '~/utils/petWardrobeArt'
+import { PET_WARDROBE_SLOTS, type PetWardrobeSlot } from '~/functions/src/petWardrobe'
 
 const props = defineProps<{ active: boolean }>()
-const assetUrl = usePetWardrobeAssetUrl()
 const { authUser, partnership, updatePartnershipSettings, triggerToast } = useDuoState()
 const petName = computed(() => partnership.value?.pet_name?.trim() || '')
 const displayName = computed(() => petName.value || 'Królik')
@@ -300,19 +239,16 @@ watch(wardrobeCategoryKey, (key) => {
     ? saved as PetWardrobeSlot
     : defaultWardrobeCategory
 }, { immediate: true })
+watch(wardrobeCategory, field => {
+  const key = wardrobeCategoryKey.value
+  if (key) saveToStorage(key, field)
+})
 
 const wardrobeOpen = ref(false)
 const {
-  items, outfit, ownedIds, loading: wardrobeLoading, loadFailed: wardrobeLoadFailed,
-  saveFailed: wardrobeSaveFailed, saving: savingWardrobeItem, refresh: refreshWardrobe, equip
+  items, outfit, previewOutfit, ownedIds, ready: wardrobeReady, loadFailed: wardrobeLoadFailed,
+  saveFailed: wardrobeSaveFailed, saving: wardrobeSaving, refresh: refreshWardrobe, equip
 } = useDuoPetWardrobe(computed(() => props.active), wardrobeOpen)
-const wardrobeItems = computed(() => items.value
-  .filter(item => item.slot === wardrobeCategory.value && (item.active || ownedIds.value.has(item.id))))
-const wardrobeSections = computed(() => [
-  { label: 'Posiadane', items: wardrobeItems.value.filter(item => ownedIds.value.has(item.id)) },
-  { label: 'Nieposiadane', items: wardrobeItems.value.filter(item => !ownedIds.value.has(item.id)) }
-])
-const selectedWardrobeItem = computed(() => outfit.value[wardrobeCategory.value])
 
 const statOptions = [
   { id: 'hunger', label: 'Najedzenie', icon: restaurantOutline, tone: 'peach' },
@@ -401,19 +337,6 @@ function displayPercent(value: number) {
 
 function isNeglected(id: keyof PetStats, value: number) {
   return value <= (id === 'health' ? PET_LIMITS.sick : PET_LIMITS.needsCare)
-}
-
-function selectWardrobeCategory(field: PetWardrobeSlot) {
-  wardrobeCategory.value = field
-  const key = wardrobeCategoryKey.value
-  if (key) saveToStorage(key, field)
-}
-
-function wardrobeItemAction(item: PetWardrobeItem) {
-  if (!item.active) return 'Archiwalny'
-  if (!ownedIds.value.has(item.id)) return 'Zablokowany'
-  if (savingWardrobeItem.value === item.id) return 'Zapisywanie…'
-  return selectedWardrobeItem.value === item.id ? 'Zdejmij' : 'Załóż'
 }
 
 function openEditor() {
@@ -617,6 +540,13 @@ async function saveName() {
 }
 .briar-loading { display: flex; align-items: center; gap: 7px; }
 .briar-loading ion-spinner { --color: var(--dn-accent-ink); width: 16px; height: 16px; }
+.briar-status-fade-enter-active,
+.briar-status-fade-leave-active { transition: opacity .18s ease; }
+.briar-status-fade-enter-from,
+.briar-status-fade-leave-to { opacity: 0; }
+@media (prefers-reduced-motion: reduce) {
+  .briar-status-fade-enter-active, .briar-status-fade-leave-active { transition: none; }
+}
 
 .briar-room-picker {
   display: grid;
@@ -820,176 +750,6 @@ async function saveName() {
 
 .bunny-editor {
   --height: min(320px, 100%);
-}
-
-.bunny-wardrobe {
-  --height: auto;
-  --max-height: calc(100dvh - max(12px, env(safe-area-inset-top, 0px)));
-}
-
-.bunny-wardrobe :deep(.ion-delegate-host) {
-  position: relative;
-  max-height: var(--max-height);
-}
-
-.bunny-wardrobe .dn-form-sheet-header {
-  flex: none;
-}
-
-.bunny-wardrobe-scroll {
-  min-height: 0;
-  overflow-y: auto;
-  overscroll-behavior-y: contain;
-  padding: 4px 20px calc(16px + env(safe-area-inset-bottom, 0px));
-}
-
-.bunny-wardrobe-categories {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  padding: 12px 20px;
-}
-
-.bunny-wardrobe-categories button {
-  --dn-button-surface: var(--dn-button-state, var(--dn-canvas));
-  min-height: 44px;
-  padding-inline: 12px;
-}
-
-.bunny-wardrobe-items {
-  display: grid;
-  gap: 8px;
-}
-
-.bunny-wardrobe-section {
-  border: 1px solid var(--dn-line);
-  border-radius: 16px;
-  background: var(--dn-bg);
-  color: var(--dn-ink);
-}
-
-.bunny-wardrobe-section-summary {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
-  align-items: center;
-  gap: 10px;
-  min-height: 52px;
-  padding: 8px 14px;
-  border-radius: inherit;
-  font-size: 15px;
-  font-weight: 700;
-  cursor: pointer;
-  list-style: none;
-}
-
-.bunny-wardrobe-section-summary::-webkit-details-marker {
-  display: none;
-}
-
-.bunny-wardrobe-section-summary:focus-visible {
-  outline: 2px solid var(--dn-ink);
-  outline-offset: -2px;
-}
-
-.bunny-wardrobe-section-summary ion-icon {
-  font-size: 16px;
-}
-
-.bunny-wardrobe-section[open] .bunny-wardrobe-section-summary ion-icon {
-  transform: rotate(180deg);
-}
-
-.bunny-wardrobe-section-count {
-  min-width: 28px;
-  padding: 3px 9px;
-  border: 1px solid var(--dn-line);
-  border-radius: 999px;
-  background: var(--dn-field);
-  font-size: 13px;
-  font-variant-numeric: tabular-nums;
-  text-align: center;
-}
-
-.bunny-wardrobe-section .bunny-wardrobe-section-items {
-  margin: 0;
-  padding: 0 8px 8px;
-}
-
-.bunny-wardrobe-item {
-  display: grid;
-  grid-template-columns: 64px minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 12px;
-  width: 100%;
-  min-height: 54px;
-  padding: 8px 16px 8px 8px;
-  border: 1px solid var(--pet-rarity-border, var(--dn-line));
-  border-radius: 16px;
-  background: var(--pet-rarity-card, var(--dn-field));
-  color: var(--dn-ink);
-  font-size: 15px;
-  font-weight: 700;
-  text-align: left;
-  cursor: pointer;
-}
-
-.bunny-wardrobe-item[aria-pressed='true'] {
-  outline: 2px solid var(--pet-rarity-ink, var(--dn-ink));
-  outline-offset: -2px;
-}
-
-.bunny-wardrobe-item:focus-visible {
-  outline: 2px solid var(--pet-rarity-ink, var(--dn-ink));
-  outline-offset: 2px;
-}
-
-.bunny-wardrobe-item:disabled {
-  cursor: default;
-}
-
-.bunny-wardrobe-thumbnail {
-  display: grid;
-  place-items: center;
-  width: 64px;
-  height: 48px;
-  padding: 3px;
-  border-radius: 10px;
-  background: var(--dn-bg);
-  object-fit: contain;
-}
-
-.bunny-wardrobe-item-name {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 4px 8px;
-  overflow-wrap: anywhere;
-}
-
-.bunny-wardrobe-item-label {
-  min-width: 0;
-  max-width: 100%;
-  overflow-wrap: anywhere;
-}
-
-.bunny-wardrobe-item-action {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  color: var(--pet-rarity-ink, var(--dn-ink));
-  font-size: 13px;
-  text-align: right;
-}
-
-.bunny-wardrobe-empty,
-.bunny-wardrobe-error {
-  margin: 10px 0 0;
-  color: var(--dn-muted);
-  font-size: 13px;
-}
-
-.bunny-wardrobe-error {
-  color: var(--dn-danger);
 }
 
 .bunny-name-form {

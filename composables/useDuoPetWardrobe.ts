@@ -1,14 +1,14 @@
 import { computed, onScopeDispose, ref, shallowRef, watch, type Ref } from 'vue'
 import { authUser, partnership } from '~/composables/duo/state'
 import { getFirebaseBridge } from '~/composables/useFirebaseBridge'
-import type { PetWardrobeItem, PetWardrobeOutfit, PetWardrobeSnapshot } from '~/functions/src/petWardrobe'
+import type { PetWardrobeOutfit, PetWardrobeSlot, PetWardrobeSnapshot } from '~/functions/src/petWardrobe'
 
 export function useDuoPetWardrobe(active: Ref<boolean>, open: Ref<boolean>) {
   const wardrobe = shallowRef<PetWardrobeSnapshot>()
-  const loading = ref(false)
   const loadFailed = ref(false)
   const saveFailed = ref(false)
-  const saving = ref<string>()
+  const saving = ref(false)
+  const pending = shallowRef<Partial<PetWardrobeOutfit>>({})
   const scope = computed(() => authUser.value?.id && partnership.value?.id
     ? `${authUser.value.id}/${partnership.value.id}`
     : null)
@@ -19,7 +19,6 @@ export function useDuoPetWardrobe(active: Ref<boolean>, open: Ref<boolean>) {
     const id = partnership.value?.id
     if (!id || !scope.value || !active.value || saving.value) return
     const version = ++readVersion
-    loading.value = true
     loadFailed.value = false
     try {
       const next = await getFirebaseBridge().callApi<PetWardrobeSnapshot>('/api/duo/mutate', {
@@ -28,36 +27,53 @@ export function useDuoPetWardrobe(active: Ref<boolean>, open: Ref<boolean>) {
       if (version === readVersion) wardrobe.value = next
     } catch {
       if (version === readVersion) loadFailed.value = true
-    } finally {
-      if (version === readVersion) loading.value = false
     }
   }
 
   const ownedIds = computed(() => new Set(wardrobe.value?.ownedIds))
   const outfit = computed<Partial<PetWardrobeOutfit>>(() => wardrobe.value?.outfit ?? {})
+  const previewOutfit = computed(() => ({ ...outfit.value, ...pending.value }))
+  const ready = computed(() => Boolean(wardrobe.value))
   const items = computed(() => wardrobe.value?.items ?? [])
 
-  async function equip(item: PetWardrobeItem) {
+  async function equip(slot: PetWardrobeSlot, itemId: string | null) {
     const id = partnership.value?.id
-    if (!id || !scope.value || saving.value || !item.active || !ownedIds.value.has(item.id)) return
+    if (!id || !scope.value || !wardrobe.value || (previewOutfit.value[slot] ?? null) === itemId) return
+    if (itemId !== null && (!ownedIds.value.has(itemId) ||
+      !items.value.some(item => item.id === itemId && item.slot === slot && item.active))) return
+    pending.value = { ...pending.value, [slot]: itemId }
+    saveFailed.value = false
+    if (saving.value) return
+
     const session = sessionVersion
     ++readVersion
-    loading.value = false
-    saving.value = item.id
-    saveFailed.value = false
+    saving.value = true
     try {
-      const { outfit: next } = await getFirebaseBridge().callApi<{ outfit: PetWardrobeOutfit }>('/api/duo/mutate', {
-        action: 'pet/equip',
-        id,
-        slot: item.slot,
-        itemId: outfit.value[item.slot] === item.id ? null : item.id
-      })
-      if (session === sessionVersion && wardrobe.value) wardrobe.value = { ...wardrobe.value, outfit: next }
-    } catch {
-      if (session === sessionVersion) saveFailed.value = true
+      while (session === sessionVersion) {
+        const change = (Object.entries(pending.value) as [PetWardrobeSlot, string | null][])[0]
+        if (!change || !wardrobe.value) break
+        const [nextSlot, nextItem] = change
+        try {
+          if (outfit.value[nextSlot] !== nextItem) {
+            const { outfit: next } = await getFirebaseBridge().callApi<{ outfit: PetWardrobeOutfit }>('/api/duo/mutate', {
+              action: 'pet/equip', id, slot: nextSlot, itemId: nextItem
+            })
+            if (session !== sessionVersion) return
+            wardrobe.value = { ...wardrobe.value, outfit: next }
+          }
+        } catch {
+          if (session !== sessionVersion) return
+          if (pending.value[nextSlot] === nextItem) saveFailed.value = true
+        }
+        if (pending.value[nextSlot] === nextItem) {
+          const remaining = { ...pending.value }
+          delete remaining[nextSlot]
+          pending.value = remaining
+        }
+      }
     } finally {
       if (session === sessionVersion) {
-        saving.value = undefined
+        saving.value = false
         void refresh()
       }
     }
@@ -67,10 +83,10 @@ export function useDuoPetWardrobe(active: Ref<boolean>, open: Ref<boolean>) {
     ++sessionVersion
     ++readVersion
     wardrobe.value = undefined
-    loading.value = false
     loadFailed.value = false
     saveFailed.value = false
-    saving.value = undefined
+    saving.value = false
+    pending.value = {}
   }, { flush: 'sync' })
   watch([scope, active], ([account, shown], _, onCleanup) => {
     if (!import.meta.client || !account || !shown) return
@@ -105,5 +121,5 @@ export function useDuoPetWardrobe(active: Ref<boolean>, open: Ref<boolean>) {
     ++readVersion
   })
 
-  return { items, outfit, ownedIds, loading, loadFailed, saveFailed, saving, refresh, equip }
+  return { items, outfit, previewOutfit, ownedIds, ready, loadFailed, saveFailed, saving, refresh, equip }
 }

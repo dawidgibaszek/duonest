@@ -2,6 +2,7 @@ import { DUONEST_PROJECT_ID } from '~/functions/src/firebaseProject'
 import { PET_WARDROBE_LIMITS, type PetWardrobeArt, type PetWardrobeStroke } from '~/functions/src/petWardrobe'
 
 const drawings = new Map<string, Promise<PetWardrobeStroke[]>>()
+const textures = new Map<string, Promise<Uint8Array>>()
 
 export function usePetWardrobeAssetUrl() {
   const config = useRuntimeConfig().public
@@ -52,7 +53,29 @@ export async function editPetWardrobeArt(art: PetWardrobeArt, assetUrl: (path: s
   return { ...layout, ...torsoPlacement, strokes, image }
 }
 
-export async function rasterizePetWardrobeArt(art: PetWardrobeArt, assetUrl: (path: string) => string) {
+export function preparePetWardrobeTexture(key: string, art: PetWardrobeArt, assetUrl: (path: string) => string) {
+  const cached = textures.get(key)
+  if (cached) return cached
+
+  if (textures.size >= 24) {
+    const oldest = textures.keys().next().value
+    if (oldest !== undefined) textures.delete(oldest)
+  }
+  let timeout: ReturnType<typeof setTimeout> | undefined
+  const deadline = new Promise<never>((_, reject) => {
+    timeout = setTimeout(() => reject(new Error('Wardrobe asset timed out')), 15_000)
+  })
+  const texture = Promise.race([rasterizePetWardrobeArt(art, assetUrl), deadline])
+    .catch(error => {
+      if (textures.get(key) === texture) textures.delete(key)
+      throw error
+    })
+    .finally(() => clearTimeout(timeout))
+  textures.set(key, texture)
+  return texture
+}
+
+async function rasterizePetWardrobeArt(art: PetWardrobeArt, assetUrl: (path: string) => string) {
   const { x, y, width } = art.torsoPlacement ?? art
   const { drawingPath, imagePath, image } = art
   const source = imagePath ? assetUrl(imagePath) : image ? `data:image/png;base64,${image}` : undefined
