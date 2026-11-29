@@ -8,6 +8,10 @@
 dist
 /functions/lib/
 
+# Rive local workspace
+/.rive/
+/.rive-*/
+
 # Node dependencies
 node_modules
 
