@@ -24,14 +24,6 @@ export {
   deduplicateMoviesList,
   inferToastMetadata,
   sanitizeEmail,
-  getSupabaseConfig,
-  SUPABASE_PROJECT_URL,
-  SUPABASE_PUBLIC_KEY,
-  clearStaleSupabaseCookies,
-  clearSupabaseSessionStorage,
-  getCleanDbClient,
-  getSupabaseClient,
-  safeDb,
   normalizePairingCode,
   toRealtimeProfileSnapshot
 } from './duo/utils'
@@ -60,8 +52,6 @@ export {
   isAuthLoading,
   authRestoreFailed,
   isLoggingOut,
-  isOnlineWithSupabase,
-  dbSchemaStatus,
   realtimeStatus,
   isPartnerOnline,
   partnerLastSeenAt,
@@ -110,8 +100,6 @@ import {
   isAuthLoading,
   authRestoreFailed,
   isLoggingOut,
-  isOnlineWithSupabase,
-  dbSchemaStatus,
   realtimeStatus,
   isPartnerOnline,
   partnerLastSeenAt,
@@ -179,7 +167,7 @@ export const useDuoState = () => {
   const auth = useAuthSession({
     triggerToast: realtime.triggerToast,
     loadPartnership: (pid, profileId, serverOnly) => pairingSecurity.loadPartnershipAndPartner(pid, profileId, serverOnly),
-    loadDashboard: realtime.loadSupabaseData
+    loadDashboard: realtime.loadPartnershipData
   })
 
   // 3. Podsystem parowania kont i bezpieczeństwa
@@ -377,8 +365,6 @@ export const useDuoState = () => {
     broadcastToPartner: realtime.broadcastToPartner,
 
     // Synchronizacja, obecność i toast
-    isOnlineWithSupabase,
-    dbSchemaStatus,
     realtimeStatus,
     isPartnerOnline,
     partnerLastSeenAt,
@@ -387,7 +373,7 @@ export const useDuoState = () => {
     triggerToast: realtime.triggerToast,
     dismissToast: realtime.dismissToast,
     initializeClientState: auth.initializeClientState,
-    initSupabaseSync: realtime.initSupabaseSync,
+    initFirebaseSync: realtime.initFirebaseSync,
     subscribeToPartnershipRealtime: realtime.subscribeToPartnershipRealtime,
     setNativeRealtimeActive: realtime.setNativeRealtimeActive,
 

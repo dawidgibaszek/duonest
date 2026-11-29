@@ -154,7 +154,8 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, watch } from 'vue'
 import { useIonRouter } from '@ionic/vue'
-import { useDuoState, getSupabaseClient, sanitizeEmail } from '~/composables/useDuoState'
+import { useDuoState, sanitizeEmail } from '~/composables/useDuoState'
+import { getFirebaseBridge } from '~/composables/useFirebaseBridge'
 
 import { useRoute, useRouter } from 'vue-router'
 
@@ -246,7 +247,7 @@ const switchMode = (newMode: 'login' | 'register' | 'forgot') => {
 const handleSocialSignIn = async (provider: 'google' | 'apple') => {
   if (socialLoading.value) return
 
-  const bridge = getSupabaseClient()
+  const bridge = getFirebaseBridge()
   if (!bridge) {
     errorMessage.value = 'Nie udało się połączyć. Sprawdź internet i spróbuj ponownie.'
     return

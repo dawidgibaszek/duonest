@@ -185,7 +185,7 @@ export function useMeals(options: {
     if (!pid) return
     refreshMealsInFlight = true
     try {
-      const { data, error } = await getDb().from('meals').select('*').eq('partnership_id', pid).order('date', { ascending: true })
+      const { data, error } = await getDb().from('meals').eq('partnership_id', pid).order('date', { ascending: true })
       if (!error && data && partnership.value?.id === pid) {
         mealsList.value = data
         syncMeals()

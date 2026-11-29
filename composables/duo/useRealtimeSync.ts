@@ -8,8 +8,6 @@ import {
   realtimeStatus,
   isPartnerOnline,
   partnerLastSeenAt,
-  isOnlineWithSupabase,
-  dbSchemaStatus,
   shoppingItems,
   tasksList,
   eventsList,
@@ -207,7 +205,7 @@ export function useRealtimeSync(options?: {
     const partnerId = nest?.id === pid
       ? (nest.partner1_id === ownId ? nest.partner2_id : nest.partner1_id)
       : null
-    const rows = await getDb().from('daily_doodles', true).select('*')
+    const rows = await getDb().from('daily_doodles', true)
       .eq('partnership_id', pid).eq('day_key', doodleDayKey(day))
     if (rows.error) throw rows.error
 
@@ -223,7 +221,7 @@ export function useRealtimeSync(options?: {
     }
 
     const { start, end } = doodleDayBounds(day)
-    const { data, error } = await getDb().from('partnership_doodles', true).select('*')
+    const { data, error } = await getDb().from('partnership_doodles', true)
       .eq('partnership_id', pid)
       .gte('updated_at', start.toISOString()).lt('updated_at', end.toISOString())
       .order('updated_at', { ascending: false }).limit(1).maybeSingle()
@@ -233,7 +231,7 @@ export function useRealtimeSync(options?: {
   }
 
   const readOwnDoodleForDay = async (pid: string, day: Date) => {
-    const { data, error } = await getDb().from('daily_doodles', true).select('*')
+    const { data, error } = await getDb().from('daily_doodles', true)
       .eq('partnership_id', pid).eq('day_key', doodleDayKey(day)).eq('author_id', currentUser.value.id)
       .maybeSingle()
     if (error) throw error
@@ -281,8 +279,6 @@ export function useRealtimeSync(options?: {
 
   const startPartnershipListeners = (pid: string, uid: string, profileId: string, isCurrent: () => boolean) => {
     const bridge = getDb()
-    isOnlineWithSupabase.value = true
-    dbSchemaStatus.value = 'ready'
     setupHeartbeat()
     void sendHeartbeat()
     const filters = { partnership_id: pid }
@@ -507,26 +503,26 @@ export function useRealtimeSync(options?: {
     })
   }
 
-  const loadSupabaseData = async (partnershipId: string, serverOnly = false): Promise<boolean> => {
+  const loadPartnershipData = async (partnershipId: string, serverOnly = false): Promise<boolean> => {
     const bridge = getDb()
     if (!bridge || !partnershipId || needsPairingOnboarding.value) return false
     const profileId = currentUser.value.id
     const uid = bridge.auth.currentUser?.uid
     try {
       const [shops, tasks, evts, ndgs, wishes, movs, mls, mlsList, svgGoals, svgContribs] = await Promise.all([
-        bridge.from('shopping_items', serverOnly).select('*').eq('partnership_id', partnershipId).order('created_at', { ascending: false }),
-        bridge.from('tasks', serverOnly).select('*').eq('partnership_id', partnershipId).order('created_at', { ascending: false }),
-        bridge.from('events', serverOnly).select('*').eq('partnership_id', partnershipId).order('start_time', { ascending: true }),
-        bridge.from('nudges', serverOnly).select('*').eq('partnership_id', partnershipId).order('created_at', { ascending: false }).limit(40),
+        bridge.from('shopping_items', serverOnly).eq('partnership_id', partnershipId).order('created_at', { ascending: false }),
+        bridge.from('tasks', serverOnly).eq('partnership_id', partnershipId).order('created_at', { ascending: false }),
+        bridge.from('events', serverOnly).eq('partnership_id', partnershipId).order('start_time', { ascending: true }),
+        bridge.from('nudges', serverOnly).eq('partnership_id', partnershipId).order('created_at', { ascending: false }).limit(40),
         readWishlist(partnershipId, profileId, uid, serverOnly).catch(error => {
           if (serverOnly) throw error
           return null
         }),
-        bridge.from('movies', serverOnly).select('*').eq('partnership_id', partnershipId).order('created_at', { ascending: false }),
-        bridge.from('milestones', serverOnly).select('*').eq('partnership_id', partnershipId).order('created_at', { ascending: false }),
-        bridge.from('meals', serverOnly).select('*').eq('partnership_id', partnershipId).order('date', { ascending: true }),
-        bridge.from('savings_goals', serverOnly).select('*').eq('partnership_id', partnershipId).order('created_at', { ascending: false }),
-        bridge.from('savings_contributions', serverOnly).select('*').eq('partnership_id', partnershipId).order('created_at', { ascending: false })
+        bridge.from('movies', serverOnly).eq('partnership_id', partnershipId).order('created_at', { ascending: false }),
+        bridge.from('milestones', serverOnly).eq('partnership_id', partnershipId).order('created_at', { ascending: false }),
+        bridge.from('meals', serverOnly).eq('partnership_id', partnershipId).order('date', { ascending: true }),
+        bridge.from('savings_goals', serverOnly).eq('partnership_id', partnershipId).order('created_at', { ascending: false }),
+        bridge.from('savings_contributions', serverOnly).eq('partnership_id', partnershipId).order('created_at', { ascending: false })
       ])
 
       if (serverOnly && [shops, tasks, evts, ndgs, movs, mls, mlsList, svgGoals, svgContribs].some(result => result.error)) return false
@@ -565,7 +561,7 @@ export function useRealtimeSync(options?: {
     currentUser.value.last_seen_at = nowIso
 
     const bridge = getDb()
-    if (bridge && isOnlineWithSupabase.value && currentUser.value.id) {
+    if (bridge && currentUser.value.id) {
       try {
         await bridge
           .from('profiles')
@@ -590,7 +586,7 @@ export function useRealtimeSync(options?: {
     })
   }
 
-  const initSupabaseSync = async (force: boolean = false): Promise<void> => {
+  const initFirebaseSync = async (force: boolean = false): Promise<void> => {
     if (activeInitSyncPromise && !force) {
       return activeInitSyncPromise
     }
@@ -598,15 +594,13 @@ export function useRealtimeSync(options?: {
     activeInitSyncPromise = (async () => {
       const bridge = getDb()
       if (!bridge || isAuthLoading.value || isLoggingOut.value || !authUser.value?.id) return
-      isOnlineWithSupabase.value = true
-      dbSchemaStatus.value = 'ready'
 
       try {
         const pid = currentUser.value.partnership_id
         const profileId = currentUser.value.id
         if (pid && profileId && !needsPairingOnboarding.value) {
           await options?.loadPartnershipAndPartner?.(pid, profileId)
-          await loadSupabaseData(pid)
+          await loadPartnershipData(pid)
           if (currentUser.value.id === profileId && currentUser.value.partnership_id === pid) {
             subscribeToPartnershipRealtime(pid)
           }
@@ -636,9 +630,9 @@ export function useRealtimeSync(options?: {
     subscribeToPartnershipRealtime,
     setNativeRealtimeActive,
     subscribeToSecurityChannel,
-    loadSupabaseData,
+    loadPartnershipData,
     sendHeartbeat,
     setupHeartbeat,
-    initSupabaseSync
+    initFirebaseSync
   }
 }

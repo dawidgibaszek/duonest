@@ -834,7 +834,7 @@ const {
   triggerToast,
   getUserAccentColor,
   hexToRgba,
-  initSupabaseSync
+  initFirebaseSync
 } = useDuoState()
 
 const completingEventIds = ref<Set<string>>(new Set())
@@ -957,7 +957,7 @@ const addCurrentEditingEventToOutlook = () => {
 
 onMounted(async () => {
   try {
-    await initSupabaseSync()
+    await initFirebaseSync()
   } catch (_) {}
 })
 
@@ -1523,7 +1523,7 @@ const confirmDeleteEvent = async (id: string, title: string) => {
 
 const handleRefresh = async (event: any) => {
   try {
-    await initSupabaseSync()
+    await initFirebaseSync()
   } catch (_) {}
   finally {
     event.target.complete()

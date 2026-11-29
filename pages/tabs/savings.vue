@@ -1052,8 +1052,8 @@ const goalActionButtons = computed(() => [
 
 const handleRefresh = async (event: any) => {
   try {
-    const { initSupabaseSync } = useDuoState()
-    await initSupabaseSync(true)
+    const { initFirebaseSync } = useDuoState()
+    await initFirebaseSync(true)
   } catch (_) {
   } finally {
     event.target.complete()

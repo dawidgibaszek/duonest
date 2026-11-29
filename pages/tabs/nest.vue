@@ -665,7 +665,7 @@ const {
   deleteMilestone,
   claimMilestone,
   reactivateMilestone,
-  initSupabaseSync,
+  initFirebaseSync,
   partnerDoodle,
   partnerDoodleLoaded,
   partnerTitle,
@@ -796,7 +796,7 @@ onMounted(async () => {
   startMusicPolling()
 
   try {
-    await initSupabaseSync()
+    await initFirebaseSync()
   } catch (_) {}
 
   nextTick(() => {
@@ -1191,7 +1191,7 @@ const handleReactivateMilestone = (goal: any) => {
 
 const handleRefresh = async (event: any) => {
   try {
-    await initSupabaseSync()
+    await initFirebaseSync()
   } catch (_) {}
   finally {
     event.target.complete()

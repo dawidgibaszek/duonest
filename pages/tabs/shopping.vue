@@ -435,7 +435,7 @@ const {
   toggleShoppingItem,
   deleteShoppingItem,
   clearCompletedShopping,
-  initSupabaseSync,
+  initFirebaseSync,
   triggerToast
 } = useDuoState()
 
@@ -503,7 +503,7 @@ const applyRecentSuggestion = (suggestion: { title: string, category: string }) 
 onMounted(async () => {
   loadRecentShoppingSuggestions()
   try {
-    await initSupabaseSync()
+    await initFirebaseSync()
   } catch (_) {}
 })
 
@@ -676,7 +676,7 @@ const handleClearCompleted = async () => {
 
 const handleRefresh = async (event: any) => {
   try {
-    await initSupabaseSync()
+    await initFirebaseSync()
   } catch (_) {}
   finally {
     event.target.complete()

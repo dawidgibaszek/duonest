@@ -194,7 +194,6 @@ export function useMovies(options: {
     try {
       const { data, error } = await bridge
         .from('movies')
-        .select('*')
         .eq('partnership_id', pId)
         .order('created_at', { ascending: false })
 

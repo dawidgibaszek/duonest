@@ -136,7 +136,8 @@ import {
   alertCircleOutline as ioniconsAlertCircleOutline,
   sendOutline as ioniconsSendOutline
 } from 'ionicons/icons'
-import { useDuoState, getSupabaseClient, sanitizeEmail } from '~/composables/useDuoState'
+import { useDuoState, sanitizeEmail } from '~/composables/useDuoState'
+import { getFirebaseBridge } from '~/composables/useFirebaseBridge'
 import { translateAppError } from '~/utils/errorTranslator'
 
 const { completePasswordReset, requestPasswordReset, isPaired, currentUser, partnership } = useDuoState()
@@ -197,7 +198,7 @@ onMounted(async () => {
   }
 
   try {
-    const { data, error } = await (getSupabaseClient() as any).auth.verifyPasswordResetCode(oobCode)
+    const { data, error } = await getFirebaseBridge().auth.verifyPasswordResetCode(oobCode)
     if (!error && data?.email) {
       verifiedEmail.value = sanitizeEmail(data.email)
       resetOobCode.value = oobCode

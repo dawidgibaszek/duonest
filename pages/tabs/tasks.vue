@@ -326,7 +326,7 @@ const {
   addTask,
   toggleTask,
   deleteTask,
-  initSupabaseSync,
+  initFirebaseSync,
   triggerToast,
   partnerTitle,
   partnerDopelniacz
@@ -337,7 +337,7 @@ const pendingTaskCount = computed(() => tasksList.value.filter(task => !task.is_
 
 onMounted(async () => {
   try {
-    await initSupabaseSync()
+    await initFirebaseSync()
   } catch (_) {}
 })
 
@@ -550,7 +550,7 @@ const handleSwipeDeleteTask = async (id: string) => {
 
 const handleRefresh = async (event: any) => {
   try {
-    await initSupabaseSync()
+    await initFirebaseSync()
   } catch (_) {}
   finally {
     event.target.complete()

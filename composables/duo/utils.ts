@@ -1,28 +1,4 @@
 import type { DuoToastItem, ToastType, MovieItem, Profile } from '~/types/duo'
-import { getFirebaseBridge } from '../useFirebaseBridge'
-
-export const DEFAULT_SUPABASE_URL = 'https://wixmftffidwzbbidjydr.supabase.co'
-export const DEFAULT_SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.e30.dummy'
-
-export const SUPABASE_PROJECT_URL = DEFAULT_SUPABASE_URL
-export const SUPABASE_PUBLIC_KEY = DEFAULT_SUPABASE_KEY
-
-export const getSupabaseConfig = () => ({
-  url: DEFAULT_SUPABASE_URL,
-  key: DEFAULT_SUPABASE_KEY
-})
-
-export const getSupabaseClient = () => {
-  return getFirebaseBridge()
-}
-
-export const getCleanDbClient = () => {
-  return getFirebaseBridge()
-}
-
-export const safeDb = (operation: any) => {
-  return operation
-}
 
 export const getCleanAccentColor = (rawColor?: string | null, fallback = '#0f172a'): string => {
   if (!rawColor) return fallback
@@ -132,38 +108,6 @@ export const saveToStorage = (key: string, data: any) => {
     }
   } catch {}
 }
-
-export const clearStaleSupabaseCookies = () => {
-  if (typeof document === 'undefined') return
-  try {
-    const cookies = document.cookie.split(';')
-    for (const cookie of cookies) {
-      const eqPos = cookie.indexOf('=')
-      const name = eqPos > -1 ? cookie.substr(0, eqPos).trim() : cookie.trim()
-      if (name.startsWith('sb-') || name.includes('supabase') || name.includes('auth-token')) {
-        document.cookie = `${name}=; Path=/; Expires=Thu, 01 Jan 1970 00:00:01 GMT; Max-Age=0;`
-      }
-    }
-  } catch (_) {}
-}
-
-export const clearSupabaseSessionStorage = () => {
-  clearStaleSupabaseCookies()
-  if (typeof window !== 'undefined') {
-    try {
-      const keysToRemove: string[] = []
-      for (let i = 0; i < localStorage.length; i++) {
-        const key = localStorage.key(i)
-        if (key && (key.startsWith('sb-') || key.includes('supabase') || key === 'duonest_clean_db_anon')) {
-          keysToRemove.push(key)
-        }
-      }
-      keysToRemove.forEach(k => localStorage.removeItem(k))
-    } catch (_) {}
-  }
-}
-
-export const PROFILE_SELECT_FIELDS = 'id, name, email, pairing_code, auth_user_id, avatar_url, avatar_color, partnership_id, current_mood, mood_note, mood_updated_at, love_note, gender, grammatical_gender, enabled_features, nest_cards, onboarding_stage, onboarding_partnership_id, show_location_widget, points, last_seen_at, created_at, updated_at'
 
 export const createInitialProfile = (): Profile => ({
   id: 'usr_' + Math.random().toString(36).substring(2, 11),

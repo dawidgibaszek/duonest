@@ -84,8 +84,6 @@ export const activeGestureAnimation = computed(() => {
 })
 
 // Status połączenia i obecności
-export const isOnlineWithSupabase = ref(true)
-export const dbSchemaStatus = ref<'checking' | 'ready' | 'missing_tables'>('ready')
 export const realtimeStatus = ref<'disconnected' | 'connecting' | 'connected'>('connected')
 export const isPartnerOnline = ref(false)
 export const partnerLastSeenAt = ref<string | null>(null)

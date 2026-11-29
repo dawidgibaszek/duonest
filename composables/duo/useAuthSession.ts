@@ -33,7 +33,6 @@ import {
 } from './state'
 import {
   saveToStorage,
-  clearSupabaseSessionStorage,
   sanitizeEmail,
   getCleanAccentColor,
   createInitialProfile
@@ -143,7 +142,6 @@ export function useAuthSession(options: {
       authUser.value = null
       authSession.value = null
       clearAllDuoState()
-      clearSupabaseSessionStorage()
       restorableSessionConfirmed = true
       authRestoreFailed.value = false
       isAuthLoading.value = false
@@ -228,7 +226,7 @@ export function useAuthSession(options: {
       const member = await bridge.syncAccount(true)
       if (!stillSignedIn()) return false
       if (!member?.profile_id) throw new Error('Missing account profile')
-      const { data: profile, error } = await bridge.from('profiles', true).select('*').eq('id', member.profile_id).maybeSingle()
+      const { data: profile, error } = await bridge.from('profiles', true).eq('id', member.profile_id).maybeSingle()
       if (!stillSignedIn()) return false
       if (error || profile?.auth_user_id !== user.id || !profile.pairing_code ||
           (profile.partnership_id || null) !== member.partnership_id) throw new Error('Profile membership is not ready')

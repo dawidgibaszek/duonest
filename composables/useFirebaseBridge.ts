@@ -39,7 +39,6 @@ import {
   limit as firestoreLimit,
   onSnapshot
 } from 'firebase/firestore'
-import type { Unsubscribe } from 'firebase/firestore'
 import {
   goOffline,
   goOnline,
@@ -126,12 +125,11 @@ function firestoreValue(value: any): any {
   return value
 }
 
-export class FirebaseSupabaseBridge {
+export class FirebaseBridge {
   public auth: any
   public db: any
   public rtdb: any
   public storage: any
-  private activeSubscriptions = new Map<string, Unsubscribe[]>()
 
   constructor() {
     const config = typeof useRuntimeConfig === 'function' ? useRuntimeConfig() : null
@@ -141,10 +139,10 @@ export class FirebaseSupabaseBridge {
     this.rtdb = rtdb
     this.storage = storage
 
-    this.setupAuthShim()
+    this.setupAuthMethods()
   }
 
-  private setupAuthShim() {
+  private setupAuthMethods() {
     const self = this
 
     this.auth.getSession = async () => {
@@ -167,24 +165,6 @@ export class FirebaseSupabaseBridge {
         expires_at: Math.floor(Date.now() / 1000) + 3600
       }
       return { data: { session }, error: null }
-    }
-
-    this.auth.getUser = async () => {
-      if (typeof self.auth.authStateReady === 'function') {
-        try {
-          await self.auth.authStateReady()
-        } catch (_) {}
-      }
-      const user = self.auth.currentUser
-      return { data: { user: formatUser(user) }, error: null }
-    }
-
-    this.auth.exchangeCodeForSession = async (code: string) => {
-      return { data: { session: null }, error: null }
-    }
-
-    this.auth.setSession = async (session: any) => {
-      return { data: { session: null }, error: null }
     }
 
     // onIdTokenChanged also fires on hourly token refresh, so the cached
@@ -498,10 +478,6 @@ export class FirebaseSupabaseBridge {
       _isSingle: false,
       _isMaybeSingle: false,
 
-      select(columns = '*') {
-        return this
-      },
-
       eq(field: string, val: any) {
         this._filters.push({ field, op: '==', val })
         return this
@@ -509,16 +485,6 @@ export class FirebaseSupabaseBridge {
 
       neq(field: string, val: any) {
         this._filters.push({ field, op: '!=', val })
-        return this
-      },
-
-      ilike(field: string, val: any) {
-        this._filters.push({ field, op: '==', val })
-        return this
-      },
-
-      like(field: string, val: any) {
-        this._filters.push({ field, op: '==', val })
         return this
       },
 
@@ -828,32 +794,6 @@ export class FirebaseSupabaseBridge {
             presenceCallbacks[ev].push(callback)
             startPresence()
           }
-        } else if (type === 'postgres_changes') {
-          const table = filterOrEvent.table
-          const filter = filterOrEvent.filter || ''
-
-          if (filter.includes('partnership_id=eq.')) {
-            const pid = filter.split('partnership_id=eq.')[1]
-            const q = query(collection(self.db, table), where('partnership_id', '==', pid))
-            let initial = true
-            const unsub = onSnapshot(q, (snapshot) => {
-              if (initial) { initial = false; return }
-              snapshot.docChanges().forEach((change) => {
-                const eventType = change.type === 'added' ? 'INSERT' : change.type === 'modified' ? 'UPDATE' : 'DELETE'
-                const row = { id: change.doc.id, ...change.doc.data() }
-                callback({ eventType, new: change.type !== 'removed' ? row : null, old: change.type === 'removed' ? row : null })
-              })
-            }, (err) => {
-              if (process.dev) console.warn(`Firestore onSnapshot on [${table}]:`, err?.message)
-            })
-            listeners.push(unsub)
-          } else if (filter.includes('id=eq.')) {
-            const idVal = filter.split('id=eq.')[1]
-            const unsub = self.observeDocument(table, idVal, row => {
-              callback({ eventType: row ? 'UPDATE' : 'DELETE', new: row, old: row ? null : { id: idVal } })
-            })
-            listeners.push(unsub)
-          }
         }
         return ch
       },
@@ -996,93 +936,33 @@ export class FirebaseSupabaseBridge {
   }
 
   /** Reads the caller's canonical profile (falls back to client-side lookups). */
-  private async readMyProfile(): Promise<any | null> {
-    const uid = this.auth.currentUser?.uid
-    if (!uid) return null
-
-    const synced = await this.syncAccount()
-    if (synced?.profile_id) {
-      try {
-        const snap = await getDoc(doc(this.db, 'profiles', synced.profile_id))
-        if (snap.exists() && snap.data().auth_user_id === uid) return { ...snap.data(), id: snap.id }
-      } catch (_) {}
+  public async pairWithCode(code: string, displayName: string | null) {
+    if (!this.auth.currentUser) {
+      return { data: { error: 'verified_authentication_required' }, error: null }
     }
-
-    // Fallback (server unreachable): own doc or docs linked via auth_user_id.
-    const candidates: any[] = []
     try {
-      const own = await getDoc(doc(this.db, 'profiles', uid))
-      if (own.exists() && own.data().auth_user_id === uid) candidates.push({ ...own.data(), id: own.id })
-    } catch (_) {}
-    try {
-      const qSnap = await getDocs(query(collection(this.db, 'profiles'), where('auth_user_id', '==', uid)))
-      qSnap.docs.forEach(d => candidates.push({ ...d.data(), id: d.id }))
-    } catch (_) {}
-    // Prefer the real profile (nest, code, name) over partial copies from older versions
-    const score = (p: any) =>
-      (p.partnership_id ? 16 : 0) + (p.pairing_code ? 8 : 0) + (p.name ? 4 : 0)
-    candidates.sort((a, b) => score(b) - score(a))
-    // A stub without code and name is not a usable profile
-    return candidates.find(p => p.pairing_code || p.name) || null
+      const data = await this.callApi('/api/pairing/pair', {
+        pairing_input: code,
+        display_name: displayName
+      })
+      this.accountSyncCache = null
+      return { data, error: null }
+    } catch (err: any) {
+      return { data: { error: err?.message || 'Błąd parowania' }, error: err }
+    }
   }
 
-  public async rpc(functionName: string, args: any = {}) {
-    if (functionName === 'my_profile_id') {
-      const profile = await this.readMyProfile()
-      return { data: profile?.id || null, error: null }
-    }
-
-    if (functionName === 'get_my_profile') {
-      const profile = await this.readMyProfile()
-      return { data: profile, error: null }
-    }
-
-    if (functionName === 'get_my_pairing_code') {
-      const profile = await this.readMyProfile()
-      return { data: profile?.pairing_code || null, error: null }
-    }
-
-    if (functionName === 'link_profile_to_auth') {
-      const result = await this.syncAccount(true)
-      return { data: { success: Boolean(result) }, error: null }
-    }
-
-    if (functionName === 'pair_with_code') {
-      if (!this.auth.currentUser) {
-        return { data: { error: 'verified_authentication_required' }, error: null }
-      }
-      try {
-        const data = await this.callApi('/api/pairing/pair', {
-          pairing_input: String(args.pairing_input || ''),
-          display_name: args.display_name || null
-        })
-        this.accountSyncCache = null
-        return { data, error: null }
-      } catch (err: any) {
-        return { data: { error: err?.message || 'Błąd parowania' }, error: err }
-      }
-    }
-
-    if (functionName === 'disconnect_my_partnership') {
-      if (!this.auth.currentUser) return { data: null, error: new Error('Brak autoryzacji') }
-      try {
-        const data = await this.callApi('/api/pairing/disconnect')
-        this.accountSyncCache = null
-        return { data, error: null }
-      } catch (err: any) {
-        return { data: null, error: err }
-      }
-    }
-
-    return { data: null, error: null }
+  public async disconnectPartnership() {
+    await this.callApi('/api/pairing/disconnect')
+    this.accountSyncCache = null
   }
 }
 
-let globalBridgeInstance: FirebaseSupabaseBridge | null = null
+let globalBridgeInstance: FirebaseBridge | null = null
 
-export function getFirebaseBridge(): FirebaseSupabaseBridge {
+export function getFirebaseBridge(): FirebaseBridge {
   if (!globalBridgeInstance) {
-    globalBridgeInstance = new FirebaseSupabaseBridge()
+    globalBridgeInstance = new FirebaseBridge()
   }
   return globalBridgeInstance
 }

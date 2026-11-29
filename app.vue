@@ -38,7 +38,7 @@ import DuoRequiredUpdate from '~/components/DuoRequiredUpdate.vue'
 import DuoOfflineScreen from '~/components/DuoOfflineScreen.vue'
 
 const {
-  authUser, currentUser, isAuthLoading, initSupabaseSync, subscribeToPartnershipRealtime,
+  authUser, currentUser, isAuthLoading, initFirebaseSync, subscribeToPartnershipRealtime,
   setNativeRealtimeActive, syncUserProfileWithAuth
 } = useDuoState()
 watchDuoAvatars()
@@ -105,7 +105,7 @@ watch([offline, foreground], ([disconnected, active], [wasDisconnected]) => {
     if (authUser.value && isAuthLoading.value) {
       void syncUserProfileWithAuth(authUser.value)
     }
-    void initSupabaseSync()
+    void initFirebaseSync()
   }
 })
 
@@ -124,7 +124,7 @@ onMounted(() => {
     }).catch(error => { if (import.meta.dev) console.warn('Nie udało się obserwować stanu aplikacji', error) })
   }
   initPushNotifications()
-  if (!offline.value) void initSupabaseSync()
+  if (!offline.value) void initFirebaseSync()
   clearAppBadge()
 })
 
