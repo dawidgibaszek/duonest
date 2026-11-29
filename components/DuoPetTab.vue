@@ -54,7 +54,14 @@
                 :disabled="status !== 'ready'"
                 @click="petBunny"
               >
-                <canvas ref="canvas" aria-hidden="true" :class="{ 'is-ready': status === 'ready' }" />
+                <DuoPetCharacter
+                  ref="character"
+                  class="briar-animation"
+                  :active="active"
+                  :outfit="outfit"
+                  :items="items"
+                  @status="status = $event"
+                />
               </button>
             </div>
             <div v-if="status !== 'ready'" class="briar-status" role="status">
@@ -170,29 +177,52 @@
             :aria-pressed="wardrobeCategory === field"
             @click="selectWardrobeCategory(field)"
           >
-            {{ category.label }}
+            {{ category }}
           </button>
         </div>
       </ion-header>
       <div :key="wardrobeCategory" class="bunny-wardrobe-scroll ion-content-scroll-host">
-        <div v-if="wardrobeItems.length" class="bunny-wardrobe-items">
-          <button
-            v-for="item in wardrobeItems"
-            :key="item.id"
-            type="button"
-            class="bunny-wardrobe-item"
-            :aria-label="item.label"
-            :aria-pressed="selectedWardrobeItem === item.id"
-            :aria-busy="savingWardrobeItem === item.id"
-            :disabled="!partnership || savingWardrobeItem !== null || (wardrobeCategory === 'pet_fur' && selectedWardrobeItem === item.id)"
-            @click="selectWardrobeItem(item.id)"
-          >
-            <img :src="item.image" class="bunny-wardrobe-thumbnail" alt="" width="64" height="48" loading="lazy" />
-            <span class="bunny-wardrobe-item-name">{{ item.label }}</span>
-            <span class="bunny-wardrobe-item-action">{{ wardrobeItemAction(item.id) }}</span>
-          </button>
+        <div v-if="wardrobeItems.length || (!wardrobeLoading && !wardrobeLoadFailed)" class="bunny-wardrobe-items">
+          <details v-for="section in wardrobeSections" :key="section.label" class="bunny-wardrobe-section">
+            <summary class="bunny-wardrobe-section-summary">
+              <span>{{ section.label }}</span>
+              <span class="bunny-wardrobe-section-count">{{ section.items.length }}</span>
+              <ion-icon :icon="chevronDownOutline" aria-hidden="true" />
+            </summary>
+            <div v-if="section.items.length" class="bunny-wardrobe-items bunny-wardrobe-section-items">
+              <button
+                v-for="item in section.items"
+                :key="item.id"
+                type="button"
+                class="bunny-wardrobe-item dn-local-button-colors"
+                :data-pet-rarity="item.rarity"
+                :aria-pressed="selectedWardrobeItem === item.id"
+                :aria-busy="savingWardrobeItem === item.id"
+                :disabled="!partnership || !item.active || !ownedIds.has(item.id) || Boolean(savingWardrobeItem)"
+                @click="equip(item)"
+              >
+                <DuoPetItemArt v-if="item.art" :art="item.art" class="bunny-wardrobe-thumbnail" aria-hidden="true" />
+                <img v-else-if="item.previewPath" :src="assetUrl(item.previewPath)"
+                  class="bunny-wardrobe-thumbnail" alt="" width="64" height="48" loading="lazy" />
+                <span v-else class="bunny-wardrobe-thumbnail" aria-hidden="true"><ion-icon :icon="shirtOutline" /></span>
+                <span class="bunny-wardrobe-item-name">
+                  <span class="bunny-wardrobe-item-label">{{ item.label }}</span>
+                  <DuoPetRarityBadge :rarity="item.rarity" />
+                </span>
+                <span class="bunny-wardrobe-item-action">
+                  <ion-icon v-if="!ownedIds.has(item.id)" :icon="lockClosedOutline" aria-hidden="true" />
+                  {{ wardrobeItemAction(item) }}
+                </span>
+              </button>
+            </div>
+            <p v-else class="bunny-wardrobe-empty bunny-wardrobe-section-items">Brak elementów w tej sekcji.</p>
+          </details>
         </div>
-        <p v-else class="bunny-wardrobe-empty" role="status">Brak dostępnych elementów.</p>
+        <p v-if="wardrobeLoading" class="bunny-wardrobe-empty" role="status">Wczytywanie garderoby…</p>
+        <div v-if="wardrobeLoadFailed" class="bunny-wardrobe-empty">
+          <p role="alert">Nie udało się wczytać garderoby.</p>
+          <button type="button" class="dn-button-secondary" @click="refreshWardrobe">Spróbuj ponownie</button>
+        </div>
         <p v-if="wardrobeSaveFailed" class="bunny-wardrobe-error" role="alert">Nie udało się zapisać wyglądu. Spróbuj ponownie.</p>
       </div>
     </ion-modal>
@@ -243,74 +273,46 @@
 </template>
 
 <script setup lang="ts">
-import type { Rive } from '@rive-app/canvas-lite'
-import wasmUrl from '@rive-app/canvas-lite/rive.wasm?url'
-import fallbackWasmUrl from '@rive-app/canvas-lite/rive_fallback.wasm?url'
-import { closeOutline, flashOutline, gameControllerOutline, happyOutline, heartOutline, leafOutline, moonOutline, pawOutline, pencilOutline, restaurantOutline, shirtOutline, sparklesOutline, waterOutline } from 'ionicons/icons'
+import { chevronDownOutline, closeOutline, flashOutline, gameControllerOutline, happyOutline, heartOutline, leafOutline, lockClosedOutline, moonOutline, pawOutline, pencilOutline, restaurantOutline, shirtOutline, sparklesOutline, waterOutline } from 'ionicons/icons'
 import { useDuoState } from '~/composables/useDuoState'
 import { useDuoPetCare } from '~/composables/useDuoPetCare'
+import { useDuoPetWardrobe } from '~/composables/useDuoPetWardrobe'
 import DuoNestIcon from '~/components/DuoNestIcon.vue'
+import DuoPetCharacter from '~/components/DuoPetCharacter.vue'
+import DuoPetItemArt from '~/components/DuoPetItemArt.vue'
 import { loadFromStorage, saveToStorage } from '~/composables/duo/utils'
 import { getPetMood, PET_ACTIONS, PET_LIMITS, type PetActionType, type PetStats } from '~/functions/src/petCare'
-import type { Partnership } from '~/types/duo'
-import bunnyUrl from '~/assets/bunny.riv?url'
-import beretUrl from '~/assets/pet-beret.png?url'
-import creamFurUrl from '~/assets/pet-fur-cream.png?url'
-import whiteFurUrl from '~/assets/pet-fur-white.png?url'
-import snapbackUrl from '~/assets/pet-snapback.png?url'
-import sunglassesUrl from '~/assets/pet-sunglasses.png?url'
-import chainUrl from '~/assets/pet-chain.png?url'
+import { PET_WARDROBE_SLOTS, type PetWardrobeItem, type PetWardrobeSlot } from '~/functions/src/petWardrobe'
+import { usePetWardrobeAssetUrl } from '~/utils/petWardrobeArt'
 
 const props = defineProps<{ active: boolean }>()
+const assetUrl = usePetWardrobeAssetUrl()
 const { authUser, partnership, updatePartnershipSettings, triggerToast } = useDuoState()
 const petName = computed(() => partnership.value?.pet_name?.trim() || '')
 const displayName = computed(() => petName.value || 'Królik')
-type WardrobeField = 'pet_fur' | 'pet_headwear' | 'pet_eyewear' | 'pet_neckwear'
-type WardrobeItemId = NonNullable<Partnership[WardrobeField]>
-
-const wardrobeCategories = {
-  pet_fur: { label: 'Sierść', items: [
-    { id: 'cream', label: 'Kremowa sierść', image: creamFurUrl },
-    { id: 'white', label: 'Biała sierść', image: whiteFurUrl }
-  ] },
-  pet_headwear: { label: 'Głowa', items: [
-    { id: 'beret', label: 'Beret', image: beretUrl },
-    { id: 'plum_snapback', label: 'Czapka z daszkiem', image: snapbackUrl }
-  ] },
-  pet_eyewear: { label: 'Oczy', items: [
-    { id: 'smoke_shades', label: 'Okulary przeciwsłoneczne', image: sunglassesUrl }
-  ] },
-  pet_neckwear: { label: 'Szyja', items: [
-    { id: 'gold_chain', label: 'Złoty łańcuszek', image: chainUrl }
-  ] },
-  clothes: { label: 'Ubranie', items: [] }
-} as const satisfies {
-  [Field in WardrobeField]: { label: string; items: readonly { id: NonNullable<Partnership[Field]>; label: string; image: string }[] }
-} & { clothes: { label: string; items: readonly [] } }
-
-type WardrobeCategory = keyof typeof wardrobeCategories
+const wardrobeCategories = PET_WARDROBE_SLOTS
 const defaultWardrobeCategory = 'pet_fur'
-const wardrobeCategory = ref<WardrobeCategory>(defaultWardrobeCategory)
+const wardrobeCategory = ref<PetWardrobeSlot>(defaultWardrobeCategory)
 const wardrobeCategoryKey = computed(() => authUser.value?.id ? `duonest_wardrobe_category_${authUser.value.id}` : null)
 watch(wardrobeCategoryKey, (key) => {
   const saved = key ? loadFromStorage<unknown>(key, null) : null
   wardrobeCategory.value = typeof saved === 'string' && Object.prototype.hasOwnProperty.call(wardrobeCategories, saved)
-    ? saved as WardrobeCategory
+    ? saved as PetWardrobeSlot
     : defaultWardrobeCategory
 }, { immediate: true })
 
-const wardrobeItems = computed(() => wardrobeCategories[wardrobeCategory.value].items)
-const outfit = computed(() => ({
-  pet_fur: partnership.value?.pet_fur ?? 'cream',
-  pet_headwear: partnership.value?.pet_headwear ?? null,
-  pet_eyewear: partnership.value?.pet_eyewear ?? null,
-  pet_neckwear: partnership.value?.pet_neckwear ?? null,
-  clothes: null
-}))
-const selectedWardrobeItem = computed(() => outfit.value[wardrobeCategory.value])
 const wardrobeOpen = ref(false)
-const savingWardrobeItem = ref<WardrobeItemId | null>(null)
-const wardrobeSaveFailed = ref(false)
+const {
+  items, outfit, ownedIds, loading: wardrobeLoading, loadFailed: wardrobeLoadFailed,
+  saveFailed: wardrobeSaveFailed, saving: savingWardrobeItem, refresh: refreshWardrobe, equip
+} = useDuoPetWardrobe(computed(() => props.active), wardrobeOpen)
+const wardrobeItems = computed(() => items.value
+  .filter(item => item.slot === wardrobeCategory.value && (item.active || ownedIds.value.has(item.id))))
+const wardrobeSections = computed(() => [
+  { label: 'Posiadane', items: wardrobeItems.value.filter(item => ownedIds.value.has(item.id)) },
+  { label: 'Nieposiadane', items: wardrobeItems.value.filter(item => !ownedIds.value.has(item.id)) }
+])
+const selectedWardrobeItem = computed(() => outfit.value[wardrobeCategory.value])
 
 const statOptions = [
   { id: 'hunger', label: 'Najedzenie', icon: restaurantOutline, tone: 'peach' },
@@ -333,21 +335,19 @@ const careOptions = {
   hydrate: { label: 'Daj pić', icon: waterOutline, animation: 'drink', tone: 'sky' },
   clean: { label: 'Umyj', icon: sparklesOutline, animation: 'wash', tone: 'mint' },
   play: { label: 'Pobaw się', icon: gameControllerOutline, animation: 'play', tone: 'lilac' },
-  rest: { label: 'Odpoczynek', icon: moonOutline, animation: 'pet', tone: 'lilac' }
+  rest: { label: 'Odpoczynek', icon: moonOutline, animation: 'sleep', tone: 'lilac' }
 } satisfies Record<PetActionType, { label: string; icon: string; animation: string; tone: string }>
 
 const { stats, loading, syncError, actionError, busyAction, retryRequest, refresh, performCare } = useDuoPetCare(computed(() => props.active))
 
 const roomIndex = ref(0)
 const room = computed(() => rooms[roomIndex.value])
-const canvas = ref<HTMLCanvasElement | null>(null)
+const character = ref<InstanceType<typeof DuoPetCharacter> | null>(null)
 const status = ref<'loading' | 'ready' | 'error'>('loading')
 const editorOpen = ref(false)
 const draftName = ref('')
 const savingName = ref(false)
 const nameSaveFailed = ref(false)
-let player: Rive | undefined
-let resizeObserver: ResizeObserver | undefined
 let roomSwipe: { pointerId: number; x: number; y: number } | undefined
 let swipedRoom = false
 
@@ -382,7 +382,7 @@ function cancelRoomSwipe(event: PointerEvent) {
 
 function petBunny(event: MouseEvent) {
   if (swipedRoom && event.detail > 0) return
-  player?.viewModelInstance?.trigger('pet')?.trigger()
+  character.value?.trigger('pet')
 }
 
 async function care(kind: PetActionType, event: MouseEvent) {
@@ -392,7 +392,7 @@ async function care(kind: PetActionType, event: MouseEvent) {
   if (!result || result.gained <= 0 || !props.active) return
 
   if ('vibrate' in navigator) navigator.vibrate(15)
-  player?.viewModelInstance?.trigger(careOptions[kind].animation)?.trigger()
+  character.value?.trigger(careOptions[kind].animation)
 }
 
 function displayPercent(value: number) {
@@ -403,34 +403,17 @@ function isNeglected(id: keyof PetStats, value: number) {
   return value <= (id === 'health' ? PET_LIMITS.sick : PET_LIMITS.needsCare)
 }
 
-function selectWardrobeCategory(field: WardrobeCategory) {
+function selectWardrobeCategory(field: PetWardrobeSlot) {
   wardrobeCategory.value = field
   const key = wardrobeCategoryKey.value
   if (key) saveToStorage(key, field)
 }
 
-function wardrobeItemAction(id: WardrobeItemId) {
-  if (savingWardrobeItem.value === id) return 'Zapisywanie…'
-  const selected = selectedWardrobeItem.value === id
-  if (wardrobeCategory.value === 'pet_fur') return selected ? 'Wybrano' : 'Wybierz'
-  return selected ? 'Zdejmij' : 'Załóż'
-}
-
-async function selectWardrobeItem(id: WardrobeItemId) {
-  const field = wardrobeCategory.value
-  if (!partnership.value || savingWardrobeItem.value || field === 'clothes') return
-  const selected = selectedWardrobeItem.value === id
-  if (selected && field === 'pet_fur') return
-
-  savingWardrobeItem.value = id
-  wardrobeSaveFailed.value = false
-  try {
-    wardrobeSaveFailed.value = !await updatePartnershipSettings({ [field]: selected ? null : id })
-  } catch {
-    wardrobeSaveFailed.value = true
-  } finally {
-    savingWardrobeItem.value = null
-  }
+function wardrobeItemAction(item: PetWardrobeItem) {
+  if (!item.active) return 'Archiwalny'
+  if (!ownedIds.value.has(item.id)) return 'Zablokowany'
+  if (savingWardrobeItem.value === item.id) return 'Zapisywanie…'
+  return selectedWardrobeItem.value === item.id ? 'Zdejmij' : 'Załóż'
 }
 
 function openEditor() {
@@ -458,109 +441,6 @@ async function saveName() {
     savingName.value = false
   }
 }
-
-function applyWardrobe() {
-  const viewModel = player?.viewModelInstance
-  if (!viewModel) return false
-
-  const equipped = outfit.value
-  const choices = {
-    wearHat: equipped.pet_headwear === 'beret',
-    wearCap: equipped.pet_headwear === 'plum_snapback',
-    whiteFur: equipped.pet_fur === 'white',
-    wearChain: equipped.pet_neckwear === 'gold_chain',
-    wearShades: equipped.pet_eyewear === 'smoke_shades'
-  }
-  for (const [name, value] of Object.entries(choices)) {
-    const property = viewModel.boolean(name)
-    if (!property) return false
-    if (property.value !== value) property.value = value
-  }
-  return true
-}
-
-watch([
-  () => outfit.value.pet_fur,
-  () => outfit.value.pet_headwear,
-  () => outfit.value.pet_eyewear,
-  () => outfit.value.pet_neckwear
-], applyWardrobe)
-
-watch([canvas, () => props.active], async ([surface, active]) => {
-  if (player) {
-    if (status.value !== 'error') {
-      if (active) player.startRendering()
-      else player.stopRendering()
-    }
-    return
-  }
-  if (!surface || !active) return
-
-  try {
-    const { Alignment, Fit, Layout, Rive, RuntimeLoader } = await import('@rive-app/canvas-lite')
-    if (player || !props.active || canvas.value !== surface) return
-
-    status.value = 'loading'
-    RuntimeLoader.setWasmUrl(wasmUrl)
-    RuntimeLoader.setWasmFallbackUrl(fallbackWasmUrl)
-    let nextFrameCheck = 0
-    let previousFrameHadBriar = false
-    player = new Rive({
-      src: bunnyUrl,
-      canvas: surface,
-      artboard: 'Briar',
-      stateMachine: 'Briar Care',
-      autoBind: true,
-      autoplay: true,
-      shouldDisableRiveListeners: true,
-      layout: new Layout({ fit: Fit.Contain, alignment: Alignment.Center }),
-      onLoad: () => {
-        if (!player) return
-        const viewModel = player.viewModelInstance
-        const mood = viewModel?.number('mood')
-        if (!mood || !applyWardrobe()) {
-          status.value = 'error'
-          player.stopRendering()
-          return
-        }
-
-        mood.value = 0
-        player.resizeDrawingSurfaceToCanvas()
-        resizeObserver = new ResizeObserver(() => player?.resizeDrawingSurfaceToCanvas())
-        resizeObserver.observe(surface)
-        if (!props.active) player.stopRendering()
-      },
-      onAdvance: () => {
-        if (status.value !== 'loading' || !surface.width || !surface.height) return
-        const now = performance.now()
-        if (now < nextFrameCheck) return
-        nextFrameCheck = now + 50
-
-        // The Rive intro can have color in the center, but the bunny has clear space on both sides.
-        const { width, height } = surface
-        const row = surface.getContext('2d')?.getImageData(0, Math.floor(height * 0.6), width, 1).data
-        if (!row) return
-
-        const leftAlpha = row[Math.floor(width * 0.15) * 4 + 3]
-        const rightAlpha = row[Math.floor(width * 0.85) * 4 + 3]
-        const center = Math.floor(width / 2) * 4
-        const frameHasBriar = leftAlpha === 0 && rightAlpha === 0 && row[center + 3] === 255 &&
-          row[center] + row[center + 1] + row[center + 2] > 0
-        if (frameHasBriar && previousFrameHadBriar) status.value = 'ready'
-        previousFrameHadBriar = frameHasBriar
-      },
-      onLoadError: () => { status.value = 'error' }
-    })
-  } catch {
-    status.value = 'error'
-  }
-}, { flush: 'post' })
-
-onBeforeUnmount(() => {
-  resizeObserver?.disconnect()
-  player?.cleanup()
-  player = undefined
-})
 </script>
 
 <style scoped>
@@ -711,15 +591,12 @@ onBeforeUnmount(() => {
   outline: 2px solid var(--dn-accent-ink);
   outline-offset: -4px;
 }
-.briar-stage canvas {
+.briar-animation {
   display: block;
   width: 100%;
   aspect-ratio: 1;
-  opacity: 0;
   pointer-events: none;
-  transition: opacity 180ms ease-out;
 }
-.briar-stage canvas.is-ready { opacity: 1; }
 .briar-status {
   position: absolute;
   inset: 0;
@@ -818,7 +695,6 @@ onBeforeUnmount(() => {
 
 @media (prefers-reduced-motion: reduce) {
   .briar-scenery { animation: none; }
-  .briar-stage canvas { transition: none; }
 }
 
 .briar-stats h2 {
@@ -985,17 +861,71 @@ onBeforeUnmount(() => {
   gap: 8px;
 }
 
-.bunny-wardrobe-item {
-  display: flex;
+.bunny-wardrobe-section {
+  border: 1px solid var(--dn-line);
+  border-radius: 16px;
+  background: var(--dn-bg);
+  color: var(--dn-ink);
+}
+
+.bunny-wardrobe-section-summary {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
   align-items: center;
-  justify-content: space-between;
+  gap: 10px;
+  min-height: 52px;
+  padding: 8px 14px;
+  border-radius: inherit;
+  font-size: 15px;
+  font-weight: 700;
+  cursor: pointer;
+  list-style: none;
+}
+
+.bunny-wardrobe-section-summary::-webkit-details-marker {
+  display: none;
+}
+
+.bunny-wardrobe-section-summary:focus-visible {
+  outline: 2px solid var(--dn-ink);
+  outline-offset: -2px;
+}
+
+.bunny-wardrobe-section-summary ion-icon {
+  font-size: 16px;
+}
+
+.bunny-wardrobe-section[open] .bunny-wardrobe-section-summary ion-icon {
+  transform: rotate(180deg);
+}
+
+.bunny-wardrobe-section-count {
+  min-width: 28px;
+  padding: 3px 9px;
+  border: 1px solid var(--dn-line);
+  border-radius: 999px;
+  background: var(--dn-field);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.bunny-wardrobe-section .bunny-wardrobe-section-items {
+  margin: 0;
+  padding: 0 8px 8px;
+}
+
+.bunny-wardrobe-item {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr) auto;
+  align-items: center;
   gap: 12px;
   width: 100%;
   min-height: 54px;
   padding: 8px 16px 8px 8px;
-  border: 1px solid var(--dn-cream-deep);
+  border: 1px solid var(--pet-rarity-border, var(--dn-line));
   border-radius: 16px;
-  background: var(--dn-cream);
+  background: var(--pet-rarity-card, var(--dn-field));
   color: var(--dn-ink);
   font-size: 15px;
   font-weight: 700;
@@ -1004,11 +934,13 @@ onBeforeUnmount(() => {
 }
 
 .bunny-wardrobe-item[aria-pressed='true'] {
-  border-color: var(--dn-cream-ink);
+  outline: 2px solid var(--pet-rarity-ink, var(--dn-ink));
+  outline-offset: -2px;
 }
 
-.bunny-wardrobe-item:disabled:not([aria-pressed='true']) {
-  opacity: 0.6;
+.bunny-wardrobe-item:focus-visible {
+  outline: 2px solid var(--pet-rarity-ink, var(--dn-ink));
+  outline-offset: 2px;
 }
 
 .bunny-wardrobe-item:disabled {
@@ -1016,7 +948,8 @@ onBeforeUnmount(() => {
 }
 
 .bunny-wardrobe-thumbnail {
-  flex: none;
+  display: grid;
+  place-items: center;
   width: 64px;
   height: 48px;
   padding: 3px;
@@ -1026,12 +959,26 @@ onBeforeUnmount(() => {
 }
 
 .bunny-wardrobe-item-name {
-  flex: 1;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  overflow-wrap: anywhere;
+}
+
+.bunny-wardrobe-item-label {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
 }
 
 .bunny-wardrobe-item-action {
-  color: var(--dn-cream-ink);
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--pet-rarity-ink, var(--dn-ink));
   font-size: 13px;
+  text-align: right;
 }
 
 .bunny-wardrobe-empty,

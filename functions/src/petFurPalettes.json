@@ -1,0 +1,8 @@
+{
+  "white": { "label": "Biała", "index": 1, "colors": [] },
+  "cinnamon": { "label": "Cynamonowa", "index": 2, "colors": ["755044", "B67754", "D8996B", "F7D9AE"] },
+  "cocoa": { "label": "Kakaowa", "index": 3, "colors": ["543D39", "8B6558", "AF8771", "E0BDA3"] },
+  "silver": { "label": "Srebrzysta", "index": 4, "colors": ["686671", "9896A2", "B8BBC4", "EEEEEF"] },
+  "peach": { "label": "Brzoskwiniowa", "index": 5, "colors": ["986963", "D39A8A", "ECB29E", "FFE4CD"] },
+  "lilac": { "label": "Liliowa", "index": 6, "colors": ["78627F", "AB91B3", "C8B0D0", "EFE0EE"] }
+}

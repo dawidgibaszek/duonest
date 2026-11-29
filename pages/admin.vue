@@ -49,7 +49,17 @@
             :request="adminRequest"
             :minimum="publishedSettings"
             :refresh-id="refreshId"
-            :pane="section"
+            :pane="section === 'wardrobe' ? 'history' : section"
+            @expired="handleExpired"
+          />
+
+          <DuoAdminWardrobe
+            v-if="dashboard.canPublish === true"
+            v-show="section === 'wardrobe'"
+            class="admin-card"
+            :active="section === 'wardrobe'"
+            :request="adminRequest"
+            :refresh-id="refreshId"
             @expired="handleExpired"
           />
 
@@ -183,8 +193,12 @@ const mayPublish = computed(() => dashboard.value?.canPublish !== false)
 const history = ref<AuditEntry[] | null>(null)
 const historyError = ref('')
 const refreshId = ref(0)
-const sections = [['overview', 'Przegląd'], ['releases', 'Wydania'], ['diagnostics', 'Diagnostyka'], ['history', 'Historia zmian']] as const
-const section = ref<typeof sections[number][0]>('overview')
+const sectionOptions = [
+  ['overview', 'Przegląd'], ['releases', 'Wydania'], ['diagnostics', 'Diagnostyka'],
+  ['history', 'Historia zmian'], ['wardrobe', 'Garderoba']
+] as const
+const sections = computed(() => sectionOptions.filter(([key]) => key !== 'wardrobe' || dashboard.value?.canPublish === true))
+const section = ref<typeof sectionOptions[number][0]>('overview')
 const diagnosticsPlatform = ref<DiagnosticsPlatform>('ios')
 const buildFilter = ref('')
 const diagnosticsFrom = ref('')
@@ -247,7 +261,10 @@ function resetDashboard() {
 
 async function adminRequest<T>(path: string, options: RequestInit = {}) {
   const response = await fetch('/api/admin' + path, { ...options, cache: 'no-store', credentials: 'same-origin' })
-  if (!response.ok) throw Object.assign(new Error('Admin request failed'), { status: response.status })
+  if (!response.ok) {
+    const body = await response.json().catch(() => null)
+    throw Object.assign(new Error('Admin request failed'), { status: response.status, code: body?.error })
+  }
   return response.status === 204 ? undefined as T : await response.json() as T
 }
 
@@ -256,7 +273,8 @@ function errorStatus(error: unknown) {
 }
 
 function handleExpired(error: unknown) {
-  if (![401, 403].includes(errorStatus(error) ?? 0)) return false
+  const { status, code } = (error ?? {}) as { status?: number; code?: string }
+  if (status !== 401 && !(status === 403 && code === 'admin_login_denied')) return false
   resetDashboard()
   loginError.value = 'Sesja wygasła lub dostęp został cofnięty. Zaloguj się ponownie.'
   return true
@@ -288,6 +306,7 @@ async function loadDashboard() {
   const data = await adminRequest<Dashboard>('/dashboard')
   window.clearTimeout(expiryTimer)
   dashboard.value = data
+  if (section.value === 'wardrobe' && data.canPublish !== true) section.value = 'overview'
   if (!builds.value.includes(buildFilter.value)) buildFilter.value = ''
   expiryTimer = window.setTimeout(() => {
     resetDashboard()

@@ -25,6 +25,8 @@ import { rateLimit } from './rateLimit'
 import { readWidgetDoodle, readWidgetLocation, updateWidgetAccess } from './widgetAccess'
 import { storeNativeDiagnosticReports } from './nativeDiagnostics'
 import { createAdminRouter } from './adminAccess'
+import { PET_WARDROBE_LIMITS, type PetWardrobeSnapshot } from './petWardrobe'
+import { legacyPetWardrobeCatalog, legacyPetWardrobeItems } from './petWardrobeAssets'
 import { locationSession, publishDuoLocation } from './duoLocation'
 import { requestPasswordReset, sendVerificationEmail } from './authEmails'
 
@@ -154,14 +156,17 @@ app.post('/api/location/update', express.json({ limit: '3kb' }), async (req, res
 })
 app.use(requireDuoClient)
 const maxJsonBytes = 100 * 1024
+const parseJson = express.json({ limit: maxJsonBytes })
+const parseWardrobeJson = express.json({ limit: PET_WARDROBE_LIMITS.maxRequestBytes })
 app.use((req, res, next) => {
+  const wardrobeItem = req.method === 'PUT' && /^\/api\/admin\/pet-wardrobe\/items\/[a-z][a-z0-9_]{0,47}\/?$/.test(req.path)
+  const limit = wardrobeItem ? PET_WARDROBE_LIMITS.maxRequestBytes : maxJsonBytes
   const rawBody = (req as { rawBody?: Buffer }).rawBody
-  if (req.is('application/json') && rawBody && rawBody.length > maxJsonBytes) {
+  if (req.is('application/json') && rawBody && rawBody.length > limit) {
     return res.status(413).json({ error: 'Dane żądania są za duże.' })
   }
-  next()
+  return (wardrobeItem ? parseWardrobeJson : parseJson)(req, res, next)
 })
-app.use(express.json({ limit: maxJsonBytes }))
 app.use('/api/admin', createAdminRouter(db))
 
 // Middleware uwierzytelniania tokenu Firebase
@@ -328,7 +333,13 @@ app.post('/api/calendar/subscription', requireAuth, async (req: any, res) => {
 
 app.post('/api/duo/mutate', requireAuth, async (req: any, res) => {
   try {
-    res.json(await mutateDuoData(db, req.user.uid, req.body))
+    const result = await mutateDuoData(db, req.user.uid, req.body)
+    if (req.body?.action === 'pet/wardrobe') {
+      const snapshot = result as PetWardrobeSnapshot
+      const wardrobe = req.body.rendering === 'catalog' ? snapshot : legacyPetWardrobeCatalog(snapshot)
+      return res.json(req.body.assets === 'storage' ? wardrobe : await legacyPetWardrobeItems(wardrobe))
+    }
+    return res.json(result)
   } catch (error) {
     respondToDataError(res, error)
   }

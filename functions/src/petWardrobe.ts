@@ -1,0 +1,166 @@
+import furPalettes from './petFurPalettes.json'
+
+export const PET_RARITIES = {
+  ordinary: { label: 'Zwykły' },
+  rare: { label: 'Rzadki' },
+  epic: { label: 'Epicki' },
+  legendary: { label: 'Legendarny' },
+  mythic: { label: 'Mityczny' },
+  divine: { label: 'Boski' },
+  beta: { label: '.beta' }
+} as const
+
+export const PET_WARDROBE_SLOTS = {
+  pet_fur: 'Sierść',
+  pet_headwear: 'Głowa',
+  pet_eyewear: 'Oczy',
+  pet_face: 'Twarz',
+  pet_expression: 'Mina',
+  pet_neckwear: 'Szyja',
+  clothes: 'Ubranie',
+  pet_left_shoe: 'Lewy but',
+  pet_right_shoe: 'Prawy but',
+  pet_left_held_item: 'Przedmiot w lewej łapce',
+  pet_right_held_item: 'Przedmiot w prawej łapce'
+} as const
+
+export const PET_WARDROBE_RIG_PATH = 'pet-wardrobe/rig/bunny-v7.riv'
+export const PET_WARDROBE_OWNED_FIELD = 'pet_wardrobe_owned_ids'
+export const PET_WARDROBE_BASE_FUR_ID = 'cream'
+
+export const PET_WARDROBE_LIMITS = {
+  maxItems: 128,
+  maxLabelLength: 60,
+  maxStrokes: 256,
+  maxPointsPerStroke: 1024,
+  maxPoints: 8000,
+  maxImageSourceBytes: 10 * 1024 * 1024,
+  maxImageBase64Length: 96 * 1024,
+  maxImageSide: 384,
+  maxRequestBytes: 224 * 1024,
+  minBrushWidth: 0.003,
+  maxBrushWidth: 0.15,
+  minArtWidth: 0.03,
+  maxArtWidth: 1
+} as const
+
+export type PetWardrobeRarity = keyof typeof PET_RARITIES
+export type PetWardrobeSlot = keyof typeof PET_WARDROBE_SLOTS
+export const PET_FUR_PALETTES = furPalettes
+export type PetWardrobeFurTone = keyof typeof furPalettes
+export function isPetFurTone(value: unknown): value is PetWardrobeFurTone {
+  return typeof value === 'string' && Object.hasOwn(furPalettes, value)
+}
+
+export function furPreviewPath(tone: PetWardrobeFurTone) {
+  return `pet-wardrobe/previews/${tone}-v1.png`
+}
+
+export interface PetWardrobeStroke {
+  color: string
+  width: number
+  points: number[]
+}
+
+export interface PetWardrobeArt {
+  flipX?: boolean
+  // Refitted catalog garments keep the compact placement for pre-v6 clients.
+  torsoPlacement?: { x: number; y: number; width: number }
+  strokes: PetWardrobeStroke[]
+  image?: string
+  drawingPath?: string
+  imagePath?: string
+  x: number
+  y: number
+  width: number
+}
+
+export interface PetWardrobeItem {
+  id: string
+  label: string
+  slot: PetWardrobeSlot
+  rarity: PetWardrobeRarity
+  active: boolean
+  builtIn: boolean
+  previewPath?: string
+  furTone?: PetWardrobeFurTone
+  art?: PetWardrobeArt
+}
+
+export type PetWardrobeOutfit = Record<PetWardrobeSlot, string | null>
+
+export interface PetWardrobeSnapshot {
+  items: PetWardrobeItem[]
+  ownedIds: string[]
+  outfit: PetWardrobeOutfit
+}
+
+export interface PetWardrobeAccount {
+  uid: string
+  email: string | null
+  displayName: string | null
+  disabled: boolean
+  emailVerified: boolean
+}
+
+export interface PetWardrobeAccountPage {
+  users: PetWardrobeAccount[]
+  nextCursor: string | null
+}
+
+export interface PetWardrobePairMember {
+  name: string | null
+  email: string | null
+}
+
+export interface PetWardrobePair {
+  id: string
+  name: string | null
+  members: [PetWardrobePairMember, PetWardrobePairMember]
+}
+
+export interface PetWardrobePairPage {
+  pairs: PetWardrobePair[]
+  nextCursor: string | null
+}
+
+export const PET_WARDROBE_ACCOUNT_STATUSES = {
+  all: 'Wszystkie konta',
+  active: 'Aktywne',
+  disabled: 'Wyłączone',
+  verified: 'Zweryfikowany e-mail',
+  unverified: 'Niezweryfikowany e-mail'
+} as const
+
+export interface PetWardrobeAccountFilters {
+  q: string
+  status: keyof typeof PET_WARDROBE_ACCOUNT_STATUSES
+}
+
+export type PetWardrobeGrantAction = 'grant' | 'revoke'
+
+export interface PetWardrobeGrantSnapshot {
+  ownedIds: string[]
+  partnership: { id: string; name: string | null } | null
+}
+
+export interface PetWardrobeBulkGrantResult {
+  changed: number
+  alreadyOwned: number
+  nextCursor: string | null
+  done: boolean
+}
+
+const builtIn = (id: string, label: string, slot: PetWardrobeSlot, furTone?: PetWardrobeFurTone): PetWardrobeItem => ({
+  id, label, slot, rarity: 'beta', active: true, builtIn: true,
+  previewPath: `pet-wardrobe/previews/${id}-v1.png`,
+  ...(furTone ? { furTone } : {})
+})
+
+export const PET_WARDROBE_BUILT_INS: readonly PetWardrobeItem[] = [
+  builtIn('white', 'Biała sierść', 'pet_fur', 'white'),
+  builtIn('beret', 'Beret', 'pet_headwear'),
+  builtIn('plum_snapback', 'Czapka z daszkiem', 'pet_headwear'),
+  builtIn('smoke_shades', 'Okulary przeciwsłoneczne', 'pet_eyewear'),
+  builtIn('gold_chain', 'Złoty łańcuszek', 'pet_neckwear')
+]

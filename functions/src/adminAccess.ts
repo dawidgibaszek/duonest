@@ -1,14 +1,22 @@
-import { Router, type Request, type RequestHandler } from 'express'
+import { Router, type Request, type RequestHandler, type Response } from 'express'
 import { getAuth, type DecodedIdToken } from 'firebase-admin/auth'
 import type { Firestore } from 'firebase-admin/firestore'
 import { publishIosSettings, readAdminDashboard, readAdminHistory, readIosSettings, validateIosSettings } from './adminDashboard'
 import { analyticsConfigured, parseAnalyticsFilters, readAnalytics, readRealtimeAnalytics } from './adminAnalytics'
+import { changeAllPetWardrobeGrants, changePetWardrobeGrant, deletePetWardrobeItem, listPetWardrobe, readPetWardrobeGrants, savePetWardrobeItem } from './petWardrobeMutations'
+import { listPetWardrobeAccounts, listPetWardrobePairs } from './petWardrobeAccounts'
+import { legacyPetWardrobeCatalog, legacyPetWardrobeItem, legacyPetWardrobeItems, legacyPetWardrobeRendering } from './petWardrobeAssets'
+import { documentId, DuoDataError } from './partnershipAccess'
 
 const ADMIN_ORIGIN = 'https://duonestapp.pl'
 const SESSION_COOKIE = '__session'
-const SESSION_DURATION = 15 * 60_000
+const SESSION_DURATION = 60 * 60_000
 const COOKIE_OPTIONS = { httpOnly: true, secure: true, sameSite: 'strict', path: '/api/admin' } as const
 const ADMIN_PROVIDERS = new Set(['password', 'google.com', 'apple.com'])
+const INVALID_SESSION_CODES = new Set([
+  'auth/argument-error', 'auth/invalid-argument', 'auth/invalid-session-cookie',
+  'auth/session-cookie-expired', 'auth/session-cookie-revoked', 'auth/user-disabled', 'auth/user-not-found'
+])
 
 function readSessionCookie(req: Request) {
   const cookie = req.get('cookie')?.split(';').map(part => part.trim())
@@ -30,6 +38,36 @@ async function activeAdminRole(user: DecodedIdToken) {
   if (account.customClaims?.duoAdmin === true && user.duoAdmin === true) return 'admin'
   if (account.customClaims?.duoAdminViewer === true) return 'viewer'
   return null
+}
+
+const requireWardrobeAdmin: RequestHandler = (_req, res, next) => {
+  if (res.locals.adminRole !== 'admin') return res.status(403).json({ error: 'admin_write_forbidden' })
+  next()
+}
+
+async function wardrobeRecipient(value: unknown, accountUid: unknown) {
+  const uid = accountUid === undefined ? null : documentId(accountUid)
+  const email = typeof value === 'string' ? value.trim().toLowerCase() : ''
+  if (!uid && (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))) {
+    throw new DuoDataError(400, 'Wybierz konto użytkownika.')
+  }
+  try {
+    const auth = getAuth()
+    return (uid ? await auth.getUser(uid) : await auth.getUserByEmail(email)).uid
+  } catch (error) {
+    if ((error as { code?: unknown })?.code === 'auth/user-not-found') {
+      throw new DuoDataError(404, 'Nie znaleziono konta.')
+    }
+    throw error
+  }
+}
+
+function wardrobeError(res: Response, error: unknown) {
+  if (error instanceof DuoDataError) return res.status(error.status).json({ error: error.message })
+  const code = (error as { code?: unknown })?.code
+  if (code === 'auth/invalid-page-token') return res.status(400).json({ error: 'Nieprawidłowa strona listy kont.' })
+  console.warn('[admin] Pet wardrobe request failed', code)
+  return res.status(503).json({ error: 'Garderoba jest chwilowo niedostępna.' })
 }
 
 export function createAdminRouter(db: Firestore) {
@@ -84,11 +122,91 @@ export function createAdminRouter(db: Firestore) {
       res.locals.adminRole = role
       res.locals.adminExpiresAt = user.exp * 1000
       return next()
-    } catch {
-      return res.status(401).json({ error: 'admin_login_required' })
+    } catch (error) {
+      const code = (error as { code?: string })?.code
+      if (code && INVALID_SESSION_CODES.has(code)) return res.status(401).json({ error: 'admin_login_required' })
+      return res.status(503).json({ error: 'admin_session_unavailable' })
     }
   }
   admin.use(requireSession)
+
+  admin.get('/pet-wardrobe', requireWardrobeAdmin, async (req, res) => {
+    try {
+      const catalog = await listPetWardrobe(db)
+      const result = req.query.rendering === 'catalog' ? catalog : legacyPetWardrobeCatalog(catalog)
+      return res.json(req.query.assets === 'storage' ? result : await legacyPetWardrobeItems(result))
+    } catch (error) {
+      return wardrobeError(res, error)
+    }
+  })
+
+  admin.put('/pet-wardrobe/items/:id', requireWardrobeAdmin, async (req, res) => {
+    try {
+      const result = await savePetWardrobeItem(db, req.params.id, req.body)
+      const item = req.query.rendering === 'catalog' ? result.item : legacyPetWardrobeRendering(result.item)
+      return res.json({ item: req.query.assets === 'storage' ? item : await legacyPetWardrobeItem(item) })
+    } catch (error) {
+      return wardrobeError(res, error)
+    }
+  })
+
+  admin.delete('/pet-wardrobe/items/:id', requireWardrobeAdmin, async (req, res) => {
+    try {
+      await deletePetWardrobeItem(db, req.params.id)
+      return res.status(204).end()
+    } catch (error) {
+      return wardrobeError(res, error)
+    }
+  })
+
+  admin.get('/pet-wardrobe/users', requireWardrobeAdmin, async (req, res) => {
+    try {
+      return res.json(await listPetWardrobeAccounts(getAuth(), req.query))
+    } catch (error) {
+      return wardrobeError(res, error)
+    }
+  })
+
+  admin.get('/pet-wardrobe/pairs', requireWardrobeAdmin, async (req, res) => {
+    try {
+      return res.json(await listPetWardrobePairs(db, getAuth(), req.query))
+    } catch (error) {
+      return wardrobeError(res, error)
+    }
+  })
+
+  admin.get('/pet-wardrobe/grants', requireWardrobeAdmin, async (req, res) => {
+    try {
+      const target = req.query.pairId === undefined
+        ? await wardrobeRecipient(req.query.email, req.query.uid) : { pairId: req.query.pairId }
+      return res.json(await readPetWardrobeGrants(db, target))
+    } catch (error) {
+      return wardrobeError(res, error)
+    }
+  })
+
+  admin.put('/pet-wardrobe/grants', requireWardrobeAdmin, async (req, res) => {
+    try {
+      const target = req.body?.pairId === undefined
+        ? await wardrobeRecipient(req.body?.email, req.body?.uid) : { pairId: req.body.pairId }
+      return res.json(await changePetWardrobeGrant(db, target, req.body?.itemId, req.body?.action, req.body?.partnershipId))
+    } catch (error) {
+      return wardrobeError(res, error)
+    }
+  })
+
+  const changeBulkWardrobeGrants = (requireFilters: boolean): RequestHandler => async (req, res) => {
+    try {
+      if (requireFilters && (typeof req.body?.filters?.q !== 'string' || typeof req.body?.filters?.status !== 'string')) {
+        throw new DuoDataError(400, 'Zastosuj filtry Gniazdek przed wykonaniem operacji.')
+      }
+      return res.json(await changeAllPetWardrobeGrants(db, getAuth(), req.body))
+    } catch (error) {
+      return wardrobeError(res, error)
+    }
+  }
+  admin.put('/pet-wardrobe/grants/all', requireWardrobeAdmin, changeBulkWardrobeGrants(false))
+  admin.put('/pet-wardrobe/grants/filtered', requireWardrobeAdmin, changeBulkWardrobeGrants(true))
 
   admin.get('/dashboard', async (_req, res) => {
     try {

@@ -775,6 +775,57 @@ ion-icon.dn-pastel-icon,
 }
 
 /* ---------- Pills / chips ---------- */
+
+[data-pet-rarity="ordinary"] {
+  --pet-rarity-card: #f8f4ee;
+  --pet-rarity-badge: #eee4d6;
+  --pet-rarity-ink: #513b2a;
+  --pet-rarity-border: #d8c1a7;
+  --pet-rarity-accent: #89603b;
+}
+[data-pet-rarity="rare"] {
+  --pet-rarity-card: #edf5ff;
+  --pet-rarity-badge: #d7eaff;
+  --pet-rarity-ink: #174679;
+  --pet-rarity-border: #a2c3ed;
+  --pet-rarity-accent: #2867b0;
+}
+[data-pet-rarity="epic"] {
+  --pet-rarity-card: #f6eeff;
+  --pet-rarity-badge: #ebdcfc;
+  --pet-rarity-ink: #592584;
+  --pet-rarity-border: #c8a9e8;
+  --pet-rarity-accent: #8044b3;
+}
+[data-pet-rarity="legendary"] {
+  --pet-rarity-card: #fff7e1;
+  --pet-rarity-badge: #ffecb1;
+  --pet-rarity-ink: #654200;
+  --pet-rarity-border: #e2be65;
+  --pet-rarity-accent: #99630b;
+}
+[data-pet-rarity="mythic"] {
+  --pet-rarity-card: #fff0f5;
+  --pet-rarity-badge: #ffdae9;
+  --pet-rarity-ink: #85234c;
+  --pet-rarity-border: #e5a0ba;
+  --pet-rarity-accent: #b33766;
+}
+[data-pet-rarity="divine"] {
+  --pet-rarity-card: #eafaf6;
+  --pet-rarity-badge: #c9f3e9;
+  --pet-rarity-ink: #0b554b;
+  --pet-rarity-border: #8eccbd;
+  --pet-rarity-accent: #167a6c;
+}
+[data-pet-rarity="beta"] {
+  --pet-rarity-card: #eef0f5;
+  --pet-rarity-badge: #343d50;
+  --pet-rarity-ink: #343d50;
+  --pet-rarity-badge-ink: #fff;
+  --pet-rarity-border: #aab6ca;
+  --pet-rarity-accent: #a6c5ef;
+}
 .dn-pill {
   display: inline-flex;
   align-items: center;

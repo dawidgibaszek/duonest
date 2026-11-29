@@ -38,10 +38,19 @@ export interface Partnership {
   nest_level: number
   anniversary_date?: string | null
   pet_name?: string | null
-  pet_fur?: 'cream' | 'white'
-  pet_headwear?: 'beret' | 'plum_snapback' | null
-  pet_eyewear?: 'smoke_shades' | null
-  pet_neckwear?: 'gold_chain' | null
+  pet_fur?: string | null
+  pet_headwear?: string | null
+  pet_eyewear?: string | null
+  pet_face?: string | null
+  pet_expression?: string | null
+  pet_neckwear?: string | null
+  pet_clothes?: string | null
+  pet_left_shoe?: string | null
+  pet_right_shoe?: string | null
+  pet_left_held_item?: string | null
+  pet_right_held_item?: string | null
+  pet_wardrobe_owned_ids?: string[]
+  pet_wardrobe_revision?: number
   pet_care?: PetCareState
   created_at: string
 }

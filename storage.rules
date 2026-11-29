@@ -2,6 +2,17 @@ rules_version = '2';
 
 service firebase.storage {
   match /b/{bucket}/o {
+    match /pet-wardrobe/rig/{object} {
+      allow get: if object in ['bunny-v1.riv', 'bunny-v2.riv', 'bunny-v3.riv', 'bunny-v4.riv', 'bunny-v5.riv', 'bunny-v6.riv', 'bunny-v7.riv'];
+    }
+    match /pet-wardrobe/previews/{object} {
+      allow get: if object.matches('^[a-z][a-z0-9_]{0,47}-v1[.]png$');
+    }
+    match /pet-wardrobe/items/{id}/{revision}/{object} {
+      allow get: if id.matches('^[a-z][a-z0-9_]{0,47}$')
+        && revision.matches('^[a-f0-9-]{36}$')
+        && object in ['drawing.json', 'image.png'];
+    }
     match /{path=**} {
       // The avatar API authorizes the active pair and serves bytes without a download token.
       allow read, write: if false;
