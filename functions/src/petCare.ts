@@ -1,19 +1,20 @@
+import { DEFAULT_PET_SPECIES, type PetSpecies } from './petSpecies'
+
 const HOUR_MS = 3_600_000
 
 export const PET_NEEDS = {
-  hunger: { decay: 3, mood: 'Głodny' },
-  hydration: { decay: 3, mood: 'Spragniony' },
-  hygiene: { decay: 2, mood: 'Brudny' },
-  happiness: { decay: 2.5, mood: 'Smutny' },
-  energy: { decay: 2.5, mood: 'Zmęczony' }
+  hunger: { decay: 17.5, mood: 'Głodny' },
+  hydration: { decay: 18, mood: 'Spragniony' },
+  hygiene: { decay: 16.75, mood: 'Brudny' },
+  happiness: { decay: 17, mood: 'Smutny' },
+  energy: { decay: 0, mood: 'Zmęczony' }
 } as const
 
 export const PET_ACTIONS = {
   feed: { need: 'hunger', points: 75 },
   hydrate: { need: 'hydration', points: 75 },
-  clean: { need: 'hygiene', points: 50 },
-  play: { need: 'happiness', points: 65 },
-  rest: { need: 'energy', points: 65 }
+  clean: { need: 'hygiene', points: 100 },
+  play: { need: 'happiness', points: 65 }
 } as const
 
 export const PET_LIMITS = {
@@ -25,16 +26,18 @@ export const PET_LIMITS = {
   needsCare: 40,
   recovery: 60,
   happy: 80,
-  healthLoss: 2,
   healthRecovery: 4
 } as const
 
 type PetNeed = keyof typeof PET_NEEDS
-export type PetActionType = keyof typeof PET_ACTIONS
+export type PetActionType = keyof typeof PET_ACTIONS | 'rest' | 'wake' | 'food'
 export type PetStats = Record<PetNeed | 'health', number>
 
 export interface PetCareState {
   stats: PetStats
+  sleeping?: boolean
+  species?: PetSpecies
+  lastCleanAt?: number
   revision: number
   lastCalculatedAt: number
   lastInteractionAt: number | null
@@ -47,15 +50,23 @@ export interface PetCareView {
   serverNow: number
 }
 
+export interface PetSettingsUpdate {
+  name?: string | null
+  species?: PetSpecies
+}
+
 export interface PetCareResult extends PetCareView {
   gained: number
 }
 
 const needs = Object.keys(PET_NEEDS) as PetNeed[]
+const sleepEnergyPerHour = PET_LIMITS.full / 6
 
-export function createPetCareState(now: number): PetCareState {
+export function createPetCareState(now: number, species: PetSpecies = DEFAULT_PET_SPECIES): PetCareState {
   return {
     stats: Object.fromEntries([...needs, 'health'].map(key => [key, PET_LIMITS.full])) as PetStats,
+    species,
+    sleeping: false,
     revision: 0,
     lastCalculatedAt: now,
     lastInteractionAt: null,
@@ -68,38 +79,52 @@ export function calculatePetCare(state: PetCareState, now: number): PetCareState
   const time = Math.max(state.lastCalculatedAt, now)
   const hours = (time - state.lastCalculatedAt) / HOUR_MS
   const stats = { ...state.stats }
-  let recoveryHours = hours
-  let neglectStartsAfter = hours
+  let recoveryStartsAfter = 0
+  let recoveryEndsAfter = hours
 
-  // Needs only decrease between actions. Recovery can occur first, followed by
-  // a neutral period and then neglect from the first need to cross its threshold.
   for (const need of needs) {
     const { decay } = PET_NEEDS[need]
     const value = Math.min(PET_LIMITS.full, Math.max(0, stats[need]))
-    recoveryHours = Math.min(recoveryHours, Math.max(0, (value - PET_LIMITS.recovery) / decay))
-    neglectStartsAfter = Math.min(neglectStartsAfter, Math.max(0, (value - PET_LIMITS.neglected) / decay))
+    if (need === 'energy' && state.sleeping) {
+      stats.energy = Math.min(PET_LIMITS.full, value + hours * sleepEnergyPerHour)
+      recoveryStartsAfter = Math.max(0, (PET_LIMITS.recovery - value) / sleepEnergyPerHour)
+      continue
+    }
+    if (value < PET_LIMITS.recovery) recoveryEndsAfter = 0
+    else if (decay > 0) recoveryEndsAfter = Math.min(recoveryEndsAfter, (value - PET_LIMITS.recovery) / decay)
     stats[need] = Math.max(0, value - hours * decay)
   }
 
+  const recoveryHours = Math.max(0, recoveryEndsAfter - recoveryStartsAfter)
   const startingHealth = Math.min(PET_LIMITS.full, Math.max(PET_LIMITS.healthMin, stats.health))
-  const recoveredHealth = Math.min(PET_LIMITS.full, startingHealth + recoveryHours * PET_LIMITS.healthRecovery)
-  stats.health = Math.max(PET_LIMITS.healthMin, recoveredHealth - (hours - neglectStartsAfter) * PET_LIMITS.healthLoss)
+  stats.health = Math.min(PET_LIMITS.full, startingHealth + recoveryHours * PET_LIMITS.healthRecovery)
   return { ...state, stats, lastCalculatedAt: time }
 }
 
-export function applyPetCare(state: PetCareState, action: PetActionType, actor: string, now: number): PetCareResult {
+export function applyPetCare(state: PetCareState, action: Exclude<PetActionType, 'food'>, actor: string, now: number): PetCareResult {
   const current = calculatePetCare(state, now)
-  const { need, points } = PET_ACTIONS[action]
-  const value = Math.min(PET_LIMITS.full, current.stats[need] + points)
-  const gained = value - current.stats[need]
-  if (gained > 0) {
+  let gained = 0
+  if (action === 'rest' || action === 'wake') {
+    const sleeping = action === 'rest'
+    if (Boolean(current.sleeping) === sleeping) return { state: current, serverNow: now, gained }
+    current.sleeping = sleeping
+  } else {
+    const { need, points } = PET_ACTIONS[action]
+    const value = Math.min(PET_LIMITS.full, current.stats[need] + points)
+    gained = value - current.stats[need]
+    if (gained <= 0) return { state: current, serverNow: now, gained }
     current.stats[need] = value
-    current.revision = (state.revision ?? 0) + 1
-    current.lastInteractionAt = current.lastCalculatedAt
-    current.lastInteractionBy = actor
-    current.lastInteractionType = action
+    if (action === 'clean') current.lastCleanAt = current.lastCalculatedAt
   }
+  markPetInteraction(current, action, actor)
   return { state: current, serverNow: now, gained }
+}
+
+export function markPetInteraction(current: PetCareState, action: PetActionType, actor: string) {
+  current.revision = (current.revision ?? 0) + 1
+  current.lastInteractionAt = current.lastCalculatedAt
+  current.lastInteractionBy = actor
+  current.lastInteractionType = action
 }
 
 export function getPetMood(stats: PetStats): string {

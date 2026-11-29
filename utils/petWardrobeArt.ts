@@ -1,14 +1,14 @@
-import { DUONEST_PROJECT_ID } from '~/functions/src/firebaseProject'
 import { PET_WARDROBE_LIMITS, type PetWardrobeArt, type PetWardrobeStroke } from '~/functions/src/petWardrobe'
+import { getDuoFirebase } from '~/utils/firebaseInstance'
 
 const drawings = new Map<string, Promise<PetWardrobeStroke[]>>()
 const textures = new Map<string, Promise<Uint8Array>>()
 
 export function usePetWardrobeAssetUrl() {
-  const config = useRuntimeConfig().public
-  const bucket = config.firebaseStorageBucket || `${DUONEST_PROJECT_ID}.firebasestorage.app`
-  const origin = config.firebaseUseEmulators
-    ? `http://${config.firebaseEmulatorHost || '127.0.0.1'}:9199`
+  const { storage } = getDuoFirebase()
+  const bucket = storage.app.options.storageBucket!
+  const origin = import.meta.dev && useAppConfig().firebaseUseEmulators
+    ? 'http://127.0.0.1:9199'
     : 'https://firebasestorage.googleapis.com'
   return (path: string) => `${origin}/v0/b/${encodeURIComponent(bucket)}/o/${encodeURIComponent(path)}?alt=media`
 }

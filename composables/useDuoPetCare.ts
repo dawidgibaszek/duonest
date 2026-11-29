@@ -4,17 +4,28 @@ import { Capacitor, type PluginListenerHandle } from '@capacitor/core'
 import { authUser, partnership } from '~/composables/duo/state'
 import { newDocumentId } from '~/composables/duo/utils'
 import { getFirebaseBridge } from '~/composables/useFirebaseBridge'
-import { calculatePetCare, PET_ACTIONS, PET_LIMITS, type PetActionType, type PetCareResult, type PetCareState, type PetCareView } from '~/functions/src/petCare'
+import { calculatePetCare, PET_ACTIONS, PET_LIMITS, type PetActionType, type PetCareResult, type PetCareState, type PetCareView, type PetSettingsUpdate } from '~/functions/src/petCare'
+import { resolvePetSpecies } from '~/functions/src/petSpecies'
+
+type CareRequest = { kind: PetActionType; requestId: string; foodId?: string }
+type CareActionGroup = Exclude<PetActionType, 'rest' | 'wake'> | 'sleep'
 
 export function useDuoPetCare(active: Ref<boolean>) {
   const snapshot = shallowRef<PetCareState>()
   const now = ref(0)
   const loading = ref(false)
   const syncError = ref(false)
-  const actionError = ref('')
   const busyAction = ref<PetActionType>()
-  const retryRequest = shallowRef<{ kind: PetActionType; requestId: string }>()
+  const failures = ref<Partial<Record<CareActionGroup, { message: string; retry?: CareRequest }>>>({})
+  const lampError = computed(() => failures.value.sleep?.message)
+  const lampRetry = computed(() => failures.value.sleep?.retry?.kind)
+  const cleanError = computed(() => failures.value.clean?.message)
+  const foodError = computed(() => failures.value.food?.message)
   const stats = computed(() => snapshot.value && calculatePetCare(snapshot.value, now.value).stats)
+  const sharedState = computed(() => snapshot.value ?? partnership.value?.pet_care)
+  const sleeping = computed(() => Boolean(sharedState.value?.sleeping))
+  const species = computed(() => resolvePetSpecies(sharedState.value?.species))
+  const lastCleanAt = computed(() => sharedState.value?.lastCleanAt)
   const scope = computed(() => authUser.value?.id && partnership.value?.id && `${authUser.value.id}/${partnership.value.id}`)
   let generation = 0
   let clock: { serverNow: number; at: number } | undefined
@@ -57,28 +68,48 @@ export function useDuoPetCare(active: Ref<boolean>) {
     }
   }
 
-  async function performCare(kind: PetActionType) {
+  async function savePetSettings(updates: PetSettingsUpdate) {
+    const id = partnership.value?.id
+    if (!id || !scope.value || !active.value) return false
+    const session = generation
+    const view = await getFirebaseBridge().callApi<PetCareView>('/api/duo/mutate', { action: 'pet/update', id, ...updates })
+    if (session !== generation) return false
+    accept(view)
+    return true
+  }
+
+  async function performCare(kind: PetActionType, foodId?: string) {
     const id = partnership.value?.id
     if (!id || !scope.value || !active.value || busyAction.value) return
-    const retry = retryRequest.value
-    if (retry ? retry.kind !== kind : !stats.value || stats.value[PET_ACTIONS[kind].need] >= PET_LIMITS.full) return
+    const changesSleep = kind === 'rest' || kind === 'wake'
+    const group = changesSleep ? 'sleep' : kind
+    const pending = failures.value[group]?.retry
+    const retry = pending?.foodId === foodId ? pending : undefined
+    const current = stats.value
+    if (kind === 'food' && (!foodId || sleeping.value)) return
+    if (retry ? retry.kind !== kind : !current || (!changesSleep && kind !== 'food' && current[PET_ACTIONS[kind].need] >= PET_LIMITS.full)) return
 
     const session = generation
-    const request = retry ?? { kind, requestId: newDocumentId('pet_') }
+    const request = retry ?? { kind, requestId: newDocumentId('pet_'), ...(foodId ? { foodId } : {}) }
     busyAction.value = kind
-    actionError.value = ''
+    delete failures.value[group]
     try {
       const result = await getFirebaseBridge().callApi<PetCareResult>('/api/duo/mutate', { action: 'pet/care', id, ...request })
       if (session !== generation) return
       accept(result)
       syncError.value = false
-      retryRequest.value = undefined
       return result
     } catch (error) {
       if (session !== generation) return
       const status = (error as { status?: number })?.status
-      retryRequest.value = !status || status >= 500 || status === 429 ? request : undefined
-      actionError.value = 'Nie udało się potwierdzić opieki. Spróbuj ponownie.'
+      failures.value[group] = {
+        retry: !status || status >= 500 || status === 429 ? request : undefined,
+        message: changesSleep
+          ? 'Nie udało się potwierdzić zmiany światła. Spróbuj ponownie.'
+          : kind === 'food'
+          ? (status === 409 && error instanceof Error ? error.message : 'Nie udało się podać jedzenia. Spróbuj ponownie.')
+          : 'Nie udało się zapisać mycia. Podnieś i odłóż słuchawkę prysznicową, aby spróbować ponownie.'
+      }
     } finally {
       if (session === generation) busyAction.value = undefined
     }
@@ -91,8 +122,7 @@ export function useDuoPetCare(active: Ref<boolean>) {
     loading.value = false
     syncError.value = false
     busyAction.value = undefined
-    actionError.value = ''
-    retryRequest.value = undefined
+    failures.value = {}
   }, { flush: 'sync' })
 
   watch(() => partnership.value?.pet_care, next => {
@@ -129,5 +159,8 @@ export function useDuoPetCare(active: Ref<boolean>) {
     void nativeListener?.remove()
   })
 
-  return { stats, loading, syncError, actionError, busyAction, retryRequest, refresh, performCare }
+  return {
+    stats, sleeping, species, lastCleanAt, loading, syncError, busyAction,
+    lampError, lampRetry, cleanError, foodError, refresh, performCare, savePetSettings
+  }
 }

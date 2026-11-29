@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 84 52">
+  <defs>
+    <linearGradient id="cream" x2=".25" y2="1" gradientUnits="objectBoundingBox">
+      <stop stop-color="#fffdf4"/>
+      <stop offset=".55" stop-color="#fffdf9"/>
+      <stop offset=".83" stop-color="#ecf4f1"/>
+      <stop offset="1" stop-color="#c6dddf"/>
+    </linearGradient>
+    <radialGradient id="film" cx=".33" cy=".24" r=".82">
+      <stop stop-color="white" stop-opacity=".98"/>
+      <stop offset=".42" stop-color="#fff5ed" stop-opacity=".55"/>
+      <stop offset=".78" stop-color="#e0f2f1" stop-opacity=".72"/>
+      <stop offset="1" stop-color="#b6d5d9"/>
+    </radialGradient>
+  </defs>
+  <path d="M12 31c-3-5 1-11 7-11 0-5 6-9 12-7 3-8 15-11 21-3 6-2 12 1 13 7 7-1 12 5 10 11 6 3 4 11-3 12-3 5-10 6-16 3-6 5-14 5-19 1-7 3-13 1-16-3-7 1-12-4-9-10Z"
+    fill="url(#cream)" stroke="#a5c9cb" stroke-opacity=".55" stroke-width="1.2"/>
+  <path d="M18 29c1-4 5-6 9-5m4-6c2-5 8-8 13-6m14 5c3 0 5 2 6 5"
+    fill="none" stroke="white" stroke-width="2.8" stroke-linecap="round"/>
+  <g fill="url(#film)" stroke="#c0d8da" stroke-width=".8">
+    <circle cx="17" cy="34" r="5.4"/>
+    <circle cx="61" cy="32" r="7"/>
+    <circle cx="70" cy="35.5" r="3.5"/>
+    <circle cx="25" cy="11" r="3.2"/>
+    <circle cx="48" cy="39" r="2.5"/>
+  </g>
+  <path d="M14.5 32.8q.5-1.8 2.3-2m40.6-.3q.7-2.6 3.5-2.9"
+    fill="none" stroke="white" stroke-width="1.7" stroke-linecap="round"/>
+</svg>

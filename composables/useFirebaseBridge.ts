@@ -132,8 +132,7 @@ export class FirebaseBridge {
   public storage: any
 
   constructor() {
-    const config = typeof useRuntimeConfig === 'function' ? useRuntimeConfig() : null
-    const { auth, db, rtdb, storage } = getDuoFirebase(config?.public)
+    const { auth, db, rtdb, storage } = getDuoFirebase()
     this.auth = auth
     this.db = db
     this.rtdb = rtdb

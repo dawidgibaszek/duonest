@@ -217,6 +217,8 @@ export function mutateDuoData(db: Firestore, uid: string, body: Record<string, a
     switch (body.action) {
       case 'meals/save': return saveMealRecipe(tx, db, access, id, body.meal, now)
       case 'pet/read':
+      case 'pet/update':
+      case 'pet/fridge':
       case 'pet/care': return managePetCare(tx, db, access, id, body)
       case 'pet/wardrobe':
       case 'pet/equip': return managePetWardrobe(tx, db, access, id, body)

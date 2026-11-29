@@ -10,4 +10,4 @@ if (!source || basename(source) !== 'scene.rml') {
 const project = dirname(resolve(source))
 execFileSync('rive', [project, '--verify'], { stdio: 'inherit' })
 execFileSync('rive', [project, '--publish=local'], { stdio: 'inherit' })
-copyFileSync(join(project, 'build', 'duonest-pets.riv'), new URL('../assets/bunny-v7.riv', import.meta.url))
+copyFileSync(join(project, 'build', 'duonest-pets.riv'), new URL('../assets/bunny-v12.riv', import.meta.url))

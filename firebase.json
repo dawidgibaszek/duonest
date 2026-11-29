@@ -19,6 +19,7 @@
   ],
   "hosting": {
     "public": "dist",
+    "predeploy": ["npm run generate"],
     "cleanUrls": true,
     "rewrites": [
       {

@@ -1,4 +1,5 @@
 import furPalettes from './petFurPalettes.json'
+import { DEFAULT_PET_SPECIES, PET_SPECIES } from './petSpecies'
 
 export const PET_RARITIES = {
   ordinary: { label: 'Zwykły' },
@@ -24,7 +25,7 @@ export const PET_WARDROBE_SLOTS = {
   pet_right_held_item: 'Przedmiot w prawej łapce'
 } as const
 
-export const PET_WARDROBE_RIG_PATH = 'pet-wardrobe/rig/bunny-v7.riv'
+export const PET_WARDROBE_RIG_PATH = PET_SPECIES[DEFAULT_PET_SPECIES].rigPath
 export const PET_WARDROBE_OWNED_FIELD = 'pet_wardrobe_owned_ids'
 export const PET_WARDROBE_BASE_FUR_ID = 'cream'
 

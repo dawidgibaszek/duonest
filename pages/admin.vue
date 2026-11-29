@@ -49,7 +49,7 @@
             :request="adminRequest"
             :minimum="publishedSettings"
             :refresh-id="refreshId"
-            :pane="section === 'wardrobe' ? 'history' : section"
+            :pane="section === 'wardrobe' || section === 'food' ? 'history' : section"
             @expired="handleExpired"
           />
 
@@ -58,6 +58,14 @@
             v-show="section === 'wardrobe'"
             class="admin-card"
             :active="section === 'wardrobe'"
+            :request="adminRequest"
+            :refresh-id="refreshId"
+            @expired="handleExpired"
+          />
+
+          <DuoAdminPetFood
+            v-if="dashboard.canPublish === true && section === 'food'"
+            class="admin-card"
             :request="adminRequest"
             :refresh-id="refreshId"
             @expired="handleExpired"
@@ -157,7 +165,7 @@
 
 <script setup lang="ts">
 import { getApps, initializeApp } from 'firebase/app'
-import { browserPopupRedirectResolver, getAuth, initializeAuth, inMemoryPersistence, signInWithEmailAndPassword, signInWithPopup, signOut } from 'firebase/auth'
+import { browserPopupRedirectResolver, connectAuthEmulator, getAuth, initializeAuth, inMemoryPersistence, signInWithEmailAndPassword, signInWithPopup, signOut } from 'firebase/auth'
 import { logoApple, logoGoogle } from 'ionicons/icons'
 import { computed, onMounted, onBeforeUnmount, ref } from 'vue'
 import { useFirebase } from '~/composables/useFirebase'
@@ -195,9 +203,9 @@ const historyError = ref('')
 const refreshId = ref(0)
 const sectionOptions = [
   ['overview', 'Przegląd'], ['releases', 'Wydania'], ['diagnostics', 'Diagnostyka'],
-  ['history', 'Historia zmian'], ['wardrobe', 'Garderoba']
+  ['history', 'Historia zmian'], ['wardrobe', 'Garderoba'], ['food', 'Jedzenie']
 ] as const
-const sections = computed(() => sectionOptions.filter(([key]) => key !== 'wardrobe' || dashboard.value?.canPublish === true))
+const sections = computed(() => sectionOptions.filter(([key]) => (key !== 'wardrobe' && key !== 'food') || dashboard.value?.canPublish === true))
 const section = ref<typeof sectionOptions[number][0]>('overview')
 const diagnosticsPlatform = ref<DiagnosticsPlatform>('ios')
 const buildFilter = ref('')
@@ -306,7 +314,7 @@ async function loadDashboard() {
   const data = await adminRequest<Dashboard>('/dashboard')
   window.clearTimeout(expiryTimer)
   dashboard.value = data
-  if (section.value === 'wardrobe' && data.canPublish !== true) section.value = 'overview'
+  if ((section.value === 'wardrobe' || section.value === 'food') && data.canPublish !== true) section.value = 'overview'
   if (!builds.value.includes(buildFilter.value)) buildFilter.value = ''
   expiryTimer = window.setTimeout(() => {
     resetDashboard()
@@ -350,6 +358,9 @@ async function signIn(...args: [method: 'password', credentials: { email: string
     const name = 'duonest-admin'
     const existing = getApps().find(candidate => candidate.name === name)
     const adminAuth = existing ? getAuth(existing) : initializeAuth(initializeApp(app.options, name), { persistence: inMemoryPersistence })
+    if (import.meta.dev && useAppConfig().firebaseUseEmulators && !adminAuth.emulatorConfig) {
+      connectAuthEmulator(adminAuth, 'http://127.0.0.1:9099', { disableWarnings: true })
+    }
     try {
       const credential = method === 'password'
         ? await signInWithEmailAndPassword(adminAuth, credentials.email, credentials.password)

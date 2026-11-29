@@ -5,6 +5,7 @@ const { initializeApp, deleteApp } = require('firebase-admin/app')
 const { getFirestore } = require('firebase-admin/firestore')
 const { createPetCareState } = require('../lib/petCare')
 const { mutateDuoData } = require('../lib/duoMutations')
+const { savePetFood, deletePetFood } = require('../lib/petFoodCatalog')
 
 const host = process.env.FIRESTORE_EMULATOR_HOST
 const projectId = process.env.DUONEST_PET_TEST_PROJECT || 'demo-duonest-pet-care'
@@ -19,6 +20,7 @@ test('Firestore pet care authorizes both partners and serializes and deduplicate
   const pair = `pair-${unique}`
   const first = `first-${unique}`
   const second = `second-${unique}`
+  const foodId = `food-${unique}`
   const pairRef = db.collection('partnerships').doc(pair)
   const newRequest = () => `pet_${randomUUID().replaceAll('-', '')}`
   const read = uid => mutateDuoData(db, uid, { action: 'pet/read', id: pair })
@@ -42,7 +44,7 @@ test('Firestore pet care authorizes both partners and serializes and deduplicate
 
     // Seed an existing pet and verify the read and write paths keep its progress.
     const stored = createPetCareState(Date.now() - 3_600_000)
-    stored.stats = { hunger: 25, hydration: 25, hygiene: 70, happiness: 70, energy: 70, health: 45 }
+    stored.stats = { hunger: 40, hydration: 40, hygiene: 70, happiness: 70, energy: 70, health: 45 }
     await pairRef.update({ pet_care: stored })
     assert.equal((await read(first)).state.stats.health, 45)
     const feedId = newRequest()
@@ -74,8 +76,68 @@ test('Firestore pet care authorizes both partners and serializes and deduplicate
     await assert.rejects(read(`outsider-${unique}`), error => error.status === 403)
     await assert.rejects(act(`outsider-${unique}`, 'feed', newRequest()), error => error.status === 403)
     assert.equal((await pairRef.get()).data().pet_care.revision, 3)
+
+    const sleepId = newRequest()
+    const [asleep, alsoAsleep] = await Promise.all([
+      act(first, 'rest', sleepId), act(second, 'rest', newRequest())
+    ])
+    assert.equal(asleep.state.sleeping, true)
+    assert.equal(alsoAsleep.state.sleeping, true)
+    assert.equal(asleep.state.revision, 4)
+    assert.equal(alsoAsleep.state.revision, 4)
+    assert.equal((await read(second)).state.sleeping, true)
+    assert.equal((await pairRef.get()).data().pet_care.sleeping, true)
+
+    const awake = await act(second, 'wake', newRequest())
+    assert.equal(awake.state.revision, 5)
+    assert.equal(awake.state.sleeping, false)
+    const retrySleep = await act(first, 'rest', sleepId)
+    assert.equal(retrySleep.state.revision, 5)
+    assert.equal(retrySleep.state.sleeping, false)
+    assert.equal((await read(first)).state.sleeping, false)
+
+    const effects = { rabbit: { health: -10, happiness: -5, hunger: -8 } }
+    const food = { label: 'Kurczak', image: null, effects }
+    await assert.rejects(savePetFood(db, foodId, { ...food, effects: { ...effects, dog: { hunger: 12 } } }),
+      error => error.status === 400)
+    const foodRef = db.collection('pet_food').doc(foodId)
+    await foodRef.set({ ...food, id: foodId, effects: { dog: { hunger: 12 } } })
+    await savePetFood(db, foodId, food)
+    assert.deepEqual((await foodRef.get()).get('effects.dog'), { hunger: 12 })
+    await pairRef.update({ 'pet_care.species': 'dog' })
+    const fridge = uid => mutateDuoData(db, uid, { action: 'pet/fridge', id: pair })
+    const serve = (uid, requestId) => mutateDuoData(db, uid, { action: 'pet/care', id: pair, kind: 'food', requestId, foodId })
+    const catalog = await fridge(first)
+    assert.equal(catalog.species, 'rabbit')
+    assert.deepEqual(catalog.items.find(item => item.id === foodId).effects, effects.rabbit)
+    assert.equal((await read(second)).state.revision, 5)
+    const portion = newRequest()
+    const [ate, retried] = await Promise.all([serve(first, portion), serve(first, portion)])
+    assert.equal(ate.state.revision, 6)
+    assert.equal(retried.state.revision, 6)
+    assert.equal(Math.round(ate.state.stats.health), 35)
+    assert.ok(ate.state.stats.hunger > 91 && ate.state.stats.hunger <= 92)
+    assert.equal((await read(second)).state.revision, 6)
+    await act(second, 'rest', newRequest())
+    await assert.rejects(serve(first, newRequest()), error => error.status === 409)
+
+    const updatePet = (uid, settings) => mutateDuoData(db, uid, { action: 'pet/update', id: pair, ...settings })
+    const beforeEdit = (await pairRef.get()).get('pet_care')
+    await assert.rejects(updatePet(first, { name: 'Inne imię', species: 'cat' }), error => error.status === 400)
+    await assert.rejects(updatePet(`outsider-${unique}`, { species: 'rabbit' }), error => error.status === 403)
+    assert.equal((await pairRef.get()).get('pet_name'), 'Puszek')
+    await Promise.all([
+      updatePet(first, { species: 'rabbit' }),
+      updatePet(second, { name: '  Tuptuś  ' })
+    ])
+    const edited = await pairRef.get()
+    assert.equal(edited.get('pet_name'), 'Tuptuś')
+    assert.deepEqual(edited.get('pet_care'), { ...beforeEdit, species: 'rabbit', revision: beforeEdit.revision + 1 })
+    assert.equal((await read(second)).state.species, 'rabbit')
+    await updatePet(first, { name: null })
+    assert.equal((await pairRef.get()).get('pet_name'), null)
   } finally {
-    await Promise.all([db.recursiveDelete(pairRef), ...members.map(([ref]) => ref.delete())])
+    await Promise.all([deletePetFood(db, foodId), db.recursiveDelete(pairRef), ...members.map(([ref]) => ref.delete())])
     await deleteApp(app)
   }
 })

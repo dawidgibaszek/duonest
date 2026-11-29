@@ -5,32 +5,27 @@ import { connectAuthEmulator } from 'firebase/auth'
 import { connectStorageEmulator, getStorage } from 'firebase/storage'
 import { databaseUrlForProject, DUONEST_PROJECT_ID } from '../functions/src/firebaseProject'
 import { getDuoAuth } from './firebaseAuthInstance'
+import { DUONEST_EMULATOR_PROJECT_ID } from './firebaseEmulatorProject'
 
-type PublicFirebaseConfig = Partial<Record<
-  'firebaseApiKey' | 'firebaseAuthDomain' | 'firebaseProjectId' | 'firebaseStorageBucket' |
-  'firebaseMessagingSenderId' | 'firebaseAppId' | 'firebaseDatabaseUrl' | 'firebaseEmulatorHost',
-  string
->> & { firebaseUseEmulators?: boolean }
-
-const emulatorApps = ((globalThis as typeof globalThis & { __duonestEmulatorApps?: WeakSet<object> })
+const emulatorApps = import.meta.dev ? ((globalThis as typeof globalThis & { __duonestEmulatorApps?: WeakSet<object> })
   .__duonestEmulatorApps ??= new WeakSet<object>())
+  : undefined
 
-export function getDuoFirebase(config: PublicFirebaseConfig = {}) {
-  const projectId = config.firebaseProjectId || DUONEST_PROJECT_ID
-  if (config.firebaseUseEmulators && !projectId.startsWith('demo-')) {
-    throw new Error('Firebase emulators require a demo project')
-  }
+export function getDuoFirebase() {
+  const useEmulators = import.meta.dev && useAppConfig().firebaseUseEmulators
+  const projectId = useEmulators ? DUONEST_EMULATOR_PROJECT_ID : DUONEST_PROJECT_ID
   const app = getApps().some(candidate => candidate.name === '[DEFAULT]')
     ? getApp()
     : initializeApp({
-        apiKey: config.firebaseApiKey || 'AIzaSyBrxtidFifD4vlf9OPSu9jkMWJLVsJAKV8',
-        authDomain: config.firebaseAuthDomain || 'duonest-38dc2.firebaseapp.com',
+        apiKey: useEmulators ? 'fake-emulator-key' : 'AIzaSyBrxtidFifD4vlf9OPSu9jkMWJLVsJAKV8',
+        authDomain: `${projectId}.firebaseapp.com`,
         projectId,
-        storageBucket: config.firebaseStorageBucket || 'duonest-38dc2.firebasestorage.app',
-        messagingSenderId: config.firebaseMessagingSenderId || '273218538953',
-        appId: config.firebaseAppId || '1:273218538953:web:f8daf30bf01ae40a66ec18',
-        databaseURL: config.firebaseDatabaseUrl || databaseUrlForProject(projectId)
+        storageBucket: useEmulators ? `${projectId}.appspot.com` : `${projectId}.firebasestorage.app`,
+        messagingSenderId: '273218538953',
+        appId: useEmulators ? '1:000000000000:web:duonestdev' : '1:273218538953:web:f8daf30bf01ae40a66ec18',
+        databaseURL: useEmulators ? `https://${projectId}.firebaseio.com` : databaseUrlForProject(projectId)
       })
+  if (app.options.projectId !== projectId) throw new Error('Nieprawidłowy projekt Firebase.')
 
   const auth = getDuoAuth(app)
   const db = getFirestore(app)
@@ -38,16 +33,11 @@ export function getDuoFirebase(config: PublicFirebaseConfig = {}) {
   const rtdb = app.options.databaseURL ? getDatabase(app) : null
   const storage = getStorage(app)
 
-  if (config.firebaseUseEmulators && !emulatorApps.has(app)) {
-    if (app.options.projectId !== projectId || !rtdb) throw new Error('Firebase emulator configuration is incomplete')
-    const host = config.firebaseEmulatorHost || '127.0.0.1'
-    if (!['127.0.0.1', 'localhost', 'host.docker.internal'].includes(host)) {
-      throw new Error('Invalid Firebase emulator host')
-    }
-    connectAuthEmulator(auth, `http://${host}:9099`, { disableWarnings: true })
-    connectFirestoreEmulator(db, host, 8080)
-    if (rtdb) connectDatabaseEmulator(rtdb, host, 9000)
-    connectStorageEmulator(storage, host, 9199)
+  if (import.meta.dev && useEmulators && emulatorApps && !emulatorApps.has(app)) {
+    connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true })
+    connectFirestoreEmulator(db, '127.0.0.1', 8080)
+    if (rtdb) connectDatabaseEmulator(rtdb, '127.0.0.1', 9000)
+    connectStorageEmulator(storage, '127.0.0.1', 9199)
     emulatorApps.add(app)
   }
 

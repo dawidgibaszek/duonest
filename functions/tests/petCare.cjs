@@ -10,54 +10,53 @@ test('new pets start full and decay by real elapsed time, including across days'
   const fresh = createPetCareState(0)
   assert.deepEqual(fresh.stats, { hunger: 100, hydration: 100, hygiene: 100, happiness: 100, energy: 100, health: 100 })
   const expected = [
-    [12, { hunger: 64, hydration: 64, hygiene: 76, happiness: 70, energy: 70, health: 100 }],
-    [24, { hunger: 28, hydration: 28, hygiene: 52, happiness: 40, energy: 40, health: 100 }],
-    [48, { hunger: 0, hydration: 0, hygiene: 4, happiness: 0, energy: 0, health: 57 }],
-    [72, { hunger: 0, hydration: 0, hygiene: 0, happiness: 0, energy: 0, health: 9 }]
+    [3, { hunger: 48, hydration: 46, hygiene: 50, happiness: 49, energy: 100, health: 100 }],
+    [5.75, { hunger: 0, hydration: 0, hygiene: 4, happiness: 2, energy: 100, health: 100 }],
+    [6, { hunger: 0, hydration: 0, hygiene: 0, happiness: 0, energy: 100, health: 100 }],
+    [48, { hunger: 0, hydration: 0, hygiene: 0, happiness: 0, energy: 100, health: 100 }]
   ]
   for (const [hours, stats] of expected) assert.deepEqual(rounded(calculatePetCare(fresh, hours * hour).stats), stats)
   assert.equal(fresh.stats.hunger, 100)
   const quarterHour = calculatePetCare(fresh, hour / 4)
-  assert.equal(quarterHour.stats.happiness, 99.375)
-  const direct = calculatePetCare(fresh, 53 * hour)
-  const split = calculatePetCare(quarterHour, 53 * hour)
+  assert.equal(quarterHour.stats.happiness, 95.75)
+  const direct = calculatePetCare(fresh, 18 * hour)
+  const split = calculatePetCare(quarterHour, 18 * hour)
   for (const key of Object.keys(direct.stats)) closeTo(split.stats[key], direct.stats[key])
   assert.deepEqual(calculatePetCare(quarterHour, 0), quarterHour)
 })
 
-test('health integrates only the portions actually in recovery or neglect', () => {
+test('health regenerates during recovery and never decays from neglect', () => {
   const state = createPetCareState(0)
   Object.assign(state.stats, { hunger: 65, health: 90 })
-  closeTo(calculatePetCare(state, 3 * hour).stats.health, 90 + 20 / 3)
-  closeTo(calculatePetCare(state, 15 * hour).stats.health, 90 + 20 / 3)
-  closeTo(calculatePetCare(state, 18 * hour).stats.health, 90 + 20 / 3 - 6)
+  const recovered = 90 + 4 * (5 / 17.5)
+  closeTo(calculatePetCare(state, hour).stats.health, recovered)
+  closeTo(calculatePetCare(state, 2 * hour).stats.health, recovered)
+  closeTo(calculatePetCare(state, 48 * hour).stats.health, recovered)
 
-  Object.assign(state.stats, { hunger: 20, hydration: 20, hygiene: 20, health: 89 })
-  assert.equal(calculatePetCare(state, hour).stats.health, 87)
-  state.stats = { ...createPetCareState(0).stats, health: 99 }
-  closeTo(calculatePetCare(state, 48 * hour).stats.health, 100 - (48 - 80 / 3) * 2)
+  Object.assign(state.stats, { hunger: 20, hydration: 20, hygiene: 20, energy: 35, health: 89 })
+  const neglected = calculatePetCare(state, 48 * hour)
+  assert.equal(neglected.stats.health, 89)
+  assert.equal(neglected.stats.energy, 35)
 })
 
-test('critical health has a floor and restoring needs allows gradual recovery', () => {
-  const neglected = calculatePetCare(createPetCareState(0), 90 * hour)
-  assert.equal(neglected.stats.health, 1)
-  let caredFor = neglected
-  for (const action of ['feed', 'hydrate', 'clean', 'clean', 'play', 'rest']) {
-    caredFor = applyPetCare(caredFor, action, 'member', 90 * hour).state
+test('restoring needs allows gradual recovery from critical health', () => {
+  const state = createPetCareState(0)
+  Object.assign(state.stats, { health: 1, energy: 0 })
+  const neglected = calculatePetCare(state, 90 * hour)
+  const asleep = applyPetCare(neglected, 'rest', 'member', 90 * hour).state
+  let caredFor = calculatePetCare(asleep, 96 * hour)
+  for (const action of ['feed', 'feed', 'hydrate', 'hydrate', 'clean', 'play', 'play']) {
+    caredFor = applyPetCare(caredFor, action, 'member', 96 * hour).state
   }
   assert.equal(caredFor.stats.health, 1)
-  assert.equal(calculatePetCare(caredFor, 91 * hour).stats.health, 5)
-  assert.equal(calculatePetCare(caredFor, 93 * hour).stats.health, 9)
-  caredFor = applyPetCare(caredFor, 'play', 'member', 92 * hour).state
-  caredFor = applyPetCare(caredFor, 'rest', 'member', 92 * hour).state
-  assert.equal(calculatePetCare(caredFor, 93 * hour).stats.health, 13)
-  assert.equal(getPetMood(calculatePetCare(caredFor, 93 * hour).stats), 'Chory')
+  closeTo(calculatePetCare(caredFor, 97 * hour).stats.health, 5)
+  assert.equal(getPetMood(calculatePetCare(caredFor, 97 * hour).stats), 'Stan krytyczny')
 })
 
 test('each action restores its own need, caps at 100 and records only successful care', () => {
   const actions = [
-    ['feed', 'hunger', 75], ['hydrate', 'hydration', 75], ['clean', 'hygiene', 50],
-    ['play', 'happiness', 65], ['rest', 'energy', 65]
+    ['feed', 'hunger', 75], ['hydrate', 'hydration', 75],
+    ['play', 'happiness', 65]
   ]
   for (const [action, need, points] of actions) {
     const state = createPetCareState(0)
@@ -76,6 +75,49 @@ test('each action restores its own need, caps at 100 and records only successful
     assert.equal(third.gained, 0)
     assert.deepEqual(third.state, second.state)
   }
+})
+
+test('a finished bath cleans the pet and starts a new shared dirt cycle', () => {
+  const state = createPetCareState(0)
+  state.stats.hygiene = 15
+  const washedAt = 2 * hour
+  const washed = applyPetCare(state, 'clean', 'member-a', washedAt).state
+  assert.equal(washed.stats.hygiene, 100)
+  assert.equal(washed.lastCleanAt, washedAt)
+  assert.equal(washed.lastInteractionType, 'clean')
+  assert.deepEqual(applyPetCare(washed, 'clean', 'member-b', washedAt).state, washed)
+  const fed = applyPetCare(washed, 'feed', 'member-b', washedAt + hour).state
+  assert.equal(fed.stats.hygiene, 83.25)
+  assert.equal(fed.lastCleanAt, washedAt)
+})
+
+test('sleep works at full energy and restores 100 energy over six hours without waking the pet', () => {
+  const full = createPetCareState(0)
+  delete full.sleeping
+  const rested = applyPetCare(full, 'rest', 'member-a', 0)
+  assert.equal(rested.gained, 0)
+  assert.equal(rested.state.revision, 1)
+  assert.equal(rested.state.sleeping, true)
+  assert.equal(calculatePetCare(rested.state, hour).stats.energy, 100)
+
+  full.stats.energy = 0
+  const asleep = applyPetCare(full, 'rest', 'member-a', 0).state
+  assert.equal(asleep.stats.energy, 0)
+  const halfway = applyPetCare(asleep, 'rest', 'member-b', 3 * hour).state
+  assert.equal(halfway.stats.energy, 50)
+  assert.equal(halfway.revision, 1)
+  assert.equal(halfway.lastInteractionBy, 'member-a')
+  const morning = calculatePetCare(asleep, 6 * hour)
+  assert.equal(morning.stats.energy, 100)
+  assert.equal(calculatePetCare(halfway, 6 * hour).stats.energy, 100)
+  closeTo(calculatePetCare(halfway, 6 * hour).stats.health, morning.stats.health)
+  assert.equal(calculatePetCare(asleep, 7 * hour).sleeping, true)
+
+  const awake = applyPetCare(asleep, 'wake', 'member-b', 3 * hour).state
+  assert.equal(awake.stats.energy, 50)
+  assert.equal(awake.sleeping, false)
+  assert.equal(awake.revision, 2)
+  assert.equal(calculatePetCare(awake, 4 * hour).stats.energy, 50)
 })
 
 test('moods obey health priority and resolve equal critical needs deterministically', () => {

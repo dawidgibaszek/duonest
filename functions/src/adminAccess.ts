@@ -7,6 +7,8 @@ import { changeAllPetWardrobeGrants, changePetWardrobeGrant, deletePetWardrobeIt
 import { listPetWardrobeAccounts, listPetWardrobePairs } from './petWardrobeAccounts'
 import { legacyPetWardrobeCatalog, legacyPetWardrobeItem, legacyPetWardrobeItems, legacyPetWardrobeRendering } from './petWardrobeAssets'
 import { documentId, DuoDataError } from './partnershipAccess'
+import { deletePetFood, listPetFood, savePetFood } from './petFoodCatalog'
+import { listPetSpecies } from './petSpecies'
 
 const ADMIN_ORIGIN = 'https://duonestapp.pl'
 const SESSION_COOKIE = '__session'
@@ -40,7 +42,7 @@ async function activeAdminRole(user: DecodedIdToken) {
   return null
 }
 
-const requireWardrobeAdmin: RequestHandler = (_req, res, next) => {
+const requirePublishingAdmin: RequestHandler = (_req, res, next) => {
   if (res.locals.adminRole !== 'admin') return res.status(403).json({ error: 'admin_write_forbidden' })
   next()
 }
@@ -76,7 +78,10 @@ export function createAdminRouter(db: Firestore) {
   admin.use((req, res, next) => {
     res.set('Cache-Control', 'private, no-store')
     const origin = req.get('origin')
-    if ((origin && origin !== ADMIN_ORIGIN) || (req.method !== 'GET' && origin !== ADMIN_ORIGIN)) {
+    const localOrigin = process.env.FUNCTIONS_EMULATOR === 'true' && process.env.GCLOUD_PROJECT === 'demo-duonest' &&
+      /^(127\.0\.0\.1|localhost):9099$/.test(process.env.FIREBASE_AUTH_EMULATOR_HOST ?? '') &&
+      /^http:\/\/(localhost|127\.0\.0\.1):\d{1,5}$/.test(origin ?? '')
+    if (!localOrigin && ((origin && origin !== ADMIN_ORIGIN) || (req.method !== 'GET' && origin !== ADMIN_ORIGIN))) {
       return res.status(403).json({ error: 'admin_request_forbidden' })
     }
     return next()
@@ -130,7 +135,30 @@ export function createAdminRouter(db: Firestore) {
   }
   admin.use(requireSession)
 
-  admin.get('/pet-wardrobe', requireWardrobeAdmin, async (req, res) => {
+  const food = Router()
+  food.use(requirePublishingAdmin)
+  food.get('/', async (_req, res, next) => {
+    try {
+      return res.json({ items: await listPetFood(db), species: listPetSpecies() })
+    } catch (error) { return next(error) }
+  })
+  food.put('/:id', async (req, res, next) => {
+    try { return res.json({ item: await savePetFood(db, req.params.id, req.body) }) } catch (error) { return next(error) }
+  })
+  food.delete('/:id', async (req, res, next) => {
+    try {
+      await deletePetFood(db, req.params.id)
+      return res.status(204).end()
+    } catch (error) { return next(error) }
+  })
+  food.use((error: unknown, _req: Request, res: Response, _next: unknown) => {
+    if (error instanceof DuoDataError) return res.status(error.status).json({ error: error.message })
+    console.warn('[admin] Pet food request failed', (error as { code?: unknown })?.code)
+    return res.status(503).json({ error: 'Katalog jedzenia jest chwilowo niedostępny.' })
+  })
+  admin.use('/pet-food', food)
+
+  admin.get('/pet-wardrobe', requirePublishingAdmin, async (req, res) => {
     try {
       const catalog = await listPetWardrobe(db)
       const result = req.query.rendering === 'catalog' ? catalog : legacyPetWardrobeCatalog(catalog)
@@ -140,7 +168,7 @@ export function createAdminRouter(db: Firestore) {
     }
   })
 
-  admin.put('/pet-wardrobe/items/:id', requireWardrobeAdmin, async (req, res) => {
+  admin.put('/pet-wardrobe/items/:id', requirePublishingAdmin, async (req, res) => {
     try {
       const result = await savePetWardrobeItem(db, req.params.id, req.body)
       const item = req.query.rendering === 'catalog' ? result.item : legacyPetWardrobeRendering(result.item)
@@ -150,7 +178,7 @@ export function createAdminRouter(db: Firestore) {
     }
   })
 
-  admin.delete('/pet-wardrobe/items/:id', requireWardrobeAdmin, async (req, res) => {
+  admin.delete('/pet-wardrobe/items/:id', requirePublishingAdmin, async (req, res) => {
     try {
       await deletePetWardrobeItem(db, req.params.id)
       return res.status(204).end()
@@ -159,7 +187,7 @@ export function createAdminRouter(db: Firestore) {
     }
   })
 
-  admin.get('/pet-wardrobe/users', requireWardrobeAdmin, async (req, res) => {
+  admin.get('/pet-wardrobe/users', requirePublishingAdmin, async (req, res) => {
     try {
       return res.json(await listPetWardrobeAccounts(getAuth(), req.query))
     } catch (error) {
@@ -167,7 +195,7 @@ export function createAdminRouter(db: Firestore) {
     }
   })
 
-  admin.get('/pet-wardrobe/pairs', requireWardrobeAdmin, async (req, res) => {
+  admin.get('/pet-wardrobe/pairs', requirePublishingAdmin, async (req, res) => {
     try {
       return res.json(await listPetWardrobePairs(db, getAuth(), req.query))
     } catch (error) {
@@ -175,7 +203,7 @@ export function createAdminRouter(db: Firestore) {
     }
   })
 
-  admin.get('/pet-wardrobe/grants', requireWardrobeAdmin, async (req, res) => {
+  admin.get('/pet-wardrobe/grants', requirePublishingAdmin, async (req, res) => {
     try {
       const target = req.query.pairId === undefined
         ? await wardrobeRecipient(req.query.email, req.query.uid) : { pairId: req.query.pairId }
@@ -185,7 +213,7 @@ export function createAdminRouter(db: Firestore) {
     }
   })
 
-  admin.put('/pet-wardrobe/grants', requireWardrobeAdmin, async (req, res) => {
+  admin.put('/pet-wardrobe/grants', requirePublishingAdmin, async (req, res) => {
     try {
       const target = req.body?.pairId === undefined
         ? await wardrobeRecipient(req.body?.email, req.body?.uid) : { pairId: req.body.pairId }
@@ -205,8 +233,8 @@ export function createAdminRouter(db: Firestore) {
       return wardrobeError(res, error)
     }
   }
-  admin.put('/pet-wardrobe/grants/all', requireWardrobeAdmin, changeBulkWardrobeGrants(false))
-  admin.put('/pet-wardrobe/grants/filtered', requireWardrobeAdmin, changeBulkWardrobeGrants(true))
+  admin.put('/pet-wardrobe/grants/all', requirePublishingAdmin, changeBulkWardrobeGrants(false))
+  admin.put('/pet-wardrobe/grants/filtered', requirePublishingAdmin, changeBulkWardrobeGrants(true))
 
   admin.get('/dashboard', async (_req, res) => {
     try {

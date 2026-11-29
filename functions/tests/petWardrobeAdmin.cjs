@@ -76,11 +76,13 @@ test('wardrobe admin routes require an active administrator session', async t =>
     assert.equal((await request('/pet-wardrobe')).status, 401)
     assert.equal((await request('/pet-wardrobe', 'GET', 'expired-session')).status, 401)
     assert.equal((await request('/pet-wardrobe', 'GET', 'unavailable-session')).status, 503)
+    assert.equal((await request('/pet-food')).status, 401)
     for (const [path, method] of [
       ['/pet-wardrobe', 'GET'], ['/pet-wardrobe/items/beret', 'PUT'],
       ['/pet-wardrobe/items/beret', 'DELETE'], ['/pet-wardrobe/users', 'GET'], ['/pet-wardrobe/pairs', 'GET'],
       ['/pet-wardrobe/grants/all', 'PUT'], ['/pet-wardrobe/grants/filtered', 'PUT'],
-      ['/pet-wardrobe/grants?email=user@example.test', 'GET'], ['/pet-wardrobe/grants', 'PUT']
+      ['/pet-wardrobe/grants?email=user@example.test', 'GET'], ['/pet-wardrobe/grants', 'PUT'],
+      ['/pet-food', 'GET'], ['/pet-food/food_test', 'PUT'], ['/pet-food/food_test', 'DELETE']
     ]) {
       assert.equal((await request(path, method, 'viewer-session')).status, 403)
     }

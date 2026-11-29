@@ -1,15 +1,9 @@
 // https://nuxt.com/docs/api/configuration/nuxt-config
-import { databaseUrlForProject, DUONEST_PROJECT_ID } from './functions/src/firebaseProject'
 import { existsSync, readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 import nuxtAdminProxy from './scripts/nuxtAdminProxy'
+import { DUONEST_EMULATOR_PROJECT_ID } from './utils/firebaseEmulatorProject'
 
-const firebaseUseEmulators = process.env.FIREBASE_USE_EMULATORS === '1'
-const firebaseProjectId = process.env.FIREBASE_PROJECT_ID || (firebaseUseEmulators ? 'demo-duonest' : DUONEST_PROJECT_ID)
-const firebaseEmulatorHost = process.env.FIREBASE_EMULATOR_HOST || '127.0.0.1'
-if (firebaseUseEmulators && (!/^demo-[a-z0-9-]+$/.test(firebaseProjectId) ||
-  !['127.0.0.1', 'localhost', 'host.docker.internal'].includes(firebaseEmulatorHost))) {
-  throw new Error('DuoNest requires a demo Firebase project and a local emulator host')
-}
 const androidProperties = 'android/local.properties'
 const androidMapsConfigured = Boolean(process.env.MAPS_API_KEY?.trim()) ||
   (existsSync(androidProperties) && /^MAPS_API_KEY\s*=\s*\S+/m.test(readFileSync(androidProperties, 'utf8')))
@@ -26,7 +20,18 @@ export default defineNuxtConfig({
   },
 
   modules: [
-    '@nuxtjs/ionic'
+    '@nuxtjs/ionic',
+    function configureFirebaseEmulators(_options, nuxt) {
+      if (nuxt.options._prepare || !nuxt.options.dev || process.env.FIREBASE_USE_EMULATORS !== '1') return
+      if (process.env.DUONEST_DEV_FIREBASE_READY !== '1' || process.env.GCLOUD_PROJECT !== DUONEST_EMULATOR_PROJECT_ID) {
+        throw new Error('Tryb emulatorów uruchom przez npm run dev, aby przygotować konta testowe.')
+      }
+      nuxt.options.appConfig.firebaseUseEmulators = true
+      nuxt.options.nitro.devHandlers = []
+      nuxt.options.nitro.devProxy = {
+        '/api': { target: `http://127.0.0.1:5001/${DUONEST_EMULATOR_PROJECT_ID}/europe-west1/api/api`, changeOrigin: true }
+      }
+    }
   ],
 
   vite: {
@@ -45,10 +50,6 @@ export default defineNuxtConfig({
     server: {
       watch: {
         usePolling: false
-      },
-      ws: {
-        clientPort: 3000,
-        port: 3000
       }
     }
   },
@@ -57,9 +58,7 @@ export default defineNuxtConfig({
     devHandlers: [{ handler: nuxtAdminProxy }],
     devProxy: {
       '/api': {
-        target: firebaseUseEmulators
-          ? `http://${firebaseEmulatorHost}:5001/${firebaseProjectId}/europe-west1/api/api`
-          : 'https://duonestapp.pl/api',
+        target: 'https://duonestapp.pl/api',
         changeOrigin: true
       }
     },
@@ -79,6 +78,11 @@ export default defineNuxtConfig({
       }
     }
   },
+  hooks: {
+    'nitro:config'(config) {
+      if (config.static) config.output = { ...config.output, publicDir: fileURLToPath(new URL('./dist', import.meta.url)) }
+    }
+  },
 
   ionic: {
     css: {
@@ -92,19 +96,9 @@ export default defineNuxtConfig({
     }
   },
 
+  appConfig: { firebaseUseEmulators: false },
   runtimeConfig: {
     public: {
-      firebaseApiKey: process.env.FIREBASE_API_KEY || (firebaseUseEmulators ? 'fake-emulator-key' : 'AIzaSyBrxtidFifD4vlf9OPSu9jkMWJLVsJAKV8'),
-      firebaseAuthDomain: process.env.FIREBASE_AUTH_DOMAIN || `${firebaseProjectId}.firebaseapp.com`,
-      firebaseProjectId,
-      firebaseStorageBucket: process.env.FIREBASE_STORAGE_BUCKET || (firebaseUseEmulators ? `${firebaseProjectId}.appspot.com` : 'duonest-38dc2.firebasestorage.app'),
-      firebaseMessagingSenderId: process.env.FIREBASE_MESSAGING_SENDER_ID || '273218538953',
-      firebaseAppId: process.env.FIREBASE_APP_ID || '1:273218538953:web:f8daf30bf01ae40a66ec18',
-      firebaseDatabaseUrl: process.env.FIREBASE_DATABASE_URL || (firebaseUseEmulators
-        ? `https://${firebaseProjectId}-default-rtdb.firebaseio.com`
-        : databaseUrlForProject(firebaseProjectId) || ''),
-      firebaseUseEmulators,
-      firebaseEmulatorHost,
       googleMapsAndroidConfigured: androidMapsConfigured,
       appCheckRecaptchaSiteKey: process.env.NUXT_PUBLIC_APP_CHECK_RECAPTCHA_SITE_KEY || '',
       vapidPublicKey: process.env.VAPID_PUBLIC_KEY || process.env.NUXT_PUBLIC_VAPID_PUBLIC_KEY || ''

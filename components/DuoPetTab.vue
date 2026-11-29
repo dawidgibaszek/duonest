@@ -10,7 +10,7 @@
                 <ion-icon :icon="shirtOutline" aria-hidden="true" />
                 Garderoba
               </button>
-              <button type="button" class="dn-header-btn briar-edit-button" aria-label="Edytuj zwierzaka" aria-haspopup="dialog" @click="openEditor">
+              <button type="button" class="dn-header-btn briar-edit-button" aria-label="Edytuj zwierzaka" aria-haspopup="dialog" :disabled="!partnership" @click="openEditor">
                 <ion-icon :icon="pencilOutline" aria-hidden="true" />
                 <span>Edytuj</span>
               </button>
@@ -29,35 +29,51 @@
               <DuoNestIcon name="pet" tile />
               <h2 id="briar-name" :title="displayName">{{ displayName }}</h2>
             </div>
-            <span v-if="stats" class="dn-pill briar-mood">
-              <ion-icon class="dn-pastel-icon" data-tone="mint" :icon="leafOutline" aria-hidden="true" />
-              {{ getPetMood(stats) }}
-            </span>
+            <div class="briar-wallet" role="group" aria-label="Saldo walut">
+              <span class="briar-balance">
+                <img src="/pet-currencies/coin.webp" alt="Monety" width="22" height="22">
+                <span>0</span>
+              </span>
+              <span class="briar-balance">
+                <img src="/pet-currencies/diamond.webp" alt="Diamenty" width="22" height="22">
+                <span>0</span>
+              </span>
+            </div>
           </div>
           <div
             class="briar-stage"
             role="group"
-            aria-label="Scena zwierzaka"
+            :aria-label="room.label"
             aria-describedby="briar-room-help"
             :data-room="room.id"
+            :class="{ 'is-dark': room.id === 'bedroom' && sleeping }"
             data-no-swipe
             tabindex="0"
             @keydown.left.prevent="changeRoom(-1)"
             @keydown.right.prevent="changeRoom(1)"
           >
             <img v-if="active" :key="room.id" :src="room.image" class="briar-scenery" alt="" decoding="async" draggable="false" />
-            <div class="briar-character">
+            <span v-if="stats" class="dn-pill briar-mood">
+              <ion-icon class="dn-pastel-icon" :data-tone="sleeping ? 'lilac' : 'mint'" :icon="sleeping ? moonOutline : leafOutline" aria-hidden="true" />
+              {{ sleeping ? 'Śpi' : getPetMood(stats) }}
+            </span>
+            <div ref="characterArea" class="briar-character">
               <button
                 type="button"
                 class="briar-pet dn-button-preview"
                 :aria-label="`Pogłaszcz zwierzaka: ${displayName}`"
-                :disabled="status !== 'ready'"
+                :disabled="status !== 'ready' || sleeping"
                 @click="petBunny"
               >
                 <DuoPetCharacter
                   ref="character"
+                  :key="species"
+                  :species="species"
                   class="briar-animation"
                   :active="active && !wardrobeOpen"
+                  :sleeping="sleeping"
+                  :dirt="petDirt"
+                  :bath-reaction="bathReaction"
                   :outfit="outfit"
                   :outfit-ready="!partnership || wardrobeReady"
                   :items="items"
@@ -65,6 +81,94 @@
                 />
               </button>
             </div>
+            <DuoPetBath
+              v-if="characterArea"
+              :key="species"
+              :character="characterArea"
+              :dirt-position="id => character?.dirtPosition(id)"
+              :bathroom="active && room.id === 'bathroom'"
+              :ready="status === 'ready'"
+              :disabled="!stats || sleeping || !!busyAction"
+              :hygiene="stats?.hygiene ?? PET_LIMITS.full"
+              :cycle="`${partnership?.id ?? ''}:${lastCleanAt ?? 0}`"
+              @reaction="bathReaction = $event"
+              @dirt="petDirt = $event"
+              @clean="washPet"
+            />
+            <button
+              v-if="room.id === 'bedroom'"
+              type="button"
+              class="briar-lamp dn-button-preview"
+              aria-label="Światło w sypialni"
+              :aria-pressed="!sleeping"
+              :aria-busy="Boolean(busyAction)"
+              :aria-describedby="lampError ? 'briar-lamp-error' : undefined"
+              :disabled="!stats || !!busyAction"
+              @click="switchLamp"
+            >
+              <svg class="briar-lamp-art" viewBox="0 0 108 126" aria-hidden="true">
+                <defs>
+                  <linearGradient id="briar-linen" x2=".95" y2=".22">
+                    <stop stop-color="#edbd83"/><stop offset=".37" stop-color="#fff2c7"/>
+                    <stop offset=".7" stop-color="#ffe3ad"/><stop offset="1" stop-color="#dfaa76"/>
+                  </linearGradient>
+                  <linearGradient id="briar-ceramic" x2=".85" y2=".6">
+                    <stop stop-color="#fff0dd"/><stop offset=".46" stop-color="#e7c4b2"/><stop offset="1" stop-color="#bc9182"/>
+                  </linearGradient>
+                </defs>
+                <g stroke="#795c4b" stroke-width="2" stroke-linejoin="round">
+                  <path d="M48 57h12v23H48z" fill="#b98c60"/>
+                  <path d="M42 76q12-6 24 0c-1 10 14 13 13 25-1 11-11 16-25 16s-25-5-25-16c-1-12 14-15 13-25Z" fill="url(#briar-ceramic)"/>
+                  <path d="M35 114q19 6 38 0l-2 5q-17 4-34 0Z" fill="#bd9271"/>
+                  <g class="briar-lamp-chain">
+                    <path d="M77 55v25" fill="none" stroke-width="1.8"/>
+                    <circle cx="77" cy="83" r="3.5" fill="#eac28a"/>
+                  </g>
+                  <path class="briar-lamp-shade" d="M31 15q23-7 46 0l19 45q-4 6-12 4-6 5-14 1-8 5-16 1-8 4-16-1-8 4-14-1-8 2-12-4Z" fill="url(#briar-linen)"/>
+                </g>
+                <path d="m35 19-13 38m23-40-5 42m23-42 6 42m6-39 12 37" fill="none" stroke="#b18864" stroke-opacity=".35" stroke-linecap="round"/>
+                <path d="M57 89a7 7 0 1 0 6 10 8 8 0 0 1-6-10Z" fill="#987253"/>
+              </svg>
+            </button>
+            <template v-if="room.id === 'dining-room'">
+              <button type="button" class="briar-fridge dn-button-preview" aria-label="Otwórz lodówkę"
+                aria-haspopup="dialog" :disabled="!stats || !!busyAction" @click="openFridge">
+                <svg viewBox="0 0 92 128" aria-hidden="true">
+                  <defs>
+                    <linearGradient id="briar-fridge-enamel" x2=".96" y2=".24">
+                      <stop stop-color="#f0f3dc"/><stop offset=".44" stop-color="#dee8ce"/><stop offset="1" stop-color="#b9cfb3"/>
+                    </linearGradient>
+                  </defs>
+                  <g stroke="#746657" stroke-width="1.8" stroke-linejoin="round">
+                    <path d="M18 111h11l-2 10h-7zm45 0h11l-2 10h-7z" fill="#ab8974"/>
+                    <rect x="9" y="6" width="73" height="110" rx="13" fill="#a6ba9e"/>
+                    <path d="M9 21Q9 6 24 6h34q14 0 14 14v18q0 4-4 4H14q-5 0-5-5Z" fill="url(#briar-fridge-enamel)"/>
+                    <path d="M9 49q0-4 5-4h54q4 0 4 4v53q0 13-13 13H23q-14 0-14-13Z" fill="url(#briar-fridge-enamel)"/>
+                    <g fill="#eacda4">
+                      <rect x="15" y="30" width="18" height="5" rx="2.5"/>
+                      <rect x="15" y="53" width="18" height="5" rx="2.5"/>
+                    </g>
+                  </g>
+                  <path d="M14 21q0-10 11-10h24m-35 53v32" fill="none" stroke="#fffbed" stroke-width="2" stroke-linecap="round"/>
+                  <g transform="rotate(8 51 77)">
+                    <path d="M40 64h21v24l-4 3H40Z" fill="#fff4d8" stroke="#b8aa8d" stroke-width="1.2"/>
+                    <path d="M53 74q5 1 1 5l-7 5q-1-1 2-8 1-3 4-2Z" fill="#d9996e"/>
+                    <path d="m54 74 1-4m0 4 3-2" fill="none" stroke="#789078" stroke-width="2" stroke-linecap="round"/>
+                    <circle cx="50" cy="65" r="3" fill="#ca9181" stroke="#a57565"/>
+                  </g>
+                </svg>
+              </button>
+              <DuoPetFoodPortion v-if="portion && characterArea" :key="portion.id"
+                :item="portion" :character="characterArea" :disabled="status !== 'ready' || !!busyAction"
+                :consume="serveFood" @aim="character?.aimAtFood($event)" />
+              <span v-if="portion && status === 'ready' && !foodError" class="dn-pill briar-room-hint" role="status">
+                Przeciągnij porcję do pyszczka i puść.
+              </span>
+            </template>
+            <button v-if="room.id === 'game-room'" type="button" class="briar-arcade dn-button-preview"
+              aria-label="Otwórz gry" aria-haspopup="dialog" @click="openArcade">
+              <img src="/pet-rooms/arcade-cabinet.webp" alt="" draggable="false" />
+            </button>
             <Transition name="briar-status-fade">
               <div v-if="status !== 'ready'" class="briar-status" role="status">
                 <span v-if="wardrobeLoadFailed && !wardrobeReady">Nie udało się wczytać stroju zwierzaka.</span>
@@ -76,7 +180,13 @@
               </div>
             </Transition>
           </div>
-          <span id="briar-room-help" hidden>Przesuń w lewo lub w prawo albo użyj strzałek, aby zmienić pokój.</span>
+          <span id="briar-room-help" hidden>
+            {{ sleeping ? 'Zapal lampkę, aby obudzić zwierzaka i zmienić pokój.' : 'Przesuń w lewo lub w prawo albo użyj strzałek, aby zmienić pokój.' }}
+          </span>
+          <p v-if="room.id === 'bedroom' && lampError" id="briar-lamp-error" class="briar-action-error" role="alert">{{ lampError }}</p>
+          <p v-if="room.id === 'bathroom' && cleanError" class="briar-action-error" role="alert">{{ cleanError }}</p>
+          <p v-if="room.id === 'dining-room' && portion && status === 'ready' && foodError"
+            class="briar-action-error" role="alert">{{ foodError }}</p>
 
           <div class="briar-room-picker" role="group" aria-label="Wybór pokoju">
             <button
@@ -85,7 +195,8 @@
               type="button"
               class="briar-room-option"
               :aria-pressed="roomIndex === index"
-              @click="roomIndex = index"
+              :disabled="sleeping && option.id !== 'bedroom'"
+              @click="selectRoom(index)"
             >
               <span class="briar-room-thumb" aria-hidden="true">
                 <img v-if="active" :src="option.image" alt="" loading="lazy" decoding="async" />
@@ -93,30 +204,6 @@
               <span>{{ option.label }}</span>
             </button>
           </div>
-
-          <section class="briar-room" aria-labelledby="briar-current-room" data-no-swipe>
-            <h3 id="briar-current-room" aria-live="polite">{{ room.label }}</h3>
-            <div class="briar-room-actions">
-              <button
-                v-for="kind in room.actions"
-                :key="kind"
-                type="button"
-                class="dn-button-secondary"
-                :disabled="!stats || !!busyAction || !!retryRequest || displayPercent(stats[PET_ACTIONS[kind].need]) >= PET_LIMITS.full"
-                :aria-busy="busyAction === kind"
-                @click="care(kind, $event)"
-              >
-                <ion-spinner v-if="busyAction === kind" name="crescent" aria-hidden="true" />
-                <ion-icon v-else class="dn-pastel-icon" :data-tone="careOptions[kind].tone"
-                  :icon="careOptions[kind].icon" aria-hidden="true" />
-                {{ careOptions[kind].label }}
-              </button>
-            </div>
-            <p v-if="actionError" class="briar-action-error" role="alert">{{ actionError }}</p>
-            <button v-if="retryRequest && !busyAction" type="button" class="dn-button-secondary briar-action-retry" @click="care(retryRequest.kind, $event)">
-              Ponów akcję
-            </button>
-          </section>
         </section>
 
         <section class="dn-card briar-stats" aria-labelledby="briar-stats-title" :aria-busy="loading">
@@ -151,12 +238,35 @@
       </main>
     </ion-content>
 
+    <DuoPetFridge v-model:open="fridgeOpen" :partnership-id="partnership?.id" :species="species" @select="chooseFood" />
+    <ion-modal :is-open="arcadeOpen" class="dn-form-sheet-modal dn-pastel-sheet briar-arcade-modal"
+      :breakpoints="[0, 1]" :initial-breakpoint="1" :expand-to-scroll="false"
+      aria-labelledby="briar-games-title" @didDismiss="arcadeOpen = false">
+      <ion-header class="dn-form-sheet-header ion-no-border">
+        <div class="dn-form-sheet-handle-spacer" aria-hidden="true" />
+        <ion-toolbar>
+          <div class="dn-form-sheet-heading">
+            <div class="dn-form-sheet-title-row">
+              <ion-icon class="dn-pastel-icon" data-tone="lilac" :icon="gameControllerOutline" aria-hidden="true" />
+              <h2 id="briar-games-title" class="dn-form-sheet-title">Gry</h2>
+            </div>
+            <button type="button" class="dn-form-sheet-close" aria-label="Zamknij gry" @click="arcadeOpen = false">
+              <ion-icon :icon="closeOutline" aria-hidden="true" />
+            </button>
+          </div>
+        </ion-toolbar>
+      </ion-header>
+      <ion-content>
+        <p class="briar-arcade-empty">Brak dostępnych minigier.</p>
+      </ion-content>
+    </ion-modal>
     <DuoPetWardrobeModal
       v-model:open="wardrobeOpen"
       v-model:category="wardrobeCategory"
       :active="active"
       :available="Boolean(partnership)"
       :name="displayName"
+      :species="species"
       :items="items"
       :owned-ids="ownedIds"
       :outfit="previewOutfit"
@@ -185,14 +295,14 @@
               <DuoNestIcon name="pet" tile />
               <h2 id="bunny-editor-title" class="dn-form-sheet-title">Edytuj zwierzaka</h2>
             </div>
-            <button type="button" class="dn-form-sheet-close" aria-label="Zamknij" :disabled="savingName" @click="editorOpen = false">
+            <button type="button" class="dn-form-sheet-close" aria-label="Zamknij" :disabled="savingPet" @click="editorOpen = false">
               <ion-icon :icon="closeOutline" aria-hidden="true" />
             </button>
           </div>
         </ion-toolbar>
       </ion-header>
       <ion-content class="ion-padding">
-        <form class="bunny-name-form dn-sheet-section" @submit.prevent="saveName">
+        <form class="bunny-name-form dn-sheet-section" @submit.prevent="savePet">
           <label for="bunny-name">Imię zwierzaka</label>
           <input
             id="bunny-name"
@@ -201,11 +311,31 @@
             maxlength="40"
             autocapitalize="words"
             enterkeyhint="done"
-            :disabled="savingName"
+            :disabled="savingPet"
           />
-          <p v-if="nameSaveFailed" class="bunny-name-error" role="alert">Nie udało się zapisać imienia. Spróbuj ponownie.</p>
-          <button class="dn-button-primary" type="submit" :disabled="savingName || !draftName.trim()">
-            {{ savingName ? 'Zapisywanie…' : 'Zapisz imię' }}
+          <fieldset class="briar-species-picker" :disabled="savingPet">
+            <legend>Wybierz zwierzaka</legend>
+            <div class="briar-species-grid">
+              <div v-for="option in speciesOptions" :key="option.id" class="briar-species-tile"
+                :class="{ 'is-selected': draftSpecies === option.id }">
+                <input v-model="draftSpecies" type="radio" name="pet-species" :value="option.id"
+                  :aria-labelledby="`pet-species-label-${option.id}`">
+                <div class="briar-species-art" aria-hidden="true">
+                  <DuoPetCharacter v-if="editorOpen" active still :species="option.id" :outfit="speciesPreviewOutfit"
+                    @status="speciesPreviewStatus[option.id] = $event" />
+                  <ion-icon v-if="speciesPreviewStatus[option.id] === 'error'" :icon="pawOutline" />
+                  <ion-spinner v-else-if="speciesPreviewStatus[option.id] !== 'ready'" name="crescent" />
+                </div>
+                <span :id="`pet-species-label-${option.id}`">{{ option.label }}</span>
+                <span v-if="draftSpecies === option.id" class="briar-species-tick" aria-hidden="true">
+                  <ion-icon :icon="checkmarkOutline" />
+                </span>
+              </div>
+            </div>
+          </fieldset>
+          <p v-if="petSaveFailed" class="bunny-name-error" role="alert">Nie udało się zapisać zmian. Spróbuj ponownie.</p>
+          <button class="dn-button-primary" type="submit" :disabled="savingPet || !hasPetChanges">
+            {{ savingPet ? 'Zapisywanie…' : 'Zapisz zmiany' }}
           </button>
         </form>
       </ion-content>
@@ -214,21 +344,25 @@
 </template>
 
 <script setup lang="ts">
-import { closeOutline, flashOutline, gameControllerOutline, happyOutline, heartOutline, leafOutline, moonOutline, pencilOutline, restaurantOutline, shirtOutline, sparklesOutline, waterOutline } from 'ionicons/icons'
+import { checkmarkOutline, closeOutline, flashOutline, gameControllerOutline, happyOutline, heartOutline, leafOutline, moonOutline, pawOutline, pencilOutline, restaurantOutline, shirtOutline, sparklesOutline, waterOutline } from 'ionicons/icons'
 import { useDuoState } from '~/composables/useDuoState'
 import { useDuoPetCare } from '~/composables/useDuoPetCare'
 import { useDuoPetWardrobe } from '~/composables/useDuoPetWardrobe'
 import DuoNestIcon from '~/components/DuoNestIcon.vue'
+import DuoPetBath, { type PetDirtPatch } from '~/components/DuoPetBath.vue'
 import DuoPetCharacter from '~/components/DuoPetCharacter.vue'
+import DuoPetFoodPortion from '~/components/DuoPetFoodPortion.vue'
+import DuoPetFridge from '~/components/DuoPetFridge.vue'
 import DuoPetWardrobeModal from '~/components/DuoPetWardrobeModal.vue'
 import { loadFromStorage, saveToStorage } from '~/composables/duo/utils'
-import { getPetMood, PET_ACTIONS, PET_LIMITS, type PetActionType, type PetStats } from '~/functions/src/petCare'
+import { getPetMood, PET_LIMITS, type PetSettingsUpdate, type PetStats } from '~/functions/src/petCare'
 import { PET_WARDROBE_SLOTS, type PetWardrobeSlot } from '~/functions/src/petWardrobe'
+import { type PetFridge } from '~/functions/src/petFood'
+import { DEFAULT_PET_SPECIES, listPetSpecies, PET_SPECIES, type PetSpecies } from '~/functions/src/petSpecies'
 
 const props = defineProps<{ active: boolean }>()
-const { authUser, partnership, updatePartnershipSettings, triggerToast } = useDuoState()
+const { authUser, partnership, triggerToast } = useDuoState()
 const petName = computed(() => partnership.value?.pet_name?.trim() || '')
-const displayName = computed(() => petName.value || 'Królik')
 const wardrobeCategories = PET_WARDROBE_SLOTS
 const defaultWardrobeCategory = 'pet_fur'
 const wardrobeCategory = ref<PetWardrobeSlot>(defaultWardrobeCategory)
@@ -260,42 +394,75 @@ const statOptions = [
 ] as const
 
 const rooms = [
-  { id: 'dining-room', label: 'Jadalnia', image: '/pet-rooms/dining-room.webp', actions: ['feed', 'hydrate'] },
-  { id: 'bathroom', label: 'Łazienka', image: '/pet-rooms/bathroom.webp', actions: ['clean'] },
-  { id: 'game-room', label: 'Salon gier', image: '/pet-rooms/game-room.webp', actions: ['play'] },
-  { id: 'bedroom', label: 'Sypialnia', image: '/pet-rooms/bedroom.webp', actions: ['rest'] }
+  { id: 'dining-room', label: 'Jadalnia', image: '/pet-rooms/dining-room.webp' },
+  { id: 'bathroom', label: 'Łazienka', image: '/pet-rooms/bathroom.webp' },
+  { id: 'game-room', label: 'Salon gier', image: '/pet-rooms/game-room.webp' },
+  { id: 'bedroom', label: 'Sypialnia', image: '/pet-rooms/bedroom.webp' }
 ] as const
 
-const careOptions = {
-  feed: { label: 'Nakarm', icon: restaurantOutline, animation: 'feed', tone: 'peach' },
-  hydrate: { label: 'Daj pić', icon: waterOutline, animation: 'drink', tone: 'sky' },
-  clean: { label: 'Umyj', icon: sparklesOutline, animation: 'wash', tone: 'mint' },
-  play: { label: 'Pobaw się', icon: gameControllerOutline, animation: 'play', tone: 'lilac' },
-  rest: { label: 'Odpoczynek', icon: moonOutline, animation: 'sleep', tone: 'lilac' }
-} satisfies Record<PetActionType, { label: string; icon: string; animation: string; tone: string }>
-
-const { stats, loading, syncError, actionError, busyAction, retryRequest, refresh, performCare } = useDuoPetCare(computed(() => props.active))
+const {
+  stats, sleeping, species, lastCleanAt, loading, syncError, busyAction,
+  lampError, lampRetry, cleanError, foodError, refresh, performCare, savePetSettings
+} = useDuoPetCare(computed(() => props.active))
+const displayName = computed(() => petName.value || PET_SPECIES[species.value].label)
+const lampAction = computed(() => lampRetry.value ?? (sleeping.value ? 'wake' : 'rest'))
 
 const roomIndex = ref(0)
 const room = computed(() => rooms[roomIndex.value])
+const fridgeOpen = ref(false)
+const arcadeOpen = ref(false)
+const portion = shallowRef<PetFridge['items'][number]>()
+watch([() => props.active, () => room.value.id, () => partnership.value?.id, species], () => {
+  fridgeOpen.value = false
+  arcadeOpen.value = false
+  portion.value = undefined
+})
+const bedroomIndex = rooms.findIndex(option => option.id === 'bedroom')
+watch(sleeping, (asleep) => {
+  if (asleep) roomIndex.value = bedroomIndex
+}, { immediate: true })
+
 const character = ref<InstanceType<typeof DuoPetCharacter> | null>(null)
+const characterArea = ref<HTMLElement | null>(null)
+const petDirt = ref<PetDirtPatch[]>([])
+const bathReaction = ref<'soap' | 'shower'>()
 const status = ref<'loading' | 'ready' | 'error'>('loading')
+watch(species, () => { status.value = 'loading' })
 const editorOpen = ref(false)
 const draftName = ref('')
-const savingName = ref(false)
-const nameSaveFailed = ref(false)
+const draftSpecies = ref<PetSpecies>(DEFAULT_PET_SPECIES)
+const speciesOptions = listPetSpecies()
+const speciesPreviewOutfit = {}
+const speciesPreviewStatus = ref<Partial<Record<PetSpecies, 'loading' | 'ready' | 'error'>>>({})
+const originalPet = shallowRef<{ name: string; species?: PetSpecies }>()
+const petChanges = computed<PetSettingsUpdate>(() => {
+  const original = originalPet.value
+  if (!original) return {}
+  const name = draftName.value.trim()
+  return {
+    ...(name !== original.name ? { name: name || null } : {}),
+    ...(draftSpecies.value !== original.species ? { species: draftSpecies.value } : {})
+  }
+})
+const hasPetChanges = computed(() => Object.keys(petChanges.value).length > 0)
+const savingPet = ref(false)
+const petSaveFailed = ref(false)
 let roomSwipe: { pointerId: number; x: number; y: number } | undefined
 let swipedRoom = false
 
-const canDismissEditor = () => !savingName.value
+const canDismissEditor = () => !savingPet.value
+
+function selectRoom(index: number) {
+  if (!sleeping.value) roomIndex.value = index
+}
 
 function changeRoom(step: number) {
-  roomIndex.value = (roomIndex.value + step + rooms.length) % rooms.length
+  selectRoom((roomIndex.value + step + rooms.length) % rooms.length)
 }
 
 function startRoomSwipe(event: PointerEvent) {
   if (!event.isPrimary || event.button !== 0) return
-  if (!(event.target instanceof Element) || !event.target.closest('.briar-stage, .briar-room')) return
+  if (!(event.target instanceof Element) || !event.target.closest('.briar-stage')) return
   swipedRoom = false
   roomSwipe = { pointerId: event.pointerId, x: event.clientX, y: event.clientY }
   event.target.setPointerCapture(event.pointerId)
@@ -321,14 +488,39 @@ function petBunny(event: MouseEvent) {
   character.value?.trigger('pet')
 }
 
-async function care(kind: PetActionType, event: MouseEvent) {
+function switchLamp(event: MouseEvent) {
   if (swipedRoom && event.detail > 0) return
+  void performCare(lampAction.value)
+}
 
-  const result = await performCare(kind)
-  if (!result || result.gained <= 0 || !props.active) return
+function openFridge(event: MouseEvent) {
+  if (swipedRoom && event.detail > 0) return
+  fridgeOpen.value = true
+}
 
-  if ('vibrate' in navigator) navigator.vibrate(15)
-  character.value?.trigger(careOptions[kind].animation)
+function openArcade(event: MouseEvent) {
+  if (swipedRoom && event.detail > 0) return
+  arcadeOpen.value = true
+}
+
+function chooseFood(item: PetFridge['items'][number]) {
+  if (room.value.id !== 'dining-room' || sleeping.value || busyAction.value) return
+  portion.value = item
+  fridgeOpen.value = false
+}
+
+async function serveFood() {
+  const item = portion.value
+  if (!item) return
+  character.value?.trigger((item.effects.hydration ?? 0) > 0 && !item.effects.hunger ? 'drink' : 'feed')
+  const result = await performCare('food', item.id)
+  if (!result || portion.value !== item) return
+  portion.value = undefined
+}
+
+async function washPet() {
+  const result = await performCare('clean')
+  if (result?.gained && props.active && room.value.id === 'bathroom' && 'vibrate' in navigator) navigator.vibrate(15)
 }
 
 function displayPercent(value: number) {
@@ -340,28 +532,30 @@ function isNeglected(id: keyof PetStats, value: number) {
 }
 
 function openEditor() {
+  originalPet.value = { name: petName.value, species: partnership.value?.pet_care?.species }
   draftName.value = petName.value
-  nameSaveFailed.value = false
+  draftSpecies.value = species.value
+  speciesPreviewStatus.value = {}
+  petSaveFailed.value = false
   editorOpen.value = true
 }
 
-async function saveName() {
-  const name = draftName.value.trim().slice(0, 40)
-  if (!name || savingName.value) return
+async function savePet() {
+  if (!hasPetChanges.value || savingPet.value) return
 
-  savingName.value = true
-  nameSaveFailed.value = false
+  savingPet.value = true
+  petSaveFailed.value = false
   try {
-    if (await updatePartnershipSettings({ pet_name: name })) {
+    if (await savePetSettings(petChanges.value)) {
       editorOpen.value = false
-      triggerToast('Zmieniono imię pupila', { type: 'love' })
+      triggerToast('Zapisano ustawienia zwierzaka', { type: 'love' })
     } else {
-      nameSaveFailed.value = true
+      petSaveFailed.value = true
     }
   } catch {
-    nameSaveFailed.value = true
+    petSaveFailed.value = true
   } finally {
-    savingName.value = false
+    savingPet.value = false
   }
 }
 </script>
@@ -425,18 +619,16 @@ async function saveName() {
 }
 .briar-home { display: grid; gap: 12px; }
 .briar-identity {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  justify-content: space-between;
   gap: 6px 10px;
-  flex-wrap: wrap;
-  padding: 1px 2px;
+  padding-block: 1px;
 }
 .briar-name {
   display: flex;
   align-items: center;
   gap: 8px;
-  flex: 1 1 130px;
   min-width: 0;
 }
 .briar-name h2 {
@@ -454,16 +646,44 @@ async function saveName() {
   font-size: 20px;
 }
 .briar-mood {
+  position: absolute;
+  z-index: 3;
+  inset-block-start: 8px;
+  inset-inline-start: 8px;
   margin: 0;
-  max-width: 100%;
+  max-width: calc(100% - 16px);
   padding: 5px 8px;
   border: 1px solid var(--dn-line);
   color: var(--dn-accent-ink);
   background: var(--dn-accent);
   font-size: 11px;
   font-weight: 700;
+  pointer-events: none;
 }
 .briar-mood ion-icon { flex: none; font-size: 14px; }
+
+.briar-wallet {
+  justify-self: end;
+  display: flex;
+  align-items: center;
+  padding: 4px 0;
+  border: 1px solid var(--dn-line);
+  border-radius: 14px;
+  background: var(--dn-bg);
+  color: var(--dn-cream-ink);
+}
+.briar-balance {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 50px;
+  padding-inline: 8px;
+  font-size: 13px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+.briar-balance + .briar-balance { border-inline-start: 1px solid var(--dn-line); }
+.briar-balance img { flex: none; object-fit: contain; }
 
 .briar-stage {
   position: relative;
@@ -480,6 +700,17 @@ async function saveName() {
   outline: 2px solid var(--dn-accent-ink);
   outline-offset: 2px;
 }
+.briar-stage[data-room="bedroom"]::after {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  background: color-mix(in srgb, var(--dn-ink) 55%, #13142e);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 280ms ease;
+  content: '';
+}
+.briar-stage.is-dark::after { opacity: .64; }
 .briar-scenery {
   position: absolute;
   inset: 0;
@@ -499,6 +730,84 @@ async function saveName() {
   inset: auto 0 -3% 0;
   width: min(70%, 390px);
   margin-inline: auto;
+}
+/* Frame the bed and floor so the painted bedside lamp sits outside the scene. */
+.briar-stage[data-room="bedroom"] .briar-scenery {
+  transform: scale(1.24);
+  transform-origin: left center;
+}
+.briar-lamp, .briar-fridge, .briar-arcade {
+  position: absolute;
+  z-index: 2;
+  right: 6%;
+  bottom: 7%;
+  display: grid;
+  justify-items: center;
+  width: clamp(70px, 21%, 120px);
+  padding: 0;
+  border: 0;
+  border-radius: 14px;
+  background: transparent;
+  color: var(--dn-cream-ink);
+  touch-action: manipulation;
+}
+.briar-fridge { right: 2.5%; bottom: 9%; width: clamp(84px, 27%, 150px); }
+.briar-arcade { left: 8%; right: auto; bottom: 10%; width: clamp(48px, 22%, 138px); }
+.briar-arcade::before {
+  content: '';
+  position: absolute;
+  inset: auto 4% -1% 3%;
+  height: 6%;
+  border-radius: 50%;
+  background: rgb(44 31 28 / 32%);
+  filter: blur(2px);
+  pointer-events: none;
+}
+.briar-lamp:not(:disabled), .briar-fridge:not(:disabled), .briar-arcade { cursor: pointer; }
+.briar-lamp-art, .briar-fridge svg, .briar-arcade img {
+  --lamp-tone: brightness(1);
+  position: relative;
+  display: block;
+  width: 92%;
+  overflow: visible;
+  filter: var(--lamp-tone) drop-shadow(1px 0 0 var(--dn-cream)) drop-shadow(-1px 0 0 var(--dn-cream))
+    drop-shadow(0 1px 0 var(--dn-cream)) drop-shadow(0 -1px 0 var(--dn-cream));
+  transition: filter 280ms ease;
+}
+.briar-arcade img { width: 100%; height: auto; scale: -1 1; pointer-events: none; }
+.briar-fridge svg, .briar-arcade img { transition: transform 160ms ease; }
+.briar-fridge:not(:disabled):hover svg, .briar-fridge:focus-visible svg,
+.briar-arcade:is(:hover, :focus-visible) img { transform: translateY(-2px); }
+.briar-arcade-modal { --height: min(340px, 85dvh); }
+.briar-arcade-empty { margin: 0; padding: 22px 16px; text-align: center; }
+.briar-stage :deep(.briar-room-hint) {
+  position: absolute;
+  z-index: 2;
+  top: 8px;
+  left: 50%;
+  width: max-content;
+  max-width: calc(100% - 16px);
+  margin: 0;
+  padding: 4px 9px;
+  transform: translateX(-50%);
+  border: 1px solid var(--dn-line);
+  background: var(--dn-bg);
+  color: var(--dn-cream-ink);
+  font-size: 11px;
+  font-weight: 700;
+  text-align: center;
+  pointer-events: none;
+}
+.briar-stage:has(> .briar-mood) :deep(.briar-room-hint) { top: 40px; }
+.briar-lamp-chain { transform-origin: 77px 55px; transition: transform 160ms ease; }
+.briar-lamp:hover .briar-lamp-chain,
+.briar-lamp:focus-visible .briar-lamp-chain { transform: rotate(-9deg); }
+.briar-lamp:active .briar-lamp-chain { transform: scaleY(1.18); }
+.is-dark .briar-lamp-art { --lamp-tone: brightness(.68) saturate(.65); }
+.briar-lamp:focus-visible, .briar-fridge:focus-visible, .briar-arcade:focus-visible {
+  outline: 2px solid var(--dn-cream-ink);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 4px var(--dn-bg);
 }
 .briar-pet {
   display: block;
@@ -522,6 +831,7 @@ async function saveName() {
 }
 .briar-status {
   position: absolute;
+  z-index: 3;
   inset: 0;
   display: grid;
   place-items: center;
@@ -571,6 +881,7 @@ async function saveName() {
   --dn-button-surface: var(--dn-accent-deep);
   border-color: var(--dn-accent-ink);
 }
+.briar-room-option:disabled { opacity: .55; }
 .briar-room-thumb {
   display: block;
   width: 100%;
@@ -585,46 +896,11 @@ async function saveName() {
   height: 100%;
   object-fit: cover;
 }
-.briar-room {
-  display: grid;
-  gap: 8px;
-  padding: 10px;
-  border: 1px solid var(--dn-line);
-  border-radius: 19px;
-  background: var(--dn-canvas);
-  touch-action: pan-y;
-}
-.briar-room h3 {
-  margin: 0;
-  color: var(--dn-ink);
-  font-size: 16px;
-  font-weight: 800;
-}
-.briar-room-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-.briar-room-actions button,.briar-action-retry {
-  --dn-button-ink: var(--dn-accent-ink);
-  min-height: 44px;
-  margin: 0;
-  border: 1px solid var(--dn-line);
-  border-radius: 999px;
-  font-weight: 700;
-}
-.briar-room-actions button { flex: 1 1 96px; }
-.briar-room-actions button:disabled { opacity: .6; }
-.briar-room-actions ion-icon,.briar-room-actions ion-spinner {
-  width: 17px;
-  height: 17px;
-  --color: var(--dn-accent-ink);
-}
 .briar-action-error { margin: 0; color: var(--dn-danger); font-size: 13px; }
-.briar-action-retry { justify-self: start; }
 
 @media (prefers-reduced-motion: reduce) {
   .briar-scenery { animation: none; }
+  .briar-stage[data-room="bedroom"]::after, .briar-lamp-art, .briar-lamp-chain, .briar-fridge svg, .briar-arcade img { transition: none; }
 }
 
 .briar-stats h2 {
@@ -749,7 +1025,7 @@ async function saveName() {
 }
 
 .bunny-editor {
-  --height: min(320px, 100%);
+  --height: min(475px, 100%);
 }
 
 .bunny-name-form {
@@ -758,12 +1034,12 @@ async function saveName() {
   color: var(--dn-ink);
 }
 
-.bunny-name-form label {
+.bunny-name-form label, .briar-species-picker legend {
   font-size: 14px;
   font-weight: 700;
 }
 
-.bunny-name-form input {
+.bunny-name-form #bunny-name {
   width: 100%;
   min-height: 48px;
   padding: 0 14px;
@@ -774,9 +1050,66 @@ async function saveName() {
   font: inherit;
 }
 
-.bunny-name-form input:focus-visible {
+.bunny-name-form #bunny-name:focus-visible, .briar-species-tile:has(input:focus-visible) {
   outline: 2px solid var(--dn-ink);
   outline-offset: 2px;
+}
+
+.briar-species-picker { min-inline-size: 0; margin: 2px 0 0; padding: 0; border: 0; }
+.briar-species-picker legend { margin-bottom: 8px; padding: 0; }
+.briar-species-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 116px), 1fr)); gap: 8px; }
+.briar-species-tile {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  min-width: 0;
+  padding: 5px 8px 10px;
+  border: 1px solid var(--dn-line);
+  border-radius: 16px;
+  background: var(--dn-field);
+  text-align: center;
+  font-size: 13px;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+.briar-species-tile.is-selected {
+  border-color: var(--dn-accent-ink);
+  box-shadow: inset 0 0 0 1px var(--dn-accent-ink);
+  background: var(--dn-accent);
+}
+.briar-species-tile input {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+}
+.briar-species-tile input:not(:disabled) { cursor: pointer; }
+.briar-species-art {
+  display: grid;
+  place-items: center;
+  width: min(100%, 104px);
+  aspect-ratio: 1;
+  color: var(--dn-muted);
+}
+.briar-species-art > * { grid-area: 1 / 1; }
+.briar-species-art ion-spinner { width: 20px; height: 20px; }
+.briar-species-art ion-icon { font-size: 26px; }
+.briar-species-tick {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  display: grid;
+  place-items: center;
+  width: 21px;
+  height: 21px;
+  border-radius: 6px;
+  background: var(--dn-accent-ink);
+  color: var(--dn-bg);
+  font-size: 14px;
 }
 
 .bunny-name-form .dn-button-primary {

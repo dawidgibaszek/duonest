@@ -5,11 +5,13 @@ import {
 } from 'ionicons/icons'
 import { PET_WARDROBE_SLOTS, type PetWardrobeItem, type PetWardrobeOutfit, type PetWardrobeSlot } from '~/functions/src/petWardrobe'
 import { usePetWardrobeAssetUrl } from '~/utils/petWardrobeArt'
+import type { PetSpecies } from '~/functions/src/petSpecies'
 
 const open = defineModel<boolean>('open', { required: true })
 const category = defineModel<PetWardrobeSlot>('category', { required: true })
 const props = defineProps<{
   active: boolean
+  species: PetSpecies
   available: boolean
   name: string
   items: readonly PetWardrobeItem[]
@@ -82,6 +84,10 @@ watch(open, shown => {
 watch(previewStatus, value => {
   if (value === 'ready') hasPreview.value = true
 })
+watch(() => props.species, () => {
+  hasPreview.value = false
+  previewStatus.value = 'loading'
+})
 watch(previewLoading, (loading, _, onCleanup) => {
   if (!loading || !hasPreview.value) {
     showPreviewLoader.value = loading
@@ -138,7 +144,8 @@ function retryPreview() {
           <div class="wardrobe-platform" aria-hidden="true" />
           <DuoPetCharacter
             v-if="available"
-            :key="previewKey"
+            :key="`${species}:${previewKey}`"
+            :species="species"
             class="wardrobe-rabbit"
             :active="active && open"
             :outfit="outfit"

@@ -1,10 +1,12 @@
 import { createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
+import { basename } from 'node:path'
 import { DUONEST_PROJECT_ID } from '../functions/src/firebaseProject'
 import { furPreviewPath, isPetFurTone, PET_FUR_PALETTES, PET_RARITIES, PET_WARDROBE_BASE_FUR_ID, PET_WARDROBE_BUILT_INS, PET_WARDROBE_LIMITS, PET_WARDROBE_RIG_PATH, type PetWardrobeArt, type PetWardrobeItem } from '../functions/src/petWardrobe'
 import { removePetWardrobeArt, storePetWardrobeArt, type PetWardrobeBucket } from '../functions/src/petWardrobeAssets'
 import { deletePetWardrobeItem } from '../functions/src/petWardrobeMutations'
+import { PET_SPECIES } from '../functions/src/petSpecies'
 
 // Firestore transforms must come from the same SDK instance used by deletePetWardrobeItem.
 const functionsRequire = createRequire(new URL('../functions/package.json', import.meta.url))
@@ -116,7 +118,9 @@ async function main() {
     console.log(`Sprawdzono ${expressions.length} minek i plików PNG.`)
     return
   }
-  const rig = { file: 'bunny-v7.riv', path: PET_WARDROBE_RIG_PATH, contentType: 'application/octet-stream' }
+  const rigs = Object.values(PET_SPECIES).map(({ rigPath }) => ({
+    file: basename(rigPath), path: rigPath, contentType: 'application/octet-stream'
+  }))
   const emulated = !!process.env.FIRESTORE_EMULATOR_HOST || !!process.env.FIREBASE_STORAGE_EMULATOR_HOST
   if (emulated && (!process.env.FIRESTORE_EMULATOR_HOST || !process.env.FIREBASE_STORAGE_EMULATOR_HOST)) {
     throw new Error('Migracja lokalna wymaga emulatorów Firestore i Storage.')
@@ -140,8 +144,8 @@ async function main() {
       return
     }
     if (rigOnly) {
-      console.log(`Projekt ${projectId}. Rig ${rig.path}.`)
-      if (apply) await uploadAsset(bucket, rig.file, rig.path, rig.contentType)
+      console.log(`Projekt ${projectId}. Modele ${rigs.map(rig => rig.path).join(', ')}.`)
+      if (apply) await Promise.all(rigs.map(rig => uploadAsset(bucket, rig.file, rig.path, rig.contentType)))
       return
     }
     const catalog = db.collection('pet_wardrobe_catalog')
@@ -168,7 +172,8 @@ async function main() {
       { file: 'bunny-v4.riv', path: 'pet-wardrobe/rig/bunny-v4.riv', contentType: 'application/octet-stream' },
       { file: 'bunny-v5.riv', path: 'pet-wardrobe/rig/bunny-v5.riv', contentType: 'application/octet-stream' },
       { file: 'bunny-v6.riv', path: 'pet-wardrobe/rig/bunny-v6.riv', contentType: 'application/octet-stream' },
-      rig,
+      { file: 'bunny-v7.riv', path: 'pet-wardrobe/rig/bunny-v7.riv', contentType: 'application/octet-stream' },
+      ...rigs,
       ...coats.map(item => ({ file: `wardrobe/${item.id}.png`, path: item.previewPath, contentType: 'image/png' })),
       ...PET_WARDROBE_BUILT_INS.map(item => ({
         file: previews[item.id as keyof typeof previews], path: item.previewPath!, contentType: 'image/png'

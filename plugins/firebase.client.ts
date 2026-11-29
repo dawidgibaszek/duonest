@@ -27,7 +27,8 @@ export default defineNuxtPlugin(() => {
       })
     : siteKey ? new ReCaptchaEnterpriseProvider(siteKey) : undefined
 
-  const appCheck = provider ? initializeAppCheck(app, { provider, isTokenAutoRefreshEnabled: true }) : undefined
+  const useEmulators = import.meta.dev && useAppConfig().firebaseUseEmulators
+  const appCheck = provider && !useEmulators ? initializeAppCheck(app, { provider, isTokenAutoRefreshEnabled: true }) : undefined
   installDuoApiFetch(appCheck)
 
   return {

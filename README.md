@@ -38,18 +38,19 @@ yarn dev
 bun run dev
 ```
 
-Nuxt przekazuje `/api/**` do Firebase Functions przez `https://duonestapp.pl`. Ten tryb korzysta z danych produkcyjnych. Lokalny Nuxt nie potrzebuje `serviceAccountKey.json` ani klucza TMDB.
+Do pracy na danych testowych ustaw w głównym `.env`:
 
-Do pracy na danych testowych uruchom Firebase Emulator Suite z katalogu głównego:
-
-```bash
-npm --prefix functions run build
-firebase emulators:start --project demo-duonest --only auth,firestore,database,storage,functions
+```dotenv
+FIREBASE_USE_EMULATORS=1
 ```
 
-W drugim terminalu włącz `FIREBASE_USE_EMULATORS=1` (w PowerShell `$env:FIREBASE_USE_EMULATORS = '1'`) i uruchom `npm run dev`. Frontend przekazuje żądania do emulatora Functions na porcie 5001 i używa emulatorów danych. Po zmianie kodu funkcji uruchom ponownie build `functions`. Do testów katalogu filmów ustaw `TMDB_API_KEY` w `functions/.env.local`. Panel administratora na localhost przekazuje żądania do produkcyjnego panelu.
+W tym trybie `npm run dev` buduje Functions, uruchamia Firebase Emulator Suite dla projektu `demo-duonest` i przygotowuje nową parę przy każdym starcie. Konta `test@test.pl` oraz `test2@test.pl` mają hasło `test123`, zweryfikowane adresy e-mail i ukończoną konfigurację pary. Tryb wymaga Firebase CLI, Javy i zależności zainstalowanych w `functions/` przez `npm --prefix functions ci`. Po zmianie kodu Functions uruchom ponownie `npm run dev`.
+
+Ustaw `FIREBASE_USE_EMULATORS=0`, aby serwer deweloperski korzystał z produkcyjnego Firebase i przekazywał `/api/**` do `https://duonestapp.pl`.
 
 ## Production
+
+Buildy produkcyjne, w tym paczki iOS i Android, korzystają z produkcyjnego Firebase niezależnie od ustawienia w `.env`. Wdrożenie Firebase Hosting generuje nowy build w `dist/` przed publikacją.
 
 Build the application for production:
 

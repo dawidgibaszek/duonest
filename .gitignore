@@ -25,9 +25,11 @@ logs
 .idea
 
 # Local env files
+/.local-pet-food/
 .env
 .env.*
 !.env.example
+/functions/.secret.local
 serviceAccountKey.json
 *.serviceAccountKey.json
 *.p8

@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import type { Rive } from '@rive-app/canvas-lite'
+import type { PetDirtPatch } from './DuoPetBath.vue'
 import wasmUrl from '@rive-app/canvas-lite/rive.wasm?url'
 import fallbackWasmUrl from '@rive-app/canvas-lite/rive_fallback.wasm?url'
-import { isPetFurTone, PET_FUR_PALETTES, PET_WARDROBE_RIG_PATH } from '~/functions/src/petWardrobe'
+import { isPetFurTone, PET_FUR_PALETTES } from '~/functions/src/petWardrobe'
+import { DEFAULT_PET_SPECIES, PET_SPECIES, type PetSpecies } from '~/functions/src/petSpecies'
 import type { PetWardrobeItem, PetWardrobeOutfit, PetWardrobeSlot } from '~/functions/src/petWardrobe'
 import { preparePetWardrobeTexture, usePetWardrobeAssetUrl } from '~/utils/petWardrobeArt'
 
@@ -10,29 +12,86 @@ type Status = 'loading' | 'ready' | 'error'
 
 const props = withDefaults(defineProps<{
   active: boolean
+  species?: PetSpecies
+  sleeping?: boolean
+  dirt?: readonly PetDirtPatch[]
+  bathReaction?: 'soap' | 'shower'
   still?: boolean
   outfitReady?: boolean
   outfit: Partial<PetWardrobeOutfit>
   items?: readonly PetWardrobeItem[]
-}>(), { outfitReady: true })
+}>(), { outfitReady: true, species: DEFAULT_PET_SPECIES })
 const emit = defineEmits<{ status: [status: Status] }>()
 const assetUrl = usePetWardrobeAssetUrl()
-const bunnyUrl = assetUrl(PET_WARDROBE_RIG_PATH)
+const definition = PET_SPECIES[props.species]
+const rigUrl = assetUrl(definition.rigPath)
 const canvas = ref<HTMLCanvasElement | null>(null)
 const status = ref<Status>('loading')
 const introReady = ref(false)
 const hasRenderedOutfit = ref(false)
-const sleeping = ref(false)
 let player: Rive | undefined
 let decodeImage: typeof import('@rive-app/canvas-lite')['decodeImage'] | undefined
 let resizeObserver: ResizeObserver | undefined
 let disposed = false
-let sleepTimer: ReturnType<typeof setTimeout> | undefined
-let actionEndsAt = 0
 const idleMood = 0
 const sleepingMood = 20
-const sleepCycleMs = 4000
-const actionDurationMs: Record<string, number> = { pet: 1650, feed: 2650, drink: 2650, wash: 3150, play: 3150 }
+const bathMoods = { soap: -20, shower: -40 }
+let moodBlend: { from: number; target: number; startedAt: number; duration: number } | undefined
+let hasCustomExpression = false
+let customExpressionOpacity: { value: number } | undefined
+type FoodAim = { x: number; y: number; open: number }
+let foodTarget: FoodAim | null = null
+let foodBindings: Record<keyof FoodAim, { value: number }> | undefined
+let lastAimFrame = 0
+let foodAnimation: { elapsed: number; duration: number; from: number } | undefined
+// Briar's exported clips run at 60 fps and blend back to idle over 140 ms.
+const foodAnimationSeconds = { feed: 64 / 60 + 0.14, drink: 150 / 60 + 0.14 }
+const foodExpressionReturnSeconds = 0.22
+
+function easeExpression(progress: number) {
+  const t = Math.min(1, Math.max(0, progress))
+  return t * t * (3 - 2 * t)
+}
+
+function foodExpressionWeight() {
+  const anticipation = easeExpression((foodBindings?.open.value ?? 0) / 0.4)
+  if (!foodAnimation) return anticipation
+  const { elapsed, duration, from } = foodAnimation
+  const enter = from + (1 - from) * easeExpression(elapsed / 0.09)
+  const exit = 1 - easeExpression((elapsed - duration) / foodExpressionReturnSeconds)
+  return Math.max(anticipation, enter * exit)
+}
+
+function updateExpressionOpacity(mood: number) {
+  if (!customExpressionOpacity) return
+  const awake = 1 - Math.min(1, Math.max(0, mood / sleepingMood))
+  const opacity = hasCustomExpression ? awake * (1 - foodExpressionWeight()) : 0
+  if (customExpressionOpacity.value !== opacity) customExpressionOpacity.value = opacity
+}
+
+function aimAtFood(target: FoodAim | null) {
+  foodTarget = target
+  if (!lastAimFrame) lastAimFrame = performance.now()
+}
+
+function advanceFoodAim() {
+  if (!lastAimFrame || !foodBindings) return
+  const now = performance.now()
+  const blend = 1 - Math.exp(-(now - lastAimFrame) / 70)
+  const open = foodTarget?.open ?? 0
+  let settled = true
+  for (const key of ['x', 'y', 'open'] as const) {
+    const target = key === 'open' ? open : (foodTarget?.[key] ?? 0) * open * (key === 'x' ? 9 : 6)
+    const binding = foodBindings[key]
+    const delta = target - binding.value
+    if (Math.abs(delta) < .005) binding.value = target
+    else {
+      binding.value += delta * blend
+      settled = false
+    }
+  }
+  lastAimFrame = settled ? 0 : now
+}
 
 const imageSlots = {
   pet_fur: 'furImage', clothes: 'clothesImage', pet_neckwear: 'neckwearImage',
@@ -98,7 +157,7 @@ watch([introReady, () => props.outfitReady, () => props.active, wardrobeKey], as
   const changes = choices.filter(choice => applied.get(choice.slot) !== choice.key)
   const prepared = await Promise.allSettled(changes.map(async ({ slot, key, art }) => ({
     slot, key,
-    texture: art ? await decode(await preparePetWardrobeTexture(bunnyUrl + key, art, assetUrl)) : null
+    texture: art ? await decode(await preparePetWardrobeTexture(rigUrl + key, art, assetUrl)) : null
   })))
   const textures = prepared.flatMap(result => result.status === 'fulfilled' ? [result.value] : [])
   try {
@@ -109,7 +168,10 @@ watch([introReady, () => props.outfitReady, () => props.active, wardrobeKey], as
     }
     for (const { slot, key, texture } of textures) {
       model.image(imageSlots[slot])!.value = texture
-      if (slot === 'pet_expression') model.boolean('useCustomExpression')!.value = Boolean(texture)
+      if (slot === 'pet_expression') {
+        hasCustomExpression = Boolean(texture)
+        updateExpressionOpacity(model.number('mood')!.value)
+      }
       applied.set(slot, key)
     }
     model.number('furPalette')!.value = choices.find(choice => choice.slot === 'pet_fur')?.palette ?? 0
@@ -122,42 +184,62 @@ watch([introReady, () => props.outfitReady, () => props.active, wardrobeKey], as
   }
 }, { flush: 'post' })
 
-function wake() {
-  if (sleepTimer !== undefined) clearTimeout(sleepTimer)
-  sleepTimer = undefined
-  if (!sleeping.value) return
-  sleeping.value = false
+watch([introReady, () => props.sleeping, () => props.bathReaction], ([intro, sleeping, bathReaction]) => {
+  if (!intro) return
   const mood = player?.viewModelInstance?.number('mood')
-  if (mood) mood.value = idleMood
+  if (!mood) return
+  const target = sleeping ? sleepingMood : bathReaction ? bathMoods[bathReaction] : idleMood
+  moodBlend = undefined
+  if (status.value !== 'ready' || !props.active || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    mood.value = target
+    updateExpressionOpacity(target)
+    return
+  }
+  const from = mood.value
+  if (from === target) return
+  const duration = target === sleepingMood ? 1100 : from > idleMood ? 650 : 160
+  moodBlend = { from, target, startedAt: performance.now(), duration }
+})
+
+const dirtBindings: {
+  opacity: { value: number }; x: { value: number }; y: { value: number }
+  localX: { value: number }; localY: { value: number }
+}[] = []
+
+watchEffect(() => {
+  if (!introReady.value) return
+  dirtBindings.forEach((binding, id) => {
+    const patch = props.dirt?.[id]
+    if (patch) {
+      binding.localX.value = patch.localX
+      binding.localY.value = patch.localY
+    }
+    binding.opacity.value = patch?.opacity ?? 0
+  })
+})
+
+function dirtPosition(id: number) {
+  const binding = dirtBindings[id]
+  if (binding) return { x: binding.x.value / 512, y: binding.y.value / 512 }
 }
 
 function trigger(name: string) {
-  const viewModel = player?.viewModelInstance
-  if (!viewModel || status.value !== 'ready') return
-  wake()
-  if (name === 'sleep') {
-    const mood = viewModel.number('mood')
-    if (!mood) return
-    // The Rive source blends the Sleeping loop at mood 20.
-    mood.value = sleepingMood
-    sleeping.value = true
-    const remainingActionMs = Math.max(0, actionEndsAt - performance.now())
-    sleepTimer = setTimeout(wake, remainingActionMs + sleepCycleMs)
-    return
+  if (status.value !== 'ready') return
+  const model = player?.viewModelInstance
+  if (!model) return
+  const animation = model.trigger(name)
+  if (!animation) return
+  if (name === 'feed' || name === 'drink') {
+    foodAnimation = { elapsed: 0, duration: foodAnimationSeconds[name], from: foodExpressionWeight() }
   }
-  const action = viewModel.trigger(name)
-  if (action) {
-    action.trigger()
-    actionEndsAt = performance.now() + (actionDurationMs[name] ?? 0)
-  }
+  animation.trigger()
 }
 
-defineExpose({ trigger })
+defineExpose({ trigger, dirtPosition, aimAtFood })
 
 watch([canvas, () => props.active], async ([surface, active]) => {
   if (player) {
     if (!active) {
-      wake()
       player.stopRendering()
     } else if (status.value !== 'error' && !(props.still && hasRenderedOutfit.value)) {
       player.startRendering()
@@ -177,10 +259,10 @@ watch([canvas, () => props.active], async ([surface, active]) => {
     let nextFrameCheck = 0
     let previousFrameHadBunny = false
     player = new Rive({
-      src: bunnyUrl,
+      src: rigUrl,
       canvas: surface,
-      artboard: 'Briar',
-      stateMachine: 'Briar Care',
+      artboard: definition.artboard,
+      stateMachine: definition.stateMachine,
       autoBind: true,
       autoplay: true,
       shouldDisableRiveListeners: true,
@@ -188,19 +270,46 @@ watch([canvas, () => props.active], async ([surface, active]) => {
       onLoad: () => {
         if (!player || disposed) return
         const mood = player.viewModelInstance?.number('mood')
-        if (!mood || !player.viewModelInstance?.boolean('useCustomExpression') ||
+        customExpressionOpacity = player.viewModelInstance?.number('customExpressionOpacity') ?? undefined
+        if (!mood || !customExpressionOpacity ||
           !slots.every(slot => player?.viewModelInstance?.image(imageSlots[slot])) || !initializeWardrobe()) {
           setStatus('error')
           player.stopRendering()
           return
         }
         mood.value = idleMood
+        const model = player.viewModelInstance!
+        const x = model.number('foodAimX')
+        const y = model.number('foodAimY')
+        const open = model.number('foodMouth')
+        if (x && y && open) foodBindings = { x, y, open }
+        for (let id = 0; id < 6; id++) {
+          const opacity = model.number(`dirt${id}`)
+          const x = model.number(`dirt${id}X`)
+          const y = model.number(`dirt${id}Y`)
+          const localX = model.number(`dirt${id}LocalX`)
+          const localY = model.number(`dirt${id}LocalY`)
+          if (opacity && x && y && localX && localY) dirtBindings[id] = { opacity, x, y, localX, localY }
+        }
         player.resizeDrawingSurfaceToCanvas()
         resizeObserver = new ResizeObserver(() => player?.resizeDrawingSurfaceToCanvas())
         resizeObserver.observe(surface)
         if (!props.active) player.stopRendering()
       },
-      onAdvance: () => {
+      onAdvance: ({ data }) => {
+        advanceFoodAim()
+        if (foodAnimation && typeof data === 'number') {
+          foodAnimation.elapsed += data
+          if (foodAnimation.elapsed >= foodAnimation.duration + foodExpressionReturnSeconds) foodAnimation = undefined
+        }
+        const mood = player?.viewModelInstance?.number('mood')
+        if (moodBlend) {
+          const progress = Math.min(1, (performance.now() - moodBlend.startedAt) / moodBlend.duration)
+          const eased = progress * progress * (3 - 2 * progress)
+          if (mood) mood.value = moodBlend.from + (moodBlend.target - moodBlend.from) * eased
+          if (progress === 1) moodBlend = undefined
+        }
+        if (mood) updateExpressionOpacity(mood.value)
         if (introReady.value) {
           if (props.active && props.outfitReady && nextPaint?.key === wardrobeKey.value && ++nextPaint.frames >= 2) {
             paintedKey = nextPaint.key
@@ -237,7 +346,6 @@ watch([canvas, () => props.active], async ([surface, active]) => {
 
 onBeforeUnmount(() => {
   disposed = true
-  wake()
   resizeObserver?.disconnect()
   player?.cleanup()
   player = undefined
@@ -245,7 +353,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="pet-character" :class="{ 'is-ready': hasRenderedOutfit && outfitReady, 'is-sleeping': sleeping }" aria-hidden="true">
+  <div class="pet-character" :class="{ 'is-ready': hasRenderedOutfit && outfitReady }" aria-hidden="true">
     <canvas ref="canvas" />
   </div>
 </template>
