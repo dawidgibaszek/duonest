@@ -24,6 +24,7 @@ final class DuoAppleMapsPlugin: CAPPlugin, CAPBridgedPlugin, MKMapViewDelegate {
     let pluginMethods: [CAPPluginMethod] = [
         CAPPluginMethod(name: "snapshot", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "render", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "focus", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "remove", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "navigate", returnType: CAPPluginReturnPromise)
     ]
@@ -69,14 +70,22 @@ final class DuoAppleMapsPlugin: CAPPlugin, CAPBridgedPlugin, MKMapViewDelegate {
     }
 
     private final class PersonAnnotation: MKPointAnnotation {
+        let role: String
         var identity: Identity
         let fallbackColor: UIColor
 
-        init(identity: Identity, fallbackColor: UIColor) {
+        init(role: String, identity: Identity, fallbackColor: UIColor) {
+            self.role = role
             self.identity = identity
             self.fallbackColor = fallbackColor
             super.init()
             title = identity.name
+        }
+    }
+
+    private final class PersonPinView: MKAnnotationView {
+        override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+            bounds.insetBy(dx: -18, dy: -18).contains(point)
         }
     }
 
@@ -164,7 +173,6 @@ final class DuoAppleMapsPlugin: CAPPlugin, CAPBridgedPlugin, MKMapViewDelegate {
                 self.setPoint("mine", pins["mine"] as? JSObject)
                 self.setPoint("partner", pins["partner"] as? JSObject)
                 if self.annotations.count != previousCount { self.fitPoints() }
-                self.separatePins()
             }
             call.resolve()
         }
@@ -193,6 +201,18 @@ final class DuoAppleMapsPlugin: CAPPlugin, CAPBridgedPlugin, MKMapViewDelegate {
                 if opened { call.resolve() }
                 else { call.reject("Nie udało się otworzyć Map.") }
             }
+        }
+    }
+
+    @objc func focus(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            guard self.mapId == call.getString("id"), let role = call.getString("role"),
+                  let point = self.annotations[role] else {
+                call.reject("Pozycja jest niedostępna.")
+                return
+            }
+            self.focusPoint(point)
+            call.resolve()
         }
     }
 
@@ -283,7 +303,7 @@ final class DuoAppleMapsPlugin: CAPPlugin, CAPBridgedPlugin, MKMapViewDelegate {
                 existing.coordinate = coordinate
             }
         } else {
-            let point = PersonAnnotation(identity: identity, fallbackColor: mine ? mineColor : partnerColor)
+            let point = PersonAnnotation(role: role, identity: identity, fallbackColor: mine ? mineColor : partnerColor)
             point.coordinate = coordinate
             annotations[role] = point
             map?.addAnnotation(point)
@@ -352,6 +372,7 @@ final class DuoAppleMapsPlugin: CAPPlugin, CAPBridgedPlugin, MKMapViewDelegate {
     private func configure(_ pin: MKAnnotationView, for point: PersonAnnotation) {
         let identity = point.identity
         pin.image = pinImage(identity, avatar: nil, fallbackColor: point.fallbackColor)
+        // The avatar circle is centered 10.5 points above the image center.
         pin.centerOffset = CGPoint(x: 0, y: 10.5)
         pin.accessibilityLabel = identity.name
         loadAvatar(identity.avatar) { [weak self, weak pin, weak point] avatar in
@@ -374,28 +395,26 @@ final class DuoAppleMapsPlugin: CAPPlugin, CAPBridgedPlugin, MKMapViewDelegate {
         map.setVisibleMapRect(bounds, edgePadding: UIEdgeInsets(top: top, left: 40, bottom: 40 + sheet, right: 40), animated: false)
     }
 
-    func mapViewDidChangeVisibleRegion(_ mapView: MKMapView) {
-        separatePins()
+    private func focusPoint(_ point: PersonAnnotation) {
+        guard let map else { return }
+        let center = MKMapPoint(point.coordinate)
+        let span = 400 * MKMapPointsPerMeterAtLatitude(point.coordinate.latitude)
+        let area = MKMapRect(x: center.x - span / 2, y: center.y - span / 2, width: span, height: span)
+        let bottom = min(bottomOcclusion, map.bounds.height * 0.53)
+        let top = (fitButton?.frame.maxY ?? 60) + 23
+        map.setVisibleMapRect(area, edgePadding: UIEdgeInsets(top: top, left: 40, bottom: 40 + bottom, right: 40), animated: true)
     }
 
-    private func separatePins() {
-        guard let map else { return }
-        if let mine = annotations["mine"], let partner = annotations["partner"] {
-            let first = map.convert(mine.coordinate, toPointTo: map)
-            let second = map.convert(partner.coordinate, toPointTo: map)
-            let overlaps = abs(first.x - second.x) < 112 && abs(first.y - second.y) < 48
-            let offset: CGFloat = overlaps ? (first.x <= second.x ? 56 : -56) : 0
-            map.view(for: mine)?.centerOffset.x = -offset
-            map.view(for: partner)?.centerOffset.x = offset
-        } else {
-            for point in annotations.values { map.view(for: point)?.centerOffset.x = 0 }
-        }
+    func mapView(_ mapView: MKMapView, didSelect view: MKAnnotationView) {
+        guard let point = view.annotation as? PersonAnnotation else { return }
+        focusPoint(point)
+        mapView.deselectAnnotation(point, animated: false)
     }
 
     func mapView(_ mapView: MKMapView, viewFor annotation: MKAnnotation) -> MKAnnotationView? {
         guard let point = annotation as? PersonAnnotation else { return nil }
         let pin = mapView.dequeueReusableAnnotationView(withIdentifier: "DuoLocation")
-            ?? MKAnnotationView(annotation: point, reuseIdentifier: "DuoLocation")
+            ?? PersonPinView(annotation: point, reuseIdentifier: "DuoLocation")
         pin.annotation = point
         pin.displayPriority = .required
         configure(pin, for: point)

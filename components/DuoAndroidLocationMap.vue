@@ -6,7 +6,7 @@ import { syncAndroidMapTouchExclusions } from '~/composables/useDuoLocation'
 
 let activeMaps = 0
 
-const props = defineProps<{ mine: DuoMapPin | null; partner: DuoMapPin | null; detailsTop?: number; controls?: HTMLElement | null; interactive?: boolean }>()
+const props = defineProps<{ mine: DuoMapPin | null; partner: DuoMapPin | null; detailsTop?: number; controls?: HTMLElement | null; interactive?: boolean; focusRequest?: { role: 'mine' | 'partner'; token: number } }>()
 
 function syncOverlayExclusions() {
   const w = Math.max(1, innerWidth)
@@ -94,6 +94,9 @@ async function mountMap() {
     if (stopped) { await map.destroy(); return }
     if (props.interactive === false) disableMapTouch()
     else void map.enableTouch().catch(() => {})
+    await map.setOnMarkerClickListener(({ latitude, longitude }) => {
+      void map?.setCamera({ coordinate: { lat: latitude, lng: longitude }, zoom: 16, animate: true }).catch(() => {})
+    })
     observer = new ResizeObserver(() => {
       syncOverlayExclusions()
       map?.setPadding({ top: 0, left: 0, right: 0, bottom: Math.max(0, (host.value?.getBoundingClientRect().bottom ?? 0) - (props.detailsTop ?? innerHeight)) }).catch(() => {})
@@ -111,6 +114,11 @@ async function mountMap() {
 onMounted(() => { void mountMap() })
 
 watch(() => [props.mine, props.partner], sync)
+watch(() => props.focusRequest, request => {
+  if (!request || !map) return
+  const point = request.role === 'mine' ? props.mine : props.partner
+  if (point) void map.setCamera({ coordinate: { lat: point.latitude, lng: point.longitude }, zoom: 16, animate: true }).catch(() => {})
+})
 watch(() => props.interactive, interactive => {
   if (interactive === false) disableMapTouch()
   else if (map) void map.enableTouch().catch(() => {})

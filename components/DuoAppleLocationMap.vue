@@ -2,7 +2,7 @@
 import { appleMaps as maps, type MapFrame } from '~/utils/duoAppleMaps'
 import type { DuoMapPin } from '~/utils/duoMapPin'
 
-const props = defineProps<{ mine: DuoMapPin | null; partner: DuoMapPin | null; preview: boolean; detailsTop?: number; sheet?: HTMLElement; controls?: HTMLElement; interactive?: boolean }>()
+const props = defineProps<{ mine: DuoMapPin | null; partner: DuoMapPin | null; preview: boolean; detailsTop?: number; sheet?: HTMLElement; controls?: HTMLElement; interactive?: boolean; focusRequest?: { role: 'mine' | 'partner'; token: number } }>()
 const host = ref<HTMLElement>()
 const image = ref('')
 const failed = ref(false)
@@ -113,6 +113,9 @@ onMounted(async () => {
 })
 
 watch(() => [props.mine, props.partner, props.detailsTop, props.sheet, props.controls, props.interactive], update, { flush: 'post' })
+watch(() => props.focusRequest, request => {
+  if (request && !props.preview) void maps.focus({ id, role: request.role }).catch(() => {})
+})
 onBeforeUnmount(() => {
   stopped = true
   ++requestVersion

@@ -24,6 +24,8 @@ const dragOffset = ref<number>()
 const detailsTop = ref<number>()
 const coveringMap = ref(false)
 const mapControls = ref<HTMLElement>()
+const focusRequest = ref<{ role: 'mine' | 'partner'; token: number }>()
+let focusToken = 0
 let trackFrame = 0
 let closeTimer: ReturnType<typeof setTimeout> | undefined
 let coverFinished = false
@@ -215,6 +217,10 @@ function mapPin(position: DuoPosition | null, identity: Omit<DuoMapPin, 'latitud
 const ownMarker = computed(() => mapPin(myPosition.value, ownIdentity.value))
 const partnerMarker = computed(() => mapPin(theirPosition.value, partnerIdentity.value))
 
+function focusPerson(role: 'mine' | 'partner') {
+  focusRequest.value = { role, token: ++focusToken }
+}
+
 async function navigateToPartner() {
   const destination = partnerMarker.value
   if (!destination) return
@@ -282,7 +288,7 @@ async function stop() {
     @didPresent="showMap" @willDismiss="beginMapDismiss" @didDismiss="finishMapDismiss">
     <div class="location-map-screen" :class="{ 'is-covering': coveringMap }">
       <DuoLocationMap v-if="mapReady" class="location-map-full" :mine="ownMarker" :partner="partnerMarker"
-        :details-top="detailsTop" :sheet="sheet" :controls="mapControls" :interactive="!closing" />
+        :details-top="detailsTop" :sheet="sheet" :controls="mapControls" :interactive="!closing" :focus-request="focusRequest" />
       <header ref="mapControls" class="location-header">
         <DuoNestIcon name="location" tile />
         <h2 :id="titleId">Lokalizacja</h2>
@@ -310,14 +316,15 @@ async function stop() {
         <div v-if="distanceLabel" class="location-summary">
           <span>Odległość w linii prostej</span><strong>{{ distanceLabel }}</strong>
         </div>
-        <div v-for="person in people" :key="person.role" class="location-person">
+        <button v-for="person in people" :key="person.role" type="button" class="location-person"
+          :disabled="!person.point" @click="focusPerson(person.role as 'mine' | 'partner')">
           <span class="location-dot" aria-hidden="true" />
           <div>
             <strong>{{ person.label }}</strong>
             <p>{{ person.point ? address(person.point).join(', ') || 'Adres niedostępny' : 'Brak aktualnej pozycji' }}</p>
             <small v-if="person.point">{{ age(person.point) }} · Dokładność ok. {{ Math.ceil(person.point.accuracy) }} m</small>
           </div>
-        </div>
+        </button>
         <div class="location-permission" :class="{ 'is-warn': isLocationAttentionNeeded }">
           <span class="location-permission-icon">
             <ion-icon :icon="isLocationAttentionNeeded ? ioniconsAlertCircleOutline : ioniconsCheckmarkCircleOutline" aria-hidden="true" />
@@ -427,7 +434,8 @@ async function stop() {
 .location-route ion-icon { font-size: 16px; }
 .location-summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; background: var(--dn-cream); border-radius: 16px; padding: 12px 14px; font-size: .84rem; }
 .location-summary strong { font: 600 23px/1.2 var(--dn-serif); white-space: nowrap; }
-.location-person { display: flex; align-items: baseline; gap: 10px; border: 1px solid var(--dn-line); border-radius: 16px; padding: 10px; background: var(--dn-bg); }
+.location-person { display: flex; align-items: baseline; gap: 10px; width: 100%; border: 1px solid var(--dn-line); border-radius: 16px; padding: 10px; background: var(--dn-bg); color: var(--dn-ink); font: inherit; text-align: left; cursor: pointer; }
+.location-person:disabled { cursor: default; }
 .location-person p { margin: 4px 0; font-size: .88rem; }
 .location-dot { width: 10px; height: 10px; border-radius: 50%; background: #51432c; flex: none; }
 .location-person + .location-person .location-dot { background: #23272e; }

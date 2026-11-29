@@ -15,5 +15,6 @@ export const appleMaps = registerPlugin<{
     pins?: { mine: DuoMapPin | null; partner: DuoMapPin | null }
   }): Promise<void>
   remove(options: { id: string }): Promise<void>
+  focus(options: { id: string; role: 'mine' | 'partner' }): Promise<void>
   navigate(destination: Pick<DuoMapPin, 'latitude' | 'longitude' | 'name'>): Promise<void>
 }>('DuoAppleMaps')

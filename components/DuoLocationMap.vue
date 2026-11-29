@@ -4,7 +4,7 @@ import type { Marker, Map as LeafletMap } from 'leaflet'
 import type { DuoMapPin } from '~/utils/duoMapPin'
 import 'leaflet/dist/leaflet.css'
 
-const props = defineProps<{ mine: DuoMapPin | null; partner: DuoMapPin | null; preview?: boolean; detailsTop?: number; sheet?: HTMLElement; controls?: HTMLElement; interactive?: boolean }>()
+const props = defineProps<{ mine: DuoMapPin | null; partner: DuoMapPin | null; preview?: boolean; detailsTop?: number; sheet?: HTMLElement; controls?: HTMLElement; interactive?: boolean; focusRequest?: { role: 'mine' | 'partner'; token: number } }>()
 const emit = defineEmits<{ open: [] }>()
 const apple = Capacitor.getPlatform() === 'ios' && Capacitor.isNativePlatform()
 const android = Capacitor.getPlatform() === 'android' && Capacitor.isNativePlatform() &&
@@ -35,6 +35,16 @@ function fit() {
     }
     needsFit = false
   }
+}
+
+function focusPoint(point: DuoMapPin) {
+  if (!map || !leaflet) return
+  const zoom = 16
+  const center = map.unproject(
+    map.project(leaflet.latLng(point.latitude, point.longitude), zoom).add([0, bottomInset.value / 2]),
+    zoom
+  )
+  map.flyTo(center, zoom, { duration: 0.6 })
 }
 
 function separatePins() {
@@ -88,7 +98,14 @@ function draw() {
 
     const icon = library.divIcon({ html: pin, className: 'duo-map-marker', iconSize: [0, 0] })
     if (marker) marker.setIcon(icon)
-    else markers[index] = library.marker(coords, { icon, interactive: false, keyboard: false }).addTo(instance)
+    else {
+      const created = library.marker(coords, { icon, interactive: !props.preview, keyboard: !props.preview }).addTo(instance)
+      if (!props.preview) created.on('click', () => {
+        const selected = index === 0 ? props.mine : props.partner
+        if (selected) focusPoint(selected)
+      })
+      markers[index] = created
+    }
     markerIdentities[index] = identity
   })
   const count = points.filter(Boolean).length
@@ -163,6 +180,11 @@ onMounted(() => {
 })
 
 watch(() => [props.mine, props.partner], draw)
+watch(() => props.focusRequest, request => {
+  if (!request || apple || android) return
+  const point = request.role === 'mine' ? props.mine : props.partner
+  if (point) focusPoint(point)
+})
 onBeforeUnmount(() => {
   observer?.disconnect()
   visibilityObserver?.disconnect()
@@ -173,9 +195,9 @@ onBeforeUnmount(() => {
 <template>
   <div class="duo-map" :class="{ 'duo-map--preview': preview }"
     :style="{ '--duo-map-bottom-inset': `${bottomInset}px` }">
-    <DuoAppleLocationMap v-if="apple" :mine="mine" :partner="partner" :preview="Boolean(preview)" :sheet="sheet" :details-top="detailsTop" :controls="controls" :interactive="interactive" />
+    <DuoAppleLocationMap v-if="apple" :mine="mine" :partner="partner" :preview="Boolean(preview)" :sheet="sheet" :details-top="detailsTop" :controls="controls" :interactive="interactive" :focus-request="focusRequest" />
     <DuoAndroidMapPreview v-else-if="android && preview && !androidPreviewFailed" :partner="partner" @failed="useLeafletPreview" />
-    <DuoAndroidLocationMap v-else-if="android && !preview" :mine="mine" :partner="partner" :details-top="detailsTop" :controls="controls" :interactive="interactive" />
+    <DuoAndroidLocationMap v-else-if="android && !preview" :mine="mine" :partner="partner" :details-top="detailsTop" :controls="controls" :interactive="interactive" :focus-request="focusRequest" />
     <div v-else ref="surface" class="duo-map-surface" :role="preview ? undefined : 'region'"
       :aria-label="preview ? undefined : 'Mapa Waszych pozycji'" :aria-hidden="preview || undefined" />
     <button v-if="!apple && !android && !preview" type="button" class="duo-map-center" aria-label="Dopasuj mapę do pozycji" @click="fit">
