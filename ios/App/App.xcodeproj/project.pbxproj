@@ -23,6 +23,10 @@
 		DA10CA000000000000000001 /* LocationWidgetShared.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA10CA000000000000000003 /* LocationWidgetShared.swift */; };
 		DA10CA000000000000000002 /* LocationWidgetShared.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA10CA000000000000000003 /* LocationWidgetShared.swift */; };
 		DA10CA000000000000000004 /* PartnerLocationWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA10CA000000000000000005 /* PartnerLocationWidget.swift */; };
+		DA1FE7000000000000000001 /* PetWidgetShared.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA1FE7000000000000000004 /* PetWidgetShared.swift */; };
+		DA1FE7000000000000000002 /* PetWidgetShared.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA1FE7000000000000000004 /* PetWidgetShared.swift */; };
+		DA1FE7000000000000000003 /* PetWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA1FE7000000000000000005 /* PetWidget.swift */; };
+		DA1FE7000000000000000006 /* WidgetAssets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = DA1FE7000000000000000007 /* WidgetAssets.xcassets */; };
 		DA1D0E000000000000000010 /* DuoNestWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA1D0E000000000000000002 /* DuoNestWidget.swift */; };
 		DA1D0E000000000000000011 /* DoodleWidgetShared.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA1D0E000000000000000003 /* DoodleWidgetShared.swift */; };
 		DA1D0E000000000000000012 /* DoodleWidgetShared.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA1D0E000000000000000003 /* DoodleWidgetShared.swift */; };
@@ -78,6 +82,9 @@
 		D0A1B2C3D4E5F60718293A03 /* App.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = App.entitlements; sourceTree = "<group>"; };
 		DA10CA000000000000000003 /* LocationWidgetShared.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocationWidgetShared.swift; sourceTree = "<group>"; };
 		DA10CA000000000000000005 /* PartnerLocationWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PartnerLocationWidget.swift; sourceTree = "<group>"; };
+		DA1FE7000000000000000004 /* PetWidgetShared.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PetWidgetShared.swift; sourceTree = "<group>"; };
+		DA1FE7000000000000000005 /* PetWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PetWidget.swift; sourceTree = "<group>"; };
+		DA1FE7000000000000000007 /* WidgetAssets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = WidgetAssets.xcassets; sourceTree = "<group>"; };
 		DA1D0E000000000000000001 /* DuoNestWidget.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = DuoNestWidget.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		DA1D0E000000000000000002 /* DuoNestWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DuoNestWidget.swift; sourceTree = "<group>"; };
 		DA1D0E000000000000000003 /* DoodleWidgetShared.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DoodleWidgetShared.swift; sourceTree = "<group>"; };
@@ -161,6 +168,9 @@
 				DA10CA000000000000000003 /* LocationWidgetShared.swift */,
 				DA10CA000000000000000005 /* PartnerLocationWidget.swift */,
 				DA1D0E000000000000000003 /* DoodleWidgetShared.swift */,
+				DA1FE7000000000000000004 /* PetWidgetShared.swift */,
+				DA1FE7000000000000000005 /* PetWidget.swift */,
+				DA1FE7000000000000000007 /* WidgetAssets.xcassets */,
 				DA1D0E000000000000000004 /* Info.plist */,
 				DA1D0E000000000000000005 /* DuoNestWidget.entitlements */,
 				DA1D0E000000000000000007 /* DuoNestWidgetDebug.entitlements */,
@@ -283,6 +293,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				DA1FE7000000000000000006 /* WidgetAssets.xcassets in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -302,6 +313,7 @@
 				DA1D0E000000000000000039 /* DuoAppleMapsPlugin.swift in Sources */,
 				DA1D0E000000000000000012 /* DoodleWidgetShared.swift in Sources */,
 				DA10CA000000000000000001 /* LocationWidgetShared.swift in Sources */,
+				DA1FE7000000000000000001 /* PetWidgetShared.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -313,6 +325,8 @@
 				DA1D0E000000000000000011 /* DoodleWidgetShared.swift in Sources */,
 				DA10CA000000000000000002 /* LocationWidgetShared.swift in Sources */,
 				DA10CA000000000000000004 /* PartnerLocationWidget.swift in Sources */,
+				DA1FE7000000000000000002 /* PetWidgetShared.swift in Sources */,
+				DA1FE7000000000000000003 /* PetWidget.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

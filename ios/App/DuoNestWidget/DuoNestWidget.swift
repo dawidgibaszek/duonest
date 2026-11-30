@@ -6,6 +6,7 @@ struct DuoNestWidgetBundle: WidgetBundle {
     var body: some Widget {
         DoodleWidget()
         PartnerLocationWidget()
+        PetWidget()
     }
 }
 
@@ -24,7 +25,8 @@ struct DoodleWidget: Widget {
         }
         .configurationDisplayName("Rysunek dla Ciebie")
         .description("Ostatni zapisany rysunek od drugiej osoby")
-        .supportedFamilies([.systemSmall, .systemMedium, .systemLarge, .systemExtraLarge, .accessoryInline, .accessoryCircular, .accessoryRectangular])
+        .supportedFamilies([.systemSmall])
+        .contentMarginsDisabled()
     }
 }
 
@@ -57,7 +59,15 @@ struct DoodleProvider: TimelineProvider {
     }
 
     func getSnapshot(in context: Context, completion: @escaping (DoodleEntry) -> Void) {
-        completion(entry(at: Date()))
+        if context.isPreview {
+            let points = [0.50, 0.70, 0.31, 0.51, 0.26, 0.39, 0.33, 0.30, 0.41, 0.30, 0.50, 0.39,
+                          0.58, 0.30, 0.67, 0.30, 0.74, 0.39, 0.70, 0.50, 0.50, 0.70]
+            let example = DoodleStroke(json: ["points": points, "color": "#D26387", "width": 9])
+            let image = example.map { DoodleRenderer.image(strokes: [$0]) }
+            completion(DoodleEntry(date: Date(), connected: true, authorName: "", image: image))
+        } else {
+            completion(entry(at: Date()))
+        }
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<DoodleEntry>) -> Void) {
@@ -80,15 +90,16 @@ struct DoodleProvider: TimelineProvider {
     }
 }
 
-private enum DuoColor {
-    static let ink = Color(red: 0x1c / 255, green: 0x1b / 255, blue: 0x19 / 255)
-    static let muted = Color(red: 0x6b / 255, green: 0x6e / 255, blue: 0x75 / 255)
-    static let line = Color(red: 0xec / 255, green: 0xee / 255, blue: 0xf1 / 255)
-    static let soft = Color(red: 0xf2 / 255, green: 0xf3 / 255, blue: 0xf5 / 255)
+enum DuoWidgetPalette {
+    static let ink = Color(uiColor: UIColor(hex: "#382B30"))
+    static let muted = Color(uiColor: UIColor(hex: "#6D5E67"))
+    static let line = Color(uiColor: UIColor(hex: "#EFE4E8"))
+    static let canvas = Color(uiColor: UIColor(hex: "#FFF9FC"))
+    static let cream = Color(uiColor: UIColor(hex: "#FFF0F7"))
+    static let accent = Color(uiColor: UIColor(hex: "#783B60"))
 }
 
 struct DoodleWidgetView: View {
-    @Environment(\.widgetFamily) private var family
     let entry: DoodleEntry
 
     private var emptyLabel: String {
@@ -96,65 +107,43 @@ struct DoodleWidgetView: View {
     }
 
     var body: some View {
-        switch family {
-        case .accessoryInline:
-            Label(entry.authorName.isEmpty ? "Rysunek dla Ciebie" : "Rysunek · \(entry.authorName)", systemImage: "paintbrush")
-        case .systemSmall, .accessoryCircular, .accessoryRectangular:
+        VStack(alignment: .leading, spacing: 7) {
+            Text("Rysunek dla Ciebie")
+                .font(.system(size: 15, weight: .bold))
+                .foregroundStyle(DuoWidgetPalette.ink)
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
             Group {
                 if let image = entry.image {
-                    Image(uiImage: image).resizable().scaledToFit()
+                    Image(uiImage: image)
+                        .resizable()
+                        .scaledToFit()
+                        .padding(4)
+                        .accessibilityLabel(entry.authorName.isEmpty ? "Zapisany rysunek" : "Rysunek · \(entry.authorName)")
                 } else {
-                    Image(systemName: "paintbrush.pointed")
-                }
-            }
-            .accessibilityLabel(entry.image == nil ? emptyLabel : "Rysunek dla Ciebie")
-            .containerBackground(for: .widget) { Color.white }
-        default:
-            fullBoard
-        }
-    }
-
-    private var fullBoard: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 12) {
-                Text("Rysunek dla Ciebie")
-                    .font(.system(size: 20, weight: .semibold, design: .serif))
-                    .foregroundColor(DuoColor.ink)
-                    .lineLimit(1)
-                Spacer(minLength: 0)
-                if entry.image != nil, !entry.authorName.isEmpty {
-                    Text(entry.authorName)
-                        .font(.system(size: 13))
-                        .foregroundColor(DuoColor.muted)
-                        .lineLimit(1)
-                }
-            }
-            .frame(height: 28)
-
-            if let image = entry.image {
-                Image(uiImage: image)
-                    .resizable()
-                    .scaledToFit()
+                    HStack(alignment: .center, spacing: 7) {
+                        Image(systemName: "paintbrush.pointed")
+                            .font(.system(size: 18, weight: .medium))
+                            .foregroundStyle(DuoWidgetPalette.accent)
+                            .accessibilityHidden(true)
+                        Text(emptyLabel)
+                            .font(.system(size: 11))
+                            .foregroundStyle(DuoWidgetPalette.muted)
+                            .lineLimit(3)
+                    }
                     .padding(8)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(DuoColor.line, lineWidth: 1))
-            } else {
-                VStack(spacing: 10) {
-                    Image(systemName: "paintbrush.pointed")
-                        .font(.system(size: 24))
-                        .foregroundColor(DuoColor.ink)
-                    Text(emptyLabel)
-                        .font(.system(size: 14))
-                        .foregroundColor(DuoColor.muted)
-                        .multilineTextAlignment(.center)
-                        .lineLimit(2)
                 }
-                .padding(12)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(DuoColor.soft))
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(entry.image == nil ? DuoWidgetPalette.cream : DuoWidgetPalette.canvas,
+                        in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(DuoWidgetPalette.line)
             }
         }
-        .environment(\.colorScheme, .light)
-        .containerBackground(Color.white, for: .widget)
+        .padding(12)
+        .containerBackground(for: .widget) { Color.white }
+        .privacySensitive()
+        .widgetURL(URL(string: "com.belka.duonest://doodle/open"))
     }
 }

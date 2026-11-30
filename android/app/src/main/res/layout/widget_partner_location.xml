@@ -1,9 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:id="@+id/widget_location_root"
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
-    android:layout_height="match_parent"
-    android:background="@drawable/widget_location_bg"
+    android:layout_height="match_parent">
+<LinearLayout
+    android:id="@+id/widget_location_root"
+    android:layout_width="@dimen/widget_square_min_size"
+    android:layout_height="@dimen/widget_square_min_size"
+    android:layout_gravity="center"
+    android:background="@drawable/widget_card_bg"
     android:orientation="vertical"
     android:gravity="center_vertical"
     android:padding="12dp">
@@ -17,3 +21,4 @@
         android:layout_weight="1" />
     <include layout="@layout/widget_location_details" />
 </LinearLayout>
+</FrameLayout>

@@ -9,7 +9,8 @@ import type { DuoMapPin } from '~/utils/duoMapPin'
 const { ownAvatarImage, partnerAvatarImage } = useDuoAvatars()
 
 const { currentUser, partnerUser, currentUserAccentColor, partnerUserAccentColor } = useDuoState()
-const props = defineProps<{ partnerName: string }>()
+const props = defineProps<{ partnerName: string; openFromWidget?: boolean; standalone?: boolean }>()
+const emit = defineEmits<{ mapClosed: [] }>()
 const {
   ownShared, myPosition, theirPosition, distance, sharing, sharingError, updatingSharing, clock,
   isLocationStatusOn, isLocationAttentionNeeded, locationStatusLabel, locationModeInfo, locationSettingsButtonLabel,
@@ -95,6 +96,10 @@ function toggleSheet() {
   trackSnap()
 }
 
+onMounted(() => {
+  watch(() => props.openFromWidget, (open) => { if (open) isOpen.value = true }, { immediate: true })
+})
+
 async function showMap() {
   expanded.value = true
   routeError.value = ''
@@ -167,6 +172,7 @@ function finishMapDismiss() {
   detailsTop.value = undefined
   sheetObserver?.disconnect()
   cancelAnimationFrame(trackFrame)
+  emit('mapClosed')
 }
 
 onBeforeUnmount(() => {
@@ -264,7 +270,7 @@ async function stop() {
 </script>
 
 <template>
-  <section class="location-card" aria-label="Lokalizacja">
+  <section v-if="!standalone" class="location-card" aria-label="Lokalizacja">
     <DuoLocationMap v-if="theirPosition" class="location-window" :mine="null" :partner="partnerMarker" preview @open="isOpen = true" />
     <button type="button" class="location-open" @click="isOpen = true">
       <DuoNestIcon name="location" tile class="location-pin" />

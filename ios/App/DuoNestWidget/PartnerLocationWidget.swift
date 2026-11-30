@@ -15,8 +15,8 @@ struct PartnerLocationWidget: Widget {
         }
         .configurationDisplayName("Lokalizacja drugiej osoby")
         .description("Ostatnia udostępniona pozycja, adres i czas odczytu.")
-        .supportedFamilies([.systemSmall, .systemMedium, .systemLarge, .systemExtraLarge,
-                            .accessoryInline, .accessoryCircular, .accessoryRectangular])
+        .supportedFamilies([.systemSmall])
+        .contentMarginsDisabled()
     }
 }
 
@@ -35,7 +35,16 @@ struct PartnerLocationProvider: TimelineProvider {
     }
 
     func getSnapshot(in context: Context, completion: @escaping (PartnerLocationEntry) -> Void) {
-        completion(entry(state: DoodleWidgetStore.shared.state()))
+        if context.isPreview {
+            let now = Date()
+            let example = PartnerLocation(latitude: 50.07, longitude: 19.94, accuracy: 18,
+                                          captured_at: now.addingTimeInterval(-120).timeIntervalSince1970 * 1000,
+                                          expires_at: nil,
+                                          address: ["street": "ul. Długa", "number": "12", "city": "Kraków"])
+            completion(PartnerLocationEntry(date: now, connected: true, name: "Druga osoba", location: example, map: nil))
+        } else {
+            completion(entry(state: DoodleWidgetStore.shared.state()))
+        }
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<PartnerLocationEntry>) -> Void) {
@@ -50,7 +59,7 @@ struct PartnerLocationProvider: TimelineProvider {
             if let expires = current.location?.expires, expires > current.date {
                 entries.append(PartnerLocationEntry(date: expires, connected: current.connected, name: current.name, location: nil, map: nil, locationStatus: "unavailable"))
             }
-            completion(Timeline(entries: entries, policy: .after(Date().addingTimeInterval(15 * 60))))
+            completion(Timeline(entries: entries, policy: .after(Date().addingTimeInterval(30 * 60))))
         }
     }
 
@@ -62,11 +71,11 @@ struct PartnerLocationProvider: TimelineProvider {
     }
 
     private func snapshot(_ location: PartnerLocation?, context: Context) async -> UIImage? {
-        guard let location, [.systemSmall, .systemMedium, .systemLarge, .systemExtraLarge].contains(context.family) else { return nil }
+        guard let location else { return nil }
         let options = MKMapSnapshotter.Options()
         options.region = MKCoordinateRegion(center: CLLocationCoordinate2D(latitude: location.latitude, longitude: location.longitude),
                                             latitudinalMeters: 1500, longitudinalMeters: 1500)
-        options.size = CGSize(width: min(600, context.displaySize.width), height: min(400, context.displaySize.height))
+        options.size = CGSize(width: max(64, context.displaySize.width - 24), height: max(45, context.displaySize.height * 0.46))
         options.scale = 2
         options.traitCollection = UITraitCollection(userInterfaceStyle: .light)
         options.pointOfInterestFilter = .excludingAll
@@ -74,54 +83,41 @@ struct PartnerLocationProvider: TimelineProvider {
     }
 }
 
-private enum LocationColor {
-    static let ink = Color(uiColor: UIColor(hex: "#1c1b19"))
-    static let accent = Color(uiColor: UIColor(hex: "#fdeaf4"))
-    static let muted = Color(uiColor: UIColor(hex: "#6b6e75"))
-}
-
 struct PartnerLocationWidgetView: View {
-    @Environment(\.widgetFamily) private var family
     let entry: PartnerLocationEntry
 
-    private var destination: URL? {
-        guard let point = entry.location else { return URL(string: "https://duonestapp.pl/tabs/nest") }
-        var url = URLComponents(string: "https://maps.apple.com/")!
-        url.queryItems = [URLQueryItem(name: "ll", value: "\(point.latitude),\(point.longitude)"),
-                         URLQueryItem(name: "q", value: entry.name)]
-        return url.url
-    }
-
     var body: some View {
-        Group {
-            switch family {
-            case .accessoryInline:
-                if let point = entry.location {
-                    Label("\(entry.name) · \(point.address["city"] ?? point.label)", systemImage: "location")
-                } else { Label(emptyMessage, systemImage: "location.slash") }
-            case .accessoryCircular:
-                VStack(spacing: 2) {
-                    Image(systemName: entry.location == nil ? "location.slash" : "location.fill")
-                    if let point = entry.location { Text(point.date, style: .relative).font(.caption2).lineLimit(1) }
-                    else { Text(entry.locationStatus == "unavailable" ? "Brak pozycji" : "Odśwież w aplikacji").font(.caption2).minimumScaleFactor(0.7) }
-                }
-                .containerBackground(for: .widget) { AccessoryWidgetBackground() }
-            case .accessoryRectangular:
-                VStack(alignment: .leading, spacing: 2) {
-                    Label(entry.name, systemImage: "location").font(.headline).lineLimit(1)
-                    Text(entry.location?.label ?? emptyMessage).font(.caption).lineLimit(1)
-                    if let point = entry.location { age(point).font(.caption2) }
-                }
-                .containerBackground(for: .widget) { AccessoryWidgetBackground() }
-            default:
-                home
-                    .foregroundStyle(LocationColor.ink)
-                    .containerBackground(LocationColor.accent, for: .widget)
-                    .environment(\.colorScheme, .light)
+        VStack(alignment: .leading, spacing: 6) {
+            Label(entry.name, systemImage: "mappin")
+                .font(.system(size: 15, weight: .bold))
+                .foregroundStyle(DuoWidgetPalette.ink)
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+            if let point = entry.location {
+                map
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .accessibilityHidden(true)
+                Text(point.label)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(DuoWidgetPalette.ink)
+                    .lineLimit(2)
+                Text("Odczyt: \(point.date.formatted(date: .numeric, time: .shortened))")
+                    .font(.system(size: 10))
+                    .foregroundStyle(DuoWidgetPalette.muted)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+            } else {
+                Text(emptyMessage)
+                    .font(.system(size: 12))
+                    .foregroundStyle(DuoWidgetPalette.muted)
+                    .lineLimit(3)
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: entry.location == nil ? .leading : .topLeading)
+        .padding(12)
+        .containerBackground(for: .widget) { Color.white }
         .privacySensitive()
-        .widgetURL(destination)
+        .widgetURL(URL(string: "com.belka.duonest://location/open"))
     }
 
     private var emptyMessage: String {
@@ -133,63 +129,9 @@ struct PartnerLocationWidgetView: View {
         }
     }
 
-    private var home: some View {
-        Group {
-            if family == .systemMedium || family == .systemExtraLarge {
-                HStack(spacing: 14) {
-                    details
-                    if entry.location != nil { map.frame(maxWidth: .infinity, maxHeight: .infinity) }
-                }
-            } else {
-                VStack(alignment: .leading, spacing: 10) {
-                    heading
-                    if entry.location != nil {
-                        map.frame(maxWidth: .infinity, maxHeight: .infinity)
-                        Text(entry.location!.label).font(.system(size: family == .systemSmall ? 12 : 15)).lineLimit(2)
-                        age(entry.location!).font(.caption2).foregroundStyle(LocationColor.muted)
-                        if family == .systemLarge { accuracy }
-                    } else {
-                        Text(emptyMessage).font(.subheadline).foregroundStyle(LocationColor.muted)
-                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-                    }
-                }
-            }
-        }
-    }
-
-    private var heading: some View {
-        Label(entry.name, systemImage: "location")
-            .font(.system(size: family == .systemSmall ? 16 : 20, weight: .semibold, design: .serif))
-            .lineLimit(1).minimumScaleFactor(0.8)
-    }
-
-    private var details: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            heading
-            Text(entry.location?.label ?? emptyMessage).font(.subheadline).lineLimit(family == .systemExtraLarge ? 4 : 2)
-            if let point = entry.location {
-                age(point).font(.caption).foregroundStyle(LocationColor.muted)
-                if family == .systemExtraLarge { accuracy }
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-    }
-
-    private var accuracy: some View {
-        Text("Dokładność ok. \(Int(ceil(entry.location?.accuracy ?? 0))) m")
-            .font(.caption).foregroundStyle(LocationColor.muted)
-    }
-
-    private func age(_ point: PartnerLocation) -> some View {
-        HStack(spacing: 3) {
-            Text("Odczyt:")
-            Text(point.date, style: .relative)
-        }.lineLimit(1).minimumScaleFactor(0.8)
-    }
-
     private var map: some View {
         ZStack {
-            Color.white
+            DuoWidgetPalette.canvas
             if let image = entry.map {
                 GeometryReader { geometry in
                     Image(uiImage: image).resizable().scaledToFill()
@@ -197,11 +139,13 @@ struct PartnerLocationWidgetView: View {
                 }
             }
             Image(systemName: "mappin.circle.fill")
-                .font(.system(size: family == .systemSmall ? 26 : 36))
-                .symbolRenderingMode(.palette).foregroundStyle(.white, LocationColor.ink)
+                .font(.system(size: 26))
+                .symbolRenderingMode(.palette).foregroundStyle(.white, DuoWidgetPalette.accent)
                 .shadow(color: .black.opacity(0.15), radius: 3, y: 2)
         }
-        .clipShape(RoundedRectangle(cornerRadius: 16))
-        .accessibilityLabel("Ostatnia udostępniona pozycja: \(entry.location?.label ?? "")")
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .overlay {
+            RoundedRectangle(cornerRadius: 12).strokeBorder(DuoWidgetPalette.line)
+        }
     }
 }

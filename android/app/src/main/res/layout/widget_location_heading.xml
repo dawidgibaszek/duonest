@@ -1,14 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <TextView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
     android:id="@+id/widget_location_name"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:drawableStart="@drawable/ic_widget_location"
-    android:drawablePadding="5dp"
+    android:drawablePadding="7dp"
     android:ellipsize="end"
-    android:fontFamily="serif"
+    android:fontFamily="sans-serif"
+    android:letterSpacing="-0.02"
     android:maxLines="1"
     android:text="@string/widget_location_title"
-    android:textColor="#1C1B19"
-    android:textSize="17sp"
-    android:textStyle="bold" />
+    android:textColor="@color/widget_ink"
+    android:textSize="16sp"
+    android:textStyle="bold"
+    tools:text="Ola" />

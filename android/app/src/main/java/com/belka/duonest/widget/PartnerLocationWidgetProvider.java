@@ -19,7 +19,6 @@ import androidx.work.WorkManager;
 import com.belka.duonest.MainActivity;
 import com.belka.duonest.R;
 import java.util.Date;
-import java.util.Objects;
 
 public class PartnerLocationWidgetProvider extends AppWidgetProvider {
     private static final String ACTION_EXPIRE = "com.belka.duonest.widget.LOCATION_EXPIRE";
@@ -28,7 +27,7 @@ public class PartnerLocationWidgetProvider extends AppWidgetProvider {
     private static final SparseArray<Display> displayed = new SparseArray<>();
     private static long scheduledExpiry = -1;
 
-    private record Display(int layout, String name, String address, String time, Uri maps, Bitmap map) {}
+    private record Display(int squareSide, String name, String address, String time, boolean located, Bitmap map) {}
 
     @Override
     public void onUpdate(Context context, AppWidgetManager manager, int[] appWidgetIds) {
@@ -103,26 +102,17 @@ public class PartnerLocationWidgetProvider extends AppWidgetProvider {
         String title = connected && !name.isEmpty() ? name : context.getString(R.string.widget_location_title);
         String address;
         String timeLabel = "";
-        Uri maps = null;
         if (location != null) {
             address = location.address.isEmpty() ? context.getString(R.string.widget_location_no_address) : location.address;
             Date time = new Date(location.capturedAt);
             String readAt = DateFormat.getDateFormat(context).format(time) + " · " + DateFormat.getTimeFormat(context).format(time);
             timeLabel = context.getString(R.string.widget_location_read_at, readAt);
-            maps = Uri.parse("https://www.google.com/maps/search/").buildUpon()
-                .appendQueryParameter("api", "1")
-                .appendQueryParameter("query", location.latitude + "," + location.longitude)
-                .build();
         } else {
             address = context.getString(connected ? R.string.widget_location_unavailable : R.string.widget_location_signed_out);
         }
         for (int id : ids) {
             Bundle options = manager.getAppWidgetOptions(id);
-            int width = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 0);
-            int height = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 0);
-            boolean wide = width >= 225 && width >= height * 1.25;
-            int layout = wide ? R.layout.widget_partner_location_wide : R.layout.widget_partner_location;
-            Display next = new Display(layout, title, address, timeLabel, maps, map);
+            Display next = new Display(WidgetSquare.side(options), title, address, timeLabel, location != null, map);
             Display previous = displayed.get(id);
             if (next.equals(previous)) continue;
             try {
@@ -136,9 +126,12 @@ public class PartnerLocationWidgetProvider extends AppWidgetProvider {
     }
 
     private static void update(Context context, AppWidgetManager manager, int id, Display previous, Display next) {
-        boolean full = previous == null || previous.layout != next.layout;
-        RemoteViews views = new RemoteViews(context.getPackageName(), next.layout);
-        boolean located = next.maps != null;
+        boolean full = previous == null;
+        RemoteViews views = new RemoteViews(context.getPackageName(), R.layout.widget_partner_location);
+        if (full || next.squareSide != previous.squareSide) {
+            WidgetSquare.apply(views, R.id.widget_location_root, next.squareSide);
+        }
+        boolean located = next.located;
         if (full || !next.name.equals(previous.name)) views.setTextViewText(R.id.widget_location_name, next.name);
         if (full || !next.address.equals(previous.address)) views.setTextViewText(R.id.widget_location_address, next.address);
         if (full || !next.time.equals(previous.time)) {
@@ -148,12 +141,12 @@ public class PartnerLocationWidgetProvider extends AppWidgetProvider {
         if (full || next.map != previous.map) {
             views.setImageViewBitmap(R.id.widget_location_map_image, next.map);
         }
-        if (full || located != (previous.maps != null)) {
+        if (full || located != previous.located) {
             views.setViewVisibility(R.id.widget_location_map_panel, located ? View.VISIBLE : View.GONE);
         }
-        if (full || !Objects.equals(next.maps, previous.maps)) {
-            Intent destination = located ? new Intent(Intent.ACTION_VIEW, next.maps)
-                : new Intent(context, MainActivity.class).setAction(Intent.ACTION_MAIN);
+        if (full) {
+            Intent destination = new Intent(Intent.ACTION_VIEW, Uri.parse("com.belka.duonest://location/open"),
+                context, MainActivity.class);
             views.setOnClickPendingIntent(R.id.widget_location_root, PendingIntent.getActivity(context, OPEN_LOCATION,
                 destination.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT));
         }

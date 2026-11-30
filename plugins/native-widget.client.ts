@@ -43,7 +43,7 @@ export default defineNuxtPlugin(() => {
       installedSession = key
       if (key) {
         await pushDoodle()
-        if (!isIos) await pushPet()
+        await pushPet()
         if (!isIos && session.credential) void DuoWidget.refresh?.().catch(ignore)
       }
     })
@@ -147,6 +147,25 @@ export default defineNuxtPlugin(() => {
     { immediate: true }
   )
 
+  async function openWidget(url?: string) {
+    const feature = url === 'com.belka.duonest://pet/open' ? 'pet'
+      : url === 'com.belka.duonest://doodle/open' ? 'drawing' : null
+    const destination = url === 'com.belka.duonest://location/open'
+      ? { path: '/tabs/nest', query: { location: 'open' } }
+      : feature ? featurePath(feature) : null
+    if (!destination) return
+    await router.isReady()
+    await router.push(destination)
+  }
+  void App.addListener('appUrlOpen', ({ url }) => { void openWidget(url).catch(ignore) }).catch(ignore)
+  void App.getLaunchUrl().then(result => openWidget(result?.url)).catch(ignore)
+  watch(() => [partnership.value?.pet_care, partnership.value?.pet_name, isFeatureEnabled('pet')], () => {
+    sessionQueue = sessionQueue.catch(ignore).then(pushPet)
+  })
+  void App.addListener('appStateChange', ({ isActive }) => {
+    if (isActive) sessionQueue = sessionQueue.catch(ignore).then(pushPet)
+  }).catch(ignore)
+
   if (isIos) {
     // WidgetKit can deliver its token after the Home Screen widget is added.
     let polling: ReturnType<typeof setInterval> | undefined
@@ -160,21 +179,10 @@ export default defineNuxtPlugin(() => {
     monitor(true)
     void App.addListener('appStateChange', ({ isActive }) => monitor(isActive)).catch(ignore)
   } else {
-    async function openPetWidget(url?: string) {
-      if (url !== 'com.belka.duonest://pet/open') return
-      await router.isReady()
-      await router.push(featurePath('pet'))
-    }
-    void App.addListener('appUrlOpen', ({ url }) => { void openPetWidget(url).catch(ignore) }).catch(ignore)
-    void App.getLaunchUrl().then(result => openPetWidget(result?.url)).catch(ignore)
-    watch(() => [partnership.value?.pet_care, partnership.value?.pet_name, isFeatureEnabled('pet')], () => {
-      sessionQueue = sessionQueue.catch(ignore).then(pushPet)
-    })
     void App.addListener('appStateChange', ({ isActive }) => {
       active = isActive
       if (isActive) void syncWidgetAccess()
       if (isActive && activeWidgetSession()) void DuoWidget.refresh?.().catch(ignore)
-      if (isActive) sessionQueue = sessionQueue.catch(ignore).then(pushPet)
     }).catch(ignore)
   }
 

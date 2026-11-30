@@ -1,16 +1,21 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:id="@+id/widget_root"
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
-    android:layout_height="match_parent"
+    android:layout_height="match_parent">
+<LinearLayout
+    android:id="@+id/widget_root"
+    android:layout_width="@dimen/widget_square_min_size"
+    android:layout_height="@dimen/widget_square_min_size"
+    android:layout_gravity="center"
     android:background="@drawable/widget_card_bg"
     android:orientation="vertical"
-    android:padding="16dp">
+    android:padding="12dp">
 
     <LinearLayout
         android:id="@+id/widget_header"
         android:layout_width="match_parent"
-        android:layout_height="28dp"
+        android:layout_height="wrap_content"
         android:gravity="center_vertical"
         android:orientation="horizontal">
 
@@ -20,11 +25,12 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:ellipsize="end"
-            android:fontFamily="serif"
+            android:fontFamily="sans-serif"
+            android:letterSpacing="-0.02"
             android:maxLines="1"
             android:text="@string/widget_doodle_title"
             android:textColor="@color/widget_ink"
-            android:textSize="20sp"
+            android:textSize="16sp"
             android:textStyle="bold" />
 
         <TextView
@@ -35,14 +41,14 @@
             android:ellipsize="end"
             android:maxLines="1"
             android:textColor="@color/widget_muted"
-            android:textSize="13sp"
+            android:textSize="11sp"
             android:visibility="gone" />
     </LinearLayout>
 
     <TextView
         android:id="@+id/widget_board_gap"
         android:layout_width="match_parent"
-        android:layout_height="10dp"
+        android:layout_height="8dp"
         android:importantForAccessibility="no" />
 
     <FrameLayout
@@ -64,12 +70,12 @@
             android:layout_height="match_parent"
             android:background="@drawable/widget_empty_bg"
             android:gravity="center"
-            android:orientation="vertical"
-            android:padding="12dp">
+            android:orientation="horizontal"
+            android:padding="8dp">
 
             <ImageView
-                android:layout_width="26dp"
-                android:layout_height="26dp"
+                android:layout_width="20dp"
+                android:layout_height="20dp"
                 android:importantForAccessibility="no"
                 android:src="@drawable/ic_widget_brush" />
 
@@ -77,12 +83,14 @@
                 android:id="@+id/widget_empty_text"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
-                android:gravity="center"
+                android:layout_marginStart="8dp"
+                android:gravity="start"
                 android:maxLines="2"
                 android:text="@string/widget_doodle_signed_out"
                 android:textColor="@color/widget_muted"
-                android:textSize="14sp" />
+                android:textSize="12sp"
+                tools:text="@string/widget_doodle_empty" />
         </LinearLayout>
     </FrameLayout>
 </LinearLayout>
+</FrameLayout>

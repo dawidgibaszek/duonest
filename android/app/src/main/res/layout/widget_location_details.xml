@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:layout_marginTop="5dp"
@@ -12,8 +13,9 @@
         android:ellipsize="end"
         android:maxLines="2"
         android:text="@string/widget_location_unavailable"
-        android:textColor="#1C1B19"
-        android:textSize="13sp" />
+        android:textColor="@color/widget_ink"
+        android:textSize="13sp"
+        tools:text="ul. Długa 12, Kraków" />
     <TextView
         android:id="@+id/widget_location_time"
         android:layout_width="match_parent"
@@ -21,7 +23,9 @@
         android:layout_marginTop="3dp"
         android:ellipsize="end"
         android:maxLines="1"
-        android:textColor="#6B6E75"
+        android:textColor="@color/widget_muted"
         android:textSize="11sp"
-        android:visibility="gone" />
+        android:visibility="gone"
+        tools:text="30.11 · 16:42"
+        tools:visibility="visible" />
 </LinearLayout>

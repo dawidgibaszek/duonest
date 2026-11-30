@@ -1,12 +1,15 @@
-const frameSize = 216
 const fps = 24
 
 export async function capturePetWidgetMotion(
   source: HTMLCanvasElement,
   motion: { seconds: number; draw: (elapsed: number) => boolean },
   stains: () => SVGSVGElement | null | undefined,
-  current: () => boolean
+  current: () => boolean,
+  portraitOnly = false
 ) {
+  const frameSize = portraitOnly ? 384 : 216
+  const mimeType = portraitOnly ? 'image/png' : 'image/webp'
+  const prefix = `data:${mimeType};base64,`
   const bounds = document.createElement('canvas')
   bounds.width = bounds.height = 128
   const probe = bounds.getContext('2d', { willReadFrequently: true })
@@ -35,7 +38,7 @@ export async function capturePetWidgetMotion(
   const size = units * scale
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
   const frames: string[] = []
-  for (let frame = 0; frame < (reduced ? 1 : length); frame++) {
+  for (let frame = 0; frame < (portraitOnly || reduced ? 1 : length); frame++) {
     if (frame && frame % 4 === 0) await new Promise(requestAnimationFrame)
     if (!current() || (frame > 0 && !motion.draw(1 / fps))) return []
     context.clearRect(0, 0, frameSize, frameSize)
@@ -49,9 +52,9 @@ export async function capturePetWidgetMotion(
       drawStains(context, layer)
       context.restore()
     }
-    const encode = output.toDataURL('image/webp', .86)
-    if (!encode.startsWith('data:image/webp;base64,')) return []
-    frames.push(encode.slice(23))
+    const encode = output.toDataURL(mimeType, .86)
+    if (!encode.startsWith(prefix)) return []
+    frames.push(encode.slice(prefix.length))
   }
   return frames
 }

@@ -406,7 +406,8 @@
               </span>
             </button>
           </section>
-          <DuoLocationCard v-if="card === 'location' && partnership" :partner-name="partnerDisplayName" />
+          <DuoLocationCard v-if="card === 'location' && partnership" :partner-name="partnerDisplayName"
+            :open-from-widget="widgetLocationOpen" @map-closed="widgetLocationOpen = false" />
           <section v-if="card === 'shortcuts'" class="nx-section nx-launcher">
             <div class="nx-section-head"><h3 class="nx-section-title"><DuoNestIcon :name="card" />Skróty</h3></div>
             <div v-if="enabledFeatures.length" class="nx-shortcuts">
@@ -418,6 +419,8 @@
             <p v-else class="nx-empty">Skróty pojawią się po wybraniu zakładek w ustawieniach.</p>
           </section>
         </template>
+        <DuoLocationCard v-if="widgetLocationOpen && partnership && !nestCards.includes('location')"
+          :partner-name="partnerDisplayName" open-from-widget standalone @map-closed="widgetLocationOpen = false" />
 
       </div>
 
@@ -705,6 +708,13 @@ async function animateCardLayout() {
   })
 }
 const router = useRouter()
+const widgetLocationOpen = ref(false)
+watch([() => router.currentRoute.value.fullPath, () => partnership.value?.id], () => {
+  const { path, query: { location, ...query }, hash } = router.currentRoute.value
+  if (path !== '/tabs/nest' || location !== 'open' || !partnership.value) return
+  widgetLocationOpen.value = true
+  void router.replace({ path, query, hash })
+}, { immediate: true })
 const isSettingsOpen = ref(false)
 const musicReturn = ref<'connected' | 'profile'>()
 

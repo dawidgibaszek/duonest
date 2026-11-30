@@ -1,6 +1,7 @@
 import Darwin
 import Foundation
 import UIKit
+import WidgetKit
 
 // Compiled into both the app and the DuoNestWidget extension; they share state through the App Group.
 
@@ -110,6 +111,7 @@ final class DoodleWidgetStore {
     private var stateURL: URL? { directory?.appendingPathComponent("doodle_widget_state.json") }
     private var sessionURL: URL? { directory?.appendingPathComponent("doodle_widget_session.json") }
     private var pushTokenURL: URL? { directory?.appendingPathComponent("doodle_widget_push.json") }
+    private var petURL: URL? { directory?.appendingPathComponent("pet_widget_state.json") }
 
     func state() -> DoodleWidgetState {
         queue.sync { read(DoodleWidgetState.self, from: stateURL) ?? DoodleWidgetState() }
@@ -128,7 +130,7 @@ final class DoodleWidgetStore {
     }
 
     func setPushToken(_ token: DoodleWidgetPushToken) {
-        queue.sync { write(token, to: pushTokenURL) }
+        _ = queue.sync { write(token, to: pushTokenURL) }
     }
 
     func session() -> DoodleWidgetSession? {
@@ -150,14 +152,54 @@ final class DoodleWidgetStore {
             guard var next else {
                 remove(sessionURL)
                 remove(stateURL)
+                remove(petURL)
                 return
             }
             if next.sameAccount(current) {
                 next.credential = next.credential ?? current?.credential
             } else {
                 remove(stateURL)
+                remove(petURL)
             }
             write(next, to: sessionURL)
+        }
+    }
+
+    func petSnapshot() -> PetWidgetState? {
+        withSharedLock {
+            guard read(DoodleWidgetSession.self, from: sessionURL) != nil else { return nil }
+            return read(PetWidgetState.self, from: petURL)
+        }
+    }
+
+    func setPet(_ details: PetWidgetDetails?, session: DoodleWidgetSession) -> Bool {
+        withSharedLock {
+            guard session.sameAccount(read(DoodleWidgetSession.self, from: sessionURL)) else { return false }
+            let previous = read(PetWidgetState.self, from: petURL)
+            guard var details else {
+                remove(petURL)
+                return previous?.details != nil
+            }
+            var pet = previous ?? PetWidgetState()
+            details.room = details.room ?? pet.details?.room
+            guard details != pet.details else { return false }
+            pet.details = details
+            return write(pet, to: petURL)
+        }
+    }
+
+    func setPetPose(_ pose: PetWidgetPose, session: DoodleWidgetSession) -> (saved: Bool, reload: Bool) {
+        withSharedLock {
+            guard directory != nil, session.sameAccount(read(DoodleWidgetSession.self, from: sessionURL)) else {
+                return (false, false)
+            }
+            var pet = read(PetWidgetState.self, from: petURL) ?? PetWidgetState()
+            let sleeping = pose.animation == PetWidgetConfig.sleepAnimation
+            guard sleeping || pet.details?.animation == pose.animation else { return (false, false) }
+            if sleeping { pet.asleep = pose }
+            else { pet.awake = pose }
+            guard write(pet, to: petURL) else { return (false, false) }
+            return (true, pet.details?.sleeping == sleeping)
         }
     }
 
@@ -213,11 +255,14 @@ final class DoodleWidgetStore {
     }
 
     func invalidateReadAccess(_ session: DoodleWidgetSession) {
-        withSharedLock {
-            guard read(DoodleWidgetSession.self, from: sessionURL) == session else { return }
+        let changed = withSharedLock {
+            guard read(DoodleWidgetSession.self, from: sessionURL) == session else { return false }
             remove(sessionURL)
             remove(stateURL)
+            remove(petURL)
+            return true
         }
+        if changed { WidgetCenter.shared.reloadTimelines(ofKind: PetWidgetConfig.kind) }
     }
 
     private func withSharedLock<T>(_ operation: () -> T) -> T {
@@ -239,9 +284,13 @@ final class DoodleWidgetStore {
         return try? JSONDecoder().decode(type, from: data)
     }
 
-    private func write<T: Encodable>(_ value: T, to url: URL?) {
-        guard let url, let data = try? JSONEncoder().encode(value) else { return }
-        try? data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+    @discardableResult
+    private func write<T: Encodable>(_ value: T, to url: URL?) -> Bool {
+        guard let url, let data = try? JSONEncoder().encode(value) else { return false }
+        do {
+            try data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            return true
+        } catch { return false }
     }
 
     private func remove(_ url: URL?) {

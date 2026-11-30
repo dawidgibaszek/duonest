@@ -434,7 +434,7 @@ const bathReaction = ref<'soap' | 'shower'>()
 const status = ref<'loading' | 'ready' | 'error'>('loading')
 const editorOpen = ref(false)
 
-if (Capacitor.getPlatform() === 'android') {
+if (Capacitor.isNativePlatform()) {
   watch([() => props.active && !!stats.value, petStatus, displayName, () => partnership.value?.id, () => room.value.id],
     ([ready, currentStatus, name, partnershipId, roomId]) => {
     const uid = authUser.value?.id

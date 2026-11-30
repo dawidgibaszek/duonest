@@ -1,9 +1,10 @@
 import Capacitor
 import Foundation
+import ImageIO
 import UIKit
 import WidgetKit
 
-/// Bridge for plugins/native-widget.client.ts: the app publishes saved partner drawings to the widget.
+/// Publishes state from DuoNest to WidgetKit through the app group.
 @objc(DuoWidgetPlugin)
 final class DuoWidgetPlugin: CAPPlugin, CAPBridgedPlugin {
     let identifier = "DuoWidgetPlugin"
@@ -12,6 +13,9 @@ final class DuoWidgetPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "setSession", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "refreshLocation", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "setDoodle", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "setPet", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "hasPetWidget", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "setPetPortrait", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "hasReadAccess", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "getPushToken", returnType: CAPPluginReturnPromise)
     ]
@@ -34,9 +38,10 @@ final class DuoWidgetPlugin: CAPPlugin, CAPBridgedPlugin {
         let sessionChanged = store.session() != previous
         if !hasReloadedDoodle || sessionChanged {
             hasReloadedDoodle = true
-            DoodleWidgetReloader.reload()
+            WidgetReloader.reload(DoodleWidgetConfig.kind)
         }
         if sessionChanged {
+            if previous?.sameAccount(session) != true { WidgetReloader.reload(PetWidgetConfig.kind) }
             WidgetCenter.shared.reloadTimelines(ofKind: LocationWidgetConfig.kind)
             if session != nil {
                 Task {
@@ -62,8 +67,53 @@ final class DuoWidgetPlugin: CAPPlugin, CAPBridgedPlugin {
             return
         }
         let doodle = DoodleWidgetDoodle(json: call.options["doodle"] as? [String: Any])
-        if store.setDoodle(doodle, session: session) { DoodleWidgetReloader.reload() }
+        if store.setDoodle(doodle, session: session) { WidgetReloader.reload(DoodleWidgetConfig.kind) }
         call.resolve()
+    }
+
+    @objc func setPet(_ call: CAPPluginCall) {
+        guard let session = DoodleWidgetSession(json: call.options as? [String: Any] ?? [:]) else {
+            call.resolve()
+            return
+        }
+        let payload = call.getObject("pet")
+        let pet = payload.flatMap { PetWidgetDetails(json: $0) }
+        if (payload == nil || pet != nil) && store.setPet(pet, session: session) {
+            WidgetReloader.reload(PetWidgetConfig.kind)
+        }
+        call.resolve()
+    }
+
+    @objc func hasPetWidget(_ call: CAPPluginCall) {
+        WidgetCenter.shared.getCurrentConfigurations { [store = store] result in
+            let installed = (try? result.get())?.contains { $0.kind == PetWidgetConfig.kind } ?? false
+            let pet = installed ? store.petSnapshot() : nil
+            call.resolve([
+                "installed": installed,
+                "motionKey": pet?.awake?.key ?? "",
+                "sleepMotionKey": pet?.asleep?.key ?? ""
+            ])
+        }
+    }
+
+    @objc func setPetPortrait(_ call: CAPPluginCall) {
+        guard let session = DoodleWidgetSession(json: call.options as? [String: Any] ?? [:]),
+              let key = call.getString("motionKey"), !key.isEmpty, key.utf8.count <= 4096,
+              let animation = call.getInt("animation"), (0...260).contains(animation),
+              call.getInt("offset") == 0, call.getInt("total") == 1,
+              let frames = call.getArray("frames", String.self), frames.count == 1, frames[0].utf8.count <= 512_000,
+              let image = Data(base64Encoded: frames[0]),
+              image.starts(with: [137, 80, 78, 71, 13, 10, 26, 10]),
+              let source = CGImageSourceCreateWithData(image as CFData, nil),
+              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [String: Any],
+              properties[kCGImagePropertyPixelWidth as String] as? Int == PetWidgetConfig.portraitSize,
+              properties[kCGImagePropertyPixelHeight as String] as? Int == PetWidgetConfig.portraitSize else {
+            call.resolve(["saved": false])
+            return
+        }
+        let result = store.setPetPose(PetWidgetPose(key: key, animation: animation, image: image), session: session)
+        if result.reload { WidgetReloader.reload(PetWidgetConfig.kind) }
+        call.resolve(["saved": result.saved])
     }
 
     @objc func hasReadAccess(_ call: CAPPluginCall) {
@@ -82,22 +132,21 @@ final class DuoWidgetPlugin: CAPPlugin, CAPBridgedPlugin {
     }
 }
 
-/// Coalesces bursts of updates into at most one timeline reload per second.
-enum DoodleWidgetReloader {
+/// Coalesces bursts of updates into at most one timeline reload per second per kind.
+enum WidgetReloader {
     private static let queue = DispatchQueue(label: "com.belka.duonest.widget-reload")
     private static let interval: TimeInterval = 1
-    private static var pending = false
-    private static var lastReload = Date.distantPast
+    private static var pending = Set<String>()
+    private static var lastReload: [String: Date] = [:]
 
-    static func reload() {
+    static func reload(_ kind: String) {
         queue.async {
-            guard !pending else { return }
-            pending = true
-            let delay = max(0, lastReload.addingTimeInterval(interval).timeIntervalSinceNow)
+            guard pending.insert(kind).inserted else { return }
+            let delay = max(0, (lastReload[kind] ?? .distantPast).addingTimeInterval(interval).timeIntervalSinceNow)
             queue.asyncAfter(deadline: .now() + delay) {
-                pending = false
-                lastReload = Date()
-                WidgetCenter.shared.reloadTimelines(ofKind: DoodleWidgetConfig.kind)
+                pending.remove(kind)
+                lastReload[kind] = Date()
+                WidgetCenter.shared.reloadTimelines(ofKind: kind)
             }
         }
     }

@@ -90,7 +90,7 @@ public final class PetWidgetProvider extends AppWidgetProvider {
         views.setOnClickPendingIntent(android.R.id.background, PendingIntent.getActivity(context, 0, open, PendingIntent.FLAG_IMMUTABLE));
         for (int id : ids) {
             RemoteViews sized = views.clone();
-            WidgetSquare.apply(sized, android.R.id.background, WidgetSquare.side(manager.getAppWidgetOptions(id), true));
+            WidgetSquare.apply(sized, android.R.id.background, WidgetSquare.side(manager.getAppWidgetOptions(id)));
             manager.updateAppWidget(id, sized);
         }
         PetWidgetFrames.retain(context, retained);

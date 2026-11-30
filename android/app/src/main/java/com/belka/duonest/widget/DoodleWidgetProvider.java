@@ -22,7 +22,7 @@ import java.util.List;
 public class DoodleWidgetProvider extends AppWidgetProvider {
 
     private static final long MIN_RENDER_INTERVAL_MS = 120;
-    private static final int PADDING_DP = 16;
+    private static final int PADDING_DP = 12;
     private static final int COMPACT_PADDING_DP = 3;
     private static final int BOARD_PADDING_DP = 8;
 
@@ -132,13 +132,11 @@ public class DoodleWidgetProvider extends AppWidgetProvider {
         for (int id : ids) {
             try {
                 Bundle options = manager.getAppWidgetOptions(id);
-                int widthDp = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 0);
-                int heightDp = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 0);
-                if (widthDp <= 0) widthDp = 320;
-                if (heightDp <= 0) heightDp = 180;
-                boolean compact = widthDp < 205 || heightDp < 100;
+                int widthDp = WidgetSquare.side(options);
+                int heightDp = widthDp;
+                boolean compact = widthDp < 130;
                 boolean headerVisible = !compact;
-                String authorLabel = (headerVisible && snapshot.connected && !snapshot.strokes.isEmpty())
+                String authorLabel = (widthDp >= 205 && snapshot.connected && !snapshot.strokes.isEmpty())
                     ? snapshot.authorName
                     : "";
 
@@ -169,6 +167,7 @@ public class DoodleWidgetProvider extends AppWidgetProvider {
                     context, snapshot, compact, authorLabel, bitmap,
                     previous == null, !sameBoard, paddingDp(widthDp, heightDp)
                 );
+                WidgetSquare.apply(views, R.id.widget_root, widthDp);
                 if (previous == null) manager.updateAppWidget(id, views);
                 else manager.partiallyUpdateAppWidget(id, views);
                 displayed.put(id, new DisplayedState(

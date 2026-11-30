@@ -5,8 +5,8 @@
     android:layout_height="match_parent">
 <FrameLayout
     android:id="@android:id/background"
-    android:layout_width="match_parent"
-    android:layout_height="match_parent"
+    android:layout_width="@dimen/widget_square_min_size"
+    android:layout_height="@dimen/widget_square_min_size"
     android:layout_gravity="center"
     android:background="@drawable/widget_card_bg"
     android:clipToOutline="true">

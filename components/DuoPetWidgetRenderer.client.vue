@@ -7,6 +7,7 @@
 </template>
 
 <script setup lang="ts">
+import { Capacitor } from '@capacitor/core'
 import DuoPetCharacter from '~/components/DuoPetCharacter.vue'
 import { authUser, currentUser, isAuthLoading, isLoggingOut, partnership } from '~/composables/duo/state'
 import { calculatePetCare, getPetStatus, PET_STATUSES } from '~/functions/src/petCare'
@@ -16,6 +17,7 @@ import { DuoWidget } from '~/utils/iosWidgetAccess'
 import { capturePetWidgetMotion } from '~/utils/petWidgetMotion'
 
 const { isFeatureEnabled } = useDuoPersonalization()
+const portraitOnly = Capacitor.getPlatform() === 'ios'
 const installed = ref(false)
 const savedKey = ref('')
 const savedSleepKey = ref('')
@@ -39,7 +41,7 @@ const sleepMood = PET_STATUSES.sleeping.mood
 function motionKey(mood: number) {
   if (!enabled.value || !ready.value) return ''
   const equipped = Object.entries(outfit.value).sort(([a], [b]) => a.localeCompare(b))
-  return JSON.stringify(['rive-care-v5', cycle.value, species.value, partnership.value?.pet_wardrobe_revision ?? 0,
+  return JSON.stringify([portraitOnly ? 'rive-ios-v1' : 'rive-care-v5', cycle.value, species.value, partnership.value?.pet_wardrobe_revision ?? 0,
     equipped, mood, dirtiness.value])
 }
 
@@ -95,7 +97,7 @@ async function onStatus(rendererStatus: 'loading' | 'ready' | 'error') {
     }
     const frames = await capturePetWidgetMotion(source, motion,
       () => surface.value?.querySelector<SVGSVGElement>('.pet-stains'),
-      visible)
+      visible, portraitOnly)
     for (let offset = 0; offset < frames.length; offset += 12) {
       if (!current()) return
       const result = await DuoWidget.setPetPortrait({

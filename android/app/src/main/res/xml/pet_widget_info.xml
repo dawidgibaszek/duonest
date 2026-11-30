@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
     android:initialLayout="@layout/widget_pet"
-    android:minHeight="104dp"
-    android:minWidth="104dp"
+    android:minHeight="@dimen/widget_square_min_size"
+    android:minWidth="@dimen/widget_square_min_size"
     android:previewLayout="@layout/widget_pet"
     android:resizeMode="none"
     android:targetCellHeight="2"
