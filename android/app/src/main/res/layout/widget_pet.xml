@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+<FrameLayout
+    android:id="@android:id/background"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:layout_gravity="center"
+    android:background="@drawable/widget_card_bg"
+    android:clipToOutline="true">
+
+    <ImageView
+        android:id="@+id/widget_pet_room"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:importantForAccessibility="no"
+        android:scaleType="centerCrop"
+        android:src="@drawable/widget_pet_dining_room" />
+
+    <include
+        android:id="@+id/widget_pet_still"
+        layout="@layout/widget_pet_frame"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:layout_marginTop="27dp" />
+
+    <ViewFlipper
+        android:id="@+id/widget_pet_frames"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:layout_marginTop="27dp"
+        android:autoStart="true"
+        android:flipInterval="42"
+        android:importantForAccessibility="noHideDescendants"
+        android:visibility="gone" />
+
+    <FrameLayout
+        android:id="@+id/widget_pet_sleep_shade"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="#A425203D"
+        android:importantForAccessibility="no"
+        android:visibility="gone" />
+
+    <TextView
+        android:id="@+id/widget_pet_status"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|start"
+        android:layout_margin="8dp"
+        android:background="@drawable/widget_pet_status_bg"
+        android:drawableStart="@drawable/ic_widget_pet_leaf"
+        android:drawablePadding="5dp"
+        android:ellipsize="end"
+        android:gravity="center_vertical"
+        android:maxLines="1"
+        android:paddingHorizontal="8dp"
+        android:paddingVertical="5dp"
+        android:text="@string/widget_pet_empty"
+        android:textColor="#783B60"
+        android:textSize="11sp"
+        android:textStyle="bold"
+        tools:text="Spokojny" />
+</FrameLayout>
+</FrameLayout>

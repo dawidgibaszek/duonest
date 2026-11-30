@@ -27,6 +27,8 @@ final class DoodleWidgetStore {
     // Holds the scoped widget credential, so it stays out of Auto Backup.
     private static final String SESSION_FILE = "doodle_widget_session.json";
     private static final String LOCATION_FILE = "partner_location_widget.json";
+    private static final String PET_FILE = "pet_widget.json";
+    private static final String PET_SLEEP_FILE = "pet_widget_sleep.json";
 
     static final class Session {
         final String uid;
@@ -98,6 +100,8 @@ final class DoodleWidgetStore {
     private String authorName = "";
     private List<DoodleStroke> strokes = Collections.emptyList();
     private long doodleRevision;
+    private record PendingPetMotion(Session owner, String key, int animation, int total, JSONArray frames) {}
+    private PendingPetMotion pendingPetMotion;
 
     private DoodleWidgetStore(Context context) {
         this.context = context;
@@ -130,6 +134,9 @@ final class DoodleWidgetStore {
 
     /** {@code null} signs the widget out and forgets the cached doodle. */
     synchronized void setSession(@Nullable Session next) {
+        if (next == null || !next.sameAccount(session)) {
+            clearPet();
+        }
         if (next == null) {
             session = null;
             clearPartnerLocation();
@@ -155,6 +162,115 @@ final class DoodleWidgetStore {
         }
         setSession(next);
         if (next != null) setPartnerName(name);
+    }
+
+    private File petFile() {
+        return new File(context.getNoBackupFilesDir(), PET_FILE);
+    }
+
+    private File petSleepFile() {
+        return new File(context.getNoBackupFilesDir(), PET_SLEEP_FILE);
+    }
+
+    private void clearPet() {
+        pendingPetMotion = null;
+        new AtomicFile(petFile()).delete();
+        new AtomicFile(petSleepFile()).delete();
+    }
+
+    @Nullable
+    synchronized JSONObject pet() {
+        JSONObject pet = readPet(petFile());
+        if (pet != null && pet.optBoolean("sleeping")) {
+            JSONObject sleep = readPet(petSleepFile());
+            try {
+                if (sleep != null) copyPetFrames(sleep, pet);
+            } catch (JSONException ignored) { }
+        }
+        return pet;
+    }
+
+    synchronized String sleepMotionKey() {
+        JSONObject sleep = readPet(petSleepFile());
+        return sleep == null ? "" : sleep.optString("motionKey");
+    }
+
+    @Nullable
+    private JSONObject readPet(File file) {
+        JSONObject saved = readJson(file);
+        Session owner = Session.fromJson(saved);
+        return owner != null && owner.sameAccount(session) ? saved.optJSONObject("pet") : null;
+    }
+
+    synchronized boolean setPet(Session expected, @Nullable JSONObject pet) {
+        if (!expected.sameAccount(session)) return false;
+        JSONObject previous = readPet(petFile());
+        if (pet == null) {
+            clearPet();
+            return previous != null;
+        }
+        if (previous != null) {
+            try {
+                if (!pet.has("room") && previous.has("room")) pet.put("room", previous.optString("room"));
+                if (previous.optString("room").equals(pet.optString("room")) &&
+                    previous.optInt("animation", -1) == pet.optInt("animation") &&
+                    previous.optBoolean("sleeping") == pet.optBoolean("sleeping") &&
+                    previous.optString("mood").equals(pet.optString("mood")) &&
+                    previous.optString("name").equals(pet.optString("name"))) return false;
+                if (previous.has("frames")) copyPetFrames(previous, pet);
+            } catch (JSONException ignored) { }
+        }
+        writePet(petFile(), expected, pet);
+        return true;
+    }
+
+    private static void copyPetFrames(JSONObject source, JSONObject target) throws JSONException {
+        target.put("frames", source.optJSONArray("frames"));
+        target.put("frameAnimation", source.optInt("frameAnimation", source.optInt("animation", -1)));
+        target.put("frameRevision", source.optString("frameRevision"));
+        target.put("frameResolution", source.optInt("frameResolution"));
+        target.put("motionKey", source.optString("motionKey"));
+    }
+
+    // A negative result rejects a chunk, zero accepts it, and one publishes the complete loop.
+    synchronized int setPetPortrait(Session expected, JSONArray frames, int animation, String key, int offset, int total) {
+        if (!expected.sameAccount(session) || key.isEmpty() || key.length() > 4096 || frames == null ||
+            frames.length() < 1 || frames.length() > 12 || offset < 0 || offset + frames.length() > total ||
+            (total != 1 && total != 72 && total != 96)) return -1;
+        boolean prepareSleep = animation == PetWidgetFrames.SLEEP_ANIMATION && !key.startsWith("preview:");
+        if (prepareSleep && total != 1 && total != 96) return -1;
+        JSONObject pet = prepareSleep ? new JSONObject() : readPet(petFile());
+        if (pet == null || (!prepareSleep && pet.optInt("animation", -1) != animation)) return -1;
+        if (offset == 0) pendingPetMotion = new PendingPetMotion(expected, key, animation, total, new JSONArray());
+        PendingPetMotion pending = pendingPetMotion;
+        if (pending == null || !expected.sameAccount(pending.owner()) || !key.equals(pending.key()) ||
+            total != pending.total() || animation != pending.animation() || pending.frames().length() != offset) return -1;
+        for (int i = 0; i < frames.length(); i++) {
+            String frame = frames.optString(i);
+            if (frame.isEmpty() || frame.length() > 32_000) {
+                pendingPetMotion = null;
+                return -1;
+            }
+            pending.frames().put(frame);
+        }
+        if (pending.frames().length() < total) return 0;
+        pendingPetMotion = null;
+        try {
+            pet.put("frames", pending.frames());
+            pet.put("frameAnimation", animation);
+            pet.put("frameRevision", java.util.UUID.randomUUID().toString());
+            pet.put("frameResolution", PetWidgetFrames.SIZE);
+            pet.put("motionKey", key);
+            pet.remove("fallbackFrame");
+        } catch (JSONException error) { return -1; }
+        writePet(prepareSleep ? petSleepFile() : petFile(), expected, pet);
+        return 1;
+    }
+
+    private void writePet(File file, Session expected, JSONObject pet) {
+        writeJson(file, () -> new JSONObject()
+            .put("uid", expected.uid).put("profileId", expected.profileId)
+            .put("partnershipId", expected.partnershipId).put("pet", pet));
     }
 
     synchronized boolean hasLocationAccess(String uid, String partnershipId) {

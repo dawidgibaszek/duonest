@@ -1,8 +1,11 @@
 <script setup lang="ts">
 import type { Rive } from '@rive-app/canvas-lite'
-import type { PetDirtPatch } from './DuoPetBath.vue'
+import type { Artboard, CanvasRenderer } from '@rive-app/canvas-lite/rive_advanced.mjs'
+import type { PetDirtPatch } from '~/utils/petDirt'
 import wasmUrl from '@rive-app/canvas-lite/rive.wasm?url'
 import fallbackWasmUrl from '@rive-app/canvas-lite/rive_fallback.wasm?url'
+import rabbitRigUrl from '~/assets/bunny-status.riv?url'
+import { PET_STATUSES } from '~/functions/src/petCare'
 import { isPetFurTone, PET_FUR_PALETTES } from '~/functions/src/petWardrobe'
 import { DEFAULT_PET_SPECIES, PET_SPECIES, type PetSpecies } from '~/functions/src/petSpecies'
 import type { PetWardrobeItem, PetWardrobeOutfit, PetWardrobeSlot } from '~/functions/src/petWardrobe'
@@ -14,6 +17,7 @@ const props = withDefaults(defineProps<{
   active: boolean
   species?: PetSpecies
   sleeping?: boolean
+  mood?: number
   dirt?: readonly PetDirtPatch[]
   bathReaction?: 'soap' | 'shower'
   still?: boolean
@@ -24,8 +28,10 @@ const props = withDefaults(defineProps<{
 const emit = defineEmits<{ status: [status: Status] }>()
 const assetUrl = usePetWardrobeAssetUrl()
 const definition = PET_SPECIES[props.species]
-const rigUrl = assetUrl(definition.rigPath)
+const rigUrl = props.species === 'rabbit' ? rabbitRigUrl : assetUrl(definition.rigPath)
 const canvas = ref<HTMLCanvasElement | null>(null)
+const stainMarks: (SVGGElement | null)[] = []
+const visibleStains = computed(() => props.dirt?.flatMap((patch, id) => patch.opacity > 0 ? [{ id, patch }] : []) ?? [])
 const status = ref<Status>('loading')
 const introReady = ref(false)
 const hasRenderedOutfit = ref(false)
@@ -33,12 +39,18 @@ let player: Rive | undefined
 let decodeImage: typeof import('@rive-app/canvas-lite')['decodeImage'] | undefined
 let resizeObserver: ResizeObserver | undefined
 let disposed = false
-const idleMood = 0
-const sleepingMood = 20
+const idleMood = PET_STATUSES.calm.mood
+const sleepingMood = PET_STATUSES.sleeping.mood
+// These clips in Briar Care loop after 180 frames at 60 fps. The others run for 240.
+const threeSecondMoods = new Set<number>([
+  PET_STATUSES.hydration.mood, PET_STATUSES.hygiene.mood, PET_STATUSES.critical.mood,
+  PET_STATUSES.happy.mood, PET_STATUSES.needsCare.mood,
+])
 const bathMoods = { soap: -20, shower: -40 }
 let moodBlend: { from: number; target: number; startedAt: number; duration: number } | undefined
 let hasCustomExpression = false
 let customExpressionOpacity: { value: number } | undefined
+let moodProperty: { value: number } | undefined
 type FoodAim = { x: number; y: number; open: number }
 let foodTarget: FoodAim | null = null
 let foodBindings: Record<keyof FoodAim, { value: number }> | undefined
@@ -64,7 +76,7 @@ function foodExpressionWeight() {
 
 function updateExpressionOpacity(mood: number) {
   if (!customExpressionOpacity) return
-  const awake = 1 - Math.min(1, Math.max(0, mood / sleepingMood))
+  const awake = mood > sleepingMood ? 1 : 1 - Math.min(1, Math.max(0, mood / sleepingMood))
   const opacity = hasCustomExpression ? awake * (1 - foodExpressionWeight()) : 0
   if (customExpressionOpacity.value !== opacity) customExpressionOpacity.value = opacity
 }
@@ -184,25 +196,26 @@ watch([introReady, () => props.outfitReady, () => props.active, wardrobeKey], as
   }
 }, { flush: 'post' })
 
-watch([introReady, () => props.sleeping, () => props.bathReaction], ([intro, sleeping, bathReaction]) => {
+watch([introReady, () => props.sleeping, () => props.bathReaction, () => props.mood], ([intro, sleeping, bathReaction, statusMood]) => {
   if (!intro) return
   const mood = player?.viewModelInstance?.number('mood')
   if (!mood) return
-  const target = sleeping ? sleepingMood : bathReaction ? bathMoods[bathReaction] : idleMood
+  const target = sleeping ? sleepingMood : bathReaction ? bathMoods[bathReaction] : statusMood ?? idleMood
+  const from = mood.value
   moodBlend = undefined
-  if (status.value !== 'ready' || !props.active || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+  if (status.value !== 'ready' || !props.active || from > sleepingMood || target > sleepingMood ||
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
     mood.value = target
     updateExpressionOpacity(target)
     return
   }
-  const from = mood.value
   if (from === target) return
   const duration = target === sleepingMood ? 1100 : from > idleMood ? 650 : 160
   moodBlend = { from, target, startedAt: performance.now(), duration }
 })
 
 const dirtBindings: {
-  opacity: { value: number }; x: { value: number }; y: { value: number }
+  x: { value: number }; y: { value: number }
   localX: { value: number }; localY: { value: number }
 }[] = []
 
@@ -211,16 +224,27 @@ watchEffect(() => {
   dirtBindings.forEach((binding, id) => {
     const patch = props.dirt?.[id]
     if (patch) {
-      binding.localX.value = patch.localX
-      binding.localY.value = patch.localY
+      if (binding.localX.value !== patch.localX) binding.localX.value = patch.localX
+      if (binding.localY.value !== patch.localY) binding.localY.value = patch.localY
     }
-    binding.opacity.value = patch?.opacity ?? 0
   })
 })
 
 function dirtPosition(id: number) {
   const binding = dirtBindings[id]
   if (binding) return { x: binding.x.value / 512, y: binding.y.value / 512 }
+}
+
+function placeStains() {
+  for (const { patch, id } of visibleStains.value) {
+    const mark = stainMarks[id]
+    if (!mark) continue
+    const point = dirtPosition(id)
+    const x = point ? point.x * 512 : 256 + patch.localX
+    const y = point ? point.y * 512 : (id < 4 ? 312 : 420) + patch.localY
+    const transform = `translate(${Math.round(x)} ${Math.round(y)})`
+    if (mark.getAttribute('transform') !== transform) mark.setAttribute('transform', transform)
+  }
 }
 
 function trigger(name: string) {
@@ -235,7 +259,42 @@ function trigger(name: string) {
   animation.trigger()
 }
 
-defineExpose({ trigger, dirtPosition, aimAtFood })
+function widgetStepper() {
+  const rive = player
+  if (!rive || !moodProperty || status.value !== 'ready') return
+  const runtime = rive as unknown as {
+    artboard: Artboard
+    renderer: CanvasRenderer
+    alignRenderer(): void
+    advanceAndReportChanges(seconds: number): boolean
+    runtime: {
+      resolveAnimationFrame(): void
+    }
+  }
+  const { artboard, renderer } = runtime
+  const mood = props.sleeping ? sleepingMood : props.mood ?? idleMood
+  rive.stopRendering()
+  moodBlend = undefined
+  moodProperty.value = mood
+  updateExpressionOpacity(mood)
+  return {
+    seconds: threeSecondMoods.has(mood) ? 3 : 4,
+    draw(elapsed: number) {
+      if (disposed) return false
+      runtime.advanceAndReportChanges(elapsed)
+      renderer.clear()
+      renderer.save()
+      runtime.alignRenderer()
+      artboard.draw(renderer)
+      renderer.restore()
+      renderer.flush()
+      runtime.runtime.resolveAnimationFrame()
+      return true
+    },
+  }
+}
+
+defineExpose({ trigger, dirtPosition, aimAtFood, widgetStepper })
 
 watch([canvas, () => props.active], async ([surface, active]) => {
   if (player) {
@@ -258,11 +317,15 @@ watch([canvas, () => props.active], async ([surface, active]) => {
     RuntimeLoader.setWasmFallbackUrl(fallbackWasmUrl)
     let nextFrameCheck = 0
     let previousFrameHadBunny = false
+    const probe = document.createElement('canvas')
+    probe.width = 3
+    probe.height = 1
+    const probeContext = probe.getContext('2d', { willReadFrequently: true })
     player = new Rive({
       src: rigUrl,
       canvas: surface,
       artboard: definition.artboard,
-      stateMachine: definition.stateMachine,
+      stateMachines: definition.stateMachine,
       autoBind: true,
       autoplay: true,
       shouldDisableRiveListeners: true,
@@ -278,6 +341,7 @@ watch([canvas, () => props.active], async ([surface, active]) => {
           return
         }
         mood.value = idleMood
+        moodProperty = mood
         const model = player.viewModelInstance!
         const x = model.number('foodAimX')
         const y = model.number('foodAimY')
@@ -289,10 +353,19 @@ watch([canvas, () => props.active], async ([surface, active]) => {
           const y = model.number(`dirt${id}Y`)
           const localX = model.number(`dirt${id}LocalX`)
           const localY = model.number(`dirt${id}LocalY`)
-          if (opacity && x && y && localX && localY) dirtBindings[id] = { opacity, x, y, localX, localY }
+          if (opacity && x && y && localX && localY) {
+            // Keep the bone anchors. The visible marks are drawn above the outfit.
+            opacity.value = 0
+            dirtBindings[id] = { x, y, localX, localY }
+          }
         }
-        player.resizeDrawingSurfaceToCanvas()
-        resizeObserver = new ResizeObserver(() => player?.resizeDrawingSurfaceToCanvas())
+        const resize = () => {
+          const width = surface.clientWidth
+          if (!width) return
+          const ratio = Math.min(window.devicePixelRatio || 1, 2, 512 / width)
+          player?.resizeDrawingSurfaceToCanvas(ratio)
+        }
+        resizeObserver = new ResizeObserver(resize)
         resizeObserver.observe(surface)
         if (!props.active) player.stopRendering()
       },
@@ -302,15 +375,16 @@ watch([canvas, () => props.active], async ([surface, active]) => {
           foodAnimation.elapsed += data
           if (foodAnimation.elapsed >= foodAnimation.duration + foodExpressionReturnSeconds) foodAnimation = undefined
         }
-        const mood = player?.viewModelInstance?.number('mood')
+        const mood = moodProperty
         if (moodBlend) {
           const progress = Math.min(1, (performance.now() - moodBlend.startedAt) / moodBlend.duration)
           const eased = progress * progress * (3 - 2 * progress)
           if (mood) mood.value = moodBlend.from + (moodBlend.target - moodBlend.from) * eased
           if (progress === 1) moodBlend = undefined
         }
-        if (mood) updateExpressionOpacity(mood.value)
+        if (mood && hasCustomExpression) updateExpressionOpacity(mood.value)
         if (introReady.value) {
+          placeStains()
           if (props.active && props.outfitReady && nextPaint?.key === wardrobeKey.value && ++nextPaint.frames >= 2) {
             paintedKey = nextPaint.key
             nextPaint = undefined
@@ -327,13 +401,14 @@ watch([canvas, () => props.active], async ([surface, active]) => {
 
         // The Rive intro can have color in the center, but the bunny has clear space on both sides.
         const { width, height } = surface
-        const row = surface.getContext('2d')?.getImageData(0, Math.floor(height * 0.6), width, 1).data
-        if (!row) return
-        const leftAlpha = row[Math.floor(width * 0.15) * 4 + 3]
-        const rightAlpha = row[Math.floor(width * 0.85) * 4 + 3]
-        const center = Math.floor(width / 2) * 4
-        const frameHasBunny = leftAlpha === 0 && rightAlpha === 0 && row[center + 3] === 255 &&
-          row[center] + row[center + 1] + row[center + 2] > 0
+        if (!probeContext) return
+        probeContext.clearRect(0, 0, 3, 1)
+        for (const [index, fraction] of [0.15, 0.5, 0.85].entries()) {
+          probeContext.drawImage(surface, Math.floor(width * fraction), Math.floor(height * 0.6), 1, 1, index, 0, 1, 1)
+        }
+        const row = probeContext.getImageData(0, 0, 3, 1).data
+        const frameHasBunny = row[3] === 0 && row[11] === 0 && row[7] === 255 &&
+          row[4] + row[5] + row[6] > 0
         if (frameHasBunny && previousFrameHadBunny) introReady.value = true
         previousFrameHadBunny = frameHasBunny
       },
@@ -355,6 +430,16 @@ onBeforeUnmount(() => {
 <template>
   <div class="pet-character" :class="{ 'is-ready': hasRenderedOutfit && outfitReady }" aria-hidden="true">
     <canvas ref="canvas" />
+    <svg v-if="visibleStains.length" class="pet-stains" viewBox="0 0 512 512" aria-hidden="true">
+      <g v-for="{ patch, id } in visibleStains" :key="id" :ref="el => { stainMarks[id] = el as SVGGElement | null }"
+        :opacity="patch.opacity">
+        <g :transform="`rotate(${id * 47})`" fill="#76563e">
+          <ellipse rx="12" ry="7" opacity=".78" />
+          <ellipse cx="7" cy="-4" rx="6" ry="4" />
+          <circle cx="-11" cy="5" r="3" />
+        </g>
+      </g>
+    </svg>
   </div>
 </template>
 
@@ -362,6 +447,8 @@ onBeforeUnmount(() => {
 .pet-character { position: relative; width: 100%; aspect-ratio: 1; opacity: 0; pointer-events: none; transition: opacity 180ms ease-out; }
 .pet-character.is-ready { opacity: 1; }
 .pet-character canvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
+.pet-stains { position: absolute; z-index: 1; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.pet-stains > g:not([transform]) { visibility: hidden; }
 @media (prefers-reduced-motion: reduce) {
   .pet-character { transition: none; }
 }

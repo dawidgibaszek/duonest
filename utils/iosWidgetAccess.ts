@@ -12,6 +12,13 @@ export interface DuoWidgetSession {
 
 interface DuoWidgetPlugin {
   setSession(session: DuoWidgetSession): Promise<void>
+  setPet(options: Required<Pick<DuoWidgetSession, 'uid' | 'profileId' | 'partnershipId'>> & {
+    pet: { name: string; mood: string; animation: number; sleeping: boolean; room?: string } | null
+  }): Promise<void>
+  hasPetWidget(): Promise<{ installed: boolean; motionKey?: string; sleepMotionKey?: string }>
+  setPetPortrait(options: Required<Pick<DuoWidgetSession, 'uid' | 'profileId' | 'partnershipId'>> & {
+    frames: string[]; animation: number; motionKey: string; offset: number; total: number
+  }): Promise<{ saved: boolean }>
   setDoodle(options: {
     uid: string
     profileId: string

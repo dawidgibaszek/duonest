@@ -8,5 +8,7 @@
     <color name="widget_ink">#1C1B19</color>
     <color name="widget_muted">#6B6E75</color>
     <color name="widget_soft">#F2F3F5</color>
+    <color name="widget_line">#EFE4E8</color>
+    <color name="widget_cream">#FFF0F7</color>
     <color name="widget_live">#2FA36B</color>
 </resources>

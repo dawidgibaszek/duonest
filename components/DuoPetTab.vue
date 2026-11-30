@@ -52,10 +52,10 @@
             @keydown.left.prevent="changeRoom(-1)"
             @keydown.right.prevent="changeRoom(1)"
           >
-            <img v-if="active" :key="room.id" :src="room.image" class="briar-scenery" alt="" decoding="async" draggable="false" />
+            <img :key="room.id" :src="room.image" class="briar-scenery" alt="" loading="lazy" decoding="async" draggable="false" />
             <span v-if="stats" class="dn-pill briar-mood">
               <ion-icon class="dn-pastel-icon" :data-tone="sleeping ? 'lilac' : 'mint'" :icon="sleeping ? moonOutline : leafOutline" aria-hidden="true" />
-              {{ sleeping ? 'Śpi' : getPetMood(stats) }}
+              {{ petStatus.label }}
             </span>
             <div ref="characterArea" class="briar-character">
               <button
@@ -70,8 +70,9 @@
                   :key="species"
                   :species="species"
                   class="briar-animation"
-                  :active="active && !wardrobeOpen"
+                  :active="active && !wardrobeOpen && !editorOpen && !fridgeOpen && !arcadeOpen"
                   :sleeping="sleeping"
+                  :mood="petStatus.mood"
                   :dirt="petDirt"
                   :bath-reaction="bathReaction"
                   :outfit="outfit"
@@ -199,7 +200,7 @@
               @click="selectRoom(index)"
             >
               <span class="briar-room-thumb" aria-hidden="true">
-                <img v-if="active" :src="option.image" alt="" loading="lazy" decoding="async" />
+                <img :src="option.image" alt="" loading="lazy" decoding="async" />
               </span>
               <span>{{ option.label }}</span>
             </button>
@@ -349,19 +350,22 @@ import { useDuoState } from '~/composables/useDuoState'
 import { useDuoPetCare } from '~/composables/useDuoPetCare'
 import { useDuoPetWardrobe } from '~/composables/useDuoPetWardrobe'
 import DuoNestIcon from '~/components/DuoNestIcon.vue'
-import DuoPetBath, { type PetDirtPatch } from '~/components/DuoPetBath.vue'
+import DuoPetBath from '~/components/DuoPetBath.vue'
+import type { PetDirtPatch } from '~/utils/petDirt'
 import DuoPetCharacter from '~/components/DuoPetCharacter.vue'
 import DuoPetFoodPortion from '~/components/DuoPetFoodPortion.vue'
 import DuoPetFridge from '~/components/DuoPetFridge.vue'
 import DuoPetWardrobeModal from '~/components/DuoPetWardrobeModal.vue'
 import { loadFromStorage, saveToStorage } from '~/composables/duo/utils'
-import { getPetMood, PET_LIMITS, type PetSettingsUpdate, type PetStats } from '~/functions/src/petCare'
+import { getPetStatus, PET_LIMITS, PET_STATUSES, type PetSettingsUpdate, type PetStats } from '~/functions/src/petCare'
 import { PET_WARDROBE_SLOTS, type PetWardrobeSlot } from '~/functions/src/petWardrobe'
 import { type PetFridge } from '~/functions/src/petFood'
 import { DEFAULT_PET_SPECIES, listPetSpecies, PET_SPECIES, type PetSpecies } from '~/functions/src/petSpecies'
+import { Capacitor } from '@capacitor/core'
+import { DuoWidget } from '~/utils/iosWidgetAccess'
 
 const props = defineProps<{ active: boolean }>()
-const { authUser, partnership, triggerToast } = useDuoState()
+const { authUser, currentUser, partnership, triggerToast } = useDuoState()
 const petName = computed(() => partnership.value?.pet_name?.trim() || '')
 const wardrobeCategories = PET_WARDROBE_SLOTS
 const defaultWardrobeCategory = 'pet_fur'
@@ -405,6 +409,7 @@ const {
   lampError, lampRetry, cleanError, foodError, refresh, performCare, savePetSettings
 } = useDuoPetCare(computed(() => props.active))
 const displayName = computed(() => petName.value || PET_SPECIES[species.value].label)
+const petStatus = computed(() => stats.value ? getPetStatus(stats.value, sleeping.value) : PET_STATUSES.calm)
 const lampAction = computed(() => lampRetry.value ?? (sleeping.value ? 'wake' : 'rest'))
 
 const roomIndex = ref(0)
@@ -427,8 +432,21 @@ const characterArea = ref<HTMLElement | null>(null)
 const petDirt = ref<PetDirtPatch[]>([])
 const bathReaction = ref<'soap' | 'shower'>()
 const status = ref<'loading' | 'ready' | 'error'>('loading')
-watch(species, () => { status.value = 'loading' })
 const editorOpen = ref(false)
+
+if (Capacitor.getPlatform() === 'android') {
+  watch([() => props.active && !!stats.value, petStatus, displayName, () => partnership.value?.id, () => room.value.id],
+    ([ready, currentStatus, name, partnershipId, roomId]) => {
+    const uid = authUser.value?.id
+    const profileId = currentUser.value.id
+    if (!ready || !uid || !profileId || !partnershipId) return
+    void DuoWidget.setPet({
+      uid, profileId, partnershipId,
+      pet: { name, mood: currentStatus.label, animation: currentStatus.mood, sleeping: sleeping.value, room: roomId }
+    }).catch(() => {})
+  }, { flush: 'post' })
+}
+watch(species, () => { status.value = 'loading' })
 const draftName = ref('')
 const draftSpecies = ref<PetSpecies>(DEFAULT_PET_SPECIES)
 const speciesOptions = listPetSpecies()
@@ -727,6 +745,7 @@ async function savePet() {
 }
 .briar-character {
   position: absolute;
+  z-index: 0;
   inset: auto 0 -3% 0;
   width: min(70%, 390px);
   margin-inline: auto;
@@ -810,6 +829,8 @@ async function savePet() {
   box-shadow: 0 0 0 4px var(--dn-bg);
 }
 .briar-pet {
+  position: relative;
+  z-index: 0;
   display: block;
   width: 100%;
   padding: 0;

@@ -5,6 +5,8 @@
     <string name="package_name">com.belka.duonest</string>
     <string name="custom_url_scheme">com.belka.duonest</string>
     <string name="widget_doodle_title">Rysunek dla Ciebie</string>
+    <string name="widget_pet_title">Zwierzak DuoNest</string>
+    <string name="widget_pet_empty">Otwórz DuoNest</string>
     <string name="widget_doodle_description">Ostatni zapisany rysunek od drugiej osoby</string>
     <string name="widget_doodle_empty">Tu pojawi się rysunek od drugiej osoby</string>
     <string name="widget_doodle_signed_out">Otwórz DuoNest, aby zobaczyć rysunek</string>

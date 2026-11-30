@@ -1,6 +1,6 @@
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
-const { createPetCareState, calculatePetCare, applyPetCare, getPetMood } = require('../lib/petCare')
+const { createPetCareState, calculatePetCare, applyPetCare, getPetMood, getPetStatus } = require('../lib/petCare')
 
 const hour = 3_600_000
 const rounded = stats => Object.fromEntries(Object.entries(stats).map(([key, value]) => [key, Math.round(value)]))
@@ -132,5 +132,14 @@ test('moods obey health priority and resolve equal critical needs deterministica
     [{ health: 75, energy: 59 }, 'Osłabiony'],
     [{ energy: 80 }, 'Szczęśliwy'], [{ energy: 40 }, 'Potrzebuje opieki'], [{ energy: 79 }, 'Spokojny']
   ]
-  for (const [changes, expected] of cases) assert.equal(getPetMood({ ...full, ...changes }), expected)
+  const animations = new Set()
+  for (const [changes, expected] of cases) {
+    const stats = { ...full, ...changes }
+    assert.equal(getPetMood(stats), expected)
+    animations.add(getPetStatus(stats).mood)
+  }
+  const sleep = getPetStatus({ ...full, health: 1 }, true)
+  assert.equal(sleep.label, 'Śpi')
+  animations.add(sleep.mood)
+  assert.equal(animations.size, cases.length + 1)
 })

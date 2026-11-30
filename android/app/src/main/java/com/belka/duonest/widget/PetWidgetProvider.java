@@ -1,0 +1,141 @@
+package com.belka.duonest.widget;
+
+import android.animation.ValueAnimator;
+import android.app.PendingIntent;
+import android.appwidget.AppWidgetManager;
+import android.appwidget.AppWidgetProvider;
+import android.content.ComponentName;
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.view.View;
+import android.widget.RemoteViews;
+import com.belka.duonest.MainActivity;
+import com.belka.duonest.R;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import org.json.JSONObject;
+
+public final class PetWidgetProvider extends AppWidgetProvider {
+    private static final ExecutorService WIDGET_UPDATES = Executors.newSingleThreadExecutor();
+    private static ComponentName component(Context context) {
+        return new ComponentName(context, PetWidgetProvider.class);
+    }
+
+    static boolean hasWidgets(Context context) {
+        return AppWidgetManager.getInstance(context).getAppWidgetIds(component(context)).length > 0;
+    }
+
+    @Override
+    public void onUpdate(Context context, AppWidgetManager manager, int[] ids) {
+        updateAsync(context);
+    }
+
+    @Override
+    public void onDisabled(Context context) {
+        updateAsync(context);
+    }
+
+    @Override
+    public void onAppWidgetOptionsChanged(Context context, AppWidgetManager manager, int id, Bundle options) {
+        updateAsync(context);
+    }
+
+    private void updateAsync(Context context) {
+        PendingResult pending = goAsync();
+        WIDGET_UPDATES.execute(() -> {
+            try { render(context.getApplicationContext()); }
+            finally { pending.finish(); }
+        });
+    }
+
+    static synchronized void render(Context context) {
+        AppWidgetManager manager = AppWidgetManager.getInstance(context);
+        int[] ids = manager.getAppWidgetIds(component(context));
+        if (ids.length == 0) {
+            PetWidgetFrames.retain(context, null);
+            return;
+        }
+
+        RemoteViews views = new RemoteViews(context.getPackageName(), R.layout.widget_pet);
+        JSONObject pet = DoodleWidgetStore.get(context).pet();
+        String retained = null;
+        if (pet != null) {
+            boolean sleeping = pet.optBoolean("sleeping");
+            views.setImageViewResource(R.id.widget_pet_room, roomImage(sleeping ? "bedroom" : pet.optString("room")));
+            views.setViewVisibility(R.id.widget_pet_sleep_shade, sleeping ? android.view.View.VISIBLE : android.view.View.GONE);
+            views.setTextViewCompoundDrawablesRelative(R.id.widget_pet_status,
+                sleeping ? R.drawable.ic_widget_pet_moon : R.drawable.ic_widget_pet_leaf, 0, 0, 0);
+            String status = pet.optString("mood", context.getString(R.string.widget_pet_empty));
+            views.setTextViewText(R.id.widget_pet_status, status);
+            views.setContentDescription(R.id.widget_pet_status, pet.optString("name") + " · " + status);
+            retained = setFrames(context, views, pet);
+        } else {
+            views.removeAllViews(R.id.widget_pet_frames);
+            showMotion(views, false);
+            views.setImageViewResource(R.id.widget_pet_still, R.drawable.widget_pet_awake);
+            views.setImageViewResource(R.id.widget_pet_room, R.drawable.widget_pet_dining_room);
+            views.setViewVisibility(R.id.widget_pet_sleep_shade, View.GONE);
+            views.setTextViewCompoundDrawablesRelative(R.id.widget_pet_status, R.drawable.ic_widget_pet_leaf, 0, 0, 0);
+            views.setTextViewText(R.id.widget_pet_status, context.getString(R.string.widget_pet_empty));
+            views.setContentDescription(R.id.widget_pet_status, null);
+        }
+        Intent open = new Intent(Intent.ACTION_VIEW, Uri.parse("com.belka.duonest://pet/open"), context, MainActivity.class);
+        views.setOnClickPendingIntent(android.R.id.background, PendingIntent.getActivity(context, 0, open, PendingIntent.FLAG_IMMUTABLE));
+        for (int id : ids) {
+            RemoteViews sized = views.clone();
+            WidgetSquare.apply(sized, android.R.id.background, WidgetSquare.side(manager.getAppWidgetOptions(id), true));
+            manager.updateAppWidget(id, sized);
+        }
+        PetWidgetFrames.retain(context, retained);
+    }
+
+    private static String setFrames(Context context, RemoteViews views, JSONObject pet) {
+        views.removeAllViews(R.id.widget_pet_frames);
+        Intent home = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME);
+        ResolveInfo launcher = context.getPackageManager().resolveActivity(home, PackageManager.MATCH_DEFAULT_ONLY);
+        boolean allowMotion = Build.VERSION.SDK_INT < 26 || ValueAnimator.areAnimatorsEnabled();
+        if (launcher != null && launcher.activityInfo != null &&
+            !"android".equals(launcher.activityInfo.packageName)) {
+            PetWidgetFrames.Sequence sequence = PetWidgetFrames.load(context, pet, launcher.activityInfo.packageName, allowMotion);
+            if (sequence != null) {
+                if (sequence.images().size() == 1) {
+                    showMotion(views, false);
+                    views.setImageViewUri(R.id.widget_pet_still, sequence.images().get(0));
+                    return sequence.revision();
+                }
+                for (Uri image : sequence.images()) {
+                    RemoteViews frame = new RemoteViews(context.getPackageName(), R.layout.widget_pet_frame);
+                    frame.setImageViewUri(R.id.widget_pet_portrait, image);
+                    views.addView(R.id.widget_pet_frames, frame);
+                }
+                showMotion(views, true);
+                return sequence.revision();
+            }
+        }
+        showMotion(views, false);
+        Bitmap still = PetWidgetFrames.still(context, pet);
+        if (still != null) views.setImageViewBitmap(R.id.widget_pet_still, still);
+        return null;
+    }
+
+    private static void showMotion(RemoteViews views, boolean animate) {
+        views.setViewVisibility(R.id.widget_pet_still, animate ? View.GONE : View.VISIBLE);
+        views.setViewVisibility(R.id.widget_pet_frames, animate ? View.VISIBLE : View.GONE);
+    }
+
+    private static int roomImage(String room) {
+        return switch (room) {
+            case "bathroom" -> R.drawable.widget_pet_bathroom;
+            case "bedroom" -> R.drawable.widget_pet_bedroom;
+            case "game-room" -> R.drawable.widget_pet_game_room;
+            default -> R.drawable.widget_pet_dining_room;
+        };
+    }
+}

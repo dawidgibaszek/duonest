@@ -21,6 +21,7 @@ public class DuoWidgetPlugin extends Plugin {
         store.setAppSession(session, call.getString("partnerName", ""));
         DoodleWidgetProvider.requestRender(getContext());
         PartnerLocationWidgetProvider.render(getContext());
+        PetWidgetProvider.render(getContext());
         if (session != null) PartnerLocationRefreshWorker.enqueue(getContext());
         call.resolve();
     }
@@ -47,6 +48,39 @@ public class DuoWidgetPlugin extends Plugin {
             DoodleWidgetProvider.requestRender(getContext());
         }
         call.resolve();
+    }
+
+    @PluginMethod
+    public void setPet(PluginCall call) {
+        DoodleWidgetStore.Session session = DoodleWidgetStore.Session.fromJson(call.getData());
+        if (session != null && DoodleWidgetStore.get(getContext()).setPet(session, call.getObject("pet", null))) {
+            PetWidgetProvider.render(getContext());
+        }
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void hasPetWidget(PluginCall call) {
+        JSObject result = new JSObject();
+        boolean installed = PetWidgetProvider.hasWidgets(getContext());
+        result.put("installed", installed);
+        DoodleWidgetStore store = DoodleWidgetStore.get(getContext());
+        org.json.JSONObject pet = store.pet();
+        if (pet != null) result.put("motionKey", pet.optString("motionKey"));
+        if (installed) result.put("sleepMotionKey", store.sleepMotionKey());
+        call.resolve(result);
+    }
+
+    @PluginMethod
+    public void setPetPortrait(PluginCall call) {
+        DoodleWidgetStore.Session session = DoodleWidgetStore.Session.fromJson(call.getData());
+        int result = session == null ? -1 : DoodleWidgetStore.get(getContext()).setPetPortrait(
+            session, call.getArray("frames"), call.getInt("animation", -1), call.getString("motionKey", ""),
+            call.getInt("offset", -1), call.getInt("total", 0));
+        if (result == 1) PetWidgetProvider.render(getContext());
+        JSObject response = new JSObject();
+        response.put("saved", result >= 0);
+        call.resolve(response);
     }
 
     @PluginMethod

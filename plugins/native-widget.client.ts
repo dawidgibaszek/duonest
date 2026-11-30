@@ -4,7 +4,10 @@ import { watch } from 'vue'
 import { authSession, currentUser, isAuthLoading, isLoggingOut, partnerDoodle, partnerDoodleLoaded, partnerUser, partnership } from '~/composables/duo/state'
 import { getFirebaseBridge } from '~/composables/useFirebaseBridge'
 import { useDuoLocation } from '~/composables/useDuoLocation'
-import { needsPairingOnboarding } from '~/composables/useDuoPersonalization'
+import { needsPairingOnboarding, useDuoPersonalization } from '~/composables/useDuoPersonalization'
+import { calculatePetCare, getPetStatus } from '~/functions/src/petCare'
+import { PET_SPECIES, resolvePetSpecies } from '~/functions/src/petSpecies'
+import { featurePath } from '~/utils/duoPersonalization'
 import { DuoWidget, getWidgetCredential, UPLOADED_WIDGET_PUSH_KEY, type DuoWidgetSession } from '~/utils/iosWidgetAccess'
 
 const ignore = () => {}
@@ -14,6 +17,8 @@ export default defineNuxtPlugin(() => {
   const isIos = Capacitor.getPlatform() === 'ios'
   const { theirPosition } = useDuoLocation()
   const bridge = getFirebaseBridge()
+  const { isFeatureEnabled } = useDuoPersonalization()
+  const router = useRouter()
   let active = true
   let installedSession: string | null = null
   let confirmedAccess: { key: string; credential: string; renewedAt: number } | null = null
@@ -38,6 +43,7 @@ export default defineNuxtPlugin(() => {
       installedSession = key
       if (key) {
         await pushDoodle()
+        if (!isIos) await pushPet()
         if (!isIos && session.credential) void DuoWidget.refresh?.().catch(ignore)
       }
     })
@@ -68,6 +74,23 @@ export default defineNuxtPlugin(() => {
     return {
       uid: user.uid, profileId: currentUser.value.id, partnershipId: pid, partnerName: partnerUser.value?.name || ''
     }
+  }
+
+  function pushPet() {
+    const user = bridge.auth.currentUser
+    const nest = partnership.value
+    if (!activeWidgetSession() || !user || !nest) return
+    const state = isFeatureEnabled('pet') ? nest.pet_care : undefined
+    const status = state && getPetStatus(calculatePetCare(state, Date.now()).stats, state.sleeping)
+    return DuoWidget.setPet({
+      ...sessionIdentity(user, nest.id),
+      pet: state && status ? {
+        name: nest.pet_name?.trim() || PET_SPECIES[resolvePetSpecies(state.species)].label,
+        mood: status.label,
+        animation: status.mood,
+        sleeping: Boolean(state.sleeping)
+      } : null
+    }).catch(ignore)
   }
 
   async function syncWidgetAccess() {
@@ -137,10 +160,21 @@ export default defineNuxtPlugin(() => {
     monitor(true)
     void App.addListener('appStateChange', ({ isActive }) => monitor(isActive)).catch(ignore)
   } else {
+    async function openPetWidget(url?: string) {
+      if (url !== 'com.belka.duonest://pet/open') return
+      await router.isReady()
+      await router.push(featurePath('pet'))
+    }
+    void App.addListener('appUrlOpen', ({ url }) => { void openPetWidget(url).catch(ignore) }).catch(ignore)
+    void App.getLaunchUrl().then(result => openPetWidget(result?.url)).catch(ignore)
+    watch(() => [partnership.value?.pet_care, partnership.value?.pet_name, isFeatureEnabled('pet')], () => {
+      sessionQueue = sessionQueue.catch(ignore).then(pushPet)
+    })
     void App.addListener('appStateChange', ({ isActive }) => {
       active = isActive
       if (isActive) void syncWidgetAccess()
       if (isActive && activeWidgetSession()) void DuoWidget.refresh?.().catch(ignore)
+      if (isActive) sessionQueue = sessionQueue.catch(ignore).then(pushPet)
     }).catch(ignore)
   }
 

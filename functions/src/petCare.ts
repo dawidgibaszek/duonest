@@ -127,13 +127,35 @@ export function markPetInteraction(current: PetCareState, action: PetActionType,
   current.lastInteractionType = action
 }
 
-export function getPetMood(stats: PetStats): string {
-  if (stats.health <= PET_LIMITS.critical) return 'Stan krytyczny'
-  if (stats.health <= PET_LIMITS.sick) return 'Chory'
+// Values are the mood blend points in the Briar Care Rive state machine.
+export const PET_STATUSES = {
+  calm: { label: 'Spokojny', mood: 0 },
+  sleeping: { label: 'Śpi', mood: 20 },
+  happiness: { label: PET_NEEDS.happiness.mood, mood: 40 },
+  hunger: { label: PET_NEEDS.hunger.mood, mood: 60 },
+  sick: { label: 'Chory', mood: 80 },
+  hydration: { label: PET_NEEDS.hydration.mood, mood: 120 },
+  hygiene: { label: PET_NEEDS.hygiene.mood, mood: 140 },
+  energy: { label: PET_NEEDS.energy.mood, mood: 160 },
+  critical: { label: 'Stan krytyczny', mood: 180 },
+  recovering: { label: 'Regeneruje się', mood: 200 },
+  weakened: { label: 'Osłabiony', mood: 220 },
+  happy: { label: 'Szczęśliwy', mood: 240 },
+  needsCare: { label: 'Potrzebuje opieki', mood: 260 }
+} as const
+
+export function getPetStatus(stats: PetStats, sleeping = false) {
+  if (sleeping) return PET_STATUSES.sleeping
+  if (stats.health <= PET_LIMITS.critical) return PET_STATUSES.critical
+  if (stats.health <= PET_LIMITS.sick) return PET_STATUSES.sick
   const lowest = needs.reduce((first, need) => stats[need] < stats[first] ? need : first)
-  if (stats[lowest] <= PET_LIMITS.neglected) return PET_NEEDS[lowest].mood
-  if (stats.health < PET_LIMITS.full) return stats[lowest] >= PET_LIMITS.recovery ? 'Regeneruje się' : 'Osłabiony'
-  if (stats[lowest] >= PET_LIMITS.happy) return 'Szczęśliwy'
-  if (stats[lowest] <= PET_LIMITS.needsCare) return 'Potrzebuje opieki'
-  return 'Spokojny'
+  if (stats[lowest] <= PET_LIMITS.neglected) return PET_STATUSES[lowest]
+  if (stats.health < PET_LIMITS.full) return stats[lowest] >= PET_LIMITS.recovery ? PET_STATUSES.recovering : PET_STATUSES.weakened
+  if (stats[lowest] >= PET_LIMITS.happy) return PET_STATUSES.happy
+  if (stats[lowest] <= PET_LIMITS.needsCare) return PET_STATUSES.needsCare
+  return PET_STATUSES.calm
+}
+
+export function getPetMood(stats: PetStats): string {
+  return getPetStatus(stats).label
 }

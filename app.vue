@@ -11,6 +11,7 @@
         <DuoToast />
         <DuoGestureOverlay />
         <DuoConfirmModal />
+        <DuoPetWidgetRenderer v-if="android && foreground && !offline" />
       </template>
     </template>
   </ion-app>
@@ -43,6 +44,7 @@ const {
 } = useDuoState()
 watchDuoAvatars()
 const appRuntime = import.meta.dev || Capacitor.isNativePlatform()
+const android = Capacitor.getPlatform() === 'android'
 const { confirmState, handleCancel } = useConfirm()
 const { initPushNotifications, clearAppBadge } = usePushNotifications()
 const { checking, requiredUpdate, checkForUpdate } = useAppUpdate()

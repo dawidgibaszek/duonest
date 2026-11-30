@@ -1,10 +1,6 @@
-<script lang="ts">
-export interface PetDirtPatch { localX: number; localY: number; opacity: number }
-</script>
-
 <script setup lang="ts">
 import { sparklesOutline } from 'ionicons/icons'
-import { PET_LIMITS } from '~/functions/src/petCare'
+import { petDirtiness, petDirtPatches, petDirtSpots, type PetDirtPatch } from '~/utils/petDirt'
 
 const props = defineProps<{
   character: HTMLElement
@@ -20,12 +16,6 @@ const emit = defineEmits<{ reaction: [tool?: BathTool]; clean: []; dirt: [patche
 type Point = { x: number; y: number }
 type BathTool = 'soap' | 'shower'
 type Drop = Point & { vx: number; vy: number; life: number; splashed: boolean }
-// Local coordinates on the head (first four) and torso bones of the 512px artboard.
-const bodyZones = [
-  [-79, -5, -85, -46], [5, 79, -85, -46],
-  [-97, -38, -23, 14], [38, 97, -23, 14],
-  [-47, -6, -41, -20], [6, 47, -41, -20]
-]
 const home = { soap: { x: .79, y: .845 }, shower: { x: .23, y: .845 } }
 const tools = [
   { id: 'soap', label: 'Mydło' },
@@ -65,21 +55,8 @@ let previousFrame = 0
 let nozzle = 0
 let dropCount = 0
 
-const spots = computed(() => {
-  let seed = 0
-  for (const character of props.cycle) seed = Math.imul(seed, 31) + character.charCodeAt(0)
-  const random = () => {
-    seed = Math.imul(seed, 1664525) + 1013904223 | 0
-    return (seed >>> 0) / 2 ** 32
-  }
-  return bodyZones.map(([left, right, top, bottom], id) => {
-    const localX = left + random() * (right - left)
-    const localY = top + random() * (bottom - top)
-    return { id, localX, localY, order: random(),
-      x: (256 + localX) / 512, y: ((id < 4 ? 312 : 420) + localY) / 512 }
-  }).sort((a, b) => a.order - b.order)
-})
-const dirtiness = computed(() => (PET_LIMITS.full - Math.round(props.hygiene)) / PET_LIMITS.full)
+const spots = computed(() => petDirtSpots(props.cycle))
+const dirtiness = computed(() => petDirtiness(props.hygiene))
 const stains = computed(() => spots.value.slice(0, Math.ceil(dirtiness.value * spots.value.length)))
 const foam = computed(() => Array.from(lather.values()))
 const lathered = computed(() => stains.value.length > 0 && stains.value.every(spot => (rubbed.value[spot.id] ?? 0) >= scrubDistance))
@@ -100,18 +77,8 @@ function positionStyle(point: Point) {
   return { left: `${point.x * 100}%`, top: `${point.y * 100}%` }
 }
 
-function stainOpacity(id: number) {
-  const progress = props.bathroom ? (rubbed.value[id] ?? 0) : 0
-  return (.36 + .52 * dirtiness.value) * (1 - progress / scrubDistance)
-}
-
 watchEffect(() => {
-  const patches: PetDirtPatch[] = []
-  for (const spot of spots.value) {
-    patches[spot.id] = { localX: spot.localX, localY: spot.localY,
-      opacity: stains.value.includes(spot) ? stainOpacity(spot.id) : 0 }
-  }
-  emit('dirt', patches)
+  emit('dirt', petDirtPatches(spots.value, dirtiness.value, id => props.bathroom ? (rubbed.value[id] ?? 0) / scrubDistance : 0))
 })
 
 function clearReaction() {
@@ -296,6 +263,7 @@ function runWater(now: number) {
   }
 
   const body = props.character.getBoundingClientRect()
+  const contactPoints = spots.value.map(spot => props.dirtPosition(spot.id) ?? spot)
   let hitPet = false
   for (const drop of drops) {
     drop.life -= dt
@@ -314,7 +282,7 @@ function runWater(now: number) {
         if (patch.amount <= .001) lather.delete(patch.id)
         rinsed = true
       }
-      hitPet ||= rinsed || spots.value.some(spot => hits(props.dirtPosition(spot.id) ?? spot))
+      hitPet ||= rinsed || contactPoints.some(hits)
       if (rinsed) {
         drop.splashed = true
         drop.life = Math.min(drop.life, .13)
@@ -434,6 +402,7 @@ onBeforeUnmount(() => {
   inset: 0;
   pointer-events: none;
 }
+.briar-dirt { z-index: 1; }
 .briar-bath { z-index: 2; }
 .briar-water {
   position: absolute;
