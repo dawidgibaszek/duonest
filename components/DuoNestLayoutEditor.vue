@@ -18,16 +18,11 @@
     <ion-content class="ion-padding">
       <div class="layout-editor" data-no-swipe>
         <p class="layout-description">Przeciągnij karty, żeby zmienić kolejność. Usunięcie karty nie usuwa jej danych.</p>
-        <p class="layout-description layout-pairing-hint">
-          <span class="layout-pairing">{{ pairingLabel }}</span>&nbsp;– oznaczone karty mogą pojawić się w jednym rzędzie, gdy ustawisz je kolejno.
-        </p>
-
         <ion-reorder-group :disabled="saving" @ionReorderEnd="onReorder">
           <div v-for="(card, index) in draft" :key="card" class="layout-row">
             <DuoNestIcon :name="card" tile />
             <span class="layout-label">
               {{ NEST_CARD_DETAILS[card].label }}
-              <span v-if="NEST_CARD_DETAILS[card].compact" class="layout-pairing">{{ pairingLabel }}</span>
             </span>
             <div class="layout-actions">
               <button type="button" :disabled="saving || index === 0"
@@ -61,7 +56,6 @@
               <span class="layout-label">
                 {{ NEST_CARD_DETAILS[card].label }}
                 <small>{{ NEST_CARD_DETAILS[card].description }}</small>
-                <span v-if="NEST_CARD_DETAILS[card].compact" class="layout-pairing">{{ pairingLabel }}</span>
               </span>
               <span class="layout-picker-icon"><ion-icon :icon="ioniconsAddOutline" aria-hidden="true" /></span>
             </button>
@@ -93,7 +87,6 @@ const { nestCards } = useDuoPersonalization()
 const { updateMyProfile } = useDuoState()
 const draft = ref<NestCard[]>([])
 const available = computed(() => NEST_CARDS.filter(card => !draft.value.includes(card)))
-const pairingLabel = 'Wspólny rząd'
 const showCatalog = ref(false)
 const saving = ref(false)
 const error = ref('')
@@ -140,7 +133,6 @@ async function save() {
 <style scoped>
 .layout-editor, .layout-catalog { display: grid; gap: 8px; }
 .layout-description { margin: 0; color: var(--dn-muted); font-size: 14px; line-height: 1.4; }
-.layout-pairing-hint { margin-bottom: 4px; }
 .layout-row {
   display: flex; align-items: center; gap: 9px; min-height: 50px; padding: 6px 8px;
   border: 1px solid var(--dn-line); border-radius: 13px; background: var(--dn-bg); text-align: left;
@@ -148,17 +140,6 @@ async function save() {
 ion-reorder-group .layout-row + .layout-row { margin-top: 6px; }
 .layout-label { flex: 1; min-width: 0; font-weight: 600; font-size: 13px; color: var(--dn-ink); }
 .layout-label small { display: block; color: var(--dn-muted); font-weight: 400; }
-.layout-pairing {
-  display: table;
-  margin-top: 3px;
-  padding: 2px 7px;
-  border-radius: 999px;
-  background: var(--dn-soft);
-  color: var(--dn-ink);
-  font-size: 10px;
-  font-weight: 600;
-}
-.layout-pairing-hint .layout-pairing { display: inline-block; margin-top: 0; }
 .layout-picker {
   margin-top: 4px;
   border: 1px solid var(--dn-line);

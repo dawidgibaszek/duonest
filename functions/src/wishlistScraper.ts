@@ -4,7 +4,6 @@ import {
   cleanProductTitle,
   isGenericTitle,
   isGenericLogo,
-  formatSlugToTitle,
   extractTitleFromUrl
 } from './wishlistParser'
 import { fetchPublicUrl } from './safeExternalFetch'
@@ -18,196 +17,237 @@ export interface ScrapedProductData {
   url: string
 }
 
-export function extractMeta(html: string, nameOrProp: string): string | null {
-  const regex1 = new RegExp(`<meta[^>]+(?:property|name)=["']${nameOrProp}["'][^>]+content=["']([^"']*)["']`, 'i')
-  const match1 = html.match(regex1)
-  if (match1 && match1[1]) return decodeHtmlEntities(match1[1])
+type JsonRecord = Record<string, unknown>
+type Attributes = Record<string, string>
 
-  const regex2 = new RegExp(`<meta[^>]+content=["']([^"']*)["'][^>]+(?:property|name)=["']${nameOrProp}["']`, 'i')
-  const match2 = html.match(regex2)
-  if (match2 && match2[1]) return decodeHtmlEntities(match2[1])
+const asRecord = (value: unknown): JsonRecord | undefined =>
+  value && typeof value === 'object' && !Array.isArray(value) ? value as JsonRecord : undefined
+const text = (value: unknown) => typeof value === 'string' ? value.trim() : ''
+const list = (value: unknown): unknown[] => Array.isArray(value) ? value : value == null ? [] : [value]
 
-  return null
+function attributes(tag: string): Attributes {
+  const values: Attributes = Object.create(null)
+  for (const match of tag.matchAll(/([^\s=<>/]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/g)) {
+    values[match[1].toLowerCase()] = decodeHtmlEntities(match[2] ?? match[3] ?? match[4])
+  }
+  return values
 }
 
-export function extractImagesFromHtml(html: string, baseUrl: string): string[] {
-  const images: string[] = []
-
-  // 1. Meta og:image and twitter:image
-  const metaImages = [
-    extractMeta(html, 'og:image:secure_url'),
-    extractMeta(html, 'og:image'),
-    extractMeta(html, 'og:image:url'),
-    extractMeta(html, 'twitter:image'),
-    extractMeta(html, 'twitter:image:src')
-  ].filter(Boolean) as string[]
-  images.push(...metaImages)
-
-  // 2. Link rel="image_src"
-  const linkImage = html.match(/<link[^>]+rel=["']image_src["'][^>]+href=["']([^"']+)["']/i)
-  if (linkImage && linkImage[1]) images.push(linkImage[1])
-
-  // 3. Itemprop="image"
-  const itempropImg = html.match(/<[^>]+itemprop=["']image["'][^>]+(?:src|content)=["']([^"']+)["']/i)
-  if (itempropImg && itempropImg[1]) images.push(itempropImg[1])
-
-  // 4. JSON-LD structured images
-  const jsonLdMatches = html.matchAll(/<script[^>]+type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi)
-  for (const match of jsonLdMatches) {
-    try {
-      const parsed = JSON.parse(match[1])
-      const candidates = parsed['@graph'] && Array.isArray(parsed['@graph']) ? parsed['@graph'] : (Array.isArray(parsed) ? parsed : [parsed])
-      for (const cand of candidates) {
-        if (cand['@type'] === 'Product' || cand.offers) {
-          if (typeof cand.image === 'string') {
-            images.push(cand.image)
-          } else if (Array.isArray(cand.image)) {
-            cand.image.forEach((img: any) => {
-              if (typeof img === 'string') images.push(img)
-              else if (img?.url && typeof img.url === 'string') images.push(img.url)
-            })
-          } else if (cand.image?.url && typeof cand.image.url === 'string') {
-            images.push(cand.image.url)
-          }
-        }
-      }
-    } catch (_) {}
+function jsonObjects(roots: unknown[]): JsonRecord[] {
+  const result: JsonRecord[] = []
+  const pending = [...roots].reverse()
+  while (pending.length) {
+    const value = pending.pop()
+    if (Array.isArray(value)) {
+      for (let i = value.length - 1; i >= 0; i--) pending.push(value[i])
+    } else {
+      const row = asRecord(value)
+      if (!row) continue
+      result.push(row)
+      const children = Object.values(row)
+      for (let i = children.length - 1; i >= 0; i--) pending.push(children[i])
+    }
   }
-
-  // 5. Next.js __NEXT_DATA__ images
-  const nextDataMatch = html.match(/<script id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/i)
-  if (nextDataMatch && nextDataMatch[1]) {
-    try {
-      const nd = JSON.parse(nextDataMatch[1])
-      const jsonStr = JSON.stringify(nd)
-      const matches = jsonStr.match(/"(https?:\/\/[^"]+\.(?:jpg|jpeg|png|webp)[^"]*)"/gi)
-      if (matches) {
-        for (const m of matches.slice(0, 10)) {
-          const u = m.replace(/"/g, '')
-          if (!u.includes('logo') && !u.includes('icon') && !u.includes('svg')) {
-            images.push(u)
-          }
-        }
-      }
-    } catch (_) {}
-  }
-
-  // 6. Common product img tags (e.g. data-src, zoom, gallery, pdp)
-  const imgTagMatches = html.matchAll(/<img[^>]+(?:class|id|data-testid)=["'][^"']*(?:product|gallery|main|hero|primary|zoom|pdp)[^"']*["'][^>]+(?:src|data-src|data-zoom-image)=["']([^"']+)["']/gi)
-  for (const m of imgTagMatches) {
-    if (m && m[1]) images.push(m[1])
-  }
-
-  // Filter and normalize
-  const valid = images
-    .filter(u => u && typeof u === 'string' && u.length > 10)
-    .map(u => {
-      try {
-        return new URL(u, baseUrl).href
-      } catch (_) {
-        return u
-      }
-    })
-    .filter(u => {
-      const lower = u.toLowerCase()
-      if (lower.includes('data:image') || lower.includes('.svg') || lower.includes('pixel') || lower.includes('spacer') || lower.includes('1x1')) return false
-      if (isGenericLogo(u)) return false
-      return true
-    })
-
-  return [...new Set(valid)]
+  return result
 }
 
-export function extractPriceFromHtml(html: string): { price: string | null; currency: string } {
-  let price: string | null = null
-  let currency = 'PLN'
+function currencyCode(value: unknown): string {
+  const raw = text(value).toUpperCase()
+  if (/^[A-Z]{3}$/.test(raw)) return raw
+  if (raw === '\u20ac') return 'EUR'
+  if (raw === '\u00a3') return 'GBP'
+  if (raw === '$' || raw === 'US$') return 'USD'
+  if (raw === 'Z\u0141') return 'PLN'
+  return ''
+}
 
-  // 1. Ceneo specific: <span class="value">57</span><span class="penny">,16</span>
-  const ceneoMatch = html.match(/<span class="value">\s*([0-9\s.]+)\s*<\/span>\s*<span class="penny">\s*([,0-9]+)\s*<\/span>/i)
-  if (ceneoMatch && ceneoMatch[1]) {
-    const full = `${ceneoMatch[1]}${ceneoMatch[2] || ''}`.replace(/\s+/g, '').replace(',', '.')
-    if (full) return { price: full, currency: 'PLN' }
+function readPrice(value: unknown, currency?: unknown) {
+  const raw = typeof value === 'number' ? String(value) : text(value)
+  const match = raw.match(/^([A-Z]{3}|zł|US\$|[\u20ac\u00a3$])?\s*(\d[\d.,\s]*?)\s*([A-Z]{3}|zł|US\$|[\u20ac\u00a3$])?$/i)
+  if (!match) return null
+  let amount = match[2].replace(/\s/g, '')
+  const lastSeparator = Math.max(amount.lastIndexOf('.'), amount.lastIndexOf(','))
+  const decimals = amount.length - lastSeparator - 1
+  if (lastSeparator >= 0 && decimals >= 1 && decimals <= 2) {
+    const whole = amount.slice(0, lastSeparator)
+    if (!/^(?:\d+|\d{1,3}(?:[.,]\d{3})+)$/.test(whole)) return null
+    amount = whole.replace(/[.,]/g, '') + '.' + amount.slice(lastSeparator + 1)
+  } else if (lastSeparator >= 0 && decimals === 3 && /^\d{1,3}(?:[.,]\d{3})+$/.test(amount)) {
+    amount = amount.replace(/[.,]/g, '')
   }
+  if (!/^\d{1,12}(?:\.\d{1,2})?$/.test(amount)) return null
+  return { price: amount, currency: currencyCode(currency) || currencyCode(match[1] || match[3]) }
+}
 
-  // 2. Microdata itemprop="price"
-  const itempropPrice = html.match(/itemprop=["']price["'][^>]+content=["']([^"']+)["']/i) ||
-                        html.match(/content=["']([^"']+)["'][^>]+itemprop=["']price["']/i)
-  const itempropCurrency = html.match(/itemprop=["']priceCurrency["'][^>]+content=["']([^"']+)["']/i) ||
-                          html.match(/content=["']([^"']+)["'][^>]+itemprop=["']priceCurrency["']/i)
-  if (itempropPrice && itempropPrice[1]) {
-    price = itempropPrice[1].replace(',', '.').trim()
-    if (itempropCurrency && itempropCurrency[1]) currency = itempropCurrency[1].toUpperCase().trim()
-    return { price, currency }
+function productImage(value: unknown, baseUrl: string): string | null {
+  const raw = text(value)
+  if (!raw) return null
+  try {
+    const url = new URL(decodeHtmlEntities(raw), baseUrl)
+    if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || isPrivateHost(url.hostname)) return null
+    if (url.pathname === '/' || /(?:\b(?:placeholder|sprite|spacer|favicon|pixel|1x1)\b|\.svg$)/i.test(url.pathname) ||
+        isGenericLogo(url.href) || /(?:^|[\/_-])logo(?:[\/_.-]|$)/i.test(url.pathname)) return null
+    return url.href
+  } catch {
+    return null
   }
+}
 
-  // 3. OpenGraph / Product tags
-  const ogPrice = extractMeta(html, 'product:price:amount') || extractMeta(html, 'og:price:amount') || extractMeta(html, 'price')
-  const ogCurrency = extractMeta(html, 'product:price:currency') || extractMeta(html, 'og:price:currency') || extractMeta(html, 'currency')
-  if (ogPrice) {
-    price = ogPrice.replace(',', '.').trim()
-    if (ogCurrency) currency = ogCurrency.toUpperCase().trim()
-    return { price, currency }
-  }
+function srcsetImages(value: string) {
+  return value.split(/,\s+/).map(item => {
+    const [url, size] = item.trim().split(/\s+/)
+    return { url, size: Number.parseFloat(size) || 0 }
+  }).sort((a, b) => b.size - a.size).map(({ url }) => url)
+}
 
-  // 4. JSON-LD structured data
-  const jsonLdMatches = html.matchAll(/<script[^>]+type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi)
-  for (const match of jsonLdMatches) {
+export function parseProductPage(html: string, pageUrl: string) {
+  const schemas: unknown[] = []
+  const states: unknown[] = []
+  const markup = html.replace(/<(script|style)\b((?:[^<>"']|"[^"]*"|'[^']*')*)>([\s\S]*?)<\/\1\s*>/gi, (_, kind, tag, body) => {
+    if (kind.toLowerCase() !== 'script') return ''
+    const attrs = attributes(tag)
+    const type = attrs.type?.toLowerCase().split(';')[0]
+    if (type !== 'application/ld+json' && type !== 'application/json' && attrs.id !== '__NEXT_DATA__') return ''
     try {
-      const parsed = JSON.parse(match[1])
-      const candidates = parsed['@graph'] && Array.isArray(parsed['@graph']) ? parsed['@graph'] : (Array.isArray(parsed) ? parsed : [parsed])
-      for (const cand of candidates) {
-        if (cand['@type'] === 'Product' || cand.offers) {
-          const offer = Array.isArray(cand.offers) ? cand.offers[0] : cand.offers
-          if (offer) {
-            const p = offer.price || offer.lowPrice
-            if (p !== undefined && p !== null) {
-              price = String(p).replace(',', '.').trim()
-              if (offer.priceCurrency) currency = String(offer.priceCurrency).toUpperCase().trim()
-              return { price, currency }
-            }
-          }
-        }
-      }
-    } catch (_) {}
-  }
+      const data = JSON.parse(body)
+      ;(type === 'application/ld+json' ? schemas : states).push(data)
+    } catch { /* Invalid metadata is optional. */ }
+    return ''
+  })
+  const tags = markup.matchAll(/<(meta|link|img|source|span|div|strong|p|data)\b(?:[^<>"']|"[^"]*"|'[^']*')*>/gi)
+  const meta = new Map<string, string[]>()
+  const matchingImages: string[] = []
+  const otherImages: string[] = []
+  let dataPrice: ReturnType<typeof readPrice> = null
+  for (const match of tags) {
+    const [tag, kind] = match
+    const attrs = attributes(tag)
+    const label = (attrs.property || attrs.name || attrs.itemprop || '').toLowerCase()
+    let content = attrs.content || attrs.href || attrs.src || attrs.value
+    if (!content && (label === 'price' || label === 'pricecurrency')) {
+      const start = match.index + tag.length
+      content = decodeHtmlEntities(markup.slice(start, start + 80).match(/^([^<]{1,60})<\//)?.[1] || '')
+    }
+    if (label && content) {
+      const values = meta.get(label)
+      if (values) values.push(content)
+      else meta.set(label, [content])
+    }
+    if (attrs.rel?.toLowerCase() === 'image_src' && attrs.href) otherImages.push(attrs.href)
 
-  // 5. Next.js __NEXT_DATA__
-  const nextDataMatch = html.match(/<script id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/i)
-  if (nextDataMatch && nextDataMatch[1]) {
-    try {
-      const nd = JSON.parse(nextDataMatch[1])
-      const jsonStr = JSON.stringify(nd)
-      const pMatch = jsonStr.match(/"(?:price|currentPrice|finalPrice|priceAmount)":\s*([0-9.]+)/i) ||
-                     jsonStr.match(/"(?:formattedPrice|displayPrice)":\s*"([0-9\s.,]+)"/i)
-      if (pMatch && pMatch[1]) {
-        price = pMatch[1].replace(/[^\d.,]/g, '').replace(',', '.')
-        return { price, currency }
-      }
-    } catch (_) {}
-  }
-
-  // 6. data-price attribute
-  const dataPriceMatch = html.match(/data-(?:product-)?price=["']([0-9.,]+)["']/i)
-  if (dataPriceMatch && dataPriceMatch[1]) {
-    price = dataPriceMatch[1].replace(',', '.')
-    return { price, currency }
-  }
-
-  // 7. Generic price patterns in HTML
-  const classPriceMatch = html.match(/<[a-z0-9]+[^>]+class=["'][^"']*(?:total-price|product-price|current-price|price-wrapper|main-price|price__value|price)[^"']*["'][^>]*>\s*([0-9\s.,]+)\s*(zł|PLN|€|EUR|\$|USD)?\s*<\/[a-z0-9]+>/i)
-  if (classPriceMatch && classPriceMatch[1]) {
-    const rawVal = classPriceMatch[1].replace(/[^\d.,]/g, '').trim()
-    if (rawVal && rawVal.length <= 10) {
-      price = rawVal.replace(',', '.')
-      if (classPriceMatch[2]) {
-        const cur = classPriceMatch[2].toUpperCase()
-        currency = (cur === 'ZŁ' || cur === 'PLN') ? 'PLN' : cur
-      }
-      return { price, currency }
+    const hint = [attrs.class, attrs.id, attrs['data-testid']].join(' ')
+    const isGallery = /product[-_ ](?:image|gallery|photo|media)|gallery|zoom|pdp|woocommerce|primary/i.test(hint)
+    if (/^(img|source)$/i.test(kind) && (isGallery || label === 'image')) {
+      matchingImages.push(attrs['data-zoom-image'], ...srcsetImages(attrs['data-srcset'] || attrs.srcset || ''),
+        attrs['data-src'], attrs['data-lazy-src'], attrs.src)
+    }
+    const priceValue = attrs['data-product-price'] || attrs['data-price']
+    if (priceValue && (attrs['data-product-price'] || /price|product|pdp/i.test(hint))) {
+      dataPrice ??= readPrice(priceValue, attrs['data-currency'])
     }
   }
 
-  return { price, currency }
+  const getMeta = (...keys: string[]) => keys.flatMap(key => meta.get(key) || []).find(Boolean) || ''
+  const nodes = jsonObjects(schemas)
+  const nodeById = new Map(nodes.filter(row => text(row['@id']) && Object.keys(row).length > 1).map(row => [text(row['@id']), row]))
+  const resolve = (value: unknown) => {
+    const row = asRecord(value)
+    return row && Object.keys(row).length === 1 ? nodeById.get(text(row['@id'])) || row : row
+  }
+  const mainEntities = new Set(nodes.flatMap(row => list(row.mainEntity).map(resolve).filter(Boolean)))
+  const products = nodes.filter(row => list(row['@type']).some(type => /(?:^|[/#])Product(?:Group|Model)?$/i.test(text(type))))
+  const currentPage = new URL(pageUrl)
+  const matchesPage = (value: unknown) => {
+    try {
+      const url = new URL(text(value) || 'about:blank', pageUrl)
+      return url.hostname === currentPage.hostname &&
+        url.pathname.replace(/\/$/, '') === currentPage.pathname.replace(/\/$/, '')
+        ? url.search === currentPage.search ? 2 : 1 : 0
+    } catch { return 0 }
+  }
+  const rank = (row: JsonRecord) => matchesPage(row.url || row['@id']) * 4 + Number(mainEntities.has(row)) * 3 +
+    Number(list(row['@type']).some(type => /(?:^|[/#])Product$/i.test(text(type))))
+  const product = products.sort((a, b) => rank(b) - rank(a))[0]
+  const offers = list(product?.offers).map(resolve).filter(row => row != null)
+  offers.sort((a, b) => matchesPage(b.url) - matchesPage(a.url))
+  const metaCurrency = getMeta('product:price:currency', 'og:price:currency', 'pricecurrency', 'currency')
+  const schemaPrice = offers.map(offer => {
+    const currency = offer.priceCurrency || product?.priceCurrency || metaCurrency
+    return readPrice(offer.price ?? offer.lowPrice, currency) ||
+      list(offer.priceSpecification).map(resolve).map(spec => readPrice(spec?.price, spec?.priceCurrency || currency)).find(Boolean)
+  }).find(Boolean)
+
+  const pageTitle = getMeta('og:title', 'twitter:title') ||
+    markup.match(/<h1\b[^>]*>([\s\S]*?)<\/h1>/i)?.[1]?.replace(/<[^>]+>/g, '').trim() ||
+    markup.match(/<title\b[^>]*>([^<]+)<\/title>/i)?.[1] || ''
+  const imageValues = (value: unknown) => list(value).flatMap(item => {
+    if (typeof item === 'string') return [item]
+    const row = resolve(item)
+    return [text(row?.contentUrl), text(row?.url), text(row?.src)]
+  })
+  const titleKey = (value: unknown) => cleanProductTitle(text(value)).toLowerCase()
+  const referenceTitle = titleKey(product?.name || pageTitle)
+  const hydrated = jsonObjects(states).find(row =>
+    (matchesPage(row.url) > 0 || (referenceTitle && titleKey(row.name || row.title) === referenceTitle)) &&
+    (row.image || row.images || row.featuredImage) &&
+    (row.currentPrice != null || row.price != null || row.formattedPrice != null))
+  const hydrationPrice = asRecord(hydrated?.currentPrice ?? hydrated?.price)
+  const fromHydration = readPrice(
+    hydrated?.formattedPrice ?? hydrationPrice?.amount ?? hydrationPrice?.value ?? hydrated?.currentPrice ?? hydrated?.price,
+    hydrationPrice?.currencyCode || hydrationPrice?.currency || hydrated?.currency || metaCurrency
+  )
+
+  const textPrice = markup.match(/<([a-z0-9]+)\b[^>]*class=["'][^"']*(?:product-price|current-price|woocommerce-Price-amount|price__value)[^"']*["'][^>]*>([^<]{1,60})<\/\1>/i)
+  const ceneoPrice = markup.match(/<span class="value">\s*([0-9\s.]+)\s*<\/span>\s*<span class="penny">\s*([,0-9]+)\s*<\/span>/i)
+  const offer = schemaPrice ||
+    readPrice(getMeta('product:price:amount', 'og:price:amount', 'price'), metaCurrency) ||
+    fromHydration || dataPrice ||
+    readPrice(ceneoPrice ? ceneoPrice[1] + ceneoPrice[2] : '', 'PLN') ||
+    readPrice(decodeHtmlEntities(textPrice?.[2] || ''), metaCurrency)
+  const images = [
+    ...imageValues(product?.image), ...imageValues(hydrated?.image || hydrated?.images || hydrated?.featuredImage),
+    ...matchingImages, ...otherImages, ...(meta.get('og:image:secure_url') || []),
+    ...(meta.get('og:image') || []), ...(meta.get('og:image:url') || []),
+    ...imageValues(getMeta('image', 'twitter:image', 'twitter:image:src'))
+  ]
+  return {
+    title: text(product?.name) || pageTitle,
+    imageUrl: images.map(image => productImage(image, pageUrl)).find(Boolean) || null,
+    price: offer?.price || null,
+    currency: offer?.currency || currencyCode(metaCurrency),
+    siteName: getMeta('og:site_name')
+  }
+}
+
+async function shopifyProductFallback(html: string, pageUrl: URL, currency: string, timeoutMs: number) {
+  const path = pageUrl.pathname.replace(/\/$/, '')
+  if (timeoutMs < 1200 || !/\/products\/[^/]+$/i.test(path) ||
+      !/(?:cdn\.shopify\.com|Shopify\.shop\s*=|<meta[^>]+content=["']Shopify["'])/i.test(html)) return null
+
+  const endpoint = new URL(pageUrl)
+  endpoint.pathname = path + '.js'
+  endpoint.search = ''
+  endpoint.hash = ''
+  try {
+    const response = await fetchPublicUrl(endpoint, { timeoutMs: Math.min(timeoutMs, 2200), maxBytes: 120_000 })
+    if (!response.ok) return null
+    const product = asRecord(JSON.parse(await response.text()))
+    if (!product || !text(product.title) || !Array.isArray(product.variants)) return null
+    const variantId = pageUrl.searchParams.get('variant')
+    const variant = product.variants.map(asRecord).find(row => variantId && String(row?.id) === variantId)
+    if (variantId && !variant) return null
+    const amount = variant?.price ?? product.price
+    const shopCurrency = currency || currencyCode(html.match(/Shopify\.currency\s*=\s*\{[^}]*?"active"\s*:\s*"([A-Z]{3})"/)?.[1])
+    return {
+      title: text(product.title),
+      imageUrl: productImage(asRecord(variant?.featured_image)?.src || product.featured_image || list(product.images)[0], pageUrl.href),
+      price: shopCurrency && typeof amount === 'number' && Number.isSafeInteger(amount) && amount >= 0
+        ? (amount / 100).toFixed(2) : null,
+      currency: shopCurrency
+    }
+  } catch {
+    return null
+  }
 }
 
 function isPrivateHost(hostname: string): boolean {
@@ -343,15 +383,14 @@ export async function processScrape(rawUrl: string): Promise<{
 
   const siteDomain = parsedUrl.hostname.replace(/^www\./i, '')
   const friendlySiteName = formatSiteName(parsedUrl.hostname)
-  const defaultLogoFallback = `https://www.google.com/s2/favicons?domain=${parsedUrl.hostname}&sz=128`
-
   try {
     let currentUrl = parsedUrl.href
     let redirectCount = 0
     let response: Awaited<ReturnType<typeof fetchPublicUrl>> | null = null
+    const deadline = Date.now() + 8500
 
     // Safe redirect-following loop with per-hop SSRF validation
-    while (redirectCount <= 4) {
+    while (redirectCount <= 4 && Date.now() < deadline) {
       const res = await fetchPublicUrl(currentUrl, {
         headers: {
           'User-Agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Mobile/15E148 Safari/604.1',
@@ -363,7 +402,7 @@ export async function processScrape(rawUrl: string): Promise<{
           'Sec-Fetch-User': '?1',
           'Upgrade-Insecure-Requests': '1'
         },
-        timeoutMs: 7000,
+        timeoutMs: Math.min(6500, deadline - Date.now()),
         maxBytes: 1_500_000
       })
 
@@ -396,30 +435,17 @@ export async function processScrape(rawUrl: string): Promise<{
       throw new Error('Nieobsługiwany typ zawartości strony')
     }
 
-    const contentLength = parseInt(response.headers.get('content-length') || '0', 10)
-    if (contentLength > 5 * 1024 * 1024) {
-      throw new Error('Rozmiar strony przekracza dopuszczalny limit')
-    }
-
-    const html = (await response.text()).slice(0, 500_000)
-
-    // 1. Title Extraction
-    let rawTitle = extractMeta(html, 'og:title') || extractMeta(html, 'twitter:title')
-    if (!rawTitle) {
-      const h1Match = html.match(/<h1[^>]*>([\s\S]*?)<\/h1>/i)
-      if (h1Match && h1Match[1]) {
-        rawTitle = h1Match[1].replace(/<[^>]+>/g, '').trim()
-      }
-    }
-    if (!rawTitle) {
-      const titleTagMatch = html.match(/<title[^>]*>([^<]+)<\/title>/i)
-      if (titleTagMatch && titleTagMatch[1]) {
-        rawTitle = decodeHtmlEntities(titleTagMatch[1])
-      }
-    }
-
-    let title = cleanProductTitle(rawTitle || '')
-    const slugTitle = extractTitleFromUrl(parsedUrl)
+    const finalUrl = new URL(currentUrl)
+    const html = await response.text()
+    const product = parseProductPage(html, currentUrl)
+    const selectedVariant = finalUrl.searchParams.has('variant')
+    const supplement = selectedVariant || !product.price || !product.imageUrl
+      ? await shopifyProductFallback(html, finalUrl, product.currency, deadline - Date.now())
+      : null
+    const price = (selectedVariant && supplement?.price) || product.price || supplement?.price || null
+    const imageUrl = (selectedVariant && supplement?.imageUrl) || product.imageUrl || supplement?.imageUrl || null
+    let title = cleanProductTitle(product.title || supplement?.title || '')
+    const slugTitle = extractTitleFromUrl(finalUrl) || extractTitleFromUrl(parsedUrl)
 
     if (isGenericTitle(title) && slugTitle) {
       title = slugTitle
@@ -427,24 +453,17 @@ export async function processScrape(rawUrl: string): Promise<{
       title = slugTitle
     }
 
-    // 2. Image Extraction
-    const candidateImages = extractImagesFromHtml(html, parsedUrl.href)
-    const imageUrl = candidateImages[0] || defaultLogoFallback
-
-    // 3. Price & Currency Extraction
-    const { price, currency } = extractPriceFromHtml(html)
-    const siteName = extractMeta(html, 'og:site_name') || friendlySiteName
-
     return {
       success: true,
       data: {
         title: title || slugTitle || '',
-        price: price || null,
-        currency: currency || 'PLN',
-        image_url: imageUrl || defaultLogoFallback,
-        site_name: siteName,
+        price,
+        currency: product.currency || supplement?.currency || 'PLN',
+        image_url: imageUrl,
+        site_name: product.siteName || formatSiteName(finalUrl.hostname),
         url: parsedUrl.href
-      }
+      },
+      notice: !price || !imageUrl ? 'Pobrano część danych. Uzupełnij brakujące szczegóły.' : undefined
     }
   } catch (err: any) {
     const slugTitle = extractTitleFromUrl(parsedUrl)
@@ -454,7 +473,7 @@ export async function processScrape(rawUrl: string): Promise<{
         title: slugTitle || '',
         price: null,
         currency: 'PLN',
-        image_url: defaultLogoFallback,
+        image_url: null,
         site_name: friendlySiteName || siteDomain,
         url: parsedUrl.href
       },

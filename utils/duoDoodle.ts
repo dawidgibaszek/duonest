@@ -1,4 +1,4 @@
-import type { DuoDoodleStroke } from '~/types/duo'
+import type { DuoDailyDoodle, DuoDoodleStroke } from '~/types/duo'
 
 // Keep the board dimensions in sync with both native DoodleRenderer implementations.
 export const DOODLE_WIDTH = 768
@@ -18,6 +18,11 @@ export function doodleDayKey(date: Date) {
   const month = String(date.getMonth() + 1).padStart(2, '0')
   const day = String(date.getDate()).padStart(2, '0')
   return `${date.getFullYear()}-${month}-${day}`
+}
+
+export function doodleForDay(doodle: DuoDailyDoodle | null, day: Date, partnershipId?: string, authorId?: string) {
+  return doodle && doodle.partnership_id === partnershipId && doodle.author_id === authorId && doodle.day_key === doodleDayKey(day)
+    ? doodle : null
 }
 
 export function redrawDoodle(canvas: HTMLCanvasElement | null, strokes: readonly DuoDoodleStroke[]) {

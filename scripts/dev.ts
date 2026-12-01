@@ -1,10 +1,12 @@
-import { spawn, spawnSync } from 'node:child_process'
+import { spawn, spawnSync, type SpawnOptions } from 'node:child_process'
+import { existsSync } from 'node:fs'
 import { writeFile } from 'node:fs/promises'
+import { fileURLToPath } from 'node:url'
 import { DUONEST_EMULATOR_PROJECT_ID } from '../utils/firebaseEmulatorProject'
 
 const args = process.argv.slice(2)
 
-function run(command: string, args: string[], options: { shell?: boolean; env?: NodeJS.ProcessEnv } = {}) {
+function run(command: string, args: string[], options: SpawnOptions = {}) {
   return new Promise<void>((resolve, reject) => {
     const child = spawn(command, args, { stdio: 'inherit', ...options })
     child.once('error', reject)
@@ -23,7 +25,26 @@ if (args[0] === '--emulator-child') {
   const { seedDevFirebase } = await import('./seed-dev-firebase')
   await seedDevFirebase()
   process.env.DUONEST_DEV_FIREBASE_READY = '1'
-  await startNuxt(['--no-fork', ...JSON.parse(process.env.DUONEST_DEV_NUXT_ARGS ?? '[]')], '127.0.0.1')
+  const games = new AbortController()
+  if (!process.env.NUXT_PUBLIC_MINIGAME_SERVER_URL) {
+    const cwd = fileURLToPath(new URL('../minigames/', import.meta.url))
+    if (existsSync(new URL('../minigames/node_modules/@colyseus/core/package.json', import.meta.url))) {
+      void run(process.execPath, ['--import', 'tsx', 'server.mjs'], {
+        cwd,
+        env: { ...process.env, GOOGLE_CLOUD_PROJECT: DUONEST_EMULATOR_PROJECT_ID, PORT: '2567' },
+        signal: games.signal
+      }).catch(error => {
+        if (!games.signal.aborted) console.error('Serwer minigier zakończył działanie.', error.message)
+      })
+    } else {
+      console.warn('Minigry wymagają instalacji zależności poleceniem npm ci --prefix minigames.')
+    }
+  }
+  try {
+    await startNuxt(['--no-fork', ...JSON.parse(process.env.DUONEST_DEV_NUXT_ARGS ?? '[]')], '127.0.0.1')
+  } finally {
+    games.abort()
+  }
 } else if (process.env.FIREBASE_USE_EMULATORS === '1') {
   await run(process.execPath, [process.env.npm_execpath!, '--prefix', 'functions', 'run', 'build'])
   // Local placeholders keep the Functions emulator from looking up cloud secrets.

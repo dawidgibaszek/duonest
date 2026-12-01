@@ -1,7 +1,9 @@
 import { App } from '@capacitor/app'
 import { Capacitor, registerPlugin } from '@capacitor/core'
+import { FirebaseMessaging } from '@capacitor-firebase/messaging'
 import { computed, ref } from 'vue'
 import { authUser, currentUser, isAuthLoading, isPaired, partnerUser, partnership } from '~/composables/duo/state'
+import { useConfirm } from '~/composables/useConfirm'
 import { getFirebaseBridge } from '~/composables/useFirebaseBridge'
 
 export type DuoLocationPermission = 'always' | 'whenInUse' | 'granted' | 'denied' | 'prompt' | 'unknown'
@@ -15,9 +17,9 @@ export interface DuoPosition {
 }
 
 export const nativeLocation = registerPlugin<{
-  start(options: { token: string; requestBackground: boolean }): Promise<void>
+  start(options: { grantId: string; requestBackground: boolean }): Promise<void>
   stop(): Promise<void>
-  status(): Promise<{ active: boolean; permission?: DuoLocationPermission; batteryUnrestricted?: boolean }>
+  status(): Promise<{ active: boolean; permission?: DuoLocationPermission }>
   openSettings(): Promise<void>
   navigate(destination: Pick<DuoPosition, 'latitude' | 'longitude'>): Promise<void>
   setMapTouchExclusions(options: { zones: Array<{ left: number; top: number; right: number; bottom: number }> }): Promise<void>
@@ -34,114 +36,53 @@ const partnerPosition = ref<DuoPosition | null>(null)
 const sharing = ref(false)
 const updatingSharing = ref(false)
 const sharingError = ref('')
+const partnerLocationRequestMessage = ref('')
 const permissionState = ref<DuoLocationPermission>('unknown')
-const batteryUnrestricted = ref<boolean | null>(null)
 const clock = ref(Date.now())
 const isNative = () => Capacitor.isNativePlatform()
 const nativePlatform = () => Capacitor.getPlatform()
 let statusWatchersBound = false
 
-const isLocationStatusOn = computed(() => (
-  sharing.value && (!isNative() || nativePlatform() !== 'ios' || permissionState.value === 'always')
-))
+const isLocationStatusOn = computed(() => sharing.value && (!isNative() || permissionState.value === 'always'))
 
-const isLocationAttentionNeeded = computed(() => {
-  if (permissionState.value === 'denied') return true
-  if (isNative() && nativePlatform() === 'ios') {
-    return permissionState.value === 'whenInUse' || permissionState.value === 'prompt'
-  }
-  if (isNative() && nativePlatform() === 'android') {
-    return batteryUnrestricted.value === false || permissionState.value === 'prompt'
-  }
-  return false
-})
+const isLocationAttentionNeeded = computed(() => permissionState.value === 'denied' ||
+  (isNative() && permissionState.value !== 'always'))
 
 const locationStatusLabel = computed(() => {
   if (permissionState.value === 'denied') return 'Zablokowana'
-  if (sharing.value && isNative() && nativePlatform() === 'ios' && permissionState.value === 'whenInUse') {
-    return 'Tylko w aplikacji'
+  if (sharing.value) {
+    if (!isNative()) return 'Jednorazowy odczyt'
+    return permissionState.value === 'always' ? 'Na żądanie' : 'Tylko w aplikacji'
   }
-  if (sharing.value) return 'Aktywna'
-  if (permissionState.value === 'always') return 'Gotowa w tle'
-  if (permissionState.value === 'whenInUse' || permissionState.value === 'granted') return 'Wyłączona'
-  return 'Wymaga zgody'
+  if (permissionState.value === 'prompt') return 'Wymaga zgody'
+  return 'Wyłączona'
 })
 
 const locationModeInfo = computed(() => {
+  if (!isNative()) {
+    return {
+      title: 'Udostępnianie w przeglądarce',
+      sub: 'Włączenie udostępniania zapisuje jeden odczyt. Odczyty na żądanie są dostępne w aplikacji na telefonie.'
+    }
+  }
   const perm = permissionState.value
-  const platform = nativePlatform()
-  if (isNative() && platform === 'ios') {
-    if (perm === 'always') {
-      return {
-        title: 'Dostęp w tle: Zawsze',
-        sub: 'Pozycja aktualizuje się także wtedy, gdy DuoNest działa w tle lub ekran jest zablokowany.'
-      }
-    }
-    if (perm === 'whenInUse') {
-      return {
-        title: 'Tylko podczas używania aplikacji',
-        sub: 'iOS nie pozwala wybrać „Zawsze” w pierwszym oknie. Otwórz Ustawienia DuoNest i zmień Lokalizację na „Zawsze”.'
-      }
-    }
-    if (perm === 'denied') {
-      return {
-        title: 'Brak dostępu do lokalizacji',
-        sub: 'Otwórz Ustawienia DuoNest i ustaw Lokalizację na „Zawsze”, aby pozycja aktualizowała się również w tle.'
-      }
-    }
-    return {
-      title: 'Jak włączyć lokalizację w tle na iOS',
-      sub: 'iOS w pierwszym komunikacie pokazuje tylko „Podczas używania”. W kolejnym kroku lub w Ustawieniach zmień zgodę na „Zawsze”.'
-    }
+  const backgroundLabel = nativePlatform() === 'ios' ? '„Zawsze”' : '„Zezwalaj cały czas”'
+  if (perm === 'always') return {
+    title: 'Lokalizacja na żądanie',
+    sub: 'Gdy druga osoba otworzy DuoNest, telefon może udostępnić pojedynczy odczyt, również w tle.'
   }
-
-  if (isNative() && platform === 'android') {
-    if (perm === 'denied') {
-      return {
-        title: 'Brak dostępu do lokalizacji',
-        sub: 'Otwórz ustawienia aplikacji i zezwól na lokalizację „Podczas używania aplikacji”.'
-      }
-    }
-    if (perm === 'whenInUse' || perm === 'granted' || perm === 'always') {
-      if (batteryUnrestricted.value === false) {
-        return {
-          title: 'Warto wyłączyć ograniczenia baterii',
-          sub: 'Zgoda „Podczas używania aplikacji” wystarcza do pracy w tle, ale w ustawieniach baterii DuoNest ustaw tryb „Bez ograniczeń”.'
-        }
-      }
-      return {
-        title: 'Gotowa do działania w tle',
-        sub: 'Zgoda „Podczas używania aplikacji” oraz ustawienia baterii pozwalają wysyłać pozycję po zminimalizowaniu.'
-      }
-    }
-    return {
-      title: 'Jak działa lokalizacja w tle na Androidzie',
-      sub: 'Android pokazuje opcję „Podczas używania aplikacji” — wybierz ją. DuoNest korzysta z usługi w tle także po zminimalizowaniu.'
-    }
-  }
-
-  if (perm === 'denied') {
-    return {
-      title: 'Lokalizacja zablokowana w przeglądarce',
-      sub: 'Zezwól na dostęp do lokalizacji w ustawieniach witryny i spróbuj ponownie.'
-    }
+  if (perm === 'denied') return {
+    title: 'Brak dostępu do lokalizacji',
+    sub: 'Zezwól na lokalizację w ustawieniach telefonu, aby udostępniać pozycję.'
   }
   return {
-    title: 'Udostępnianie w przeglądarce',
-    sub: 'Przeglądarka aktualizuje pozycję przy otwartej karcie. Do działania przy wygaszonym ekranie użyj aplikacji na telefonie.'
+    title: 'Dostęp do lokalizacji w tle',
+    sub: `W ustawieniach lokalizacji DuoNest wybierz ${backgroundLabel}, aby telefon mógł odpowiedzieć na prośbę w tle.`
   }
 })
 
-const locationSettingsButtonLabel = computed(() => {
-  if (nativePlatform() === 'ios') {
-    return permissionState.value === 'whenInUse' || permissionState.value === 'denied'
-      ? 'Zmień na „Zawsze” w Ustawieniach iOS'
-      : 'Ustawienia lokalizacji w iOS'
-  }
-  if (permissionState.value === 'denied') return 'Zezwól w ustawieniach aplikacji'
-  if (batteryUnrestricted.value === false) return 'Ustaw baterię na „Bez ograniczeń”'
-  return 'Ustawienia aplikacji w telefonie'
-})
+const locationSettingsButtonLabel = computed(() => nativePlatform() === 'ios'
+  ? 'Ustawienia lokalizacji w iOS' : 'Ustawienia lokalizacji w Androidzie')
 
 const activePair = computed(() => {
   const uid = authUser.value?.id
@@ -170,9 +111,9 @@ const distance = computed(() => {
   return 6_371_008.8 * 2 * Math.asin(Math.sqrt(Math.min(1, chord)))
 })
 
-let browserWatch: number | undefined
 let sequence = 0
 let renewedAt = 0
+let registeredPushToken: string | undefined
 
 function fromBrowser(position: GeolocationPosition): DuoPosition {
   const { latitude, longitude, accuracy } = position.coords
@@ -190,31 +131,25 @@ const geoError = (error: GeolocationPositionError) => new Error(error.code === 1
   : 'Nie udało się ustalić pozycji. Spróbuj ponownie.')
 
 async function startBrowser(token: string, revision: number) {
-  const geo = browserGeolocation()
-  await new Promise<void>((resolve, reject) => {
-    geo.getCurrentPosition(() => resolve(), error => reject(geoError(error)), browserOptions)
+  const point = await new Promise<GeolocationPosition>((resolve, reject) => {
+    browserGeolocation().getCurrentPosition(resolve, error => reject(geoError(error)), browserOptions)
   })
   if (revision !== sequence) return
-  let lastSent = 0
-  browserWatch = geo.watchPosition(position => {
-    if (revision !== sequence || Date.now() - lastSent < 18_000) return
-    lastSent = Date.now()
-    void fetch('/api/location/update', {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify(fromBrowser(position)),
-      signal: AbortSignal.timeout(12_000)
-    }).then(response => {
-      if (!response.ok && revision === sequence) {
-        sharingError.value = 'Nie udało się wysłać pozycji.'
-        if (response.status === 401) void stopLocal()
-      }
-    }).catch(() => {
-      if (revision === sequence) sharingError.value = 'Nie udało się wysłać pozycji.'
-    })
-  }, error => {
-    if (revision === sequence) sharingError.value = geoError(error).message
-  }, browserOptions)
+  const response = await fetch('/api/location/update', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify(fromBrowser(point)),
+    signal: AbortSignal.timeout(12_000)
+  })
+  if (!response.ok) throw new Error('Nie udało się wysłać pozycji.')
+}
+
+async function requestPartnerLocation() {
+  const pid = activePair.value?.pid
+  if (!pid) return { status: 'unavailable' } as const
+  return getFirebaseBridge().callApi<{ status: 'requested' | 'recent' | 'cooldown' | 'unavailable' }>(
+    '/api/location/request', { partnershipId: pid }
+  )
 }
 
 async function refreshLocationStatus() {
@@ -223,7 +158,6 @@ async function refreshLocationStatus() {
     const status = await nativeLocation.status().catch(() => null)
     if (!status) return
     if (status.permission) permissionState.value = status.permission
-    batteryUnrestricted.value = typeof status.batteryUnrestricted === 'boolean' ? status.batteryUnrestricted : null
     return
   }
   try {
@@ -257,8 +191,7 @@ async function stopLocal() {
   ++sequence
   sharing.value = false
   renewedAt = 0
-  if (browserWatch !== undefined) navigator.geolocation?.clearWatch(browserWatch)
-  browserWatch = undefined
+  registeredPushToken = undefined
   if (isNative()) await nativeLocation.stop().catch(() => {})
 }
 
@@ -271,16 +204,31 @@ export async function stopDuoLocation(revoke: boolean, explicit = false) {
   if (revoke && (wasActive || explicit)) await getFirebaseBridge().callApi('/api/location/session', { action: 'stop' })
 }
 
-async function startSharing(action: 'start' | 'resume') {
-  if (updatingSharing.value || !activePair.value || !deviceKey.value) return
+async function startSharing(action: 'start' | 'resume', newPushToken?: string) {
+  const pid = activePair.value?.pid
   const key = deviceKey.value
+  if (updatingSharing.value || !pid || !key) return
   const revision = ++sequence
   updatingSharing.value = true
   sharingError.value = ''
   let issued = false
   try {
-    const result = await getFirebaseBridge().callApi<{ enabled: boolean; token?: string }>('/api/location/session', {
-      action, partnershipId: activePair.value.pid
+    const platform = nativePlatform()
+    if (action === 'start' && platform === 'android') {
+      const { confirm } = useConfirm()
+      if (!await confirm({
+        title: 'Udostępnianie lokalizacji w tle',
+        message: 'DuoNest pobiera lokalizację na prośbę osoby z Twojej pary, także w tle. Ta osoba zobaczy ostatni odczyt na mapie i w widgecie. Udostępnianie możesz wyłączyć w każdej chwili.',
+        confirmText: 'Kontynuuj',
+        type: 'info'
+      })) return false
+    }
+    if (revision !== sequence || key !== deviceKey.value) return
+    const pushToken = isNative() ? newPushToken ?? (await FirebaseMessaging.getToken()).token : undefined
+    if (isNative() && !pushToken) throw new Error('Nie udało się połączyć telefonu z usługą lokalizacji.')
+    if (revision !== sequence || key !== deviceKey.value) return
+    const result = await getFirebaseBridge().callApi<{ enabled: boolean; token?: string; grantId?: string }>('/api/location/session', {
+      action, partnershipId: pid, platform, pushToken
     })
     if (revision !== sequence || (deviceKey.value !== undefined && key !== deviceKey.value)) return
     if (!result.enabled || !result.token) {
@@ -288,14 +236,17 @@ async function startSharing(action: 'start' | 'resume') {
       return
     }
     issued = true
-    if (isNative()) await nativeLocation.start({ token: result.token, requestBackground: action === 'start' })
-    else await startBrowser(result.token, revision)
+    if (isNative()) {
+      if (!result.grantId) throw new Error('Serwer nie udostępnia jeszcze lokalizacji na żądanie.')
+      await nativeLocation.start({ grantId: result.grantId, requestBackground: action === 'start' })
+    } else await startBrowser(result.token, revision)
     if (revision !== sequence || (deviceKey.value !== undefined && key !== deviceKey.value)) {
       if (isNative()) await nativeLocation.stop().catch(() => {})
       return
     }
     localStorage.setItem(STORAGE_KEY, key)
     sharing.value = true
+    registeredPushToken = pushToken
     renewedAt = Date.now()
   } catch (err) {
     if (revision === sequence) {
@@ -336,22 +287,20 @@ export function useDuoLocation() {
   bindStatusWatchers()
   return {
     activePair, deviceKey, clock, ownShared, myPosition, theirPosition, distance, sharing, updatingSharing, sharingError,
-    permissionState, batteryUnrestricted, isLocationNativeApp: isNative(),
+    permissionState, isLocationNativeApp: isNative(),
     isLocationStatusOn, isLocationAttentionNeeded, locationStatusLabel, locationModeInfo, locationSettingsButtonLabel,
-    refreshLocationStatus, hasRememberedSharing,
+    refreshLocationStatus, hasRememberedSharing, requestPartnerLocation, partnerLocationRequestMessage,
     openLocationSettings,
     startSharing: () => startSharing('start'),
-    resumeSharing: async () => {
-      if (!hasRememberedSharing()) return
-      if (sharing.value && !isNative()) return
-      if (sharing.value && Date.now() - renewedAt < 20 * 60 * 60_000) {
+    resumeSharing: async (newPushToken?: string) => {
+      if (!isNative() || !hasRememberedSharing()) return
+      if (sharing.value && (!newPushToken || newPushToken === registeredPushToken) && Date.now() - renewedAt < 20 * 60 * 60_000) {
         const status = await nativeLocation.status().catch(() => null)
         if (status?.permission) permissionState.value = status.permission
-        if (typeof status?.batteryUnrestricted === 'boolean') batteryUnrestricted.value = status.batteryUnrestricted
         if (status?.active) return
         sharing.value = false
       }
-      return startSharing('resume')
+      return startSharing('resume', newPushToken)
     },
     stopSharing: async () => {
       sharingError.value = ''

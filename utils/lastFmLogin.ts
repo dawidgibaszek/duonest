@@ -1,9 +1,8 @@
 import { loadFromStorage, saveToStorage } from '~/composables/duo/utils'
+import { LAST_FM_APP_CALLBACK, LAST_FM_CALLBACK_PATH, readLastFmReturn } from '~/functions/src/lastFmHandoff'
 
-export const LAST_FM_CALLBACK_PATH = '/auth/lastfm/callback'
-const APP_CALLBACK = 'com.belka.duonest://lastfm/callback'
+export { LAST_FM_CALLBACK_PATH, lastFmAppReturnUrl, readLastFmReturn } from '~/functions/src/lastFmHandoff'
 const STORAGE_KEY = 'duonest_lastfm_login'
-const STATE_PATTERN = /^[a-f0-9]{48}$/
 
 interface PendingLastFmLogin {
   uid: string
@@ -31,13 +30,6 @@ export function prepareLastFmLogin(
   return authorization.href
 }
 
-export function readLastFmReturn(state: unknown, token: unknown) {
-  if (typeof state !== 'string' || !STATE_PATTERN.test(state)) return null
-  if (token == null) return { state }
-  if (typeof token !== 'string' || !/^[a-f0-9]{32}$/i.test(token)) return null
-  return { state, token }
-}
-
 export function pendingLastFmLogin(state: string) {
   const pending = loadFromStorage<PendingLastFmLogin | null>(STORAGE_KEY, null)
   return pending?.state === state && pending.expiresAt > Date.now() ? pending : null
@@ -47,17 +39,10 @@ export function clearLastFmLogin(state: string) {
   if (pendingLastFmLogin(state)) saveToStorage(STORAGE_KEY, null)
 }
 
-export function lastFmAppReturnUrl(result: NonNullable<ReturnType<typeof readLastFmReturn>>) {
-  const callback = new URL(APP_CALLBACK)
-  callback.searchParams.set('state', result.state)
-  if (result.token) callback.searchParams.set('token', result.token)
-  return callback.href
-}
-
 export function parseLastFmAppReturn(url: string) {
   try {
     const callback = new URL(url)
-    if (`${callback.protocol}//${callback.host}${callback.pathname}` !== APP_CALLBACK || callback.username || callback.password) return null
+    if (`${callback.protocol}//${callback.host}${callback.pathname}` !== LAST_FM_APP_CALLBACK || callback.username || callback.password) return null
     return readLastFmReturn(callback.searchParams.get('state'), callback.searchParams.get('token'))
   } catch {
     return null

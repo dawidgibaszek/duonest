@@ -467,7 +467,7 @@ ion-content.dn-auth-content--hero {
 .dn-auth-intro > div { min-width: 0; }
 .dn-auth-intro .nest-icon {
   font-size: 24px;
-  background: color-mix(in srgb, var(--dn-icon-fill, var(--dn-icon-rose)) 13%, var(--dn-bg));
+  background: color-mix(in srgb, var(--dn-icon-fill, var(--dn-icon-rose)) var(--dn-tint-share), var(--dn-bg));
   border: 1px solid var(--dn-bg);
 }
 .dn-auth-intro h1 {

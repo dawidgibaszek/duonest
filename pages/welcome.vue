@@ -83,7 +83,7 @@ const goTo = (mode: 'login' | 'register') => {
 .welcome-art :deep(.dn-hero-scatter::before) { display: none; }
 .welcome-art :deep(.dn-hero-tile) {
   border: 1px solid var(--dn-bg);
-  background: color-mix(in srgb, var(--dn-icon-fill) 15%, var(--dn-bg));
+  background: color-mix(in srgb, var(--dn-icon-fill) var(--dn-tint-share), var(--dn-bg));
   box-shadow: 0 8px 22px -16px var(--dn-accent-ink);
 }
 

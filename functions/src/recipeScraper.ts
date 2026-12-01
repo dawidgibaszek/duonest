@@ -154,7 +154,7 @@ function parseIngredientsFromText(text: string): Array<{ name: string }> {
       if (lLower.includes('przygotowanie') || lLower.includes('instrukcj') || lLower.includes('sposób') || lLower.includes('krok:')) {
         break
       }
-      const clean = line.replace(/^[•\-*–—\d.)\s]+/, '').trim()
+      const clean = line.replace(/^(?:[•\-*–—]\s*|\d+[.)]\s+)/, '').trim()
       if (clean && clean.length > 2 && clean.length < 120) {
         results.push({ name: clean })
       }
@@ -181,89 +181,128 @@ function cleanRecipeTitle(raw: string): string {
 }
 
 // -------------------------------------------------------------
-// TIKTOK SCRAPER (TikWM + TikTok oEmbed + OpenGraph fallback)
+// TIKTOK SCRAPER
 // -------------------------------------------------------------
-async function scrapeTikTok(targetUrl: string): Promise<ScrapedRecipeData> {
-  let title = ''
-  let description = ''
-  let coverUrl = ''
-  let authorName = ''
+const TIKTOK_POST_PATH = /^\/@[^/]+\/(?:video|photo)\/(\d+)\/?$/
+const TIKTOK_PAGE_HOSTS = new Set(['tiktok.com', 'www.tiktok.com', 'm.tiktok.com', 'vm.tiktok.com', 'vt.tiktok.com'])
 
-  // 1. Primary: TikWM public API
+interface TikTokMetadata {
+  caption: string
+  cover: string
+  author: string
+}
+
+function tikTokText(value: unknown): string {
+  return typeof value === 'string' ? value.trim() : ''
+}
+
+function tikTokCaption(value: unknown): string {
+  const caption = tikTokText(value)
+  return caption.replace(/#\S+/g, '').trim() ? caption : ''
+}
+
+function isTikTokPageUrl(url: URL): boolean {
+  return url.protocol === 'https:' && TIKTOK_PAGE_HOSTS.has(url.hostname) &&
+    !url.port && !url.username && !url.password
+}
+
+function tikTokCover(value: unknown, base?: string): string {
+  const cover = tikTokText(value)
+  if (!cover) return ''
   try {
-    const res = await fetch(`https://www.tikwm.com/api/?url=${encodeURIComponent(targetUrl)}`, {
-      headers: {
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'
-      },
-      signal: AbortSignal.timeout(6000)
-    })
+    const url = new URL(cover, base)
+    return url.protocol === 'https:' && !url.username && !url.password ? url.href : ''
+  } catch {
+    return ''
+  }
+}
 
-    if (res.ok) {
-      const json = await res.json()
-      if (json && json.data) {
-        const rawTitle = json.data.title || ''
-        description = rawTitle.trim()
-        coverUrl = json.data.cover || json.data.origin_cover || json.data.dynamic_cover || ''
-        authorName = json.data.author?.nickname || json.data.author?.unique_id || ''
+function readTikTokPage(html: string, postId: string): TikTokMetadata | undefined {
+  const payload = html.match(/<script\b[^>]*\bid=["']__UNIVERSAL_DATA_FOR_REHYDRATION__["'][^>]*>([\s\S]*?)<\/script>/i)?.[1]
+  if (!payload) return
+  const post = JSON.parse(payload)?.__DEFAULT_SCOPE__?.['webapp.video-detail']?.itemInfo?.itemStruct
+  if (post?.id !== postId || post.privateItem || post.isProhibited) return
+  return {
+    caption: tikTokCaption(post.desc),
+    cover: tikTokCover(post.video?.cover || post.imagePost?.cover?.imageURL?.urlList?.[0]),
+    author: tikTokText(post.author?.uniqueId)
+  }
+}
 
-        // Format clean title from first sentence/line or hashtags
-        const firstLine = rawTitle.split(/\r?\n+/)[0] || rawTitle
-        title = cleanRecipeTitle(firstLine).slice(0, 90)
-        if (!title && rawTitle) {
-          title = rawTitle.slice(0, 90)
-        }
-      }
-    }
-  } catch (_) {}
-
-  // 2. Fallback: TikTok oEmbed endpoint
-  if (!title || !coverUrl) {
+async function fetchTikTokPage(input: URL): Promise<{ url: URL; metadata?: TikTokMetadata }> {
+  let url = input
+  const deadline = Date.now() + 4500
+  for (let redirects = 0; redirects <= 3 && Date.now() < deadline; redirects++) {
+    if (!isTikTokPageUrl(url)) break
+    url.search = ''
+    url.hash = ''
+    const postId = url.pathname.match(TIKTOK_POST_PATH)?.[1]
+    if (!postId && !/^\/(?:t\/)?[a-z\d]+\/?$/i.test(url.pathname)) break
     try {
-      const oembedRes = await fetch(`https://www.tiktok.com/oembed?url=${encodeURIComponent(targetUrl)}`, {
-        signal: AbortSignal.timeout(5000)
-      })
-      if (oembedRes.ok) {
-        const odata = await oembedRes.json()
-        if (odata.title && !title) {
-          title = cleanRecipeTitle(odata.title.split(/\r?\n+/)[0] || odata.title).slice(0, 90)
-          if (!description) description = odata.title.trim()
-        }
-        if (odata.thumbnail_url && !coverUrl) {
-          coverUrl = odata.thumbnail_url
-        }
-        if (odata.author_name && !authorName) {
-          authorName = odata.author_name
-        }
+      const response = await fetchPublicUrl(url, { timeoutMs: deadline - Date.now() })
+      if (response.status >= 300 && response.status < 400) {
+        const location = response.headers.get('location')
+        if (!location) break
+        const destination = new URL(location, url)
+        if (!isTikTokPageUrl(destination)) break
+        url = destination
+      } else {
+        return { url, metadata: response.ok && postId ? readTikTokPage(await response.text(), postId) : undefined }
       }
-    } catch (_) {}
+    } catch {
+      break
+    }
+  }
+  return { url }
+}
+
+async function fetchTikTokJson(url: string) {
+  try {
+    const res = await fetchPublicUrl(url, { timeoutMs: 3500, maxBytes: 128_000 })
+    if (res.ok) return JSON.parse(await res.text())
+  } catch {
+    // The other source may still have the caption.
+  }
+}
+
+async function scrapeTikTok(targetUrl: string): Promise<ScrapedRecipeData> {
+  const input = new URL(targetUrl)
+  input.protocol = 'https:'
+  if (!isTikTokPageUrl(input)) throw new Error('Wklej publiczny link do filmu lub posta z TikToka.')
+  const page = await fetchTikTokPage(input)
+  const postUrl = TIKTOK_POST_PATH.test(page.url.pathname) ? page.url.href : input.href
+  let metadata = page.metadata
+  if (!metadata?.caption) {
+    const encoded = encodeURIComponent(postUrl)
+    const [tikwm, oembed] = await Promise.all([
+      fetchTikTokJson('https://www.tikwm.com/api/?url=' + encoded),
+      fetchTikTokJson('https://www.tiktok.com/oembed?url=' + encoded)
+    ])
+    const video = tikwm?.code === 0 ? tikwm.data : undefined
+    metadata = {
+      caption: tikTokCaption(video?.title) || tikTokCaption(oembed?.title),
+      cover: metadata?.cover || tikTokCover(video?.cover, 'https://www.tikwm.com') || tikTokCover(oembed?.thumbnail_url),
+      author: metadata?.author || tikTokText(video?.author?.unique_id) || tikTokText(oembed?.author_name)
+    }
   }
 
-  // Final fallbacks if video was extremely minimal
+  const description = metadata.caption
+  const title = description.split(/\r?\n/).map(cleanRecipeTitle).find(Boolean)?.slice(0, 90)
   if (!title) {
-    try {
-      const parsed = new URL(targetUrl)
-      const segments = parsed.pathname.split('/').filter(Boolean)
-      const userSeg = segments.find(s => s.startsWith('@'))
-      title = userSeg ? `Przepis z TikToka (${userSeg})` : 'Przepis z TikToka'
-    } catch (_) {
-      title = 'Przepis z TikToka'
-    }
+    throw new Error('Nie udało się odczytać opisu z TikToka. Sprawdź, czy film jest publiczny i zawiera opis przepisu. Możesz też dodać przepis ręcznie.')
   }
-
-  const ingredients = parseIngredientsFromText(description)
-  const category = detectRecipeCategory(title, 'Danie z TikToka')
 
   return {
-    title: title || 'Przepis z TikToka',
-    category,
-    imageUrl: coverUrl || undefined,
-    ingredients,
-    instructions: description || 'Obejrzyj wideo na TikToku, aby zobaczyć przygotowanie krok po kroku.',
-    instructionsSteps: description ? description.split(/\r?\n+/).map(s => s.trim()).filter(Boolean) : [],
-    recipeUrl: targetUrl,
+    title,
+    category: detectRecipeCategory(title, 'Danie z TikToka'),
+    imageUrl: metadata.cover || undefined,
+    ingredients: parseIngredientsFromText(description),
+    instructions: description,
+    instructionsSteps: description.split(/\r?\n+/).map(s => s.trim()).filter(Boolean),
+    recipeUrl: postUrl,
     source: 'import',
-    sourceName: authorName ? `TikTok (@${authorName})` : 'TikTok',
-    authorName: authorName || undefined
+    sourceName: metadata.author ? 'TikTok (@' + metadata.author.replace(/^@/, '') + ')' : 'TikTok',
+    authorName: metadata.author || undefined
   }
 }
 
@@ -699,12 +738,14 @@ export async function processRecipeImport(rawUrl: string): Promise<{
   }
 
   const hostname = parsedUrl.hostname.toLowerCase()
+  const isTikTok = hostname === 'tiktok.com' || hostname.endsWith('.tiktok.com')
+  const startedAt = Date.now()
 
   try {
     let recipe: ScrapedRecipeData
 
     // 1. TikTok
-    if (hostname === 'tiktok.com' || hostname.endsWith('.tiktok.com')) {
+    if (isTikTok) {
       recipe = await scrapeTikTok(parsedUrl.href)
     } else if (
       hostname === 'youtube.com' ||
@@ -720,7 +761,8 @@ export async function processRecipeImport(rawUrl: string): Promise<{
 
     // 4. AI formatting via Groq (graceful fallback if Groq is unconfigured or unavailable)
     if (recipe) {
-      recipe = await formatRecipeWithGroq(recipe)
+      const formattingBudget = isTikTok ? 8500 - (Date.now() - startedAt) : undefined
+      recipe = await formatRecipeWithGroq(recipe, formattingBudget)
     }
 
     return { success: true, recipe }

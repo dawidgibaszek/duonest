@@ -354,7 +354,7 @@ async function enableLocation() {
   error.value = ''
   locationBusy.value = true
   try {
-    await startSharing()
+    if (await startSharing() === false) return
     if (!locationSharing.value) {
       error.value = sharingError.value || 'Nie udało się włączyć udostępniania lokalizacji.'
       return

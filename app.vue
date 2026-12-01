@@ -7,10 +7,10 @@
     />
     <template v-else>
       <ion-router-outlet />
+      <DuoConfirmModal />
       <template v-if="!onboardingActive">
         <DuoToast />
         <DuoGestureOverlay />
-        <DuoConfirmModal />
         <DuoPetWidgetRenderer v-if="native && foreground && !offline" />
       </template>
     </template>
@@ -60,11 +60,11 @@ let disposed = false
 if (Capacitor.getPlatform() === 'android') {
   // Dismiss custom Teleported overlays before Ionic modals (100) and router (0)
   useBackButton(105, (processNextHandler) => {
-    if (onboardingActive.value) return processNextHandler()
     if (confirmState.value.isOpen) {
       handleCancel()
       return
     }
+    if (onboardingActive.value) return processNextHandler()
     if (typeof document !== 'undefined' && document.querySelector('.duo-sheet-overlay')) {
       window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
       return

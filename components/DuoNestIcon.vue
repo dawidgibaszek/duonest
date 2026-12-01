@@ -8,7 +8,7 @@
 import { computed } from 'vue'
 import {
   apps, brush, cafe, calendar, cart, chatbubble, checkmarkCircle, cloud, colorPalette,
-  flower, gift, handLeft, happy, heart, home, key, listCircle, location, lockClosed, mail, moon, musicalNotes,
+  flash, flower, gift, handLeft, happy, heart, home, key, listCircle, location, lockClosed, mail, moon, musicalNotes,
   notifications, paw, people, person, phonePortrait, restaurant, shieldCheckmark, sparkles, star,
   sunny, ticket, trophy, volumeMedium, wallet
 } from 'ionicons/icons'
@@ -30,7 +30,7 @@ const symbols: Record<string, [string, string]> = {
   'mood-romantic': [flower, 'lilac'], 'mood-cozy': [cafe, 'peach'],
   'mood-tired': [moon, 'lilac'], 'mood-stressed': [cloud, 'sky'],
   'mood-excited': [sparkles, 'honey'], 'nudge-hug': [people, 'mint'],
-  'nudge-kiss': [sparkles, 'lilac'], 'nudge-tea': [cafe, 'honey'],
+  'nudge-kiss': [sparkles, 'lilac'], 'nudge-anger': [flash, 'coral'], 'nudge-tea': [cafe, 'honey'],
   'nudge-love': [heart, 'rose'], 'nudge-massage': [handLeft, 'peach']
 }
 const symbol = computed(() => symbols[props.name] ?? symbols.summary!)
@@ -38,23 +38,21 @@ const symbol = computed(() => symbols[props.name] ?? symbols.summary!)
 
 <style scoped>
 .nest-icon {
-  --wash: #fcecf2;
+  --wash: linear-gradient(
+    145deg,
+    color-mix(in srgb, var(--dn-icon-fill, var(--dn-icon-rose)) 14%, var(--dn-bg)),
+    color-mix(in srgb, var(--dn-icon-fill, var(--dn-icon-rose)) var(--dn-icon-tile-strength, 34%), var(--dn-bg))
+  );
   display: inline-grid;
   place-items: center;
   flex: none;
   font-size: 1.2em;
 }
-.nest-icon:is([data-tone="honey"], [data-tone="peach"]) { --wash: var(--dn-accent); }
-.nest-icon[data-tone="lilac"] { --wash: var(--dn-soft); }
-.nest-icon[data-tone="sky"] { --wash: #edf5fc; }
-.nest-icon[data-tone="mint"] { --wash: #edf6ef; }
-.nest-icon[data-tone="periwinkle"] { --wash: #f0f1ff; }
-.nest-icon[data-tone="teal"] { --wash: #eaf7f7; }
-.nest-icon[data-tone="coral"] { --wash: #fff0f0; }
 .nest-icon--tile {
   width: 1.85em;
   height: 1.85em;
   border-radius: 32%;
   background: var(--wash);
+  box-shadow: inset 0 1px 0 var(--dn-bg);
 }
 </style>

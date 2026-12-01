@@ -218,7 +218,7 @@ const scatterStyle = (tile: DuoAuthHeroTile, i: number) => {
 /* On white, tiles get a soft tint of their own colour – like the coloured bubbles in the inspiration */
 .dn-hero--bare .dn-hero-tile {
   background: var(--dn-auth-soft);
-  background: color-mix(in srgb, var(--dn-icon-fill) 18%, var(--dn-bg));
+  background: color-mix(in srgb, var(--dn-icon-fill) var(--dn-tint-share), var(--dn-bg));
   box-shadow: none;
 }
 

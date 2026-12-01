@@ -93,9 +93,9 @@ struct DoodleProvider: TimelineProvider {
 enum DuoWidgetPalette {
     static let ink = Color(uiColor: UIColor(hex: "#382B30"))
     static let muted = Color(uiColor: UIColor(hex: "#6D5E67"))
-    static let line = Color(uiColor: UIColor(hex: "#EFE4E8"))
-    static let canvas = Color(uiColor: UIColor(hex: "#FFF9FC"))
-    static let cream = Color(uiColor: UIColor(hex: "#FFF0F7"))
+    static let line = Color(uiColor: UIColor(hex: "#E9D4DF"))
+    static let canvas = Color(uiColor: UIColor(hex: "#FFF1F7"))
+    static let cream = Color(uiColor: UIColor(hex: "#FCE1EE"))
     static let accent = Color(uiColor: UIColor(hex: "#783B60"))
 }
 

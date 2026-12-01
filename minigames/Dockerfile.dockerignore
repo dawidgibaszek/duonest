@@ -1,0 +1,16 @@
+**
+!minigames/
+!minigames/Dockerfile
+!minigames/package.json
+!minigames/package-lock.json
+!minigames/*.mjs
+!minigames/memoryWardrobe.ts
+!assets/
+!assets/wardrobe/
+!assets/wardrobe/catalog.json
+!functions/
+!functions/src/
+!functions/src/partnershipAccess.ts
+!functions/src/petSpecies.ts
+!functions/src/petWardrobe.ts
+!functions/src/petFurPalettes.json

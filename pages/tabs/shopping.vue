@@ -846,7 +846,7 @@ const handleRefresh = async (event: any) => {
 [data-tone="sky"] { --shopping-tone: var(--dn-icon-sky); }
 [data-tone="peach"] { --shopping-tone: var(--dn-icon-peach); }
 .item-category-tag,
-.shopping-icon { --shopping-tint: color-mix(in srgb, var(--shopping-tone, var(--dn-icon-rose)) 16%, var(--dn-bg)); }
+.shopping-icon { --shopping-tint: color-mix(in srgb, var(--shopping-tone, var(--dn-icon-rose)) var(--dn-tint-share), var(--dn-bg)); }
 .cat-chip > .duo-icon,
 .shopping-search-row > ion-icon {
   color: var(--dn-accent-ink);
@@ -1029,7 +1029,7 @@ const handleRefresh = async (event: any) => {
   background: var(--dn-bg);
   text-align: center;
 }
-.empty-state .shopping-hero-icon { background: color-mix(in srgb, var(--dn-icon-sky) 13%, var(--dn-bg)); }
+.empty-state .shopping-hero-icon { background: color-mix(in srgb, var(--dn-icon-sky) var(--dn-tint-share), var(--dn-bg)); }
 .empty-state h2 { margin: 2px 0 0; font-size: 17px; }
 .empty-state p { margin: 0; color: var(--dn-muted); font-size: 13px; }
 

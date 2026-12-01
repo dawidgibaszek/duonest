@@ -228,6 +228,7 @@ onMounted(() => {
 }
 
 .actions-row {
+  width: 100%;
   display: flex;
   gap: 8px;
   margin-top: 8px;

@@ -82,7 +82,9 @@ function resolveGroqModel(): string {
   return 'qwen/qwen3.8-27b'
 }
 
-export async function formatRecipeWithGroq(scraped: ScrapedRecipeData): Promise<ScrapedRecipeData> {
+export async function formatRecipeWithGroq(scraped: ScrapedRecipeData, timeoutMs = 9000): Promise<ScrapedRecipeData> {
+  if (timeoutMs <= 0) return scraped
+  const deadline = Date.now() + timeoutMs
   const apiKey = resolveGroqApiKey()
   if (!apiKey) {
     return scraped
@@ -107,9 +109,9 @@ export async function formatRecipeWithGroq(scraped: ScrapedRecipeData): Promise<
     let parsed: any = null
 
     for (const model of modelsToTry) {
+      const attemptTimeout = Math.min(4500, deadline - Date.now())
+      if (attemptTimeout <= 0) break
       try {
-        const controller = new AbortController()
-        const timeoutId = setTimeout(() => controller.abort(), 4500)
 
         const response = await fetch(endpoint, {
           method: 'POST',
@@ -166,8 +168,8 @@ Zasady formatowania:
               }
             ]
           }),
-          signal: controller.signal
-        }).finally(() => clearTimeout(timeoutId))
+          signal: AbortSignal.timeout(attemptTimeout)
+        })
 
         if (response.status === 404) {
           // Model not found or not available in current Groq account, fallback to next model

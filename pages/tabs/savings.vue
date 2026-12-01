@@ -289,7 +289,7 @@
                 :aria-pressed="goalFormCategory === cat.key"
                 @click="handleSelectCategory(cat.key)"
               >
-                <ion-icon :icon="cat.icon" />
+                <ion-icon class="dn-pastel-icon" :icon="cat.icon" />
                 <span>{{ cat.label }}</span>
               </button>
             </div>
@@ -1082,7 +1082,7 @@ const handleRefresh = async (event: any) => {
   padding: clamp(16px, 5vw, 24px);
   border: 1px solid color-mix(in srgb, var(--dn-icon-periwinkle) 26%, var(--dn-bg));
   border-radius: 30px 30px 22px 30px;
-  background: linear-gradient(135deg, color-mix(in srgb, var(--dn-icon-periwinkle) 16%, var(--dn-bg)), var(--dn-bg));
+  background: linear-gradient(135deg, color-mix(in srgb, var(--dn-icon-periwinkle) var(--dn-tint-share), var(--dn-bg)), var(--dn-bg));
 }
 
 .hero-title-row { display: flex; align-items: center; gap: 12px; }
@@ -1166,7 +1166,6 @@ const handleRefresh = async (event: any) => {
 }
 .filter-pill { flex: none; white-space: nowrap; }
 .filter-pill ion-icon,
-.cat-chip ion-icon { color: var(--dn-accent-ink); }
 
 .hero-pct-pill {
   display: inline-grid;
@@ -1199,7 +1198,7 @@ const handleRefresh = async (event: any) => {
 }
 
 .goal-card {
-  --goal-tint: color-mix(in srgb, var(--goal-color) 15%, var(--dn-bg));
+  --goal-tint: color-mix(in srgb, var(--goal-color) var(--dn-tint-share), var(--dn-bg));
   --goal-ink: color-mix(in srgb, var(--goal-color) 65%, var(--dn-ink));
   --progress-fill: color-mix(in srgb, var(--goal-color) 62%, var(--dn-bg));
   --progress-track: var(--goal-tint);
@@ -1216,7 +1215,7 @@ const handleRefresh = async (event: any) => {
 }
 .goal-card.is-completed {
   --progress-fill: var(--dn-icon-periwinkle);
-  --progress-track: color-mix(in srgb, var(--dn-icon-periwinkle) 15%, var(--dn-bg));
+  --progress-track: color-mix(in srgb, var(--dn-icon-periwinkle) var(--dn-tint-share), var(--dn-bg));
 }
 .goal-header {
   display: grid;
@@ -1251,7 +1250,7 @@ const handleRefresh = async (event: any) => {
   font-weight: 650;
 }
 .date-tag { background: var(--dn-soft); }
-.badge-completed { background: color-mix(in srgb, var(--dn-icon-mint) 17%, var(--dn-bg)); }
+.badge-completed { background: color-mix(in srgb, var(--dn-icon-mint) var(--dn-tint-share), var(--dn-bg)); }
 .badge-completed ion-icon { color: color-mix(in srgb, var(--dn-icon-mint) 70%, var(--dn-ink)); }
 
 .goal-menu-btn,

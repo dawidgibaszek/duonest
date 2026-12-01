@@ -3000,7 +3000,7 @@ const handleFetchRecipeFromUrl = async () => {
   importErrorMessage.value = ''
   try {
     const res = await getFirebaseBridge().callApi<{ success: boolean; recipe?: any; error?: string }>(
-      '/api/meals/import', { url: cleanUrl }
+      '/api/meals/import', { url: cleanUrl }, 25_000
     )
 
     if (res && res.success && res.recipe) {
@@ -3022,7 +3022,9 @@ const handleFetchRecipeFromUrl = async () => {
       importErrorMessage.value = res?.error || 'Nie udało się pobrać danych z tego linku.'
     }
   } catch (err: any) {
-    importErrorMessage.value = err?.data?.statusMessage || err?.message || 'Wystąpił błąd podczas pobierania przepisu.'
+    importErrorMessage.value = err?.name === 'TimeoutError'
+      ? 'Pobieranie przepisu trwało zbyt długo. Spróbuj ponownie.'
+      : err?.data?.statusMessage || err?.message || 'Wystąpił błąd podczas pobierania przepisu.'
   } finally {
     isFetchingImport.value = false
   }
@@ -5445,7 +5447,6 @@ onMounted(() => {
 
 .label-icon {
   font-size: 15px;
-  color: #737373;
 }
 
 .label-badge-optional {
@@ -6019,8 +6020,8 @@ onMounted(() => {
 }
 
 .meals-page {
-  --meal-peach: color-mix(in srgb, var(--dn-icon-peach) 15%, var(--dn-bg));
-  --meal-mint: color-mix(in srgb, var(--dn-icon-mint) 16%, var(--dn-bg));
+  --meal-peach: color-mix(in srgb, var(--dn-icon-peach) var(--dn-tint-share), var(--dn-bg));
+  --meal-mint: color-mix(in srgb, var(--dn-icon-mint) var(--dn-tint-share), var(--dn-bg));
   max-width: 850px;
   margin-inline: auto;
   padding: 14px clamp(12px, 4vw, 24px) 20px;

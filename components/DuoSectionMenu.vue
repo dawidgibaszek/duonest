@@ -81,6 +81,7 @@ const descriptions: Record<SectionFeature, string> = {
 
 .section-menu-tile {
   --menu-tone: var(--dn-icon-fill, var(--dn-icon-rose));
+  --dn-icon-tile-strength: 16%;
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
@@ -89,7 +90,7 @@ const descriptions: Record<SectionFeature, string> = {
   margin: 0;
   padding: 12px 14px;
   border-radius: 24px;
-  border-color: color-mix(in srgb, var(--menu-tone) 24%, var(--dn-bg));
+  border-color: color-mix(in srgb, var(--menu-tone) 40%, var(--dn-bg));
   background: var(--dn-section-tile);
   color: var(--dn-ink);
   text-decoration: none;
@@ -100,7 +101,11 @@ const descriptions: Record<SectionFeature, string> = {
   --dn-icon-fill: var(--menu-tone);
   display: grid;
   place-items: center;
-  background: color-mix(in srgb, var(--menu-tone) 12%, var(--dn-bg));
+  background: color-mix(in srgb, var(--menu-tone) 16%, var(--dn-bg));
+}
+
+@media (prefers-contrast: no-preference) {
+  .section-menu-tile { --dn-icon-lighten: 8%; }
 }
 
 .section-menu-tile .section-menu-tile-symbol {
@@ -130,19 +135,19 @@ const descriptions: Record<SectionFeature, string> = {
 }
 
 .section-menu-tile-detail {
-  color: color-mix(in srgb, var(--menu-tone) 50%, var(--dn-ink));
+  color: color-mix(in srgb, var(--menu-tone) 37%, var(--dn-ink));
   font-size: 0.8125rem;
   line-height: 1.35;
 }
 
 @media (hover: hover) {
   .section-menu-tile:hover {
-    background: color-mix(in srgb, var(--menu-tone) 15%, var(--dn-bg));
+    background: color-mix(in srgb, var(--menu-tone) 28%, var(--dn-bg));
   }
 }
 
 .section-menu-tile:active {
-  background: color-mix(in srgb, var(--menu-tone) 20%, var(--dn-bg));
+  background: color-mix(in srgb, var(--menu-tone) 33%, var(--dn-bg));
 }
 
 .section-menu-tile:focus-visible {

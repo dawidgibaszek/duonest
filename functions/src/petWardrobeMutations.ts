@@ -4,13 +4,12 @@ import { documentId, DuoDataError, requirePartnership, type PartnershipAccess } 
 import { petWardrobeBucket, removePetWardrobeArt, storePetWardrobeArt, type PetWardrobeBucket } from './petWardrobeAssets'
 import { readPetWardrobePairBatch, wardrobeAccountFilter } from './petWardrobeAccounts'
 import {
-  furPreviewPath, isPetFurTone, PET_RARITIES, PET_WARDROBE_BASE_FUR_ID, PET_WARDROBE_LIMITS, PET_WARDROBE_OWNED_FIELD, PET_WARDROBE_SLOTS,
+  furPreviewPath, isPetFurTone, PET_RARITIES, PET_WARDROBE_BASE_FUR_ID, PET_WARDROBE_CATALOG_COLLECTION as catalogCollection, PET_WARDROBE_LIMITS, PET_WARDROBE_OWNED_FIELD, PET_WARDROBE_SLOTS,
   type PetWardrobeArt, type PetWardrobeBulkGrantResult, type PetWardrobeGrantSnapshot,
   type PetWardrobeItem, type PetWardrobeOutfit, type PetWardrobeRarity,
   type PetWardrobeSlot, type PetWardrobeSnapshot, type PetWardrobeStroke
 } from './petWardrobe'
 
-const catalogCollection = 'pet_wardrobe_catalog'
 const legacyGrantsCollection = 'pet_wardrobe_grants'
 const removalsCollection = 'pet_wardrobe_removals'
 const catalogMetaPath = 'pet_wardrobe_meta/catalog'

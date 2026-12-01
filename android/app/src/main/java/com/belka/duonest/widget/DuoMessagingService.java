@@ -1,14 +1,19 @@
 package com.belka.duonest.widget;
 
 import androidx.annotation.NonNull;
+import com.belka.duonest.DuoLocationWorker;
 import com.google.firebase.messaging.RemoteMessage;
 import io.capawesome.capacitorjs.plugins.firebase.messaging.MessagingService;
 
-/** Replaces the plugin's FCM service so silent widget messages are handled even when the app is closed. */
+/** Handles DuoNest's silent messages before forwarding other pushes to the plugin. */
 public class DuoMessagingService extends MessagingService {
 
     @Override
     public void onMessageReceived(@NonNull RemoteMessage remoteMessage) {
+        if ("duo_location_request".equals(remoteMessage.getData().get("action"))) {
+            DuoLocationWorker.enqueue(this, remoteMessage.getData());
+            return;
+        }
         String widget = remoteMessage.getData().get("widget");
         if ("doodle".equals(widget)) {
             DoodleWidgetSync.handlePush(this, remoteMessage.getData());

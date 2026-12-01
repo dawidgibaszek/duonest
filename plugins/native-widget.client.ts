@@ -1,6 +1,6 @@
 import { App } from '@capacitor/app'
 import { Capacitor } from '@capacitor/core'
-import { watch } from 'vue'
+import { ref, watch } from 'vue'
 import { authSession, currentUser, isAuthLoading, isLoggingOut, partnerDoodle, partnerDoodleLoaded, partnerUser, partnership } from '~/composables/duo/state'
 import { getFirebaseBridge } from '~/composables/useFirebaseBridge'
 import { useDuoLocation } from '~/composables/useDuoLocation'
@@ -147,18 +147,29 @@ export default defineNuxtPlugin(() => {
     { immediate: true }
   )
 
-  async function openWidget(url?: string) {
-    const feature = url === 'com.belka.duonest://pet/open' ? 'pet'
-      : url === 'com.belka.duonest://doodle/open' ? 'drawing' : null
-    const destination = url === 'com.belka.duonest://location/open'
-      ? { path: '/tabs/nest', query: { location: 'open' } }
-      : feature ? featurePath(feature) : null
-    if (!destination) return
-    await router.isReady()
-    await router.push(destination)
+  const widgetRoutes = new Map([
+    ['com.belka.duonest://location/open', '/tabs/nest?location=open'],
+    ['com.belka.duonest://pet/open', featurePath('pet')],
+    ['com.belka.duonest://doodle/open', featurePath('drawing') + '?day=today']
+  ])
+  const pendingWidgetRoute = ref('')
+  function openWidget(url?: string) {
+    const destination = url && widgetRoutes.get(url)
+    if (destination) pendingWidgetRoute.value = destination
   }
-  void App.addListener('appUrlOpen', ({ url }) => { void openWidget(url).catch(ignore) }).catch(ignore)
-  void App.getLaunchUrl().then(result => openWidget(result?.url)).catch(ignore)
+  // The splash, sign-in and pairing flows all hand off to /tabs after restoring the session.
+  watch([pendingWidgetRoute, () => router.currentRoute.value.path, isAuthLoading], ([target, path, loading]) => {
+    if (!target || loading || !path.startsWith('/tabs/')) return
+    pendingWidgetRoute.value = ''
+    void router.push(target).catch(ignore)
+  }, { flush: 'post' })
+  let receivedLiveUrl = false
+  void App.addListener('appUrlOpen', ({ url }) => {
+    receivedLiveUrl = true
+    openWidget(url)
+  }).then(() => App.getLaunchUrl()).then(result => {
+    if (!receivedLiveUrl) openWidget(result?.url)
+  }).catch(ignore)
   watch(() => [partnership.value?.pet_care, partnership.value?.pet_name, isFeatureEnabled('pet')], () => {
     sessionQueue = sessionQueue.catch(ignore).then(pushPet)
   })

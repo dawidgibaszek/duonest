@@ -17,12 +17,12 @@ export const FEATURE_DETAILS: Record<DuoFeature | 'drawing', { label: string; ic
   drawing: { label: 'Dzienny rysunek', icon: brushOutline }
 }
 
-export const NEST_CARD_DETAILS: Record<NestCard, { label: string; icon: string; description: string; compact?: true }> = {
+export const NEST_CARD_DETAILS: Record<NestCard, { label: string; icon: string; description: string }> = {
   summary: { label: 'Podsumowanie relacji', icon: homeOutline, description: 'Czas razem i poziom Gniazdka' },
-  points: { label: 'Punkty', icon: starOutline, description: 'Podział punktów za zadania', compact: true },
-  rewards: { label: 'Cele i nagrody', icon: trophyOutline, description: 'Wspólne cele i ich postęp', compact: true },
-  mood: { label: 'Nastrój', icon: happyOutline, description: 'Samopoczucie i ostatnia notatka', compact: true },
-  music: { label: 'Muzyka', icon: musicalNotesOutline, description: 'Udostępniona aktywność muzyczna', compact: true },
+  points: { label: 'Punkty', icon: starOutline, description: 'Podział punktów za zadania' },
+  rewards: { label: 'Cele i nagrody', icon: trophyOutline, description: 'Wspólne cele i ich postęp' },
+  mood: { label: 'Nastrój', icon: happyOutline, description: 'Samopoczucie i ostatnia notatka' },
+  music: { label: 'Muzyka', icon: musicalNotesOutline, description: 'Udostępniona aktywność muzyczna' },
   gestures: { label: 'Drobny gest', icon: heartOutline, description: 'Szybki sposób na okazanie bliskości' },
   today: { label: 'Plan dnia', icon: calendarClearOutline, description: 'Zadania i wydarzenia w tym tygodniu' },
   doodle: { label: 'Rysunki dla siebie nawzajem', icon: brushOutline, description: 'Otrzymany rysunek i miejsce do rysowania dla drugiej osoby' },

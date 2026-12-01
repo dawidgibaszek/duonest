@@ -14,8 +14,8 @@ export default defineNuxtPlugin(() => {
   const apply = (path: string) => {
     const styles = getComputedStyle(document.documentElement)
     const color = START_ROUTES.has(path)
-      ? styles.getPropertyValue('--dn-accent').trim() || '#fdeaf4'
-      : styles.getPropertyValue('--dn-canvas').trim() || '#fff9fc'
+      ? styles.getPropertyValue('--dn-accent').trim() || '#fce1ee'
+      : styles.getPropertyValue('--dn-canvas').trim() || '#fff1f7'
 
     let metas = Array.from(document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]'))
     if (!metas.length) {

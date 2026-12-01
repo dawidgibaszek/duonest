@@ -1,59 +1,54 @@
-# iOS partner location widget
+# Partner location widgets
 
-Uses the existing DuoNestWidget extension and App Group `group.com.belka.duonest`.
-Android sources and Android push delivery are unchanged.
+Both platforms show the last position shared by the other person. iOS uses
+the DuoNestWidget extension and App Group `group.com.belka.duonest`.
 
 ## Families and content
 
-Home Screen: small, medium, large, extra large (iPad). Lock Screen: inline,
-circular, rectangular. StandBy uses the system's supported Home Screen family.
-The layouts use the app's ink, white and cream palette with serif headings.
-Home Screen widgets show a MapKit snapshot, address and relative capture time;
-large layouts also show accuracy. Lock Screen layouts show compact location or
-capture-age information. No layout describes an old fix as live. Tapping a fix
-opens Apple Maps. Sensitive widget content is marked with `privacySensitive()`.
+On iOS, the Home Screen supports small, medium, large and extra large (iPad)
+widgets. The Lock Screen supports inline, circular and rectangular widgets.
+StandBy uses the supported Home Screen family. Large layouts also show accuracy.
+Sensitive content is marked with `privacySensitive()`. Both platforms open the
+location map in DuoNest when the user taps the widget.
 
 ## Data and background delivery
 
 - `/api/widget/location` reuses the opaque, read-only widget credential. Each read
   verifies account, current membership, partner profile, active sharing grant and
   location expiry. No Firebase refresh token is given to the extension.
-- A Firestore onWrite trigger on location fixes sends WidgetKit pushes to the
-  partner and silent FCM to **iOS devices only**. Deletes also invalidate widgets.
-  Push payloads contain no coordinates or address. On iOS 26+, WidgetKit can reload
-  independently of the app process. Earlier iOS versions use silent push and
-  timeline refresh as a fallback.
-- A timeline requests a refresh after 15 minutes as a fallback. Actual timing is
-  decided by iOS; neither push delivery nor per-second widget updates is guaranteed.
-  Capture time remains visible and the cached position expires after 24 hours.
-- The existing native location tracker keeps sharing in the background after the
-  user opts in. With Always permission, significant-change monitoring can relaunch
-  it after system termination. The location-only grant is stored in device-only
-  Keychain storage, available after first unlock. A separate installation-local
-  opt-in flag prevents a retained Keychain item from resuming sharing after reinstall.
-  Stopping sharing clears the grant and stops both location services.
-- Force-quitting the sender app, disabling Location Services/background access,
-  loss of connectivity or system scheduling can stop/delay delivery. Always access
-  is needed for restoration. A widget cannot bypass these restrictions. The existing
-  14-day widget read credential needs renewal by opening the signed-in app.
+- Opening or returning to DuoNest calls `/api/location/request` once the signed-in
+  pair is ready. The server verifies both memberships and the recipient's
+  sharing grant. It reuses fixes under two minutes old and allows one request
+  every two minutes. The silent push carries a credential for one upload within
+  45 seconds. Each share uses the phone that registered the grant.
+- The recipient's phone attempts a single read. iOS uses Core Location and
+  Android schedules a WorkManager job. Background responses require background
+  location access. Force-quitting the app, loss of connectivity and system
+  scheduling can delay or prevent a response. Stopping sharing revokes pending
+  requests and removes the last fix.
+- A Firestore trigger sends widget refresh signals on updates and deletes.
+  On iOS 26+, WidgetKit can reload independently of the app process. Both platforms
+  schedule a fallback refresh after 30 minutes. The map and widgets display
+  the last fix with its capture time for up to 24 hours. Opening the signed-in app
+  renews the 14-day widget read credential.
 
 ## Release and validation
 
 Deploy Functions `api` and `refreshPartnerLocationWidgets` before releasing the
-new iOS build. The trigger needs the existing `APNS_KEY_PRODUCTION` and
+new iOS and Android builds. The trigger needs the existing `APNS_KEY_PRODUCTION` and
 `APNS_KEY_SANDBOX` secrets. The existing WidgetKit APNs team/topic and App Group
-entitlements are reused. No Android release is required.
+entitlements are reused. The Android build declares `ACCESS_BACKGROUND_LOCATION`.
 
-Checks:
+### Checks
 
 - `npm --prefix functions run build`
-- `node --test functions/tests/widgetLocation.cjs`
+- `node --test functions/tests/duoLocation.cjs functions/tests/widgetLocation.cjs`
 - Swift typecheck for all widget sources against the iOS SDK with
   `-application-extension` and minimum target iOS 17.
 
-On physical paired iPhones, verify foreground/background movement, system
-termination with Always permission, force-quit limitations, offline capture age,
-stop-sharing, logout and unpairing. Test all seven families, long names/addresses,
-Lock Screen privacy and iOS 26 WidgetKit push delivery. Verify the existing drawing
-widget alongside the location widget. Production APNs delivery and signing require
-an installed build and deployed backend; static checks cannot validate them.
+On paired physical phones, verify that opening DuoNest requests a fix with the
+recipient app in the foreground and with the recipient's screen locked. Check
+the displayed capture time after force-quit and offline use. Verify that stopping
+sharing, signing out and unpairing revoke sharing. Test long names and addresses,
+all iOS widget families, Lock Screen privacy and iOS 26 WidgetKit push delivery.
+Verify that drawing and pet widget updates still arrive.

@@ -10,7 +10,7 @@ const { mutateDuoData } = require('../lib/duoMutations')
 const emulator = /^(127\.0\.0\.1|localhost):(\d+)$/.exec(process.env.FIRESTORE_EMULATOR_HOST || '')
 const projectId = 'demo-duonest-text-limits'
 
-test('Firestore enforces text limits on direct writes and preserves untouched legacy fields', {
+test('Firestore enforces text and task reward limits and preserves legacy awards', {
   skip: !emulator && 'Requires a local Firestore emulator with DuoNest rules'
 }, async () => {
   const uid = randomUUID()
@@ -28,7 +28,7 @@ test('Firestore enforces text limits on direct writes and preserves untouched le
   const ingredient = { name: text(100), measure: text(80), amount: text(30), unit: text(30), is_in_shopping_list: false }
   const cases = [
     ['shopping_items', { title: 'Produkt', quantity: text(30), is_completed: false }, { quantity: text(31) }],
-    ['tasks', { title: 'Zadanie', description: text(500), created_by: uid, points: 5, is_completed: false }, { description: text(501) }],
+    ['tasks', { title: 'Zadanie', description: text(500), created_by: uid, points: 50, is_completed: false }, { description: text(501) }],
     ['milestones', { title: text(100), created_by: uid, target_points: 10, is_completed: false }, { title: text(101) }],
     ['wishlist_items', { title: text(120), created_by: uid, is_visible_to_partner: true }, { title: text(121) }],
     ['events', { title: 'Plan', start_time: at, location: text(100) }, { location: text(101) }],
@@ -73,6 +73,27 @@ test('Firestore enforces text limits on direct writes and preserves untouched le
     const nest = doc(firestore, 'partnerships', partnershipId)
     await updateDoc(nest, { nest_name: text(60) })
     await assert.rejects(updateDoc(nest, { nest_name: text(61) }), denied)
+
+    const taskId = randomUUID()
+    const taskRef = doc(firestore, 'tasks', taskId)
+    const task = { id: taskId, partnership_id: partnershipId, created_by: uid, title: 'Zadanie', is_completed: false }
+    await assert.rejects(setDoc(taskRef, { ...task, points: 51 }), denied)
+    await setDoc(taskRef, { ...task, points: 50 })
+    await assert.rejects(updateDoc(taskRef, { points: 51 }), denied)
+
+    const setCompleted = (id, completed) => mutateDuoData(db, uid, { action: 'tasks/complete', id, completed })
+    assert.equal((await setCompleted(taskId, true)).task.points_awarded, 50)
+
+    const legacyId = randomUUID()
+    await db.doc(`tasks/${legacyId}`).set({
+      ...task, id: legacyId, points: 100, points_awarded: 100, is_completed: true, completed_by: uid
+    })
+    await db.doc(`profiles/${uid}`).update({ points: 150 })
+    await updateDoc(doc(firestore, 'tasks', legacyId), { title: 'Zadanie starszej wersji' })
+    assert.equal((await setCompleted(legacyId, false)).points, 50)
+    const completedAgain = await setCompleted(legacyId, true)
+    assert.equal(completedAgain.task.points_awarded, 50)
+    assert.equal(completedAgain.points, 100)
 
     const recipe = { partnership_id: partnershipId, title: 'Zupa', source: 'import', ingredients: Array(50).fill(ingredient) }
     const recipeId = randomUUID()

@@ -62,7 +62,7 @@
           @click="goToTab(0)"
         >
           <div class="tab-icon-wrap">
-            <ion-icon class="dn-pastel-icon" :icon="ioniconsHome" aria-hidden="true" />
+            <ion-icon class="dn-pastel-icon" data-tone="rose" :icon="ioniconsHome" aria-hidden="true" />
           </div>
           <span class="ion-sr-only">Gniazdko</span>
         </button>
@@ -240,6 +240,8 @@ let isDragging = false
 let gestureDirection: 'horizontal' | 'vertical' | null = null
 let isTouchIgnored = false
 let currentTrackX = 0
+let gestureWidth = 0
+let gestureStartTrackX = 0
 let rAFId: number | null = null
 
 interface TouchSample {
@@ -318,8 +320,6 @@ const onTouchStart = (e: TouchEvent) => {
   const now = performance.now()
   touchHistory = [{ x: touch.clientX, time: now }]
 
-  const width = getContainerWidth()
-  currentTrackX = -tabPosition(activeTabIndex.value) * width
 }
 
 const onTouchMove = (e: TouchEvent) => {
@@ -348,7 +348,11 @@ const onTouchMove = (e: TouchEvent) => {
     if (absDx > absDy * 1.25) {
       gestureDirection = 'horizontal'
       isDragging = true
+      gestureWidth = getContainerWidth()
+      gestureStartTrackX = -tabPosition(activeTabIndex.value) * gestureWidth
       if (trackRef.value) {
+        const transform = getComputedStyle(trackRef.value).transform
+        if (transform !== 'none') gestureStartTrackX = new DOMMatrixReadOnly(transform).m41
         trackRef.value.style.transition = 'none'
       }
     } else {
@@ -371,7 +375,7 @@ const onTouchMove = (e: TouchEvent) => {
       touchHistory.shift()
     }
 
-    const width = getContainerWidth()
+    const width = gestureWidth
     let effectiveDx = dx
 
     // Damping / rubber band effect at bounds
@@ -379,7 +383,7 @@ const onTouchMove = (e: TouchEvent) => {
       effectiveDx = applyRubberBand(dx, width)
     }
 
-    currentTrackX = -tabPosition(activeTabIndex.value) * width + effectiveDx
+    currentTrackX = gestureStartTrackX + effectiveDx
 
     // Direct GPU transform update batched with requestAnimationFrame for 120Hz display refresh
     if (rAFId === null) {
@@ -399,10 +403,9 @@ const onTouchEnd = (e: TouchEvent) => {
     rAFId = null
   }
 
-  const width = getContainerWidth()
-
   if (isDragging) {
     isDragging = false
+    const width = gestureWidth
 
     const touch = e.changedTouches[0]
     const currentTouchX = touch ? touch.clientX : (touchHistory[touchHistory.length - 1]?.x ?? touchStartX)
@@ -441,10 +444,7 @@ const onTouchEnd = (e: TouchEvent) => {
     }
 
     if (trackRef.value) {
-      // Synchronize exact position and force style flush to ensure seamless CSS transition interpolation
-      trackRef.value.style.transform = `translate3d(${currentTrackX}px, 0, 0)`
-      void trackRef.value.offsetWidth
-      // Fluid, organic iOS easing with a gentle, soft landing (zero abrupt brake)
+      // Transition from the last painted drag frame.
       trackRef.value.style.transition = `transform ${animDuration}ms cubic-bezier(0.25, 0.9, 0.3, 1)`
       trackRef.value.style.transform = `translate3d(${targetX}px, 0, 0)`
     }
@@ -457,13 +457,6 @@ const onTouchEnd = (e: TouchEvent) => {
         try { navigator.vibrate(10) } catch {}
       }
       updateTabUrl(targetIndex)
-    }
-  } else {
-    // If not dragging, always ensure track is securely positioned at activeTabIndex
-    const targetX = -tabPosition(activeTabIndex.value) * width
-    if (trackRef.value) {
-      trackRef.value.style.transition = 'transform 280ms cubic-bezier(0.25, 0.9, 0.3, 1)'
-      trackRef.value.style.transform = `translate3d(${targetX}px, 0, 0)`
     }
   }
 
@@ -654,10 +647,6 @@ watch(enabledFeatures, () => {
   left: 0;
   will-change: transform;
   transform: translate3d(0, 0, 0);
-  -webkit-backface-visibility: hidden;
-  backface-visibility: hidden;
-  -webkit-perspective: 1000;
-  perspective: 1000;
 }
 
 .tab-slide {
@@ -666,8 +655,10 @@ watch(enabledFeatures, () => {
   position: relative;
   overflow: hidden;
   contain: layout style;
-  -webkit-transform: translateZ(0);
-  transform: translateZ(0);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tabs-track { transition-duration: 0s !important; }
 }
 
 .subtab-fill-container {
@@ -745,14 +736,14 @@ watch(enabledFeatures, () => {
   align-items: center;
   padding: 6px;
   border-radius: 999px;
-  background: linear-gradient(170deg, #fff, var(--dn-accent));
+  background: linear-gradient(170deg, var(--dn-canvas), var(--dn-accent));
   box-shadow: inset 0 0 0 1px #ffffffc9, inset 0 2px 3px #fff, inset 0 -1px 2px color-mix(in srgb, var(--dn-accent-ink) 13%, transparent),
     0 8px 24px #38202726, 0 2px 5px #38202712;
 }
 
 @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   .duo-native-tab-bar {
-    background: linear-gradient(170deg, #ffffffcc, color-mix(in srgb, var(--dn-accent) 74%, transparent));
+    background: linear-gradient(170deg, color-mix(in srgb, var(--dn-canvas) 92%, transparent), color-mix(in srgb, var(--dn-accent) 88%, transparent));
     -webkit-backdrop-filter: blur(20px) saturate(165%);
     backdrop-filter: blur(20px) saturate(165%);
   }
@@ -765,8 +756,8 @@ watch(enabledFeatures, () => {
   inset-inline-start: 6px;
   width: calc((100% - 12px) / var(--tab-count));
   border-radius: inherit;
-  background: var(--dn-accent);
-  box-shadow: inset 0 1px 2px #fff, inset 0 0 0 1px var(--dn-accent-deep), 0 2px 5px color-mix(in srgb, var(--dn-accent-ink) 12%, transparent);
+  background: var(--dn-accent-deep);
+  box-shadow: inset 0 1px 2px var(--dn-canvas), inset 0 0 0 1px var(--dn-accent-press), 0 2px 5px color-mix(in srgb, var(--dn-accent-ink) 12%, transparent);
   transform: translateX(calc(var(--tab-position) * 100%));
   transition: transform 300ms cubic-bezier(.22, .75, .25, 1), width 300ms ease;
   pointer-events: none;
@@ -806,6 +797,16 @@ watch(enabledFeatures, () => {
   display: grid;
   place-items: center;
   font-size: 27px;
+}
+
+@media (prefers-contrast: no-preference) {
+  .tab-icon-wrap { --dn-icon-lighten: 8%; }
+  .duo-tab-btn[aria-current="page"] .tab-icon-wrap { --dn-icon-lighten: 14%; }
+  #tab-btn-pet .tab-icon-wrap > ion-icon {
+    --dn-icon-glyph: #c48413;
+    --dn-icon-lighten: 0%;
+    --dn-icon-contrast: 0%;
+  }
 }
 
 .duo-tab-btn .ion-sr-only {

@@ -1,0 +1,22 @@
+{
+  "name": "duonest-minigames",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node --import tsx server.mjs",
+    "test": "node --import tsx --test test/template.test.mjs"
+  },
+  "dependencies": {
+    "@colyseus/core": "~0.18.30",
+    "@colyseus/schema": "^5.0.52",
+    "@colyseus/ws-transport": "~0.18.5",
+    "firebase-admin": "^14.5.1",
+    "tsx": "^4.23.15"
+  },
+  "devDependencies": {
+    "@colyseus/sdk": "~0.18.10"
+  }
+}

@@ -26,6 +26,7 @@ export const PET_WARDROBE_SLOTS = {
 } as const
 
 export const PET_WARDROBE_RIG_PATH = PET_SPECIES[DEFAULT_PET_SPECIES].rigPath
+export const PET_WARDROBE_CATALOG_COLLECTION = 'pet_wardrobe_catalog'
 export const PET_WARDROBE_OWNED_FIELD = 'pet_wardrobe_owned_ids'
 export const PET_WARDROBE_BASE_FUR_ID = 'cream'
 

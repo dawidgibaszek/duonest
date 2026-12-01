@@ -99,6 +99,9 @@ export default defineNuxtConfig({
   appConfig: { firebaseUseEmulators: false },
   runtimeConfig: {
     public: {
+      minigameServerUrl: process.env.NUXT_PUBLIC_MINIGAME_SERVER_URL ||
+        (process.env.NODE_ENV === 'development' && process.env.FIREBASE_USE_EMULATORS === '1' &&
+          existsSync('minigames/node_modules/@colyseus/core/package.json') ? 'http://127.0.0.1:2567' : ''),
       googleMapsAndroidConfigured: androidMapsConfigured,
       appCheckRecaptchaSiteKey: process.env.NUXT_PUBLIC_APP_CHECK_RECAPTCHA_SITE_KEY || '',
       vapidPublicKey: process.env.VAPID_PUBLIC_KEY || process.env.NUXT_PUBLIC_VAPID_PUBLIC_KEY || ''
@@ -111,8 +114,8 @@ export default defineNuxtConfig({
       meta: [
         { name: 'viewport', content: 'width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover' },
         { name: 'description', content: 'Minimalistyczna aplikacja dla par - wspólne zakupy, domowe obowiązki, kalendarz i budowanie relacji.' },
-        // Updated per route by plugins/status-bar.client.ts (cream on start screens, white elsewhere)
-        { name: 'theme-color', content: '#fdeaf4' },
+        // Updated per route by plugins/status-bar.client.ts.
+        { name: 'theme-color', content: '#fce1ee' },
         { name: 'apple-mobile-web-app-status-bar-style', content: 'default' },
         { name: 'apple-mobile-web-app-title', content: 'DuoNest' },
         { name: 'apple-touch-fullscreen', content: 'yes' },

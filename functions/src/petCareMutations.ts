@@ -1,11 +1,23 @@
 import type { Firestore, Transaction } from 'firebase-admin/firestore'
 import { documentId, DuoDataError, type PartnershipAccess } from './partnershipAccess'
-import { applyPetCare, calculatePetCare, createPetCareState, markPetInteraction, PET_ACTIONS, type PetActionType, type PetCareState } from './petCare'
+import { applyPetCare, calculatePetCare, createPetCareState, markPetInteraction, PET_ACTIONS, PET_LIMITS, type PetActionType, type PetBathProgress, type PetCareState } from './petCare'
+import { PET_DIRT_SPOT_COUNT, petDirtiness, petDirtSpots, visibleDirtCount } from './petDirt'
 import { PET_FOOD_STAT_KEYS, petFoodStatValue, type PetFoodItem } from './petFood'
 import { readPetFridge } from './petFoodCatalog'
 import { isPetSpecies, resolvePetSpecies } from './petSpecies'
 
 const RECEIPT_TTL_MS = 7 * 24 * 60 * 60_000
+
+function readBath(value: unknown): PetBathProgress {
+  const { cycle, spots } = (value ?? {}) as Partial<PetBathProgress>
+  if (typeof cycle !== 'number' || !Number.isSafeInteger(cycle) || cycle < 0 ||
+      !Array.isArray(spots) || !spots.length || spots.length > PET_DIRT_SPOT_COUNT ||
+      new Set(spots).size !== spots.length ||
+      spots.some(id => !Number.isInteger(id) || id < 0 || id >= PET_DIRT_SPOT_COUNT)) {
+    throw new DuoDataError(400, 'Nieprawidłowy postęp mycia.')
+  }
+  return { cycle, spots: [...spots].sort((a, b) => a - b) }
+}
 
 export async function managePetCare(
   tx: Transaction, db: Firestore, access: PartnershipAccess, id: string, body: Record<string, unknown>
@@ -58,12 +70,14 @@ export async function managePetCare(
   }
 
   const foodId = kind === 'food' ? documentId(body.foodId) : null
+  const bath = kind === 'clean' && body.bath !== undefined ? readBath(body.bath) : undefined
+  const bathKey = bath ? JSON.stringify(bath) : null
   const receiptRef = ref.collection('pet_care_requests').doc(`${access.profileId}_${requestId}`)
   const receipt = (await tx.get(receiptRef)).data()
   const now = Date.now()
   const initial = stored ?? createPetCareState(now)
   if (receipt) {
-    if (receipt.kind !== kind || (receipt.foodId ?? null) !== foodId) {
+    if (receipt.kind !== kind || (receipt.foodId ?? null) !== foodId || (receipt.bathKey ?? null) !== bathKey) {
       throw new DuoDataError(409, 'To żądanie dotyczy innej akcji opieki.')
     }
     return { state: calculatePetCare(initial, now), serverNow: now, gained: receipt.gained as number }
@@ -83,8 +97,19 @@ export async function managePetCare(
     tx.create(receiptRef, { kind, foodId, gained: 0, expires_at: new Date(now + RECEIPT_TTL_MS) })
     return { state, serverNow: now, gained: 0 }
   }
-  const result = applyPetCare(initial, kind as Exclude<PetActionType, 'food'>, access.profileId, now)
+  let state = initial
+  let progress: { points: number; spots: number[] } | undefined
+  if (bath) {
+    state = calculatePetCare(initial, now)
+    const cycle = state.lastCleanAt ?? 0
+    const count = visibleDirtCount(petDirtiness(state.stats.hygiene))
+    const visible = petDirtSpots(`${id}:${cycle}`, state.cleanedDirt).slice(0, count)
+    const spots = bath.cycle === cycle ? visible.filter(spot => bath.spots.includes(spot.id)).map(spot => spot.id) : []
+    const points = count ? (PET_LIMITS.full - state.stats.hygiene) * spots.length / count : 0
+    progress = { points, spots }
+  }
+  const result = applyPetCare(state, kind as Exclude<PetActionType, 'food'>, access.profileId, now, progress)
   if (result.state.revision !== initial.revision || !stored) tx.update(ref, { pet_care: result.state })
-  tx.create(receiptRef, { kind, gained: result.gained, expires_at: new Date(now + RECEIPT_TTL_MS) })
+  tx.create(receiptRef, { kind, ...(bathKey ? { bathKey } : {}), gained: result.gained, expires_at: new Date(now + RECEIPT_TTL_MS) })
   return result
 }

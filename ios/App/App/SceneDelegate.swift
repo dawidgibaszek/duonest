@@ -8,12 +8,13 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options connectionOptions: UIScene.ConnectionOptions) {
         guard let windowScene = scene as? UIWindowScene else { return }
 
+        // Capacitor forwards launch URLs on the bridge's first appearance.
+        SceneDelegateProxy.shared.scene(scene, willConnectTo: session, options: connectionOptions)
         let viewController = DuoBridgeViewController()
         window = UIWindow(windowScene: windowScene)
         window?.rootViewController = viewController
         window?.makeKeyAndVisible()
 
-        SceneDelegateProxy.shared.scene(scene, willConnectTo: session, options: connectionOptions)
         if let response = connectionOptions.notificationResponse,
            response.notification.request.trigger is UNPushNotificationTrigger {
             viewController.loadViewIfNeeded()

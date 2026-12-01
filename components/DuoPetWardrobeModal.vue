@@ -186,7 +186,7 @@ function retryPreview() {
             :aria-pressed="category === slot"
             @click="selectCategory(slot)"
           >
-            <ion-icon :icon="categoryIcons[slot]" aria-hidden="true" />
+            <ion-icon class="dn-pastel-icon" data-tone="rose" :icon="categoryIcons[slot]" aria-hidden="true" />
             <span>{{ label }}</span>
           </button>
         </div>
@@ -410,7 +410,7 @@ function retryPreview() {
   font-size: .69rem;
   white-space: nowrap;
 }
-.wardrobe-category ion-icon { color: var(--dn-ink); font-size: 21px; }
+.wardrobe-category ion-icon { font-size: 21px; }
 .wardrobe-category[aria-pressed='true'],
 .wardrobe-filters button[aria-pressed='true'] {
   border-color: var(--dn-accent-ink);

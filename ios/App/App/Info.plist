@@ -87,7 +87,7 @@
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>DuoNest pokaże Twoją pozycję na mapie Relacji. Udostępnisz ją dopiero po włączeniu tej opcji.</string>
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
-	<string>Gdy włączysz udostępnianie, DuoNest aktualizuje pozycję dla osoby z Twojej pary, także przy zablokowanym ekranie. Możesz wyłączyć udostępnianie w Relacji.</string>
+	<string>Gdy włączysz udostępnianie, DuoNest może pobrać pojedynczą pozycję na prośbę osoby z Twojej pary. Możesz wyłączyć udostępnianie w Relacji.</string>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>remote-notification</string>

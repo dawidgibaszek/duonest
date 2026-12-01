@@ -38,6 +38,7 @@ export interface PetCareState {
   sleeping?: boolean
   species?: PetSpecies
   lastCleanAt?: number
+  cleanedDirt?: number[]
   revision: number
   lastCalculatedAt: number
   lastInteractionAt: number | null
@@ -57,6 +58,11 @@ export interface PetSettingsUpdate {
 
 export interface PetCareResult extends PetCareView {
   gained: number
+}
+
+export interface PetBathProgress {
+  cycle: number
+  spots: number[]
 }
 
 const needs = Object.keys(PET_NEEDS) as PetNeed[]
@@ -101,7 +107,8 @@ export function calculatePetCare(state: PetCareState, now: number): PetCareState
   return { ...state, stats, lastCalculatedAt: time }
 }
 
-export function applyPetCare(state: PetCareState, action: Exclude<PetActionType, 'food'>, actor: string, now: number): PetCareResult {
+export function applyPetCare(state: PetCareState, action: Exclude<PetActionType, 'food'>, actor: string, now: number,
+  bath?: { points: number; spots: readonly number[] }): PetCareResult {
   const current = calculatePetCare(state, now)
   let gained = 0
   if (action === 'rest' || action === 'wake') {
@@ -110,11 +117,19 @@ export function applyPetCare(state: PetCareState, action: Exclude<PetActionType,
     current.sleeping = sleeping
   } else {
     const { need, points } = PET_ACTIONS[action]
-    const value = Math.min(PET_LIMITS.full, current.stats[need] + points)
+    const value = Math.min(PET_LIMITS.full, current.stats[need] + (action === 'clean' && bath ? bath.points : points))
     gained = value - current.stats[need]
     if (gained <= 0) return { state: current, serverNow: now, gained }
     current.stats[need] = value
-    if (action === 'clean') current.lastCleanAt = current.lastCalculatedAt
+    if (action === 'clean') {
+      if (value >= PET_LIMITS.full - 1e-8) {
+        current.stats.hygiene = PET_LIMITS.full
+        current.lastCleanAt = current.lastCalculatedAt
+        delete current.cleanedDirt
+      } else if (bath) {
+        current.cleanedDirt = [...(current.cleanedDirt ?? []).filter(id => !bath.spots.includes(id)), ...bath.spots]
+      }
+    }
   }
   markPetInteraction(current, action, actor)
   return { state: current, serverNow: now, gained }

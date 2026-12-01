@@ -345,9 +345,9 @@ onUnmounted(() => {
 }
 
 .music-status-tag.is-live {
-  background: #f8f9fb;
-  color: #8e8e8e;
-  border: 1px solid #e7e8ea;
+  background: var(--dn-accent);
+  color: var(--dn-accent-ink);
+  border: 1px solid var(--dn-accent-deep);
 }
 
 .music-status-tag.is-idle {
@@ -367,7 +367,7 @@ onUnmounted(() => {
 
 .eq-col {
   width: 2.5px;
-  background: #8e8e8e;
+  background: currentColor;
   border-radius: 1px;
   animation: eqAnim 1s ease-in-out infinite alternate;
 }
@@ -398,15 +398,15 @@ onUnmounted(() => {
 
 .idle-icon {
   font-size: 13px;
-  color: #a2a2a2;
+  color: var(--dn-muted);
 }
 
 /* Inner Player Surface (Matching DuoNest Widget Design) */
 .music-player-surface {
-  background: #f8f9fb;
+  background: var(--dn-soft);
   border-radius: 16px;
   padding: 14px;
-  border: 1px solid #e5e6e8;
+  border: 1px solid var(--dn-line);
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -689,7 +689,7 @@ onUnmounted(() => {
   overflow: hidden;
   clip-path: inset(50%);
 }
-.music-activity-card--compact .music-player-surface { border: 0; gap: 8px; padding: 8px; border-radius: 18px; background: color-mix(in srgb, var(--dn-bg) 84%, var(--dn-icon-lilac)); }
+.music-activity-card--compact .music-player-surface { border: 0; gap: 8px; padding: 8px; border-radius: 18px; }
 .music-activity-card--compact .player-main-row { align-items: stretch; gap: 8px; }
 .music-activity-card--compact .music-cover-wrap {
   width: auto;

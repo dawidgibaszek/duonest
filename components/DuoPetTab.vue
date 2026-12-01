@@ -74,6 +74,7 @@
                   :sleeping="sleeping"
                   :mood="petStatus.mood"
                   :dirt="petDirt"
+                  :foam="petFoam"
                   :bath-reaction="bathReaction"
                   :outfit="outfit"
                   :outfit-ready="!partnership || wardrobeReady"
@@ -86,14 +87,16 @@
               v-if="characterArea"
               :key="species"
               :character="characterArea"
-              :dirt-position="id => character?.dirtPosition(id)"
+              :foam-position="id => character?.foamPosition(id)"
               :bathroom="active && room.id === 'bathroom'"
               :ready="status === 'ready'"
               :disabled="!stats || sleeping || !!busyAction"
               :hygiene="stats?.hygiene ?? PET_LIMITS.full"
+              :cleaned-dirt="cleanedDirt"
               :cycle="`${partnership?.id ?? ''}:${lastCleanAt ?? 0}`"
               @reaction="bathReaction = $event"
               @dirt="petDirt = $event"
+              @foam="petFoam = $event"
               @clean="washPet"
             />
             <button
@@ -249,7 +252,7 @@
           <div class="dn-form-sheet-heading">
             <div class="dn-form-sheet-title-row">
               <ion-icon class="dn-pastel-icon" data-tone="lilac" :icon="gameControllerOutline" aria-hidden="true" />
-              <h2 id="briar-games-title" class="dn-form-sheet-title">Gry</h2>
+              <h2 id="briar-games-title" class="dn-form-sheet-title">Salon gier</h2>
             </div>
             <button type="button" class="dn-form-sheet-close" aria-label="Zamknij gry" @click="arcadeOpen = false">
               <ion-icon :icon="closeOutline" aria-hidden="true" />
@@ -258,7 +261,36 @@
         </ion-toolbar>
       </ion-header>
       <ion-content>
-        <p class="briar-arcade-empty">Brak dostępnych minigier.</p>
+        <div class="briar-games-list">
+          <button type="button" class="dn-card dn-button-preview briar-game-card"
+            :class="{ 'has-invitation': memoryLobby?.state === 'join' }"
+            :disabled="!memoryLobby || memoryLobby.state === 'busy'" @click="openMemory">
+            <span class="briar-game-card-copy">
+              <strong>Pamięciówka</strong>
+              <small>{{ memoryCardAction }}</small>
+            </span>
+            <ion-icon :icon="chevronForwardOutline" aria-hidden="true" />
+          </button>
+          <p v-if="!minigameServerUrl" class="briar-game-unavailable">Serwer gier jest niedostępny w tej wersji aplikacji.</p>
+        </div>
+      </ion-content>
+    </ion-modal>
+    <ion-modal :is-open="memoryOpen" class="briar-memory-screen" :class="{ 'has-result': memoryFinished }"
+      :aria-labelledby="memoryFinished ? 'pet-memory-result-title' : 'briar-memory-title'" @didDismiss="memoryOpen = false">
+      <ion-header v-if="!memoryFinished" class="ion-no-border">
+        <ion-toolbar>
+          <ion-buttons slot="start">
+            <ion-button class="dn-button-preview" fill="clear" aria-label="Wróć do Salonu gier" @click="memoryOpen = false">
+              <ion-icon slot="icon-only" :icon="chevronBackOutline" aria-hidden="true" />
+            </ion-button>
+          </ion-buttons>
+          <ion-title id="briar-memory-title">Pamięciówka</ion-title>
+        </ion-toolbar>
+      </ion-header>
+      <ion-content>
+        <DuoPetMemory v-if="memoryOpen" :items="items" :wardrobe-ready="wardrobeReady"
+          :wardrobe-load-failed="wardrobeLoadFailed" :invite-room-id="memoryInviteRoomId"
+          @refresh-wardrobe="refreshWardrobe" @finished="memoryFinished = true" @exit="memoryOpen = false" />
       </ion-content>
     </ion-modal>
     <DuoPetWardrobeModal
@@ -345,16 +377,17 @@
 </template>
 
 <script setup lang="ts">
-import { checkmarkOutline, closeOutline, flashOutline, gameControllerOutline, happyOutline, heartOutline, leafOutline, moonOutline, pawOutline, pencilOutline, restaurantOutline, shirtOutline, sparklesOutline, waterOutline } from 'ionicons/icons'
+import { checkmarkOutline, chevronBackOutline, chevronForwardOutline, closeOutline, flashOutline, gameControllerOutline, happyOutline, heartOutline, leafOutline, moonOutline, pawOutline, pencilOutline, restaurantOutline, shirtOutline, sparklesOutline, waterOutline } from 'ionicons/icons'
 import { useDuoState } from '~/composables/useDuoState'
 import { useDuoPetCare } from '~/composables/useDuoPetCare'
 import { useDuoPetWardrobe } from '~/composables/useDuoPetWardrobe'
 import DuoNestIcon from '~/components/DuoNestIcon.vue'
 import DuoPetBath from '~/components/DuoPetBath.vue'
-import type { PetDirtPatch } from '~/utils/petDirt'
+import type { PetDirtPatch, PetFoamPatch } from '~/utils/petDirt'
 import DuoPetCharacter from '~/components/DuoPetCharacter.vue'
 import DuoPetFoodPortion from '~/components/DuoPetFoodPortion.vue'
 import DuoPetFridge from '~/components/DuoPetFridge.vue'
+import DuoPetMemory from '~/components/DuoPetMemory.vue'
 import DuoPetWardrobeModal from '~/components/DuoPetWardrobeModal.vue'
 import { loadFromStorage, saveToStorage } from '~/composables/duo/utils'
 import { getPetStatus, PET_LIMITS, PET_STATUSES, type PetSettingsUpdate, type PetStats } from '~/functions/src/petCare'
@@ -364,8 +397,11 @@ import { DEFAULT_PET_SPECIES, listPetSpecies, PET_SPECIES, type PetSpecies } fro
 import { Capacitor } from '@capacitor/core'
 import { DuoWidget } from '~/utils/iosWidgetAccess'
 import { capturePetWidgetMotion, iosPetWidgetPoseKey } from '~/utils/petWidgetMotion'
+import { getDuoFirebase } from '~/utils/firebaseInstance'
 
 const props = defineProps<{ active: boolean }>()
+const { minigameServerUrl } = useRuntimeConfig().public
+const nuxt = useNuxtApp()
 const iosWidgetPortrait = Capacitor.getPlatform() === 'ios'
 const { authUser, currentUser, partnership, triggerToast } = useDuoState()
 const petName = computed(() => partnership.value?.pet_name?.trim() || '')
@@ -407,7 +443,7 @@ const rooms = [
 ] as const
 
 const {
-  stats, sleeping, species, lastCleanAt, loading, syncError, busyAction,
+  stats, sleeping, species, lastCleanAt, cleanedDirt, loading, syncError, busyAction,
   lampError, lampRetry, cleanError, foodError, refresh, performCare, savePetSettings
 } = useDuoPetCare(computed(() => props.active))
 const displayName = computed(() => petName.value || PET_SPECIES[species.value].label)
@@ -418,6 +454,59 @@ const roomIndex = ref(0)
 const room = computed(() => rooms[roomIndex.value])
 const fridgeOpen = ref(false)
 const arcadeOpen = ref(false)
+const memoryOpen = ref(false)
+const memoryFinished = ref(false)
+type MemoryLobby = { state: 'idle' | 'busy' } | { state: 'join'; roomId: string }
+const memoryLobby = shallowRef<MemoryLobby>()
+const memoryInviteRoomId = ref<string>()
+const memoryLobbyFailed = ref(false)
+const memoryCardAction = computed(() => {
+  if (!minigameServerUrl) return 'Zagrajcie we dwoje'
+  if (memoryLobbyFailed.value) return 'Brak połączenia z serwerem gier'
+  if (memoryLobby.value?.state === 'join') return 'Dołącz do poczekalni'
+  if (memoryLobby.value?.state === 'busy') return 'Pokój jest już zajęty'
+  return memoryLobby.value ? 'Utwórz grę dla dwojga' : 'Sprawdzanie poczekalni…'
+})
+watch(arcadeOpen, open => { if (!open) memoryOpen.value = false })
+watch([arcadeOpen, memoryOpen, () => partnership.value?.id], ([open, playing, id], _, onCleanup) => {
+  memoryLobby.value = undefined
+  memoryLobbyFailed.value = false
+  if (!open || playing || !id || !minigameServerUrl) return
+
+  const controller = new AbortController()
+  let nextPoll: ReturnType<typeof setTimeout> | undefined
+  onCleanup(() => {
+    controller.abort()
+    clearTimeout(nextPoll)
+  })
+
+  const base = minigameServerUrl.replace(/^ws(s?):/, 'http$1:').replace(/\/$/, '')
+  const url = `${base}/memory/lobby/${encodeURIComponent(id)}`
+  async function poll() {
+    try {
+      const { auth } = await nuxt.runWithContext(getDuoFirebase)
+      const token = await auth.currentUser?.getIdToken()
+      if (!token || controller.signal.aborted) return
+      const response = await fetch(url, {
+        headers: { Authorization: `Bearer ${token}` },
+        signal: controller.signal,
+        cache: 'no-store'
+      })
+      if (!response.ok) throw new Error('Memory lobby unavailable')
+      const lobby: MemoryLobby = await response.json()
+      if (controller.signal.aborted) return
+      memoryLobby.value = lobby
+      memoryLobbyFailed.value = false
+    } catch {
+      if (controller.signal.aborted) return
+      memoryLobby.value = undefined
+      memoryLobbyFailed.value = true
+    } finally {
+      if (!controller.signal.aborted) nextPoll = setTimeout(poll, 4000)
+    }
+  }
+  void poll()
+})
 const portion = shallowRef<PetFridge['items'][number]>()
 watch([() => props.active, () => room.value.id, () => partnership.value?.id, species], () => {
   fridgeOpen.value = false
@@ -432,6 +521,7 @@ watch(sleeping, (asleep) => {
 const character = ref<InstanceType<typeof DuoPetCharacter> | null>(null)
 const characterArea = ref<HTMLElement | null>(null)
 const petDirt = ref<PetDirtPatch[]>([])
+const petFoam = ref<(PetFoamPatch | undefined)[]>([])
 const bathReaction = ref<'soap' | 'shower'>()
 const status = ref<'loading' | 'ready' | 'error'>('loading')
 const editorOpen = ref(false)
@@ -566,6 +656,14 @@ function openArcade(event: MouseEvent) {
   arcadeOpen.value = true
 }
 
+function openMemory() {
+  const lobby = memoryLobby.value
+  if (!lobby || lobby.state === 'busy') return
+  memoryInviteRoomId.value = lobby.state === 'join' ? lobby.roomId : undefined
+  memoryFinished.value = false
+  memoryOpen.value = true
+}
+
 function chooseFood(item: PetFridge['items'][number]) {
   if (room.value.id !== 'dining-room' || sleeping.value || busyAction.value) return
   portion.value = item
@@ -581,8 +679,8 @@ async function serveFood() {
   portion.value = undefined
 }
 
-async function washPet() {
-  const result = await performCare('clean')
+async function washPet(spots: number[]) {
+  const result = await performCare('clean', undefined, { cycle: lastCleanAt.value ?? 0, spots })
   if (result?.gained && props.active && room.value.id === 'bathroom' && 'vibrate' in navigator) navigator.vibrate(15)
 }
 
@@ -777,8 +875,7 @@ async function savePet() {
 /* Give the layers over the animated Rive canvas their own compositing layers in WebKit. */
 .briar-stage[data-room="bedroom"]::after,
 .briar-stage > :deep(.food-floor),
-.briar-stage > :deep(.briar-bath),
-.briar-character > :deep(.briar-dirt) {
+.briar-stage > :deep(.briar-bath) {
   transform: translateZ(0);
 }
 .briar-scenery {
@@ -849,8 +946,73 @@ async function savePet() {
 .briar-fridge svg, .briar-arcade img { transition: transform 160ms ease; }
 .briar-fridge:not(:disabled):hover svg, .briar-fridge:focus-visible svg,
 .briar-arcade:is(:hover, :focus-visible) img { transform: translateY(-2px); }
-.briar-arcade-modal { --height: min(340px, 85dvh); }
-.briar-arcade-empty { margin: 0; padding: 22px 16px; text-align: center; }
+.briar-arcade-modal { --height: min(630px, 90dvh); }
+.briar-games-list {
+  display: grid;
+  gap: 8px;
+  max-width: 470px;
+  margin-inline: auto;
+  padding: 14px 16px;
+}
+.briar-game-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  min-height: 76px;
+  margin: 0;
+  padding: 8px 12px 8px 16px;
+  border-color: var(--dn-line);
+  border-radius: 17px;
+  background: #fdedf4 url('~/assets/pet-memory-cover.webp') right center / auto 100% no-repeat;
+  text-align: start;
+}
+.briar-game-card:not(:disabled) { cursor: pointer; }
+.briar-game-card:focus-visible { outline: 2px solid var(--dn-ink); outline-offset: 2px; }
+.briar-game-card-copy { display: grid; justify-self: start; gap: 2px; line-height: 1.15; }
+.briar-game-card-copy strong { font-size: 1rem; font-weight: 850; }
+.briar-game-card-copy small { color: var(--dn-ink-soft); font-size: .79rem; }
+.briar-game-card.has-invitation { border-color: var(--dn-icon-lilac); }
+.briar-game-card.has-invitation small { color: var(--dn-ink); font-weight: 850; }
+.briar-game-card > ion-icon {
+  box-sizing: content-box;
+  padding: 6px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--dn-bg) 85%, transparent);
+  font-size: 16px;
+}
+.briar-game-unavailable { margin: 0; color: var(--dn-muted); font-size: .85rem; }
+.briar-memory-screen {
+  --width: 100%;
+  --height: 100%;
+  --max-width: 100%;
+  --max-height: 100%;
+  --border-radius: 0;
+}
+.briar-memory-screen.has-result {
+  --width: min(340px, calc(100% - 32px));
+  --height: min(290px, calc(100% - 32px));
+  --border-radius: 24px;
+  --background: var(--dn-bg);
+}
+.briar-memory-screen.has-result ion-content { --background: var(--dn-bg); }
+.briar-memory-screen.has-result ion-content::part(scroll) { display: grid; align-items: center; }
+.briar-memory-screen :is(ion-header, ion-toolbar) {
+  --background: transparent;
+  background: transparent;
+}
+.briar-memory-screen ion-button {
+  --background: transparent;
+  --background-hover: transparent;
+  --background-focused: transparent;
+  --background-activated: transparent;
+  --ripple-color: transparent;
+  background: transparent;
+}
+.briar-memory-screen ion-button::part(native):focus-visible {
+  outline: 2px solid var(--dn-ink);
+  outline-offset: -2px;
+}
 .briar-stage :deep(.briar-room-hint) {
   position: absolute;
   z-index: 2;
@@ -1046,7 +1208,7 @@ async function savePet() {
   width: 30px;
   height: 30px;
   border-radius: 10px;
-  background: color-mix(in srgb, var(--stat-tone) 19%, var(--dn-bg));
+  background: color-mix(in srgb, var(--stat-tone) var(--dn-tint-share), var(--dn-bg));
   color: var(--dn-cream-ink);
   font-size: 17px;
 }
@@ -1068,7 +1230,7 @@ async function savePet() {
   height: 5px;
   overflow: hidden;
   border-radius: 999px;
-  background: color-mix(in srgb, var(--stat-tone) 19%, var(--dn-bg));
+  background: color-mix(in srgb, var(--stat-tone) var(--dn-tint-share), var(--dn-bg));
 }
 
 .briar-stat-track span {

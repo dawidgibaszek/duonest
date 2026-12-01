@@ -46,17 +46,17 @@
           <button type="button" class="cinema-search-trigger" @click="openSearchModal">
             <span class="search-trigger-icon"><DuoNestIcon name="movies" tile /></span>
             <span>Szukaj filmów i seriali</span>
-            <ion-icon :icon="ioniconsSearchOutline" aria-hidden="true" />
+            <ion-icon class="dn-pastel-icon" :icon="ioniconsSearchOutline" aria-hidden="true" />
           </button>
 
           <!-- Secondary Quick Tools -->
           <div class="cinema-quick-tools">
             <button type="button" class="tool-btn tool-random" @click="openRandomPickerModal">
-              <ion-icon :icon="ioniconsDiceOutline" />
+              <ion-icon class="dn-pastel-icon" :icon="ioniconsDiceOutline" />
               <span>Wylosuj seans</span>
             </button>
             <button type="button" class="tool-btn tool-manual" @click="openManualAddModal">
-              <ion-icon :icon="ioniconsAddCircleOutline" />
+              <ion-icon class="dn-pastel-icon" :icon="ioniconsAddCircleOutline" />
               <span>Dodaj ręcznie</span>
             </button>
           </div>
@@ -2631,7 +2631,7 @@ onMounted(() => {
   text-align: start;
 }
 .search-trigger-icon { display: grid; place-items: center; font-size: 17px; }
-.cinema-search-trigger > ion-icon { color: var(--dn-accent-ink); font-size: 19px; }
+.cinema-search-trigger > ion-icon { font-size: 19px; }
 .cinema-quick-tools { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .tool-btn {
   --dn-button-surface: var(--dn-button-state, var(--dn-canvas));
@@ -2646,7 +2646,7 @@ onMounted(() => {
   font-size: 12px;
   font-weight: 700;
 }
-.tool-btn ion-icon { flex: none; font-size: 16px; color: var(--dn-accent-ink); }
+.tool-btn ion-icon { flex: none; font-size: 16px; }
 
 .filters-container { display: grid; gap: 8px; min-width: 0; }
 .media-type-chips-row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; }
@@ -2670,7 +2670,7 @@ onMounted(() => {
   box-sizing: content-box;
   padding: 7px;
   border-radius: 50%;
-  background: color-mix(in srgb, var(--media-tone) 19%, var(--dn-bg));
+  background: color-mix(in srgb, var(--media-tone) var(--dn-tint-share), var(--dn-bg));
   color: color-mix(in srgb, var(--media-tone) 59%, var(--dn-ink));
   font-size: 18px;
 }
@@ -6133,12 +6133,12 @@ html.plt-android .cinema-search-sheet .search-modal-layout {
 }
 
 .mv-status.is-watching {
-  background: color-mix(in srgb, var(--dn-icon-sky) 18%, var(--dn-bg));
+  background: color-mix(in srgb, var(--dn-icon-sky) var(--dn-tint-share), var(--dn-bg));
   color: var(--dn-ink);
 }
 
 .mv-status.is-watched {
-  background: color-mix(in srgb, var(--dn-icon-mint) 18%, var(--dn-bg));
+  background: color-mix(in srgb, var(--dn-icon-mint) var(--dn-tint-share), var(--dn-bg));
   color: var(--dn-ink);
 }
 

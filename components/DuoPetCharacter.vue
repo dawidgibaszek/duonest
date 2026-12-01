@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { Rive } from '@rive-app/canvas-lite'
 import type { Artboard, CanvasRenderer } from '@rive-app/canvas-lite/rive_advanced.mjs'
-import type { PetDirtPatch } from '~/utils/petDirt'
+import { PET_DIRT_SPOT_COUNT, PET_FOAM_SPOT_COUNT, type PetDirtPatch, type PetFoamPatch } from '~/utils/petDirt'
 import wasmUrl from '@rive-app/canvas-lite/rive.wasm?url'
 import fallbackWasmUrl from '@rive-app/canvas-lite/rive_fallback.wasm?url'
 import rabbitRigUrl from '~/assets/bunny-status.riv?url'
@@ -19,6 +19,7 @@ const props = withDefaults(defineProps<{
   sleeping?: boolean
   mood?: number
   dirt?: readonly PetDirtPatch[]
+  foam?: readonly (PetFoamPatch | undefined)[]
   bathReaction?: 'soap' | 'shower'
   still?: boolean
   outfitReady?: boolean
@@ -218,6 +219,7 @@ const dirtBindings: {
   x: { value: number }; y: { value: number }
   localX: { value: number }; localY: { value: number }
 }[] = []
+const foamBindings: { opacity: { value: number }; angle?: { value: number }; x?: { value: number }; y?: { value: number } }[] = []
 
 watchEffect(() => {
   if (!introReady.value) return
@@ -228,7 +230,21 @@ watchEffect(() => {
       if (binding.localY.value !== patch.localY) binding.localY.value = patch.localY
     }
   })
+  foamBindings.forEach(({ opacity, angle }, id) => {
+    const patch = props.foam?.[id]
+    const amount = patch?.amount ?? 0
+    if (opacity.value !== amount) opacity.value = amount
+    if (patch && angle && angle.value !== patch.angle) angle.value = patch.angle
+  })
 })
+
+function foamPosition(id: number) {
+  if (id < PET_DIRT_SPOT_COUNT) return dirtPosition(id)
+  const binding = foamBindings[id]
+  if (binding?.x && binding.y) {
+    return { x: binding.x.value / 512, y: binding.y.value / 512 }
+  }
+}
 
 function dirtPosition(id: number) {
   const binding = dirtBindings[id]
@@ -298,7 +314,7 @@ function hasRenderedWidgetMood(mood: number) {
   return status.value === 'ready' && !moodBlend && moodProperty?.value === mood
 }
 
-defineExpose({ trigger, dirtPosition, aimAtFood, widgetStepper, hasRenderedWidgetMood })
+defineExpose({ trigger, foamPosition, aimAtFood, widgetStepper, hasRenderedWidgetMood })
 
 watch([canvas, () => props.active], async ([surface, active]) => {
   if (player) {
@@ -351,7 +367,7 @@ watch([canvas, () => props.active], async ([surface, active]) => {
         const y = model.number('foodAimY')
         const open = model.number('foodMouth')
         if (x && y && open) foodBindings = { x, y, open }
-        for (let id = 0; id < 6; id++) {
+        for (let id = 0; id < PET_DIRT_SPOT_COUNT; id++) {
           const opacity = model.number(`dirt${id}`)
           const x = model.number(`dirt${id}X`)
           const y = model.number(`dirt${id}Y`)
@@ -362,6 +378,13 @@ watch([canvas, () => props.active], async ([surface, active]) => {
             opacity.value = 0
             dirtBindings[id] = { x, y, localX, localY }
           }
+        }
+        for (let id = 0; id < PET_FOAM_SPOT_COUNT; id++) {
+          const opacity = model.number(`foam${id}`)
+          if (!opacity) continue
+          const x = id >= PET_DIRT_SPOT_COUNT ? model.number(`foam${id}X`) ?? undefined : undefined
+          const y = id >= PET_DIRT_SPOT_COUNT ? model.number(`foam${id}Y`) ?? undefined : undefined
+          foamBindings[id] = { opacity, angle: model.number(`foamAngle${id}`) ?? undefined, x, y }
         }
         const resize = () => {
           const width = surface.clientWidth

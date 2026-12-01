@@ -478,21 +478,23 @@ onUnmounted(() => {
 }
 .toast-icon-dot {
   --toast-tone: var(--dn-icon-mint);
+  --toast-glyph: var(--dn-glyph-mint);
   display: grid;
   place-items: center;
   flex: 0 0 30px;
   height: 30px;
   border-radius: 50%;
-  background: color-mix(in srgb, var(--toast-tone) 19%, var(--dn-bg));
-  color: color-mix(in srgb, var(--toast-tone) 53%, var(--dn-ink));
+  background: color-mix(in srgb, var(--toast-tone) var(--dn-tint-share), var(--dn-bg));
+  color: var(--toast-glyph);
+  color: color-mix(in srgb, var(--toast-glyph), var(--dn-ink) var(--dn-icon-contrast, 0%));
 }
 .toast-svg { width: 15px; height: 15px; }
-.icon-points,.icon-mood { --toast-tone: var(--dn-icon-honey); }
-.icon-love,.icon-wishlist { --toast-tone: var(--dn-icon-rose); }
-.icon-shopping,.icon-calendar { --toast-tone: var(--dn-icon-sky); }
-.icon-meals { --toast-tone: var(--dn-icon-peach); }
-.icon-movies,.icon-savings { --toast-tone: var(--dn-icon-lilac); }
-.icon-warning { --toast-tone: var(--dn-icon-coral); }
+.icon-points,.icon-mood { --toast-tone: var(--dn-icon-honey); --toast-glyph: var(--dn-glyph-honey); }
+.icon-love,.icon-wishlist { --toast-tone: var(--dn-icon-rose); --toast-glyph: var(--dn-glyph-rose); }
+.icon-shopping,.icon-calendar { --toast-tone: var(--dn-icon-sky); --toast-glyph: var(--dn-glyph-sky); }
+.icon-meals { --toast-tone: var(--dn-icon-peach); --toast-glyph: var(--dn-glyph-peach); }
+.icon-movies,.icon-savings { --toast-tone: var(--dn-icon-lilac); --toast-glyph: var(--dn-glyph-lilac); }
+.icon-warning { --toast-tone: var(--dn-icon-coral); --toast-glyph: var(--dn-glyph-coral); }
 .toast-message {
   min-width: 0;
   color: var(--dn-ink);

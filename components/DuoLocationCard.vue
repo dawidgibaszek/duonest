@@ -14,7 +14,7 @@ const emit = defineEmits<{ mapClosed: [] }>()
 const {
   ownShared, myPosition, theirPosition, distance, sharing, sharingError, updatingSharing, clock,
   isLocationStatusOn, isLocationAttentionNeeded, locationStatusLabel, locationModeInfo, locationSettingsButtonLabel,
-  refreshLocationStatus, openLocationSettings, startSharing, stopSharing
+  refreshLocationStatus, openLocationSettings, startSharing, stopSharing, partnerLocationRequestMessage
 } = useDuoLocation()
 const isOpen = ref(false)
 const closing = ref(false)
@@ -98,6 +98,11 @@ function toggleSheet() {
 
 onMounted(() => {
   watch(() => props.openFromWidget, (open) => { if (open) isOpen.value = true }, { immediate: true })
+})
+
+const router = useRouter()
+watch(() => router.currentRoute.value.path, (path) => {
+  if (isOpen.value && path !== '/tabs/nest') closeMap()
 })
 
 async function showMap() {
@@ -213,8 +218,8 @@ const partnerIdentity = computed(() => ({
   color: partnerUserAccentColor.value
 }))
 const people = computed(() => [
-  { role: 'mine', label: ownIdentity.value.name, point: myPosition.value },
-  { role: 'partner', label: partnerIdentity.value.name, point: theirPosition.value }
+  { role: 'mine', label: ownIdentity.value.name, color: ownIdentity.value.color, point: myPosition.value },
+  { role: 'partner', label: partnerIdentity.value.name, color: partnerIdentity.value.color, point: theirPosition.value }
 ])
 function mapPin(position: DuoPosition | null, identity: Omit<DuoMapPin, 'latitude' | 'longitude'>): DuoMapPin | null {
   return position && { latitude: position.latitude, longitude: position.longitude, ...identity }
@@ -267,6 +272,7 @@ async function stop() {
     stopping.value = false
   }
 }
+
 </script>
 
 <template>
@@ -319,12 +325,13 @@ async function stop() {
           </button>
         </div>
         <p v-if="routeError" class="location-error" role="status">{{ routeError }}</p>
+        <p v-if="partnerLocationRequestMessage" class="location-request-status" role="status">{{ partnerLocationRequestMessage }}</p>
         <div v-if="distanceLabel" class="location-summary">
-          <span>Odległość w linii prostej</span><strong>{{ distanceLabel }}</strong>
+          <span>Odległość między ostatnimi odczytami</span><strong>{{ distanceLabel }}</strong>
         </div>
         <button v-for="person in people" :key="person.role" type="button" class="location-person"
           :disabled="!person.point" @click="focusPerson(person.role as 'mine' | 'partner')">
-          <span class="location-dot" aria-hidden="true" />
+          <span class="location-dot" :style="{ backgroundColor: person.color }" aria-hidden="true" />
           <div>
             <strong>{{ person.label }}</strong>
             <p>{{ person.point ? address(person.point).join(', ') || 'Adres niedostępny' : 'Brak aktualnej pozycji' }}</p>
@@ -423,7 +430,7 @@ async function stop() {
 .location-map-screen.is-covering::after { opacity: 1; pointer-events: auto; }
 .location-map-full { position: absolute; inset: 0; height: 100%; }
 .location-header { position: absolute; top: calc(var(--location-controls-safe-top) + 10px); left: 14px; z-index: 600; display: flex; align-items: center; gap: 8px; padding: 4px; background: var(--dn-bg); border: 1px solid var(--dn-line); border-radius: 999px; }
-.location-header .nest-icon { --wash: var(--dn-accent); --dn-icon-fill: var(--dn-icon-rose); font-size: 20px; border-radius: 50%; }
+.location-header .nest-icon { --wash: var(--dn-accent); --dn-icon-glyph: var(--dn-glyph-rose); font-size: 20px; border-radius: 50%; }
 .location-header h2 { font: 600 20px/1.1 var(--dn-serif); margin: 0; }
 .location-close { --dn-button-ink: var(--dn-accent-ink); display: grid; place-items: center; width: 44px; height: 44px; font-size: 22px; border-radius: 50%; }
 .location-sheet { position: absolute; bottom: 0; inset-inline: 0; margin-inline: auto; width: min(600px, 100%); z-index: 610; border-radius: 28px 28px 0 0; background: var(--dn-canvas); border: 1px solid var(--dn-line); padding-bottom: env(safe-area-inset-bottom, 0px); touch-action: none; user-select: none; overflow: clip; box-shadow: 0 -2px 12px #0002; transform: translateY(0); transition: transform 220ms ease-out; }
@@ -443,16 +450,16 @@ async function stop() {
 .location-person { display: flex; align-items: baseline; gap: 10px; width: 100%; border: 1px solid var(--dn-line); border-radius: 16px; padding: 10px; background: var(--dn-bg); color: var(--dn-ink); font: inherit; text-align: left; cursor: pointer; }
 .location-person:disabled { cursor: default; }
 .location-person p { margin: 4px 0; font-size: .88rem; }
-.location-dot { width: 10px; height: 10px; border-radius: 50%; background: #51432c; flex: none; }
-.location-person + .location-person .location-dot { background: #23272e; }
+.location-dot { width: 10px; height: 10px; border-radius: 50%; flex: none; }
 .location-permission { display: flex; align-items: flex-start; gap: 10px; padding: 12px; border-radius: 16px; background: var(--dn-soft); }
 .location-permission.is-warn { background: var(--dn-cream); }
-.location-permission-icon { width: 34px; height: 34px; flex: 0 0 34px; border-radius: 10px; background: #ffffff; color: var(--dn-ink); display: grid; place-items: center; font-size: 17px; }
+.location-permission-icon { width: 34px; height: 34px; flex: 0 0 34px; border-radius: 10px; background: #ffffff; color: var(--dn-glyph-mint); display: grid; place-items: center; font-size: 17px; }
 .location-permission-copy { min-width: 0; display: grid; gap: 2px; }
 .location-permission-copy strong { font-size: .84rem; font-weight: 600; color: var(--dn-ink); line-height: 1.3; }
 .location-permission-copy p { margin: 0; font-size: .78rem; line-height: 1.42; color: var(--dn-muted); }
 .location-permission.is-warn .location-permission-copy p { color: var(--dn-cream-ink); }
 .location-action { width: 100%; }
 .location-error { color: var(--dn-danger); font-size: .83rem; margin: 0; }
+.location-request-status { font-size: .83rem; margin: 0; }
 .location-note { margin: 0; }
 </style>

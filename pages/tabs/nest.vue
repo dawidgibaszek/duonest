@@ -72,7 +72,7 @@
         <ion-refresher-content pulling-text="Przeciągnij, aby odświeżyć..." refreshing-spinner="crescent" />
       </ion-refresher>
 
-      <div ref="nestPage" class="nx-page">
+      <div class="nx-page">
         <section v-if="nestCards.length === 0" class="nx-section nx-empty-box">
           <h2 class="nx-section-title">Twoje Gniazdko</h2>
           <p class="nx-empty">Dodaj karty, które chcesz mieć pod ręką.</p>
@@ -142,7 +142,7 @@
             </div>
           </section>
 
-          <section v-if="card === 'points'" class="nx-section nx-widget nx-score" :class="{ 'nx-mini': NEST_CARD_DETAILS[card].compact }">
+          <section v-if="card === 'points'" class="nx-section nx-widget nx-score">
             <h3 class="nx-section-title"><DuoNestIcon :name="card" tile />Punkty</h3>
             <div class="nx-widget-panel nx-score-panel">
               <strong class="nx-stat">{{ nestPoints }} <small>pkt</small></strong>
@@ -154,12 +154,17 @@
               </div>
             </div>
             <DuoNestDisclosure class="nx-disclosure" label="Bilans zadań">
-              <p v-for="row in scoreRows" :key="row.key">{{ row.name }} · {{ row.tasks }}</p>
+              <dl class="nx-task-balance">
+                <div v-for="row in scoreRows" :key="row.key">
+                  <dt>{{ row.name }}</dt>
+                  <dd>{{ row.tasks }}</dd>
+                </div>
+              </dl>
               <p>{{ duoHarmonyMessage }}</p>
             </DuoNestDisclosure>
           </section>
 
-          <section v-if="card === 'rewards'" class="nx-section nx-widget nx-rewards" :class="{ 'nx-mini': NEST_CARD_DETAILS[card].compact }">
+          <section v-if="card === 'rewards'" class="nx-section nx-widget nx-rewards">
             <h3 class="nx-section-title"><DuoNestIcon :name="card" tile />Cele i nagrody</h3>
 
             <div class="nx-widget-panel nx-reward-panel">
@@ -173,8 +178,7 @@
               </div>
             </div>
             <div v-if="milestonesList.length" class="nx-reward-actions">
-              <DuoNestDisclosure class="nx-disclosure nx-expandable" label="Lista celów"
-                @update:expanded="animateCardLayout">
+              <DuoNestDisclosure class="nx-disclosure" label="Lista celów">
                 <div class="nx-chips" data-no-swipe>
                   <button type="button" class="dn-filter-chip" :class="{ active: activeMilestoneFilter === 'all' }" @click="activeMilestoneFilter = 'all'">
                     Wszystkie <span class="nx-chip-count">{{ milestonesList.length }}</span>
@@ -229,24 +233,24 @@
             </div>
             <button v-else class="nx-inline-action" type="button" @click="openCreateMilestoneModal">Dodaj pierwszy cel</button>
           </section>
-          <section v-if="card === 'mood'" class="nx-section nx-widget nx-mood" :class="{ 'nx-mini': NEST_CARD_DETAILS[card].compact }">
+          <section v-if="card === 'mood'" class="nx-section nx-widget nx-mood">
             <h3 class="nx-section-title"><DuoNestIcon :name="card" tile />Nastrój</h3>
             <div v-if="partnerUser" class="nx-widget-panel nx-mood-panel">
               <div class="nx-mood-person">
-                <DuoNestIcon :name="'mood-' + (partnerUser.current_mood || 'happy')" tile />
+                <DuoMoodFace v-if="partnerMood.face" :mood="partnerMood.face" />
+                <DuoNestIcon v-else name="mood" tile />
                 <div>
-                  <strong>{{ moodChoices.find(mood => mood.id === partnerUser?.current_mood)?.label || 'Dobry nastrój' }}</strong>
+                  <strong>{{ partnerMood.label }}</strong>
                   <p class="nx-widget-caption">{{ partnerDisplayName }} · {{ formattedMoodTime }}</p>
                 </div>
               </div>
               <p v-if="partnerUser.mood_note?.trim()" class="nx-mood-note">„{{ partnerUser.mood_note }}”</p>
             </div>
-            <DuoNestDisclosure class="nx-disclosure nx-expandable" label="Ustaw mój nastrój"
-              @update:expanded="animateCardLayout">
-              <form class="nx-card-form" @submit.prevent="updateMood(selectedMood, moodNote)">
-                <div class="nx-chips" role="group" aria-label="Jak się dziś czujesz?" data-no-swipe>
+            <DuoNestDisclosure class="nx-disclosure" label="Ustaw mój nastrój">
+              <form class="nx-card-form" @submit.prevent="selectedMood && updateMood(selectedMood, moodNote)">
+                <div class="nx-mood-choices" role="group" aria-label="Jak się dziś czujesz?" data-no-swipe>
                   <button
-                    v-for="mood in moodChoices"
+                    v-for="mood in MOOD_CHOICES"
                     :key="mood.id"
                     type="button"
                     class="dn-filter-chip"
@@ -254,7 +258,7 @@
                     :aria-pressed="selectedMood === mood.id"
                     @click="selectedMood = mood.id"
                   >
-                    <DuoNestIcon :name="'mood-' + mood.id" />
+                    <DuoMoodFace :mood="mood.id" />
                     {{ mood.label }}
                   </button>
                 </div>
@@ -265,14 +269,14 @@
                   placeholder="Notatka do nastroju (opcjonalnie)"
                   :clear-input="true"
                 />
-                <button type="submit" class="dn-button-primary">Zapisz nastrój</button>
+                <button type="submit" class="dn-button-primary" :disabled="!selectedMood">Zapisz nastrój</button>
               </form>
             </DuoNestDisclosure>
           </section>
 
-          <DuoMusicCard v-if="card === 'music' && partnerPlayback" :class="{ 'nx-mini': NEST_CARD_DETAILS[card].compact }"
+          <DuoMusicCard v-if="card === 'music' && partnerPlayback" class="nx-music-card"
             :playback="partnerPlayback" :user-name="partnerUser?.name || partnerTitle" compact />
-          <section v-if="card === 'music' && !partnerPlayback" class="nx-section nx-widget nx-music" :class="{ 'nx-mini': NEST_CARD_DETAILS[card].compact }">
+          <section v-if="card === 'music' && !partnerPlayback" class="nx-section nx-widget nx-music">
             <h3 class="nx-section-title"><DuoNestIcon :name="card" tile />Muzyka</h3>
             <div class="nx-widget-panel nx-music-empty">
               <span class="nx-music-disc" aria-hidden="true"></span>
@@ -355,7 +359,7 @@
                     {{ task.assigned_to ? (task.assigned_to === currentUser?.id ? 'Dla Ciebie' : ('Dla ' + (partnerUser?.name || partnerDopelniacz.toLowerCase()))) : 'Wspólne' }}
                   </span>
                 </span>
-                <span class="nx-row-trail">+{{ task.points }}</span>
+                <span class="nx-row-trail">+{{ taskRewardPoints(task.points) }}</span>
               </button>
             </div>
             <p v-else-if="agendaDay === todayKey && isFeatureEnabled('tasks')" class="nx-empty">Wszystko zrobione. Czas na relaks.</p>
@@ -628,11 +632,14 @@ import { useDuoState } from '~/composables/useDuoState'
 import { useMusic } from '~/composables/useMusic'
 import { useConfirm } from '~/composables/useConfirm'
 import DuoNestIcon from '~/components/DuoNestIcon.vue'
+import DuoMoodFace from '~/components/DuoMoodFace.vue'
+import { MOOD_CHOICES, moodDisplay, type MoodId } from '~/functions/src/moods'
+import { taskRewardPoints } from '~/functions/src/taskPoints'
 import DuoDoodleModal from '~/components/DuoDoodleModal.vue'
 import { featurePath } from '~/utils/duoPersonalization'
-import { FEATURE_DETAILS, NEST_CARD_DETAILS } from '~/utils/duoPersonalizationUi'
+import { FEATURE_DETAILS } from '~/utils/duoPersonalizationUi'
 import { DUO_GESTURE_PRESETS, formatNudgeDateTime, getDuoGestureMeta } from '~/utils/duoGestures'
-import { DOODLE_HEIGHT, DOODLE_WIDTH, redrawDoodle } from '~/utils/duoDoodle'
+import { DOODLE_HEIGHT, DOODLE_WIDTH, doodleForDay, redrawDoodle } from '~/utils/duoDoodle'
 
 const { ownAvatarImage, partnerAvatarImage } = useDuoAvatars()
 
@@ -682,31 +689,6 @@ const {
 
 const { confirm } = useConfirm()
 const { nestCards, enabledFeatures, isFeatureEnabled } = useDuoPersonalization()
-const nestPage = ref<HTMLElement | null>(null)
-
-async function animateCardLayout() {
-  if (!nestPage.value || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
-
-  const cards = Array.from(nestPage.value.children).filter((el): el is HTMLElement => el instanceof HTMLElement)
-  // Capture the visible positions first, including any move interrupted by this click.
-  const before = cards.map(card => card.getBoundingClientRect())
-  for (const card of cards) {
-    card.getAnimations().find(animation => animation.id === 'nest-card-layout')?.cancel()
-  }
-  await nextTick()
-  const after = cards.map(card => card.getBoundingClientRect())
-  cards.forEach((card, index) => {
-    const from = before[index]!
-    const to = after[index]!
-    if (!from.width || !to.width || !from.height || !to.height) return
-    if (from.x === to.x && from.y === to.y && from.width === to.width && from.height === to.height) return
-
-    card.animate([
-      { transform: `translate(${from.x - to.x}px, ${from.y - to.y}px) scale(${from.width / to.width}, ${from.height / to.height})` },
-      { transform: 'none' }
-    ], { id: 'nest-card-layout', duration: 280, easing: 'cubic-bezier(.22,.7,.25,1)' })
-  })
-}
 const router = useRouter()
 const widgetLocationOpen = ref(false)
 watch([() => router.currentRoute.value.fullPath, () => partnership.value?.id], () => {
@@ -754,11 +736,10 @@ const {
 } = useMusic()
 
 const isDoodleModalOpen = ref(false)
-const receivedDoodle = computed(() => {
-  const doodle = partnerDoodle.value
-  return doodle && doodle.partnership_id === partnership.value?.id && doodle.author_id === partnerUser.value?.id
-    ? doodle : null
-})
+const doodleToday = useDoodleToday()
+const receivedDoodle = computed(() =>
+  doodleForDay(partnerDoodle.value, doodleToday.value, partnership.value?.id, partnerUser.value?.id)
+)
 const hasDoodleContent = computed(() => !!receivedDoodle.value?.strokes.length)
 const previewCanvasRef = ref<HTMLCanvasElement | null>(null)
 function setPreviewCanvas(value: unknown) {
@@ -931,19 +912,11 @@ const formattedMoodTime = computed(() => {
   return `${hh}:${mm}`
 })
 
-const moodChoices = [
-  { id: 'happy', label: 'Radość' },
-  { id: 'loved', label: 'Bliskość' },
-  { id: 'romantic', label: 'Romantycznie' },
-  { id: 'cozy', label: 'Przytulnie' },
-  { id: 'tired', label: 'Zmęczenie' },
-  { id: 'stressed', label: 'Potrzeba wsparcia' },
-  { id: 'excited', label: 'Ekscytacja' }
-]
-const selectedMood = ref('happy')
+const partnerMood = computed(() => moodDisplay(partnerUser.value?.current_mood))
+const selectedMood = ref<MoodId | null>(null)
 const moodNote = ref('')
 watch([() => currentUser.value.current_mood, () => currentUser.value.mood_note], ([mood, note]) => {
-  selectedMood.value = mood || 'happy'
+  selectedMood.value = MOOD_CHOICES.find(choice => choice.id === mood)?.id ?? null
   moodNote.value = note || ''
 }, { immediate: true })
 
@@ -3559,7 +3532,7 @@ ion-toolbar {
   width: 44px;
   height: 44px;
   --dn-button-surface: transparent;
-  --dn-icon-fill: var(--dn-icon-lilac);
+  --dn-icon-glyph: var(--dn-glyph-lilac);
 }
 
 .nest-header-actions .dn-header-btn::before {
@@ -3571,7 +3544,7 @@ ion-toolbar {
   content: '';
 }
 
-.nest-header-actions .dn-header-btn:last-child { --dn-icon-fill: var(--dn-icon-sky); }
+.nest-header-actions .dn-header-btn:last-child { --dn-icon-glyph: var(--dn-glyph-sky); }
 .nest-header-actions .dn-header-btn ion-icon { font-size: 17px; }
 
 .nest-partner-status {
@@ -3685,6 +3658,7 @@ ion-toolbar {
   --nest-gap: 10px;
   --nx-card-radius: 28px;
   --nx-panel-radius: 18px;
+  --nx-summary-padding: clamp(14px, 4vw, 20px);
   display: flex;
   flex-wrap: wrap;
   align-items: stretch;
@@ -3695,15 +3669,11 @@ ion-toolbar {
   box-sizing: border-box;
   min-width: 0;
   flex: 1 1 100%;
-  transform-origin: top left;
 }
-.nx-page > .nx-mini { flex-basis: calc((100% - var(--nest-gap)) / 2); }
-.nx-page > .nx-mini:has(.nx-expandable[data-expanded="true"]) { flex-basis: 100%; }
 @media (min-width: 760px) {
   .nx-page > section, .nx-page :deep(.location-card) {
     flex-basis: calc((100% - var(--nest-gap)) / 2);
   }
-  .nx-page > .nx-mini { flex-basis: calc((100% - 2 * var(--nest-gap)) / 3); }
 }
 .nx-summary {
   display: grid;
@@ -3713,7 +3683,7 @@ ion-toolbar {
 .nx-summary-card {
   display: grid;
   gap: 12px;
-  padding: clamp(14px, 4vw, 20px);
+  padding: var(--nx-summary-padding);
   border: 1px solid var(--dn-accent-deep);
   border-radius: var(--nx-card-radius);
   background: var(--dn-accent);
@@ -3846,7 +3816,7 @@ ion-toolbar {
 .nx-level-details p, .nx-disclosure p { font-size: 13px; color: var(--dn-muted); margin: 6px 0; }
 .nx-level-track, .nx-score-track {
   height: 5px;
-  background: #ffffffb3;
+  background: var(--dn-canvas);
   border-radius: 9px;
   overflow: hidden;
 }
@@ -4105,11 +4075,12 @@ ion-toolbar {
 
 .nx-gesture .nx-gesture-icon,
 .nx-shortcut .nest-icon {
-  background: color-mix(in srgb, var(--dn-icon-fill, var(--dn-icon-rose)) var(--nx-icon-tint, 16%), transparent);
+  background: var(--wash);
+  box-shadow: inset 0 1px 0 var(--dn-bg);
 }
 
-.nx-gesture:active:not(:disabled) .nx-gesture-icon,
-.nx-shortcut:active .nest-icon { --nx-icon-tint: 24%; }
+.nx-gesture:active:not(:disabled) .nx-gesture-icon { --dn-icon-tile-strength: 42%; }
+.nx-shortcut:active .nest-icon { --dn-icon-tile-strength: 20%; }
 
 @media (prefers-reduced-motion: no-preference) {
   .nx-gesture-icon, .nx-shortcut .nest-icon { transition: scale 150ms ease, background-color 150ms ease; }
@@ -4177,13 +4148,14 @@ ion-toolbar {
   font-weight: 650;
 }
 
-/* Compact widgets */
+/* Nest widgets */
 .nx-widget {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  padding: 12px;
+  align-self: start;
 }
+.nx-page > .nx-music-card { align-self: start; padding: 16px; }
 .nx-widget .nx-section-title { font-size: 15px; gap: 6px; line-height: 1.18; min-width: 0; }
 .nx-widget .nx-section-title .nest-icon { font-size: 16px; }
 .nx-score { --nx-widget-tone: var(--dn-icon-rose); }
@@ -4206,11 +4178,23 @@ ion-toolbar {
 }
 .nx-stat small { color: var(--dn-muted); font-size: 12px; letter-spacing: 0; font-weight: 600; }
 .nx-widget-caption { margin: 2px 0 0; color: var(--dn-muted); font-size: 11px; line-height: 1.35; }
-.nx-score-people { display: grid; gap: 7px; margin-top: 8px; }
+.nx-score-people { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px 12px; margin-top: 8px; }
 .nx-score-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 6px; font-size: 11px; }
 .nx-score-row span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nx-score-track { grid-column: 1 / -1; height: 4px; background: var(--dn-bg); }
 .nx-score-track i { background: color-mix(in srgb, var(--nx-person-tone) 45%, var(--dn-bg)); }
+.nx-task-balance {
+  display: grid;
+  gap: 6px;
+  margin: 10px 0 0;
+  padding: 10px;
+  border-radius: 12px;
+  background: var(--dn-canvas);
+  font-size: 13px;
+}
+.nx-task-balance > div { display: flex; justify-content: space-between; gap: 10px; }
+.nx-task-balance dt { min-width: 0; overflow-wrap: anywhere; }
+.nx-task-balance dd { margin: 0; font-weight: 700; }
 .nx-reward-panel, .nx-music-empty {
   display: flex;
   align-items: center;
@@ -4239,6 +4223,16 @@ ion-toolbar {
   color: var(--dn-muted);
 }
 .nx-mood-person { display: flex; align-items: center; gap: 7px; }
+.nx-mood-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.nx-mood-choices .dn-filter-chip {
+  gap: 4px;
+  padding-inline: 8px 11px;
+}
+.nx-mood-choices [aria-pressed="true"] { outline: 1px solid var(--dn-accent-ink); outline-offset: -1px; }
 .nx-mood-person > div { min-width: 0; overflow-wrap: anywhere; }
 .nx-mood-person strong { display: block; font-size: 13px; line-height: 1.25; }
 .nx-mood-note {
@@ -4261,12 +4255,29 @@ ion-toolbar {
   min-height: 40px; align-content: center; cursor: pointer;
   color: var(--dn-ink); font-size: 12px; font-weight: 650;
 }
-.nx-widget > .nx-disclosure, .nx-reward-actions { border-top: 1px solid var(--dn-line); }
+.nx-widget :deep(.nest-disclosure-trigger) {
+  min-height: 44px;
+  padding-inline: 10px;
+  border-radius: 12px;
+  font-size: 13px;
+}
+.nx-widget :deep(.nest-disclosure-trigger[aria-expanded="true"]) {
+  background: var(--dn-soft);
+  color: var(--dn-accent-ink);
+}
+.nx-widget :deep(.nest-disclosure-trigger:focus-visible) {
+  outline: 2px solid var(--dn-accent-ink);
+  outline-offset: -2px;
+}
+.nx-widget > .nx-disclosure, .nx-reward-actions {
+  border-top: 1px solid var(--dn-line);
+  padding-top: 8px;
+}
 .nx-reward-actions { position: relative; }
 .nx-reward-actions > .nx-disclosure { margin: 0; }
-.nx-reward-actions :deep(.nest-disclosure-trigger) { width: calc(100% - 40px); }
-.nx-reward-actions .nx-round-btn { position: absolute; inset: 4px 0 auto auto; width: 32px; height: 32px; padding: 0; }
-.nx-inline-action { border-radius: 12px; padding-inline: 8px; }
+.nx-reward-actions :deep(.nest-disclosure-trigger) { width: calc(100% - 52px); }
+.nx-reward-actions .nx-round-btn { position: absolute; inset: 8px 0 auto auto; width: 44px; height: 44px; padding: 0; }
+.nx-inline-action { min-height: 44px; border-radius: 12px; padding-inline: 8px; }
 .nx-note {
   margin: 12px 0 0;
   font-size: 13.5px;
@@ -4298,15 +4309,15 @@ ion-toolbar {
 
 .nx-chips {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
-  margin: 0 0 14px;
-  padding: 2px;
-  overflow-x: auto;
-  scrollbar-width: none;
+  margin: 10px 0 14px;
 }
-
-.nx-chips::-webkit-scrollbar {
-  display: none;
+.nx-chips .dn-filter-chip {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: start;
 }
 
 .nx-card-form {
@@ -4315,10 +4326,6 @@ ion-toolbar {
   grid-template-columns: minmax(0, 1fr);
   gap: 10px;
   margin-top: 14px;
-}
-
-.nx-card-form .nx-chips {
-  margin-bottom: 0;
 }
 
 .nx-card-input + .nx-gestures,
@@ -4409,7 +4416,10 @@ ion-toolbar {
   overflow-wrap: normal;
   text-wrap: balance;
 }
-.nx-shortcut .nest-icon { font-size: 18px; }
+.nx-shortcut .nest-icon { --dn-icon-tile-strength: 16%; font-size: 18px; }
+@media (prefers-contrast: no-preference) {
+  .nx-launcher { --dn-icon-lighten: 8%; }
+}
 .nx-page .dn-filter-chip.active { background: var(--dn-accent); color: var(--dn-accent-ink); }
 @media (max-width: 360px) {
   .nx-people { flex-wrap: wrap; }
@@ -4464,11 +4474,22 @@ ion-toolbar {
 .nx-agenda .nx-list-row + .nx-list-row { margin-top: 5px; }
 .nx-agenda :is(.nx-event-date, .nx-check) { background: var(--dn-accent); border: 1px solid var(--dn-accent-press); }
 .nx-agenda .nx-check.checked { background: var(--dn-accent-press); color: var(--dn-accent-ink); }
-.nx-agenda .nx-event > .nest-icon { --wash: var(--dn-accent); --dn-icon-fill: var(--dn-icon-rose); }
+.nx-agenda .nx-event > .nest-icon { --wash: var(--dn-accent); --dn-icon-glyph: var(--dn-glyph-rose); }
 .nx-section.nx-launcher, .nx-section.nx-gesture-tray, .nx-section.nx-agenda {
   box-shadow: none;
-  padding-inline: 5px;
+}
+.nx-section.nx-launcher {
+  --nx-shortcuts-gutter: 5px;
+  padding-inline: var(--nx-shortcuts-gutter);
+}
+.nx-launcher > .nx-section-head {
+  padding-inline: calc(var(--nx-summary-padding) + 1px - var(--nx-shortcuts-gutter));
+}
+.nx-section:is(.nx-gesture-tray, .nx-agenda) {
+  /* Match the summary card's inset, including its 1px border. */
+  padding-inline: calc(var(--nx-summary-padding) + 1px);
 }
 .nx-gesture-label { overflow-wrap: anywhere; font-size: 11px; }
 .nx-gesture-tray .nx-disclosure { border-top: 1px solid var(--dn-line); }
+.nx-gesture-tray .nx-disclosure :deep(.nest-disclosure-trigger) { padding-inline: 0; }
 </style>

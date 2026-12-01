@@ -108,7 +108,7 @@
           <!-- Month Navigation Bar -->
           <div class="month-nav-bar">
             <button type="button" class="nav-arrow-btn" @click="prevMonth" aria-label="Poprzedni miesiąc">
-              <ion-icon :icon="ioniconsChevronBackOutline" />
+              <ion-icon class="dn-pastel-icon" :icon="ioniconsChevronBackOutline" />
             </button>
             
             <div class="month-label-group">
@@ -119,7 +119,7 @@
             </div>
 
             <button type="button" class="nav-arrow-btn" @click="nextMonth" aria-label="Następny miesiąc">
-              <ion-icon :icon="ioniconsChevronForwardOutline" />
+              <ion-icon class="dn-pastel-icon" :icon="ioniconsChevronForwardOutline" />
             </button>
           </div>
 
@@ -174,11 +174,11 @@
         >
           <div class="week-strip-header">
             <button type="button" class="nav-arrow-btn" @click="prevWeek" aria-label="Poprzedni tydzień">
-              <ion-icon :icon="ioniconsChevronBackOutline" />
+              <ion-icon class="dn-pastel-icon" :icon="ioniconsChevronBackOutline" />
             </button>
             <span class="week-strip-title">Tydzień: {{ formatWeekRangeLabel }}</span>
             <button type="button" class="nav-arrow-btn" @click="nextWeek" aria-label="Następny tydzień">
-              <ion-icon :icon="ioniconsChevronForwardOutline" />
+              <ion-icon class="dn-pastel-icon" :icon="ioniconsChevronForwardOutline" />
             </button>
           </div>
 
@@ -1579,7 +1579,7 @@ const handleRefresh = async (event: any) => {
   border-radius: 999px;
   font-size: clamp(11px,3.4vw,13px);
 }
-.view-mode-bar .dn-subtab ion-icon { display: block; flex: none; color: var(--dn-accent-ink); }
+.view-mode-bar .dn-subtab ion-icon { display: block; flex: none; }
 .view-mode-bar .dn-subtab.active { --dn-button-surface: var(--dn-bg); box-shadow: 0 1px 4px var(--dn-accent-press); }
 .view-mode-bar .dn-subtab.active::after { display: none; }
 
@@ -1615,11 +1615,10 @@ const handleRefresh = async (event: any) => {
   width: 32px;
   height: 32px;
   border-radius: 50%;
-  background: color-mix(in srgb, var(--filter-tone) 18%, var(--dn-bg));
+  background: color-mix(in srgb, var(--filter-tone) var(--dn-tint-share), var(--dn-bg));
   color: color-mix(in srgb, var(--filter-tone) 58%, var(--dn-ink));
 }
 :is(.cat-select-btn, .idea-chip, .idea-pill-btn, .ideas-header) > .duo-icon,
-.nav-arrow-btn > ion-icon { color: var(--dn-accent-ink); }
 
 .calendar-card,.week-strip-card,.selected-day-card {
   margin: 0 0 14px;
@@ -1812,10 +1811,10 @@ const handleRefresh = async (event: any) => {
 .agenda-view-container { display: grid; gap: 14px; }
 .agenda-section { min-width: 0; }
 .agenda-section-title { display: flex; align-items: center; gap: 7px; margin: 0 0 9px 4px; color: var(--dn-ink-soft); font-size: 11px; font-weight: 750; letter-spacing: .04em; }
-.agenda-section-title ion-icon { color: var(--dn-accent-ink); }
-.agenda-section-title.completed-title ion-icon { color: var(--dn-icon-mint); }
+.agenda-section-title ion-icon { color: var(--dn-icon-glyph); }
+.agenda-section-title.completed-title ion-icon { color: var(--dn-glyph-mint); }
 .completed-agenda-card { background: var(--dn-accent); }
-.upcoming-cat-badge,.category-tag-mini { display: inline-flex; align-items: center; gap: 5px; padding: 4px 8px; border-radius: 999px; background: color-mix(in srgb,var(--event-tone,var(--dn-icon-rose)) 16%,var(--dn-bg)); color: var(--dn-ink-soft); font-size: 11px; font-weight: 700; }
+.upcoming-cat-badge,.category-tag-mini { display: inline-flex; align-items: center; gap: 5px; padding: 4px 8px; border-radius: 999px; background: color-mix(in srgb,var(--event-tone,var(--dn-icon-rose)) var(--dn-tint-share),var(--dn-bg)); color: var(--dn-ink-soft); font-size: 11px; font-weight: 700; }
 .completed-badge { background: var(--dn-accent); }
 .meta-date,.meta-time,.event-time-chip { color: var(--dn-muted); }
 .surprise-tag { display: inline-flex; align-items: center; gap: 4px; }

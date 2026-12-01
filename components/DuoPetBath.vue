@@ -1,17 +1,18 @@
 <script setup lang="ts">
 import { sparklesOutline } from 'ionicons/icons'
-import { petDirtiness, petDirtPatches, petDirtSpots, type PetDirtPatch } from '~/utils/petDirt'
+import { PET_DIRT_SPOT_COUNT, PET_FOAM_SPOT_COUNT, petDirtiness, petDirtPatches, petDirtSpots, visibleDirtCount, type PetDirtPatch, type PetFoamPatch } from '~/utils/petDirt'
 
 const props = defineProps<{
   character: HTMLElement
-  dirtPosition: (id: number) => Point | undefined
+  foamPosition: (id: number) => Point | undefined
   bathroom: boolean
   ready: boolean
   disabled: boolean
   hygiene: number
   cycle: string
+  cleanedDirt?: readonly number[]
 }>()
-const emit = defineEmits<{ reaction: [tool?: BathTool]; clean: []; dirt: [patches: PetDirtPatch[]] }>()
+const emit = defineEmits<{ reaction: [tool?: BathTool]; clean: [spots: number[]]; dirt: [patches: PetDirtPatch[]]; foam: [patches: (PetFoamPatch | undefined)[]] }>()
 
 type Point = { x: number; y: number }
 type BathTool = 'soap' | 'shower'
@@ -23,28 +24,13 @@ const tools = [
 ] as const
 const scrubRadius = .09
 const scrubDistance = .29
-const foamGridSize = 7
 const bath = ref<HTMLElement | null>(null)
 const water = ref<HTMLCanvasElement | null>(null)
 const positions = reactive<Record<BathTool, Point>>({ ...home })
 const held = ref<BathTool>()
 const rubbed = ref<Record<number, number>>({})
-type Suds = Point & { id: number; amount: number; angle: number }
-const lather = reactive(new Map<number, Suds>())
-// A small alpha mask from the displayed Rive pose keeps soap off the transparent background.
-let silhouette: Uint8ClampedArray | undefined
-const maskSize = 64
-
-function captureSilhouette() {
-  const source = props.character.querySelector('canvas')
-  if (!source?.width || !source.height) return
-  const mask = document.createElement('canvas')
-  mask.width = mask.height = maskSize
-  const context = mask.getContext('2d')
-  if (!context) return
-  context.drawImage(source, 0, 0, maskSize, maskSize)
-  silhouette = context.getImageData(0, 0, maskSize, maskSize).data
-}
+const lather = reactive(new Map<number, PetFoamPatch>())
+const rinsed = reactive(new Set<number>())
 let activeButton: HTMLButtonElement | undefined
 let pointer: { id: number; offset: Point } | undefined
 let reaction: BathTool | undefined
@@ -55,21 +41,13 @@ let previousFrame = 0
 let nozzle = 0
 let dropCount = 0
 
-const spots = computed(() => petDirtSpots(props.cycle))
+const spots = computed(() => petDirtSpots(props.cycle, props.cleanedDirt))
 const dirtiness = computed(() => petDirtiness(props.hygiene))
-const stains = computed(() => spots.value.slice(0, Math.ceil(dirtiness.value * spots.value.length)))
-const foam = computed(() => Array.from(lather.values()))
-const lathered = computed(() => stains.value.length > 0 && stains.value.every(spot => (rubbed.value[spot.id] ?? 0) >= scrubDistance))
-const finished = computed(() => lathered.value && !foam.value.length)
+const stains = computed(() => spots.value.slice(0, visibleDirtCount(dirtiness.value)))
 const bathHint = computed(() => {
-  if (finished.value && held.value === 'shower') return 'Odłóż słuchawkę, aby zakończyć kąpiel.'
-  if (lathered.value && foam.value.length) return 'Przeciągnij słuchawkę nad pianę, aby ją spłukać.'
-  if (!held.value && foam.value.length && !lathered.value && stains.value.length) {
-    return 'Przesuń mydłem po pozostałych plamach.'
-  }
-  if (!held.value && !foam.value.length && props.ready && !props.disabled) {
-    return 'Nałóż mydło, następnie spłucz.'
-  }
+  if (rinsed.size && held.value === 'shower') return 'Odłóż słuchawkę, aby zapisać umyte plamy.'
+  if (!held.value && lather.size) return 'Skieruj wodę na pianę, aby ją spłukać.'
+  if (!held.value && props.ready && !props.disabled) return 'Przesuń mydłem po króliku, a potem spłucz pianę.'
   return ''
 })
 
@@ -80,6 +58,26 @@ function positionStyle(point: Point) {
 watchEffect(() => {
   emit('dirt', petDirtPatches(spots.value, dirtiness.value, id => props.bathroom ? (rubbed.value[id] ?? 0) / scrubDistance : 0))
 })
+watchEffect(() => {
+  emit('foam', props.bathroom ? Array.from({ length: PET_FOAM_SPOT_COUNT }, (_, id) => lather.get(id)) : [])
+})
+
+function foamTargets() {
+  const targets: { id: number; position: Point }[] = []
+  for (let id = 0; id < PET_FOAM_SPOT_COUNT; id++) {
+    const position = props.foamPosition(id)
+    if (position && position.x > 0 && position.x < 1 && position.y > 0 && position.y < 1) targets.push({ id, position })
+  }
+  return targets
+}
+
+function addLather(id: number, distance: number) {
+  const patch = lather.get(id)
+  lather.set(id, {
+    amount: Math.min(1, (patch?.amount ?? .42) + distance * 18),
+    angle: patch?.angle ?? (Math.random() - .5) * 2.6
+  })
+}
 
 function clearReaction() {
   clearTimeout(reactionTimer)
@@ -124,30 +122,43 @@ function rubSoap(previous: Point, next: Point, room: DOMRect) {
   const distance = Math.hypot(to.x - from.x, to.y - from.y)
   if (!distance) return
 
-  // Sample the whole stroke, including fast swipes, but keep only one tuft per cell.
+  // Sample the whole stroke, including fast swipes across a stain.
   const steps = Math.ceil(distance * 40)
   const stepDistance = distance / steps
   const dirtySpots = stains.value.filter(spot => (rubbed.value[spot.id] ?? 0) < scrubDistance)
-    .map(spot => ({ id: spot.id, position: props.dirtPosition(spot.id) ?? spot }))
+    .map(spot => ({ id: spot.id, position: props.foamPosition(spot.id) ?? spot }))
+  const surface = foamTargets()
   let hitPet = false
   for (let step = 0; step < steps; step++) {
     const progress = (step + .5) / steps
     const x = from.x + (to.x - from.x) * progress
     const y = from.y + (to.y - from.y) * progress
     if (x < 0 || x >= 1 || y < 0 || y >= 1) continue
+    let closest = -1
+    let closestDistance = scrubRadius
+    for (const { id, position } of surface) {
+      const gap = Math.hypot(x - position.x, y - position.y)
+      if (gap > closestDistance) continue
+      closestDistance = gap
+      closest = id
+    }
+    if (closest >= 0) {
+      addLather(closest, stepDistance)
+      for (const { id, position } of surface) {
+        if (id === closest) continue
+        const spread = 1 - Math.hypot(x - position.x, y - position.y) / .2
+        if (spread > 0 && Math.random() < 1 - Math.exp(-stepDistance * 45 * spread)) {
+          addLather(id, stepDistance * spread)
+        }
+      }
+      hitPet = true
+    }
     for (const { id, position } of dirtySpots) {
       if (Math.hypot(x - position.x, y - position.y) > scrubRadius) continue
       rubbed.value[id] = Math.min(scrubDistance, (rubbed.value[id] ?? 0) + stepDistance)
+      if (id !== closest) addLather(id, stepDistance)
       hitPet = true
     }
-    const pixel = Math.floor(y * maskSize) * maskSize + Math.floor(x * maskSize)
-    if (!silhouette || silhouette[pixel * 4 + 3] < 100) continue
-    const id = Math.floor(y * foamGridSize) * foamGridSize + Math.floor(x * foamGridSize)
-    const patch = lather.get(id)
-    const amount = Math.min(1, (patch?.amount ?? .12) + stepDistance * 5)
-    if (patch) patch.amount = amount
-    else lather.set(id, { id, x, y, amount, angle: id * 47 % 80 - 40 })
-    hitPet = true
   }
   if (hitPet) reactToContact('soap')
 }
@@ -160,7 +171,6 @@ function liftTool(tool: BathTool, button: HTMLButtonElement) {
   positions[tool] = { x: (center.x - room.left) / room.width, y: (center.y - room.top) / room.height }
   activeButton = button
   held.value = tool
-  if (tool === 'soap') captureSilhouette()
   if (tool === 'shower') frame = requestAnimationFrame(runWater)
   return center
 }
@@ -195,7 +205,7 @@ function putDown(save: boolean) {
   clearReaction()
   if (tool === 'shower') {
     stopWater()
-    if (save && finished.value && !props.disabled) emit('clean')
+    if (save && rinsed.size && !props.disabled) emit('clean', [...rinsed])
   }
 }
 
@@ -263,7 +273,7 @@ function runWater(now: number) {
   }
 
   const body = props.character.getBoundingClientRect()
-  const contactPoints = spots.value.map(spot => props.dirtPosition(spot.id) ?? spot)
+  const contactPoints = foamTargets()
   let hitPet = false
   for (const drop of drops) {
     drop.life -= dt
@@ -276,13 +286,13 @@ function runWater(now: number) {
         drop.y - (body.top - room.top + spot.y * body.height)
       ) <= body.width * .16
       let rinsed = false
-      for (const patch of lather.values()) {
-        if (!hits(patch)) continue
-        patch.amount -= .10
-        if (patch.amount <= .001) lather.delete(patch.id)
+      for (const { id, position } of contactPoints) {
+        const patch = lather.get(id)
+        if (!patch || !hits(position)) continue
+        rinseSpot(id, patch)
         rinsed = true
       }
-      hitPet ||= rinsed || contactPoints.some(hits)
+      hitPet ||= rinsed || contactPoints.some(({ position }) => hits(position))
       if (rinsed) {
         drop.splashed = true
         drop.life = Math.min(drop.life, .13)
@@ -307,6 +317,18 @@ function runWater(now: number) {
   frame = requestAnimationFrame(runWater)
 }
 
+function rinseSpot(id: number, patch: PetFoamPatch) {
+  const remaining = patch.amount - .1
+  if (remaining > .001) {
+    lather.set(id, { ...patch, amount: remaining })
+    return
+  }
+  lather.delete(id)
+  if (id >= PET_DIRT_SPOT_COUNT) return
+  if ((rubbed.value[id] ?? 0) >= scrubDistance) rinsed.add(id)
+  else delete rubbed.value[id]
+}
+
 function stopWater() {
   cancelAnimationFrame(frame)
   const canvas = water.value
@@ -319,9 +341,18 @@ function stopWater() {
 function resetBath() {
   rubbed.value = {}
   lather.clear()
+  rinsed.clear()
 }
 
 watch(() => props.cycle, resetBath)
+watch(stains, active => {
+  const ids = new Set(active.map(spot => spot.id))
+  for (const { id } of spots.value) {
+    if (ids.has(id)) continue
+    rinsed.delete(id)
+    delete rubbed.value[id]
+  }
+})
 watch([() => props.bathroom, () => props.ready], ([inBathroom, ready]) => {
   if (!inBathroom || !ready) putDown(false)
   if (!inBathroom) resetBath()
@@ -333,20 +364,9 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <Teleport v-if="ready" :to="character">
-    <div class="briar-dirt" aria-hidden="true">
-      <template v-if="bathroom">
-        <span v-for="spot in foam" :key="spot.id" class="briar-foam"
-          :style="{ ...positionStyle(spot), opacity: Math.min(1, spot.amount * 4),
-            scale: .32 + .68 * Math.sqrt(spot.amount), rotate: `${spot.angle}deg`,
-            '--froth': spot.amount }" />
-      </template>
-    </div>
-  </Teleport>
-
   <div v-if="bathroom" ref="bath" class="briar-bath">
     <span id="briar-soap-help" hidden>
-      Przesuwaj mydło po plamach. Aby podnieść lub odłożyć mydło, użyj Enter. Do przesuwania użyj strzałek.
+      Przesuwaj mydło po króliku. Aby podnieść lub odłożyć mydło, użyj Enter. Do przesuwania użyj strzałek.
     </span>
     <span id="briar-shower-help" hidden>
       Skieruj wodę na pianę, aby ją spłukać. Aby podnieść lub odłożyć słuchawkę, użyj Enter. Do przesuwania użyj strzałek.
@@ -397,12 +417,11 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.briar-dirt, .briar-bath {
+.briar-bath {
   position: absolute;
   inset: 0;
   pointer-events: none;
 }
-.briar-dirt { z-index: 1; }
 .briar-bath { z-index: 2; }
 .briar-water {
   position: absolute;
@@ -454,27 +473,7 @@ onBeforeUnmount(() => {
   pointer-events: none;
   filter: drop-shadow(0 1px 1px #fff5df) drop-shadow(0 2px 2px #51473855);
 }
-.briar-foam {
-  position: absolute;
-  width: 35%;
-  aspect-ratio: 84 / 52;
-  translate: -50% -50%;
-  background: url('~/assets/bath-lather.svg') center / contain no-repeat;
-  transition: scale 150ms ease-out, opacity 150ms ease-out;
-}
-.briar-foam::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  opacity: var(--froth);
-  background:
-    radial-gradient(circle at 6% 49%, #fffdf6 1.8%, #add6d9aa 3%, transparent 4%),
-    radial-gradient(circle at 84% 17%, #fff 2%, #e1edef 4%, transparent 5%),
-    radial-gradient(circle at 91% 72%, #fffefa 1%, #ccdddd 3%, transparent 4%),
-    radial-gradient(circle at 23% 87%, #fffdf6 2%, #d4e9e6 4%, transparent 5%);
-  transition: opacity 150ms ease-out;
-}
 @media (prefers-reduced-motion: reduce) {
-  .briar-bath-tool, .briar-soap-bar, .briar-foam, .briar-foam::after { transition: none; }
+  .briar-bath-tool, .briar-soap-bar { transition: none; }
 }
 </style>

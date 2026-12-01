@@ -8,7 +8,9 @@ export function decodeHtmlEntities(str: string): string {
     .replace(/&#39;/g, "'")
     .replace(/&#x27;/g, "'")
     .replace(/&#x2F;/g, '/')
-    .replace(/&nbsp;/g, ' ')
+    .replace(/&(?:nbsp|thinsp);/g, ' ')
+    .replace(/&euro;/g, '€')
+    .replace(/&pound;/g, '£')
     .replace(/&#(\d+);/g, (_, code) => String.fromCharCode(parseInt(code, 10)))
     .trim()
 }
@@ -177,7 +179,8 @@ export function formatSlugToTitle(slug: string): string {
 }
 
 export function extractTitleFromUrl(parsedUrl: URL): string | null {
-  const pathname = decodeURIComponent(parsedUrl.pathname)
+  let pathname = parsedUrl.pathname
+  try { pathname = decodeURIComponent(pathname) } catch { /* Keep malformed percent escapes as text. */ }
   const hostname = parsedUrl.hostname.toLowerCase().replace(/^www\./, '')
   const segments = pathname.split('/').filter(Boolean)
 

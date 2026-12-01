@@ -304,7 +304,7 @@ export function useNudges(options: {
     playGestureAnimation(newNudge, true)
     options.broadcastToPartner('NUDGE_SEND', newNudge)
     trackDuoEvent('duo_gesture_sent')
-    options.triggerToast('Gest został wysłany', { type: 'love' })
+    options.triggerToast('Gest został wysłany', { type: nudgeType === 'anger' ? 'info' : 'love' })
     return true
   }
 

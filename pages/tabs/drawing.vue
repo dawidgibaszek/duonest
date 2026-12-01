@@ -141,10 +141,11 @@ import type { Directive } from 'vue'
 import { addOutline, brushOutline, chevronBackOutline, chevronForwardOutline, closeOutline, expandOutline, removeOutline } from 'ionicons/icons'
 import type { DuoDoodle, DuoDoodleStroke } from '~/types/duo'
 import DuoNestIcon from '~/components/DuoNestIcon.vue'
-import { DOODLE_HEIGHT, DOODLE_WIDTH, doodleDayKey, redrawDoodle } from '~/utils/duoDoodle'
+import { DOODLE_HEIGHT, DOODLE_WIDTH, doodleDayKey, doodleForDay, redrawDoodle } from '~/utils/duoDoodle'
 
 const { partnership, currentUser, partnerUser, ownDoodle, partnerDoodle, ownDoodleLoaded, partnerDoodleLoaded, readDoodlesForDay } = useDuoState()
-const route = useRouter().currentRoute
+const router = useRouter()
+const route = router.currentRoute
 const active = computed(() => route.value.name === 'tabs-drawing')
 const today = useDoodleToday()
 const selectedDay = ref(today.value)
@@ -179,12 +180,10 @@ const days = computed(() => {
 const drawings = computed(() => {
   if (!isToday.value) return archivedDrawings.value
   const pid = partnership.value?.id
-  const forToday = (doodle: typeof ownDoodle.value, authorId?: string) =>
-    doodle?.partnership_id === pid && doodle?.author_id === authorId && doodle?.day_key === dayKey.value ? doodle : null
 
   return {
-    own: forToday(ownDoodle.value, currentUser.value.id) ?? archivedDrawings.value?.own,
-    partner: forToday(partnerDoodle.value, partnerUser.value?.id) ?? archivedDrawings.value?.partner,
+    own: doodleForDay(ownDoodle.value, today.value, pid, currentUser.value.id) ?? archivedDrawings.value?.own,
+    partner: doodleForDay(partnerDoodle.value, today.value, pid, partnerUser.value?.id) ?? archivedDrawings.value?.partner,
     legacy: null
   }
 })
@@ -271,6 +270,13 @@ watch(active, (visible) => {
     viewerOpen.value = false
     editorOpen.value = false
   }
+}, { immediate: true })
+watch(() => active.value && route.value.query.day === 'today', (requested) => {
+  if (!requested) return
+  selectToday()
+  closeViewer()
+  const { day, ...query } = route.value.query
+  void router.replace({ path: route.value.path, query, hash: route.value.hash })
 }, { immediate: true })
 watch(() => partnership.value?.id, () => {
   viewerOpen.value = false

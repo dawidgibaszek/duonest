@@ -4,10 +4,10 @@ import { Capacitor, type PluginListenerHandle } from '@capacitor/core'
 import { authUser, partnership } from '~/composables/duo/state'
 import { newDocumentId } from '~/composables/duo/utils'
 import { getFirebaseBridge } from '~/composables/useFirebaseBridge'
-import { calculatePetCare, PET_ACTIONS, PET_LIMITS, type PetActionType, type PetCareResult, type PetCareState, type PetCareView, type PetSettingsUpdate } from '~/functions/src/petCare'
+import { calculatePetCare, PET_ACTIONS, PET_LIMITS, type PetActionType, type PetBathProgress, type PetCareResult, type PetCareState, type PetCareView, type PetSettingsUpdate } from '~/functions/src/petCare'
 import { resolvePetSpecies } from '~/functions/src/petSpecies'
 
-type CareRequest = { kind: PetActionType; requestId: string; foodId?: string }
+type CareRequest = { kind: PetActionType; requestId: string; foodId?: string; bath?: PetBathProgress }
 type CareActionGroup = Exclude<PetActionType, 'rest' | 'wake'> | 'sleep'
 
 export function useDuoPetCare(active: Ref<boolean>) {
@@ -26,6 +26,7 @@ export function useDuoPetCare(active: Ref<boolean>) {
   const sleeping = computed(() => Boolean(sharedState.value?.sleeping))
   const species = computed(() => resolvePetSpecies(sharedState.value?.species))
   const lastCleanAt = computed(() => sharedState.value?.lastCleanAt)
+  const cleanedDirt = computed(() => sharedState.value?.cleanedDirt)
   const scope = computed(() => authUser.value?.id && partnership.value?.id && `${authUser.value.id}/${partnership.value.id}`)
   let generation = 0
   let clock: { serverNow: number; at: number } | undefined
@@ -78,7 +79,7 @@ export function useDuoPetCare(active: Ref<boolean>) {
     return true
   }
 
-  async function performCare(kind: PetActionType, foodId?: string) {
+  async function performCare(kind: PetActionType, foodId?: string, bath?: PetBathProgress) {
     const id = partnership.value?.id
     if (!id || !scope.value || !active.value || busyAction.value) return
     const changesSleep = kind === 'rest' || kind === 'wake'
@@ -90,7 +91,7 @@ export function useDuoPetCare(active: Ref<boolean>) {
     if (retry ? retry.kind !== kind : !current || (!changesSleep && kind !== 'food' && current[PET_ACTIONS[kind].need] >= PET_LIMITS.full)) return
 
     const session = generation
-    const request = retry ?? { kind, requestId: newDocumentId('pet_'), ...(foodId ? { foodId } : {}) }
+    const request = retry ?? { kind, requestId: newDocumentId('pet_'), ...(foodId ? { foodId } : {}), ...(bath ? { bath } : {}) }
     busyAction.value = kind
     delete failures.value[group]
     try {
@@ -160,7 +161,7 @@ export function useDuoPetCare(active: Ref<boolean>) {
   })
 
   return {
-    stats, sleeping, species, lastCleanAt, loading, syncError, busyAction,
+    stats, sleeping, species, lastCleanAt, cleanedDirt, loading, syncError, busyAction,
     lampError, lampRetry, cleanError, foodError, refresh, performCare, savePetSettings
   }
 }

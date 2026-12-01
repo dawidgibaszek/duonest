@@ -3,7 +3,7 @@
     <button type="button" class="nest-disclosure-trigger" :class="triggerClass || 'dn-local-button-colors'" :disabled="disabled"
       :aria-expanded="expanded" :aria-controls="panelId" @click="expanded = !expanded">
       <slot name="summary">{{ label }}</slot>
-      <ion-icon class="nest-disclosure-chevron" :icon="ioniconsChevronDownOutline" aria-hidden="true" />
+      <ion-icon class="nest-disclosure-chevron dn-pastel-icon" :icon="ioniconsChevronDownOutline" aria-hidden="true" />
     </button>
     <div :id="panelId" class="nest-disclosure-panel" :inert="!expanded">
       <div class="nest-disclosure-body"><slot /></div>

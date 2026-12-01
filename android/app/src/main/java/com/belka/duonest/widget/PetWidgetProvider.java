@@ -1,7 +1,6 @@
 package com.belka.duonest.widget;
 
 import android.animation.ValueAnimator;
-import android.app.PendingIntent;
 import android.appwidget.AppWidgetManager;
 import android.appwidget.AppWidgetProvider;
 import android.content.ComponentName;
@@ -16,7 +15,6 @@ import android.os.Build;
 import android.os.Bundle;
 import android.view.View;
 import android.widget.RemoteViews;
-import com.belka.duonest.MainActivity;
 import com.belka.duonest.R;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -87,8 +85,7 @@ public final class PetWidgetProvider extends AppWidgetProvider {
             views.setTextViewText(R.id.widget_pet_status, context.getString(R.string.widget_pet_empty));
             views.setContentDescription(R.id.widget_pet_status, null);
         }
-        Intent open = new Intent(Intent.ACTION_VIEW, Uri.parse("com.belka.duonest://pet/open"), context, MainActivity.class);
-        views.setOnClickPendingIntent(android.R.id.background, PendingIntent.getActivity(context, 0, open, PendingIntent.FLAG_IMMUTABLE));
+        WidgetTap.bind(context, views, "pet");
         for (int id : ids) {
             RemoteViews sized = views.clone();
             WidgetSquare.apply(sized, android.R.id.background, WidgetSquare.side(manager.getAppWidgetOptions(id)));

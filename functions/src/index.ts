@@ -28,8 +28,10 @@ import { storeNativeDiagnosticReports } from './nativeDiagnostics'
 import { createAdminRouter } from './adminAccess'
 import { PET_WARDROBE_LIMITS, type PetWardrobeSnapshot } from './petWardrobe'
 import { legacyPetWardrobeCatalog, legacyPetWardrobeItems } from './petWardrobeAssets'
-import { locationSession, publishDuoLocation } from './duoLocation'
+import { locationSession, publishDuoLocation, requestDuoLocation } from './duoLocation'
 import { requestPasswordReset, sendVerificationEmail } from './authEmails'
+import { LAST_FM_CALLBACK_PATH } from './lastFmHandoff'
+import { forwardEmailAction, returnFromLastFm } from './webHandoffs'
 
 // Inicjalizacja Firebase Admin
 if (getApps().length === 0) {
@@ -158,6 +160,8 @@ export const refreshPetPortraitWidgets = region('europe-west1')
 
 const app = express()
 app.use(cors({ origin: true }))
+app.get(['/auth/action', '/verified', '/reset-password'], forwardEmailAction)
+app.get(LAST_FM_CALLBACK_PATH, returnFromLastFm)
 // Native background updates authenticate with the location-only grant, not the WebView.
 app.post('/api/location/update', express.json({ limit: '3kb' }), async (req, res) => {
   if (((req as { rawBody?: Buffer }).rawBody?.length ?? 0) > 3 * 1024) {
@@ -439,12 +443,23 @@ app.post('/api/widget/pet/portrait', requireAuth, publishPetWidgetPortrait(db))
 app.post('/api/location/session', requireAuth, async (req: any, res) => {
   res.set('Cache-Control', 'no-store')
   try {
-    const platform = res.locals.duoPlatform
+    const bodyPlatform = req.body?.platform
+    const platform = res.locals.duoPlatform ?? (process.env.DUO_APP_CHECK_ENFORCE !== 'true' &&
+      (bodyPlatform === 'ios' || bodyPlatform === 'android') ? bodyPlatform : undefined)
     if (process.env.DUO_APP_CHECK_ENFORCE === 'true' && !platform && req.body?.action !== 'stop') {
       return res.status(403).json({ error: 'native_app_required' })
     }
     const client = platform ? { platform, version: req.get('X-DuoNest-Version') ?? '', build: req.get('X-DuoNest-Build') ?? '' } : undefined
-    res.json(await locationSession(db, req.user.uid, req.user.auth_time * 1000, req.body?.action, req.body?.partnershipId, client))
+    res.json(await locationSession(db, req.user.uid, req.user.auth_time * 1000, req.body?.action, req.body?.partnershipId, client, req.body?.pushToken))
+  } catch (error) {
+    respondToDataError(res, error)
+  }
+})
+
+app.post('/api/location/request', requireAuth, async (req: any, res) => {
+  res.set('Cache-Control', 'no-store')
+  try {
+    res.json(await requestDuoLocation(db, getMessaging(), req.user.uid, req.body?.partnershipId))
   } catch (error) {
     respondToDataError(res, error)
   }

@@ -16,7 +16,4 @@
     <string name="widget_location_signed_out">Otwórz DuoNest, aby połączyć widget</string>
     <string name="widget_location_no_address">Adres niedostępny</string>
     <string name="widget_location_read_at">Odczyt: %1$s</string>
-    <string name="duo_location_channel">Udostępnianie lokalizacji</string>
-    <string name="duo_location_notification">Udostępniasz lokalizację w DuoNest</string>
-    <string name="duo_location_notification_info">Dotknij, aby przejść do ustawień udostępniania w Relacji</string>
 </resources>

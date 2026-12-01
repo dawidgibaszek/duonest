@@ -76,7 +76,7 @@
                     >
                       {{ task.title }}
                     </span>
-                    <span class="points-badge"><DuoNestIcon name="points" /> +{{ task.points }} pkt</span>
+                    <span class="points-badge"><DuoNestIcon name="points" /> +{{ taskRewardPoints(task.points) }} pkt</span>
                   </div>
 
                   <p class="task-desc" v-if="task.description">{{ task.description }}</p>
@@ -144,7 +144,7 @@
                   <ion-label>
                     <div class="task-title-row">
                       <span class="task-title strike">{{ task.title }}</span>
-                      <span class="points-badge completed-badge">+{{ task.points }} pkt</span>
+                      <span class="points-badge completed-badge">+{{ task.points_awarded ?? task.points }} pkt</span>
                     </div>
                   </ion-label>
                 </ion-item>
@@ -221,7 +221,7 @@
                   :aria-pressed="newTaskAssignee === currentUser?.id"
                   @click="newTaskAssignee = currentUser?.id || ''"
                 >
-                  <ion-icon :icon="ioniconsPersonOutline" />
+                  <ion-icon class="dn-pastel-icon" :icon="ioniconsPersonOutline" />
                   <span>Dla mnie</span>
                 </button>
                 <button
@@ -230,7 +230,7 @@
                   :aria-pressed="newTaskAssignee === (partnerUser?.id || 'partner')"
                   @click="newTaskAssignee = partnerUser?.id || 'partner'"
                 >
-                  <ion-icon :icon="ioniconsHeartOutline" />
+                  <ion-icon class="dn-pastel-icon" data-tone="rose" :icon="ioniconsHeartOutline" />
                   <span>{{ partnerUser?.name || partnerTitle }}</span>
                 </button>
                 <button
@@ -239,7 +239,7 @@
                   :aria-pressed="newTaskAssignee === null"
                   @click="newTaskAssignee = null"
                 >
-                  <ion-icon :icon="ioniconsPeopleOutline" />
+                  <ion-icon class="dn-pastel-icon" :icon="ioniconsPeopleOutline" />
                   <span>Wspólne</span>
                 </button>
               </div>
@@ -291,7 +291,7 @@
               <div class="points-selector-row" role="group" aria-label="Punkty za wykonanie">
                 <button
                   type="button"
-                  v-for="pts in [10, 15, 25, 40]"
+                  v-for="pts in [10, 15, 25, 40, MAX_TASK_POINTS]"
                   :key="pts"
                   class="task-choice"
                   :aria-pressed="newTaskPoints === pts"
@@ -318,6 +318,7 @@
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
 import { useDuoState } from '~/composables/useDuoState'
+import { MAX_TASK_POINTS, taskRewardPoints } from '~/functions/src/taskPoints'
 import type { TaskItem } from '~/types/duo'
 const {
   tasksList,
@@ -498,7 +499,6 @@ const handleCreateTask = async () => {
   isSubmitting.value = true
   try {
     const cleanDesc = newTaskDesc.value.trim().slice(0, 500)
-    const cleanPoints = Math.max(1, Math.min(100, Number(newTaskPoints.value) || 15))
     const recurrenceInterval = newTaskInterval.value === 'custom'
       ? `custom:${customIntervalTotalMinutes.value}`
       : newTaskInterval.value
@@ -509,7 +509,7 @@ const handleCreateTask = async () => {
       newTaskAssignee.value,
       newTaskIsRecurring.value,
       recurrenceInterval,
-      cleanPoints
+      newTaskPoints.value
     )
     if (!saved) return
     showAddModal.value = false
@@ -578,7 +578,7 @@ const handleRefresh = async (event: any) => {
   padding: clamp(16px, 5vw, 24px);
   border: 1px solid color-mix(in srgb, var(--dn-icon-mint) 24%, var(--dn-bg));
   border-radius: 30px 30px 22px 30px;
-  background: linear-gradient(135deg, color-mix(in srgb, var(--dn-icon-mint) 15%, var(--dn-bg)), var(--dn-bg));
+  background: linear-gradient(135deg, color-mix(in srgb, var(--dn-icon-mint) var(--dn-tint-share), var(--dn-bg)), var(--dn-bg));
 }
 
 .tasks-overview h1 {
@@ -647,8 +647,6 @@ const handleRefresh = async (event: any) => {
   overflow-wrap: anywhere;
   cursor: pointer;
 }
-
-.task-choice > ion-icon { color: var(--dn-accent-ink); }
 
 .tasks-section-header {
   display: flex;
@@ -747,7 +745,7 @@ const handleRefresh = async (event: any) => {
   max-width: 100%;
   padding: 3px 7px;
   border-radius: 7px;
-  background: color-mix(in srgb, var(--tag-color) 16%, var(--dn-bg));
+  background: color-mix(in srgb, var(--tag-color) var(--dn-tint-share), var(--dn-bg));
   color: var(--dn-ink-soft);
   font-size: 11px;
   font-weight: 600;
@@ -839,7 +837,7 @@ const handleRefresh = async (event: any) => {
 .custom-interval-fields .sub-label { grid-column: 1 / -1; }
 .interval-error { color: var(--dn-danger); }
 
-.points-selector-row { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.points-selector-row { grid-template-columns: repeat(auto-fit, minmax(52px, 1fr)); }
 .points-selector-row .task-choice { padding-inline: 3px; }
 .task-reward-label { display: flex; align-items: center; gap: 5px; }
 .submit-task-btn { width: 100%; margin: 0; }

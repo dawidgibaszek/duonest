@@ -367,6 +367,9 @@
                   <option value="EUR">EUR €</option>
                   <option value="USD">USD $</option>
                   <option value="GBP">GBP £</option>
+                  <option v-if="formData.currency && !['PLN', 'EUR', 'USD', 'GBP'].includes(formData.currency)" :value="formData.currency">
+                    {{ formData.currency }}
+                  </option>
                 </select>
               </div>
             </div>
@@ -733,19 +736,13 @@ const handleScrapeUrl = async () => {
 
   // 3. Pre-fill form & open modal
   if (resData && (resData.title || resData.site_name)) {
-    let fallbackLogo = ''
-    try {
-      const parsed = new URL(url)
-      fallbackLogo = `https://www.google.com/s2/favicons?domain=${parsed.hostname}&sz=128`
-    } catch (_) {}
-
     formData.value = {
       title: resData.title || '',
       price: resData.price || '',
       currency: resData.currency || 'PLN',
       site_name: resData.site_name || '',
       url: resData.url || url,
-      image_url: resData.image_url || fallbackLogo,
+      image_url: resData.image_url || '',
       note: formData.value.note,
       is_visible_to_partner: formData.value.is_visible_to_partner
     }
@@ -1246,7 +1243,7 @@ const getTargetIcon = (item: WishlistItem) => {
   box-sizing: content-box;
   padding: 6px;
   border-radius: 50%;
-  background: color-mix(in srgb, var(--filter-tone) 18%, var(--dn-bg));
+  background: color-mix(in srgb, var(--filter-tone) var(--dn-tint-share), var(--dn-bg));
   color: color-mix(in srgb, var(--filter-tone) 58%, var(--dn-ink));
   font-size: 17px;
 }
@@ -2090,6 +2087,7 @@ ion-modal.wishlist-sheet {
 }
 
 .wi-manual {
+  --dn-button-surface: transparent;
   display: block;
   margin: 14px auto 0;
   padding: 8px 12px;

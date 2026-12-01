@@ -1,4 +1,5 @@
 import { trackDuoEvent } from '~/composables/useDuoAnalytics'
+import { taskRewardPoints } from '~/functions/src/taskPoints'
 import { getFirebaseBridge } from '../useFirebaseBridge'
 import { tasksList, currentUser, partnership } from './state'
 import { newDocumentId, saveToStorage } from './utils'
@@ -32,7 +33,7 @@ export function useTasks(options: {
       recurrence_interval: isRecurring ? recurrenceInterval : 'none',
       is_completed: false,
       completed_at: null,
-      points: Math.max(1, Math.min(100, Math.round(Number(points) || 15))),
+      points: taskRewardPoints(Math.round(Number(points) || 15)),
       points_awarded: 0,
       created_by: currentUser.value.id,
       completed_by: null,

@@ -8,7 +8,6 @@ import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.graphics.Bitmap;
-import android.net.Uri;
 import android.os.Bundle;
 import android.text.format.DateFormat;
 import android.util.Log;
@@ -16,13 +15,11 @@ import android.util.SparseArray;
 import android.view.View;
 import android.widget.RemoteViews;
 import androidx.work.WorkManager;
-import com.belka.duonest.MainActivity;
 import com.belka.duonest.R;
 import java.util.Date;
 
 public class PartnerLocationWidgetProvider extends AppWidgetProvider {
     private static final String ACTION_EXPIRE = "com.belka.duonest.widget.LOCATION_EXPIRE";
-    private static final int OPEN_LOCATION = 501;
     private static final int EXPIRE_LOCATION = 502;
     private static final SparseArray<Display> displayed = new SparseArray<>();
     private static long scheduledExpiry = -1;
@@ -145,10 +142,7 @@ public class PartnerLocationWidgetProvider extends AppWidgetProvider {
             views.setViewVisibility(R.id.widget_location_map_panel, located ? View.VISIBLE : View.GONE);
         }
         if (full) {
-            Intent destination = new Intent(Intent.ACTION_VIEW, Uri.parse("com.belka.duonest://location/open"),
-                context, MainActivity.class);
-            views.setOnClickPendingIntent(R.id.widget_location_root, PendingIntent.getActivity(context, OPEN_LOCATION,
-                destination.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT));
+            WidgetTap.bind(context, views, "location");
         }
         if (full) manager.updateAppWidget(id, views);
         else manager.partiallyUpdateAppWidget(id, views);

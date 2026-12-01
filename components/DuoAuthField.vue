@@ -24,7 +24,7 @@
         :aria-label="revealed ? 'Ukryj hasło' : 'Pokaż hasło'"
         @click="revealed = !revealed"
       >
-        <ion-icon :icon="revealed ? eyeOffOutline : eyeOutline" />
+        <ion-icon class="dn-pastel-icon" data-tone="lilac" :icon="revealed ? eyeOffOutline : eyeOutline" />
       </button>
       <button
         v-else-if="clearable && model && !disabled"
@@ -33,7 +33,7 @@
         aria-label="Wyczyść"
         @click="clear"
       >
-        <ion-icon :icon="closeCircleOutline" />
+        <ion-icon class="dn-pastel-icon" :icon="closeCircleOutline" />
       </button>
 
       <slot name="trailing" />

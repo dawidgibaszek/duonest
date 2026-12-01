@@ -18,9 +18,11 @@
     }
   ],
   "hosting": {
-    "public": "dist",
-    "predeploy": ["npm run generate"],
+    "public": "dist-hosting",
+    "predeploy": ["npm run generate:hosting"],
+    "ignore": ["**/.*", "200.html"],
     "cleanUrls": true,
+    "trailingSlash": false,
     "rewrites": [
       {
         "source": "/api/**",
@@ -30,13 +32,16 @@
         }
       },
       {
-        "source": "**",
-        "destination": "/index.html"
+        "regex": "^/(auth/action|verified|reset-password|auth/lastfm/callback)/?$",
+        "function": {
+          "functionId": "api",
+          "region": "europe-west1"
+        }
       }
     ],
     "headers": [
       {
-        "source": "/admin",
+        "regex": "^/admin(/.*)?$",
         "headers": [
           { "key": "X-Robots-Tag", "value": "noindex, nofollow" }
         ]
@@ -50,15 +55,6 @@
       },
       {
         "source": "/sw.js",
-        "headers": [
-          {
-            "key": "Cache-Control",
-            "value": "no-cache, no-store, must-revalidate"
-          }
-        ]
-      },
-      {
-        "source": "/sw-push.js",
         "headers": [
           {
             "key": "Cache-Control",

@@ -37,7 +37,7 @@ const status = computed(() => stats.value ? getPetStatus(stats.value, sleeping.v
 const species = computed(() => resolvePetSpecies(state.value?.species))
 const dirtiness = computed(() => Math.round((100 - (stats.value?.hygiene ?? 100)) / 5) / 20)
 const cycle = computed(() => `${partnership.value?.id ?? ''}:${state.value?.lastCleanAt ?? 0}`)
-const dirt = computed(() => petDirtPatches(petDirtSpots(cycle.value), dirtiness.value))
+const dirt = computed(() => petDirtPatches(petDirtSpots(cycle.value, state.value?.cleanedDirt), dirtiness.value))
 const sleepMood = PET_STATUSES.sleeping.mood
 const published = ref<Record<string, string>>({})
 const failedPublication = ref<Record<string, string>>({})

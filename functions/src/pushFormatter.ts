@@ -1,5 +1,6 @@
 // Helper to format partner actions into Polish titles, bodies, and URLs
 import { resolveGrammaticalGender, v } from './duoGrammar'
+import { moodDisplay } from './moods'
 
 export function formatPartnerAction(
   action: string,
@@ -23,6 +24,15 @@ export function formatPartnerAction(
   switch (action) {
     case 'NUDGE_SEND': {
       const type = String(data?.nudge_type || 'love').toLowerCase()
+      const customMessage = typeof data?.message === 'string' ? data.message.trim().slice(0, 140) : ''
+      if (type === 'anger') {
+        return {
+          title: senderName ? `${senderName} czuje złość` : 'Gest złości',
+          body: customMessage || 'Otwórz DuoNest, aby zobaczyć gest.',
+          url: '/tabs/nest',
+          category: 'nudges'
+        }
+      }
       let actionPhrase = `${subjectVerb('przesłał')} Ci drobny gest`
       if (type.includes('hug') || type.includes('przytulas')) {
         actionPhrase = `${subjectVerb('przesłał')} Ci ciepły uścisk`
@@ -39,7 +49,6 @@ export function formatPartnerAction(
       } else if (type.includes('miss') || type.includes('tęsk')) {
         actionPhrase = `${subjectVerb('przesłał')} wiadomość, że za Tobą tęskni`
       }
-      const customMessage = typeof data?.message === 'string' ? data.message.trim().slice(0, 140) : ''
       const title = !senderName && verbGrammar === 'impersonal' ? 'Nowy drobny gest' : `${name} myśli o Tobie!`
       const body = customMessage
         ? `${actionPhrase}: „${customMessage}”`
@@ -53,17 +62,7 @@ export function formatPartnerAction(
     }
 
     case 'MOOD_UPDATE': {
-      const mood = data?.mood || 'happy'
-      const moodLabels: Record<string, string> = {
-        great: 'Wspaniały',
-        happy: 'Radosny',
-        calm: 'Spokojny',
-        tired: 'Zmęczony',
-        sad: 'Smutny',
-        stressed: 'Zestresowany',
-        romantic: 'Romantyczny'
-      }
-      const label = moodLabels[mood] || mood
+      const { label } = moodDisplay(data?.mood)
       const note = data?.note ? ` („${data.note}”)` : ''
       return {
         title: `${subjectVerb('zaktualizował')} nastrój`,

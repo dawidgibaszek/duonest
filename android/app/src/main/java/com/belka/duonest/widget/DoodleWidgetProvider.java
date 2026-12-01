@@ -1,11 +1,9 @@
 package com.belka.duonest.widget;
 
-import android.app.PendingIntent;
 import android.appwidget.AppWidgetManager;
 import android.appwidget.AppWidgetProvider;
 import android.content.ComponentName;
 import android.content.Context;
-import android.content.Intent;
 import android.graphics.Bitmap;
 import android.os.Bundle;
 import android.os.Handler;
@@ -192,8 +190,7 @@ public class DoodleWidgetProvider extends AppWidgetProvider {
     ) {
         RemoteViews views = new RemoteViews(context.getPackageName(), R.layout.widget_doodle);
         if (firstRender) {
-            PendingIntent open = launchIntent(context);
-            if (open != null) views.setOnClickPendingIntent(R.id.widget_root, open);
+            WidgetTap.bind(context, views, "doodle");
         }
 
         boolean showAuthor = !authorLabel.isEmpty();
@@ -230,11 +227,4 @@ public class DoodleWidgetProvider extends AppWidgetProvider {
         return Math.min(widthDp, heightDp) < 85 ? COMPACT_PADDING_DP : PADDING_DP;
     }
 
-    @Nullable
-    private static PendingIntent launchIntent(Context context) {
-        Intent intent = context.getPackageManager().getLaunchIntentForPackage(context.getPackageName());
-        if (intent == null) return null;
-        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        return PendingIntent.getActivity(context, 0, intent, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
-    }
 }

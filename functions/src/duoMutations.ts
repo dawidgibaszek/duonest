@@ -3,6 +3,7 @@ import { documentId, DuoDataError, requirePartnership, type PartnershipAccess } 
 import { managePetCare } from './petCareMutations'
 import { managePetWardrobe } from './petWardrobeMutations'
 import { saveMealRecipe } from './mealMutations'
+import { taskRewardPoints } from './taskPoints'
 
 function ownedDocument(snapshot: DocumentSnapshot, access: PartnershipAccess): DocumentData & { id: string } {
   const data = snapshot.data()
@@ -14,10 +15,6 @@ function ownedDocument(snapshot: DocumentSnapshot, access: PartnershipAccess): D
 
 function nonnegativePoints(value: unknown) {
   return typeof value === 'number' && Number.isSafeInteger(value) ? Math.max(0, value) : 0
-}
-
-function taskPoints(value: unknown) {
-  return Math.min(100, Math.max(1, nonnegativePoints(value)))
 }
 
 function desiredState(value: unknown) {
@@ -47,7 +44,8 @@ async function setTaskCompleted(tx: Transaction, db: Firestore, access: Partners
   const scorer = completed ? access.profileId : previousScorer
   const scorerRef = scorer ? db.collection('profiles').doc(scorer) : null
   const scorerData = scorer === access.profileId ? access.profile : scorerRef ? (await tx.get(scorerRef)).data() : null
-  const awarded = completed ? taskPoints(task.points) : Math.min(100, nonnegativePoints(task.points_awarded))
+  // Undo the original award, including older awards made under the 100-point limit.
+  const awarded = completed ? taskRewardPoints(task.points) : Math.min(100, nonnegativePoints(task.points_awarded))
   const delta = completed ? awarded : -awarded
   const currentPoints = nonnegativePoints(access.profile.points)
   const updates = {

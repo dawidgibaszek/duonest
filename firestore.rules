@@ -430,7 +430,7 @@ service cloud.firestore {
         && request.resource.data.get('deleted_at', null) == null
         && request.resource.data.points is int
         && request.resource.data.points >= 1
-        && request.resource.data.points <= 100
+        && request.resource.data.points <= 50
         && request.resource.data.is_completed == false
         && request.resource.data.get('completed_by', null) == null
         && request.resource.data.get('completed_at', null) == null

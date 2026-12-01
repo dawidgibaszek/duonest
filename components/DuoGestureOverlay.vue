@@ -70,10 +70,7 @@ let disposed = false
 
 function themeOf(rawType?: string | null) {
   const type = String(rawType || 'love').toLowerCase()
-  if (type === 'hug' || type === 'kiss' || type === 'tea' || type === 'love' || type === 'massage') {
-    return type
-  }
-  return 'love'
+  return Object.hasOwn(THEME_ICONS, type) ? type : 'love'
 }
 
 interface GestureParticle {
@@ -93,6 +90,7 @@ interface GestureParticle {
 const THEME_ICONS: Record<string, string[]> = {
   hug: ['nudge-hug', 'mood-loved'],
   kiss: ['nudge-kiss', 'mood-romantic'],
+  anger: ['mood-excited', 'mood-stressed'],
   tea: ['nudge-tea', 'mood-cozy'],
   love: ['nudge-love', 'mood-romantic', 'mood-loved'],
   massage: ['nudge-massage', 'sparkle']
@@ -184,7 +182,7 @@ watch(
       const label = !partnerUser.value?.name && partnerGrammar.value === 'impersonal'
         ? `Przesłano gest: ${meta.title}`
         : `${subject} ${verb}: ${meta.title}`
-      triggerToast(latest.message ? `${label} — ${latest.message}` : label, { type: 'love' })
+      triggerToast(latest.message ? `${label} — ${latest.message}` : label, { type: meta.id === 'anger' ? 'info' : 'love' })
     }
 
     if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
@@ -255,6 +253,7 @@ onBeforeUnmount(() => {
   color: #c2412d;
 }
 
+.dn-gesture-screen.is-anger .dn-gesture-icon,
 .dn-gesture-screen.is-hug .dn-gesture-icon {
   color: var(--dn-ink);
 }
@@ -279,6 +278,7 @@ onBeforeUnmount(() => {
   animation: dnEffectBloom both cubic-bezier(0.16, 1, 0.3, 1);
 }
 
+.dn-gesture-icon.anim-anger,
 .dn-gesture-icon.anim-hug {
   animation: dnEffectSway both ease-in-out;
 }

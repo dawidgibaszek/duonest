@@ -1,5 +1,5 @@
 export interface DuoGesturePreset {
-  id: 'hug' | 'kiss' | 'tea' | 'love' | 'massage'
+  id: 'hug' | 'kiss' | 'anger' | 'tea' | 'love' | 'massage'
   title: string
   defaultMsg: string
   receivedSub: string
@@ -22,11 +22,11 @@ export const DUO_GESTURE_PRESETS: DuoGesturePreset[] = [
     sentSub: 'Wysłano słodkiego buziaka'
   },
   {
-    id: 'tea',
-    title: 'Herbatka',
-    defaultMsg: 'Zrobiłem dla Ciebie herbatkę!',
-    receivedSub: 'Zaprasza Cię na ciepłą herbatkę',
-    sentSub: 'Wysłano zaproszenie na herbatkę'
+    id: 'anger',
+    title: 'Złość',
+    defaultMsg: 'Złoszczę się. Potrzebuję chwili.',
+    receivedSub: 'Daje Ci znać, że czuje złość',
+    sentSub: 'Wysłano gest złości'
   },
   {
     id: 'love',
@@ -47,6 +47,14 @@ export const DUO_GESTURE_PRESETS: DuoGesturePreset[] = [
 const GESTURE_BY_ID = new Map<string, DuoGesturePreset>(
   DUO_GESTURE_PRESETS.map(preset => [preset.id, preset])
 )
+// Older apps and saved history can still send or display tea.
+GESTURE_BY_ID.set('tea', {
+  id: 'tea',
+  title: 'Herbatka',
+  defaultMsg: 'Herbatka dla Ciebie!',
+  receivedSub: 'Zaprasza Cię na ciepłą herbatkę',
+  sentSub: 'Wysłano zaproszenie na herbatkę'
+})
 
 export function getDuoGestureMeta(type?: string | null): {
   id: string

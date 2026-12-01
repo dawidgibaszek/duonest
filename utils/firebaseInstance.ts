@@ -3,7 +3,7 @@ import { connectDatabaseEmulator, getDatabase } from 'firebase/database'
 import { connectFirestoreEmulator, getFirestore } from 'firebase/firestore'
 import { connectAuthEmulator } from 'firebase/auth'
 import { connectStorageEmulator, getStorage } from 'firebase/storage'
-import { databaseUrlForProject, DUONEST_PROJECT_ID } from '../functions/src/firebaseProject'
+import { databaseUrlForProject, DUONEST_PROJECT_ID, DUONEST_WEB_API_KEY } from '../functions/src/firebaseProject'
 import { getDuoAuth } from './firebaseAuthInstance'
 import { DUONEST_EMULATOR_PROJECT_ID } from './firebaseEmulatorProject'
 
@@ -17,7 +17,7 @@ export function getDuoFirebase() {
   const app = getApps().some(candidate => candidate.name === '[DEFAULT]')
     ? getApp()
     : initializeApp({
-        apiKey: useEmulators ? 'fake-emulator-key' : 'AIzaSyBrxtidFifD4vlf9OPSu9jkMWJLVsJAKV8',
+        apiKey: useEmulators ? 'fake-emulator-key' : DUONEST_WEB_API_KEY,
         authDomain: `${projectId}.firebaseapp.com`,
         projectId,
         storageBucket: useEmulators ? `${projectId}.appspot.com` : `${projectId}.firebasestorage.app`,

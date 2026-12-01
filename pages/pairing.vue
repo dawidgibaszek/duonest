@@ -342,7 +342,6 @@ watch(() => currentUser.value.name, (name, previous) => {
   if (!myNameInput.value || myNameInput.value === previous) myNameInput.value = name
 })
 
-// Generate QR Code with Sea Blue styling
 const generateMyQrCode = async () => {
   try {
     if (!pairingProfileReady.value) return
@@ -1216,7 +1215,7 @@ onUnmounted(() => {
   width: 64px;
   height: 64px;
   border-radius: 50%;
-  background: color-mix(in srgb, var(--dn-icon-mint) 18%, var(--dn-bg));
+  background: color-mix(in srgb, var(--dn-icon-mint) var(--dn-tint-share), var(--dn-bg));
   color: #23795e;
   display: flex;
   align-items: center;
@@ -1295,7 +1294,7 @@ onUnmounted(() => {
   height: 44px;
   border: 0;
   border-radius: 15px;
-  background: color-mix(in srgb, var(--dn-icon-fill, var(--dn-icon-rose)) 17%, var(--dn-bg));
+  background: color-mix(in srgb, var(--dn-icon-fill, var(--dn-icon-rose)) var(--dn-tint-share), var(--dn-bg));
   font-size: 23px;
 }
 

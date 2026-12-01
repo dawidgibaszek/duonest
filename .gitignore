@@ -6,6 +6,8 @@
 .nitro
 .cache
 dist
+/dist-hosting/
+/hosting/ionic.config.json
 /functions/lib/
 
 # Rive local workspace
