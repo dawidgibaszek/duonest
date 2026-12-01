@@ -29,7 +29,7 @@ if (args[0] === '--emulator-child') {
   if (!process.env.NUXT_PUBLIC_MINIGAME_SERVER_URL) {
     const cwd = fileURLToPath(new URL('../minigames/', import.meta.url))
     if (existsSync(new URL('../minigames/node_modules/@colyseus/core/package.json', import.meta.url))) {
-      void run(process.execPath, ['--import', 'tsx', 'server.mjs'], {
+      void run(process.execPath, ['node_modules/tsx/dist/cli.mjs', 'watch', '--clear-screen=false', 'server.mjs'], {
         cwd,
         env: { ...process.env, GOOGLE_CLOUD_PROJECT: DUONEST_EMULATOR_PROJECT_ID, PORT: '2567' },
         signal: games.signal

@@ -10,6 +10,7 @@ import { pairWithCode, syncAccount } from '../functions/src/duoAccount'
 import { PET_SPECIES } from '../functions/src/petSpecies'
 import { savePetFood, validatePetFood } from '../functions/src/petFoodCatalog'
 import { DUONEST_EMULATOR_PROJECT_ID } from '../utils/firebaseEmulatorProject'
+import { importDevPetCatalogs } from './import-dev-pet-catalogs'
 
 async function seedLocalFood(db: ReturnType<typeof getFirestore>) {
   const folder = new URL('../.local-pet-food/', import.meta.url)
@@ -45,6 +46,7 @@ export async function seedDevFirebase() {
   const auth = getAuth(app)
   const db = getFirestore(app)
   const rtdb = getDatabase(app)
+  const bucket = getStorage(app).bucket()
 
   try {
     const accounts = await Promise.all(['test@test.pl', 'test2@test.pl'].map(async (email, index) => {
@@ -65,13 +67,13 @@ export async function seedDevFirebase() {
     assert.ok(partnership?.id, `Nie udało się sparować kont testowych (${error}).`)
 
     await Promise.all([
-      seedLocalFood(db),
+      importDevPetCatalogs(bucket).then(() => seedLocalFood(db)),
       auth.setCustomUserClaims(first.user.uid, { duoAdmin: true }),
       ...accounts.map(({ profile }) => profile.update({
         onboarding_stage: 'complete',
         onboarding_partnership_id: partnership.id
       })),
-      ...Object.values(PET_SPECIES).map(({ rigPath }) => getStorage(app).bucket().upload(`assets/${basename(rigPath)}`, {
+      ...Object.values(PET_SPECIES).map(({ rigPath }) => bucket.upload(`assets/${basename(rigPath)}`, {
         destination: rigPath,
         metadata: { contentType: 'application/octet-stream' }
       }))
