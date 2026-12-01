@@ -142,7 +142,7 @@ export async function managePetWardrobe(
   const pairItems = await pairWardrobeIds(tx, db, access, meta.get('grantScope'))
   const owned = new Set(pairItems.filter(id => ids.has(id)))
   const outfit = effectiveOutfit(access, items, owned)
-  if (body.action === 'pet/wardrobe') return { items, ownedIds: [...owned], outfit }
+  if (body.action === 'pet/wardrobe') return { items, ownedIds: [...owned], outfit, revision: access.partnership.pet_wardrobe_revision ?? 0 }
 
   const { slot, itemId } = body
   if (!isSlot(slot) || (itemId !== null && !isItemId(itemId))) throw new DuoDataError(400, 'Nieprawidłowy przedmiot.')

@@ -413,6 +413,8 @@ export async function disconnectPartnership(
         partnership_id: null, points: 0, pairing_code: next.code, legacy_pairing_code: null, updated_at: nowIso()
       })
     }
+    tx.delete(nestRef.collection('widget_pet_portraits').doc('awake'))
+    tx.delete(nestRef.collection('widget_pet_portraits').doc('asleep'))
     tx.delete(nestRef)
     for (const [uid, profileId] of ids) {
       tx.set(db.collection('members').doc(uid), membership(profileId, null))

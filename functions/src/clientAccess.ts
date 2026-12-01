@@ -61,8 +61,8 @@ export async function isWidgetVersionAllowed(platform: 'ios' | 'android', versio
 export const requireDuoClient: RequestHandler = async (req, res, next) => {
   // The browser-only admin router validates its own password session and role.
   if (/^\/api\/admin(?:\/|$)/i.test(req.path)) return next()
-  // Calendar apps authenticate with the feed's own opaque subscription token.
-  if (req.method === 'GET' && ['/api/calendar/feed', '/api/widget/doodle', '/api/widget/location'].includes(req.path)) return next()
+  // Calendar feeds and widgets authenticate with their own scoped credentials.
+  if (req.method === 'GET' && ['/api/calendar/feed', '/api/widget/doodle', '/api/widget/location', '/api/widget/pet'].includes(req.path)) return next()
   const enforce = process.env.DUO_APP_CHECK_ENFORCE === 'true'
   if (!enforce && process.env.DUO_APP_CHECK_MONITOR !== 'true') return next()
 

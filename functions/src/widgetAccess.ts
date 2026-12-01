@@ -4,6 +4,7 @@ import type { Firestore } from 'firebase-admin/firestore'
 import type { RequestHandler } from 'express'
 import { isWidgetVersionAllowed } from './clientAccess'
 import { DuoDataError, requirePartnership } from './partnershipAccess'
+import { readPetWidget } from './petWidget'
 
 const LIFETIME_MS = 14 * 24 * 60 * 60_000
 const credentialRef = (db: Firestore, token: string) =>
@@ -14,7 +15,7 @@ function validCredential(token: unknown): token is string {
 }
 
 // The app proves Firebase Auth and App Check before provisioning a device.
-// The extension can only read the current drawing and shared partner position for its verified nest.
+// The extension can only read the widget data for its verified nest.
 export function updateWidgetAccess(db: Firestore): RequestHandler {
   return async (req, res) => {
     const user = (req as typeof req & { user: { uid: string; auth_time: number } }).user
@@ -57,14 +58,18 @@ export function updateWidgetAccess(db: Firestore): RequestHandler {
 }
 
 export function readWidgetDoodle(db: Firestore, auth: Auth): RequestHandler {
-  return readWidgetData(db, auth, false)
+  return readWidgetData(db, auth, 'doodle')
 }
 
 export function readWidgetLocation(db: Firestore, auth: Auth): RequestHandler {
-  return readWidgetData(db, auth, true)
+  return readWidgetData(db, auth, 'location')
 }
 
-function readWidgetData(db: Firestore, auth: Auth, location: boolean): RequestHandler {
+export function readWidgetPet(db: Firestore, auth: Auth): RequestHandler {
+  return readWidgetData(db, auth, 'pet')
+}
+
+function readWidgetData(db: Firestore, auth: Auth, kind: 'doodle' | 'location' | 'pet'): RequestHandler {
   return async (req, res) => {
     res.set('Cache-Control', 'private, no-store')
     const token = req.get('Authorization')?.match(/^Bearer ([a-f0-9]{64})$/)?.[1]
@@ -98,12 +103,13 @@ function readWidgetData(db: Firestore, auth: Auth, location: boolean): RequestHa
             profile.get('auth_user_id') !== session.uid || profile.get('partnership_id') !== session.partnershipId ||
             ![nest.get('partner1_id'), nest.get('partner2_id')].includes(session.profileId)) return null
 
+        if (kind === 'pet') return readPetWidget(tx, nest, profile)
         const partnerId = nest.get('partner1_id') === session.profileId ? nest.get('partner2_id') : nest.get('partner1_id')
         if (typeof partnerId !== 'string' || !partnerId || partnerId.includes('/') || partnerId === session.profileId) {
-          return location ? { location: null } : { doodle: null }
+          return kind === 'location' ? { location: null } : { doodle: null }
         }
 
-        if (location) {
+        if (kind === 'location') {
           const partner = await tx.get(db.collection('profiles').doc(partnerId))
           const partnerUid = partner.get('auth_user_id')
           if (partner.get('partnership_id') !== session.partnershipId || typeof partnerUid !== 'string' || !partnerUid || partnerUid.includes('/')) return { location: null }

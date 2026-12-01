@@ -94,6 +94,7 @@ export interface PetWardrobeSnapshot {
   items: PetWardrobeItem[]
   ownedIds: string[]
   outfit: PetWardrobeOutfit
+  revision?: number
 }
 
 export interface PetWardrobeAccount {

@@ -485,6 +485,31 @@ export async function notifyLocationWidgets(db: Db, messaging: Messaging, pid: s
   ])
 }
 
+export async function notifyPetWidgets(db: Db, messaging: Messaging, pid: string, pose?: string) {
+  const nest = (await db.collection('partnerships').doc(pid).get()).data()
+  if (!nest || (pose && pose !== (nest.pet_care?.sleeping ? 'asleep' : 'awake'))) return
+  const recipients = new Set([nest.partner1_id, nest.partner2_id])
+  await Promise.all([...recipients].filter((id): id is string => typeof id === 'string' && !!id).map(async id => {
+    const subscriptions = await db.collection(COLLECTION).where('user_id', '==', id).get()
+    await Promise.all([
+      pushWidgetReloads(db, id),
+      ...subscriptions.docs.map(async doc => {
+        const sub = doc.data()
+        if (sub.platform !== 'android' || typeof sub.fcm_token !== 'string') return
+        try {
+          await messaging.send({
+            token: sub.fcm_token, data: { widget: 'pet', recipientProfileId: id },
+            android: { collapseKey: 'pet-widget', ttl: 300_000 }
+          })
+        } catch (error) {
+          if (DEAD_FCM_CODES.has((error as { code?: string })?.code ?? '')) await removeDeadDevice(doc)
+          else throw error
+        }
+      })
+    ])
+  }))
+}
+
 async function wakePartnerApps(
   db: Db,
   messaging: Messaging,

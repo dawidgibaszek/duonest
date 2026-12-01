@@ -1,5 +1,5 @@
 import { onRequest } from 'firebase-functions/v2/https'
-import { defineSecret, defineString } from 'firebase-functions/params'
+import { defineSecret } from 'firebase-functions/params'
 import { region } from 'firebase-functions/v1'
 import { getApp, getApps, initializeApp } from 'firebase-admin/app'
 import { getAuth } from 'firebase-admin/auth'
@@ -16,13 +16,14 @@ import { processScrape } from './wishlistScraper'
 import { syncAccount, pairWithCode, disconnectPartnership, resolveCallerProfile, mirrorMembership, pairingRetryAfter } from './duoAccount'
 import { refreshPartnerProfile } from './partnerProfile'
 import { MAX_AVATAR_BYTES, readProfileAvatar, writeProfileAvatar } from './profileAvatar'
-import { handlePushAction, notifyDailyDoodleWidgets, notifySavedDoodle, notifyLocationWidgets, PUSH_ACTIONS, type PushAction } from './pushCore'
+import { handlePushAction, notifyDailyDoodleWidgets, notifySavedDoodle, notifyLocationWidgets, notifyPetWidgets, PUSH_ACTIONS, type PushAction } from './pushCore'
 import { handleMusicAction, isMusicAction } from './musicCore'
 import { handleMoviesTrending, handleMoviesSearch, handleMoviesRandom } from './moviesCore'
 import { handleMealsCategories, handleMealsSearch, handleMealsLookup, handleMealsImport } from './mealsCore'
 import { requireDuoClient } from './clientAccess'
 import { rateLimit } from './rateLimit'
-import { readWidgetDoodle, readWidgetLocation, updateWidgetAccess } from './widgetAccess'
+import { readWidgetDoodle, readWidgetLocation, readWidgetPet, updateWidgetAccess } from './widgetAccess'
+import { MAX_PET_WIDGET_REQUEST_BYTES, publishPetWidgetPortrait } from './petWidget'
 import { storeNativeDiagnosticReports } from './nativeDiagnostics'
 import { createAdminRouter } from './adminAccess'
 import { PET_WARDROBE_LIMITS, type PetWardrobeSnapshot } from './petWardrobe'
@@ -38,9 +39,7 @@ if (getApps().length === 0) {
 const db = getFirestore()
 const auth = getAuth()
 const limit = (scope: string, max: number, message: string) => rateLimit(db, scope, max, message)
-const apiServiceAccount = defineString('DUO_API_SERVICE_ACCOUNT', {
-  default: 'duonest-api@duonest-38dc2.iam.gserviceaccount.com'
-})
+const apiServiceAccount = process.env.DUO_API_SERVICE_ACCOUNT?.trim() || 'duonest-api@duonest-38dc2.iam.gserviceaccount.com'
 
 // Realtime Database (null if the project has no default RTDB instance)
 const getRtdb = () => {
@@ -140,6 +139,23 @@ export const refreshPartnerLocationWidgets = region('europe-west1')
     await notifyLocationWidgets(db, getMessaging(), context.params.pid, context.params.profileId)
   })
 
+export const refreshPetWidgets = region('europe-west1')
+  .runWith({ secrets: ['APNS_KEY_PRODUCTION', 'APNS_KEY_SANDBOX'], failurePolicy: true })
+  .firestore.document('partnerships/{pid}').onUpdate(async ({ before, after }, context) => {
+    if (Date.now() - Date.parse(context.timestamp) > 5 * 60_000) return
+    const fields = ['pet_care.sleeping', 'pet_care.species', 'pet_wardrobe_revision', 'pet_name']
+    if (fields.some(field => before.get(field) !== after.get(field))) {
+      await notifyPetWidgets(db, getMessaging(), context.params.pid)
+    }
+  })
+
+export const refreshPetPortraitWidgets = region('europe-west1')
+  .runWith({ secrets: ['APNS_KEY_PRODUCTION', 'APNS_KEY_SANDBOX'], failurePolicy: true })
+  .firestore.document('partnerships/{pid}/widget_pet_portraits/{pose}').onWrite(async ({ after }, context) => {
+    if (!after.exists || Date.now() - Date.parse(context.timestamp) > 5 * 60_000) return
+    await notifyPetWidgets(db, getMessaging(), context.params.pid, context.params.pose)
+  })
+
 const app = express()
 app.use(cors({ origin: true }))
 // Native background updates authenticate with the location-only grant, not the WebView.
@@ -158,14 +174,16 @@ app.use(requireDuoClient)
 const maxJsonBytes = 100 * 1024
 const parseJson = express.json({ limit: maxJsonBytes })
 const parseWardrobeJson = express.json({ limit: PET_WARDROBE_LIMITS.maxRequestBytes })
+const parsePetPortraitJson = express.json({ limit: MAX_PET_WIDGET_REQUEST_BYTES })
 app.use((req, res, next) => {
   const wardrobeItem = req.method === 'PUT' && /^\/api\/admin\/pet-wardrobe\/items\/[a-z][a-z0-9_]{0,47}\/?$/.test(req.path)
-  const limit = wardrobeItem ? PET_WARDROBE_LIMITS.maxRequestBytes : maxJsonBytes
+  const petPortrait = req.method === 'POST' && req.path === '/api/widget/pet/portrait'
+  const limit = petPortrait ? MAX_PET_WIDGET_REQUEST_BYTES : wardrobeItem ? PET_WARDROBE_LIMITS.maxRequestBytes : maxJsonBytes
   const rawBody = (req as { rawBody?: Buffer }).rawBody
   if (req.is('application/json') && rawBody && rawBody.length > limit) {
     return res.status(413).json({ error: 'Dane żądania są za duże.' })
   }
-  return (wardrobeItem ? parseWardrobeJson : parseJson)(req, res, next)
+  return (petPortrait ? parsePetPortraitJson : wardrobeItem ? parseWardrobeJson : parseJson)(req, res, next)
 })
 app.use('/api/admin', createAdminRouter(db))
 
@@ -415,6 +433,8 @@ app.post('/api/wishlist/preview', requireAuth, limit('scrape', 15, 'Zbyt wiele z
 app.post('/api/widget/session', requireAuth, updateWidgetAccess(db))
 app.get('/api/widget/doodle', readWidgetDoodle(db, auth))
 app.get('/api/widget/location', readWidgetLocation(db, auth))
+app.get('/api/widget/pet', readWidgetPet(db, auth))
+app.post('/api/widget/pet/portrait', requireAuth, publishPetWidgetPortrait(db))
 
 app.post('/api/location/session', requireAuth, async (req: any, res) => {
   res.set('Cache-Control', 'no-store')
