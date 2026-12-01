@@ -3,6 +3,12 @@ import WidgetKit
 
 struct PetWidget: Widget {
     var body: some WidgetConfiguration {
+        if #available(iOSApplicationExtension 26.0, *) {
+            return configuration.pushHandler(DoodleWidgetPushHandler.self)
+        } else { return configuration }
+    }
+
+    private var configuration: some WidgetConfiguration {
         StaticConfiguration(kind: PetWidgetConfig.kind, provider: PetWidgetProvider()) { entry in
             PetWidgetView(entry: entry)
         }
@@ -19,43 +25,92 @@ struct PetWidgetEntry: TimelineEntry {
     let mood: String
     let sleeping: Bool
     let room: PetWidgetRoom
-    let poseKey: String
     let portrait: UIImage?
 }
 
 struct PetWidgetProvider: TimelineProvider {
     func placeholder(in context: Context) -> PetWidgetEntry {
         PetWidgetEntry(date: Date(), name: "Briar", mood: "Spokojny", sleeping: false,
-                       room: .diningRoom, poseKey: "", portrait: nil)
+                       room: .diningRoom, portrait: nil)
     }
 
     func getSnapshot(in context: Context, completion: @escaping (PetWidgetEntry) -> Void) {
-        completion(context.isPreview ? placeholder(in: context) : currentEntry())
+        let entry = currentEntry()
+        completion(context.isPreview && entry.portrait == nil ? placeholder(in: context) : entry)
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<PetWidgetEntry>) -> Void) {
-        completion(Timeline(entries: [currentEntry()], policy: .never))
+        if let local = DoodleWidgetStore.shared.consumeLocalPetUpdate() {
+            completion(timeline(for: entry(for: local)))
+            return
+        }
+        Task {
+            await PetWidgetSync.refresh()
+            completion(timeline(for: currentEntry()))
+        }
+    }
+
+    private func timeline(for entry: PetWidgetEntry) -> Timeline<PetWidgetEntry> {
+        Timeline(entries: [entry], policy: .after(Date().addingTimeInterval(30 * 60)))
     }
 
     private func currentEntry() -> PetWidgetEntry {
-        let state = DoodleWidgetStore.shared.petSnapshot()
+        entry(for: DoodleWidgetStore.shared.petSnapshot())
+    }
+
+    private func entry(for state: PetWidgetState?) -> PetWidgetEntry {
         let details = state?.details
         let sleeping = details?.sleeping ?? false
-        let pose = sleeping ? state?.asleep ?? state?.awake : state?.awake
+        let pose = sleeping ? state?.asleep : state?.awake
         return PetWidgetEntry(
             date: Date(),
             name: details?.name ?? "",
             mood: details?.mood ?? "Otwórz DuoNest",
             sleeping: sleeping,
             room: sleeping ? .bedroom : details?.room ?? .diningRoom,
-            poseKey: pose?.key ?? "",
-            portrait: details == nil ? nil : pose.flatMap { UIImage(data: $0.image) }
+            portrait: pose.flatMap { UIImage(data: $0.image) }
         )
     }
 }
 
+private enum PetWidgetSync {
+    private struct Response: Decodable {
+        struct Portrait: Decodable {
+            let key: String
+            let image: Data
+        }
+        let pet: PetWidgetDetails?
+        let portrait: Portrait?
+    }
+
+    static func refresh() async {
+        let store = DoodleWidgetStore.shared
+        guard let session = store.session(), let credential = session.credential else { return }
+        let previous = store.petSnapshot()
+        var request = URLRequest(url: URL(string: "https://duonestapp.pl/api/widget/pet")!,
+                                 cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 8)
+        request.setValue("Bearer \(credential)", forHTTPHeaderField: "Authorization")
+        do {
+            let (data, response) = try await URLSession.shared.data(for: request)
+            let status = (response as? HTTPURLResponse)?.statusCode
+            if status == 401 || status == 403 || status == 426 {
+                store.invalidateReadAccess(session)
+                return
+            }
+            guard status == 200, data.count <= 550_000 else { return }
+            let body = try JSONDecoder().decode(Response.self, from: data)
+            let pose = body.portrait.flatMap { portrait -> PetWidgetPose? in
+                guard let details = body.pet, let image = UIImage(data: portrait.image),
+                      image.cgImage?.width == PetWidgetConfig.portraitSize,
+                      image.cgImage?.height == PetWidgetConfig.portraitSize else { return nil }
+                return PetWidgetPose(key: portrait.key, animation: details.animation, image: portrait.image)
+            }
+            store.applyPetRefresh(body.pet, pose: pose, session: session, previous: previous)
+        } catch { return }
+    }
+}
+
 struct PetWidgetView: View {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let entry: PetWidgetEntry
 
     var body: some View {
@@ -68,15 +123,13 @@ struct PetWidgetView: View {
                     .frame(width: side * 0.79, height: side * 0.79)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
                     .padding(.bottom, side * 0.03)
-                    .id(entry.poseKey)
-                    .transition(.opacity)
             }
             .accessibilityHidden(true)
 
-            if entry.sleeping {
-                Color(uiColor: UIColor(hex: "#25203D")).opacity(0.64)
-                    .accessibilityHidden(true)
-            }
+            Color(uiColor: UIColor(hex: "#25203D"))
+                .opacity(entry.sleeping ? 0.64 : 0)
+                .animation(nil, value: entry.sleeping)
+                .accessibilityHidden(true)
 
             Label {
                 Text(entry.mood)
@@ -96,8 +149,7 @@ struct PetWidgetView: View {
                 .accessibilityLabel(entry.name.isEmpty ? entry.mood : "\(entry.name) · \(entry.mood)")
         }
         .clipped()
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: entry.poseKey)
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: entry.sleeping)
+        .contentTransition(.identity)
         .containerBackground(for: .widget) {
             GeometryReader { geometry in
                 Image(entry.room.imageName)

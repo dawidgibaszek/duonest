@@ -6,6 +6,7 @@ import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.Paint;
+import android.graphics.Rect;
 import android.net.Uri;
 import android.os.Build;
 import android.util.AtomicFile;
@@ -34,7 +35,8 @@ final class PetWidgetFrames {
 
     static Sequence load(Context context, JSONObject pet, String launcher, boolean animate) {
         JSONArray saved = currentFrames(pet);
-        byte[] portrait = saved == null ? decodeFrame(fallbackFrame(pet)) : null;
+        byte[] remote = saved == null ? readRemotePortrait(pet) : null;
+        byte[] portrait = saved == null ? remote != null ? remote : decodeFrame(fallbackFrame(pet)) : null;
         int animation = animation(pet);
         int count = 1;
         if (animate) {
@@ -43,7 +45,7 @@ final class PetWidgetFrames {
         }
         String revision;
         if (saved != null || portrait != null) {
-            String savedRevision = pet.optString("frameRevision");
+            String savedRevision = pet.optString(remote == null ? "frameRevision" : "remoteFrameRevision");
             if (!savedRevision.matches(SAVED_REVISION)) return null;
             revision = portrait != null ? PORTRAIT_REVISION + savedRevision : savedRevision;
         } else {
@@ -59,7 +61,7 @@ final class PetWidgetFrames {
                 int index = portrait != null ? Math.min(frame, PORTRAIT_CYCLE - frame) : frame;
                 File file = new File(directory, index + ".webp");
                 if (!file.isFile()) {
-                    byte[] data = saved != null ? decodeFrame(saved.optString(index)) : index == 0 ? portrait : null;
+                    byte[] data = saved != null ? decodeFrame(saved.optString(index)) : index == 0 && remote == null ? portrait : null;
                     if (saved != null && data == null) return null;
                     if (data == null && source == null) {
                         source = portrait != null ? BitmapFactory.decodeByteArray(portrait, 0, portrait.length)
@@ -81,7 +83,8 @@ final class PetWidgetFrames {
 
     static Bitmap still(Context context, JSONObject pet) {
         JSONArray saved = currentFrames(pet);
-        byte[] data = decodeFrame(saved != null ? saved.optString(0) : fallbackFrame(pet));
+        byte[] data = saved == null ? readRemotePortrait(pet) : decodeFrame(saved.optString(0));
+        if (saved == null && data == null) data = decodeFrame(fallbackFrame(pet));
         Bitmap portrait = data != null ? BitmapFactory.decodeByteArray(data, 0, data.length) : null;
         if (portrait == null) {
             Bitmap atlas = BitmapFactory.decodeResource(context.getResources(), atlasResource(animation(pet)));
@@ -123,11 +126,32 @@ final class PetWidgetFrames {
         int animation = animation(pet);
         int capturedAnimation = pet.optInt("frameAnimation", animation);
         String key = pet.optString("motionKey");
+        if (pet.has("remotePortrait") && !matchesRemoteAppearance(pet, key)) return null;
         return saved != null && (capturedAnimation == SLEEP_ANIMATION) == (animation == SLEEP_ANIMATION) &&
             (key.startsWith("[\"rive-care-v3\",") || key.startsWith("[\"rive-care-v4\",") ||
                 key.startsWith("[\"rive-care-v5\",")) &&
             pet.optInt("frameResolution") == SIZE && pet.optString("frameRevision").matches(SAVED_REVISION) &&
             (saved.length() == 1 || saved.length() == frameCount(capturedAnimation)) ? saved : null;
+    }
+
+    private static boolean matchesRemoteAppearance(JSONObject pet, String key) {
+        try {
+            JSONArray motion = new JSONArray(key);
+            return motion.optString(2).equals(pet.optString("remoteSpecies")) &&
+                motion.optLong(3, -1) == pet.optLong("remoteRevision", -2);
+        } catch (org.json.JSONException error) { return false; }
+    }
+
+    private static byte[] readRemotePortrait(JSONObject pet) {
+        String encoded = pet.optString("remotePortrait");
+        if (encoded.isEmpty() || encoded.length() > 512_000) return null;
+        try {
+            byte[] data = Base64.decode(encoded, Base64.DEFAULT);
+            var bounds = new BitmapFactory.Options();
+            bounds.inJustDecodeBounds = true;
+            BitmapFactory.decodeByteArray(data, 0, data.length, bounds);
+            return bounds.outWidth == 384 && bounds.outHeight == 384 && "image/png".equals(bounds.outMimeType) ? data : null;
+        } catch (IllegalArgumentException error) { return null; }
     }
 
     private static String fallbackFrame(JSONObject pet) {
@@ -177,7 +201,7 @@ final class PetWidgetFrames {
         Canvas canvas = new Canvas(tile);
         float rise = 0.02f * (1 - (float) Math.cos(2 * Math.PI * frame / PORTRAIT_CYCLE));
         canvas.scale(1, 1 + rise, SIZE / 2f, SIZE * 0.92f);
-        canvas.drawBitmap(portrait, 0, 0, new Paint(Paint.FILTER_BITMAP_FLAG));
+        canvas.drawBitmap(portrait, null, new Rect(0, 0, SIZE, SIZE), new Paint(Paint.FILTER_BITMAP_FLAG));
         return tile;
     }
 

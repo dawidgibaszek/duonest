@@ -294,7 +294,11 @@ function widgetStepper() {
   }
 }
 
-defineExpose({ trigger, dirtPosition, aimAtFood, widgetStepper })
+function hasRenderedWidgetMood(mood: number) {
+  return status.value === 'ready' && !moodBlend && moodProperty?.value === mood
+}
+
+defineExpose({ trigger, dirtPosition, aimAtFood, widgetStepper, hasRenderedWidgetMood })
 
 watch([canvas, () => props.active], async ([surface, active]) => {
   if (player) {

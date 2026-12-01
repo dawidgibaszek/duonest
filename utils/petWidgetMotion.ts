@@ -1,8 +1,22 @@
+import type { PetWardrobeItem, PetWardrobeOutfit } from '~/functions/src/petWardrobe'
+
 const fps = 24
+
+export function iosPetWidgetPoseKey(
+  cycle: string, species: string, revision: number, outfit: Partial<PetWardrobeOutfit>,
+  items: readonly PetWardrobeItem[], mood: number, hygiene: number
+) {
+  const equipped = Object.entries(outfit).sort(([a], [b]) => a.localeCompare(b))
+  const artwork = equipped.map(([slot, id]) => {
+    const item = items.find(item => item.slot === slot && item.id === id)
+    return [item?.furTone, item?.art?.drawingPath, item?.art?.imagePath]
+  })
+  return JSON.stringify(['rive-ios-v4', cycle, species, revision, equipped, mood, Math.round((100 - hygiene) / 5) / 20, artwork])
+}
 
 export async function capturePetWidgetMotion(
   source: HTMLCanvasElement,
-  motion: { seconds: number; draw: (elapsed: number) => boolean },
+  motion: { seconds: number; draw: (elapsed: number) => boolean } | undefined,
   stains: () => SVGSVGElement | null | undefined,
   current: () => boolean,
   portraitOnly = false
@@ -16,8 +30,8 @@ export async function capturePetWidgetMotion(
   const output = document.createElement('canvas')
   output.width = output.height = frameSize
   const context = output.getContext('2d')
-  const length = Math.round(motion.seconds * fps)
-  if (!probe || !context || !length || !current() || !motion.draw(0)) return []
+  const length = portraitOnly ? 1 : Math.round((motion?.seconds ?? 0) * fps)
+  if (!probe || !context || !length || !current() || (!portraitOnly && !motion?.draw(0))) return []
   probe.drawImage(source, 0, 0, 128, 128)
   const pixels = probe.getImageData(0, 0, 128, 128).data
   let left = 128, right = 0, top = 128, bottom = 0
@@ -38,9 +52,9 @@ export async function capturePetWidgetMotion(
   const size = units * scale
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
   const frames: string[] = []
-  for (let frame = 0; frame < (portraitOnly || reduced ? 1 : length); frame++) {
+  for (let frame = 0; frame < (reduced ? 1 : length); frame++) {
     if (frame && frame % 4 === 0) await new Promise(requestAnimationFrame)
-    if (!current() || (frame > 0 && !motion.draw(1 / fps))) return []
+    if (!current() || (frame > 0 && !motion?.draw(1 / fps))) return []
     context.clearRect(0, 0, frameSize, frameSize)
     context.drawImage(source, x, y, size, size, 0, 0, frameSize, frameSize)
     const layer = stains()
@@ -63,10 +77,13 @@ function drawStains(context: CanvasRenderingContext2D, layer: SVGSVGElement) {
   for (const mark of layer.querySelectorAll<SVGGElement>(':scope > g[transform]')) {
     const style = mark.firstElementChild as SVGGElement | null
     if (!style) continue
-    const translation = mark.transform.baseVal.getItem(0).matrix
+    const transform = mark.transform.baseVal
+    if (!transform.numberOfItems) continue
+    const translation = transform.getItem(0).matrix
+    const rotation = style.transform.baseVal
     context.save()
     context.translate(translation.e, translation.f)
-    context.rotate(style.transform.baseVal.getItem(0).angle * Math.PI / 180)
+    if (rotation.numberOfItems) context.rotate(rotation.getItem(0).angle * Math.PI / 180)
     context.fillStyle = style.getAttribute('fill') || '#76563e'
     const opacity = Number(mark.getAttribute('opacity') ?? 1)
     for (const shape of style.querySelectorAll('ellipse, circle')) {

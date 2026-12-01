@@ -17,7 +17,7 @@ interface DuoWidgetPlugin {
   }): Promise<void>
   hasPetWidget(): Promise<{ installed: boolean; motionKey?: string; sleepMotionKey?: string }>
   setPetPortrait(options: Required<Pick<DuoWidgetSession, 'uid' | 'profileId' | 'partnershipId'>> & {
-    frames: string[]; animation: number; motionKey: string; offset: number; total: number
+    frames: string[]; animation: number; motionKey: string; offset: number; total: number; fromScreen?: boolean
   }): Promise<{ saved: boolean }>
   setDoodle(options: {
     uid: string

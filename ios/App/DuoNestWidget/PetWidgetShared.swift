@@ -45,10 +45,22 @@ struct PetWidgetPose: Codable, Equatable {
     let key: String
     let animation: Int
     let image: Data
+    var fromScreen: Bool? = nil
+
+    var wardrobeRevision: Int? {
+        if key.hasPrefix("remote:") {
+            let parts = key.split(separator: ":")
+            return parts.count == 4 ? Int(parts[2]) : nil
+        }
+        guard let fields = (try? JSONSerialization.jsonObject(with: Data(key.utf8))) as? [Any],
+              fields.count > 3 else { return nil }
+        return fields[3] as? Int
+    }
 }
 
-struct PetWidgetState: Codable {
+struct PetWidgetState: Codable, Equatable {
     var details: PetWidgetDetails?
     var awake: PetWidgetPose?
     var asleep: PetWidgetPose?
+    var localUpdatePending: Bool? = nil
 }

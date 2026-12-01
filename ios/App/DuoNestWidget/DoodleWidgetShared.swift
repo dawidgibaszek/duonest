@@ -172,6 +172,16 @@ final class DoodleWidgetStore {
         }
     }
 
+    func consumeLocalPetUpdate() -> PetWidgetState? {
+        withSharedLock {
+            guard read(DoodleWidgetSession.self, from: sessionURL) != nil,
+                  var pet = read(PetWidgetState.self, from: petURL), pet.localUpdatePending == true else { return nil }
+            pet.localUpdatePending = false
+            write(pet, to: petURL)
+            return pet
+        }
+    }
+
     func setPet(_ details: PetWidgetDetails?, session: DoodleWidgetSession) -> Bool {
         withSharedLock {
             guard session.sameAccount(read(DoodleWidgetSession.self, from: sessionURL)) else { return false }
@@ -195,12 +205,51 @@ final class DoodleWidgetStore {
             }
             var pet = read(PetWidgetState.self, from: petURL) ?? PetWidgetState()
             let sleeping = pose.animation == PetWidgetConfig.sleepAnimation
-            guard sleeping || pet.details?.animation == pose.animation else { return (false, false) }
+            // The portrait and the current mood can arrive in either order.
+            let old = sleeping ? pet.asleep : pet.awake
+            if let current = old?.wardrobeRevision, let next = pose.wardrobeRevision, current > next {
+                return (false, false)
+            }
+            if old?.key == pose.key && (old?.fromScreen == true || pose.fromScreen != true) { return (true, false) }
             if sleeping { pet.asleep = pose }
             else { pet.awake = pose }
+            let reload = (pet.details?.sleeping ?? false) == sleeping
+            if reload { pet.localUpdatePending = true }
             guard write(pet, to: petURL) else { return (false, false) }
-            return (true, pet.details?.sleeping == sleeping)
+            return (true, reload)
         }
+    }
+
+    func applyPetRefresh(_ details: PetWidgetDetails?, pose: PetWidgetPose?, session: DoodleWidgetSession,
+                         previous: PetWidgetState?) {
+        withSharedLock {
+            guard read(DoodleWidgetSession.self, from: sessionURL) == session,
+                  read(PetWidgetState.self, from: petURL) == previous else { return }
+            guard var details else {
+                remove(petURL)
+                return
+            }
+            var pet = previous ?? PetWidgetState()
+            details.room = pet.details?.room
+            pet.details = details
+            if let pose {
+                let active = details.sleeping ? pet.asleep : pet.awake
+                let olderRevision = (active?.wardrobeRevision ?? -1) > (pose.wardrobeRevision ?? -1)
+                if !olderRevision && active?.key != pose.key && !matchesPetAppearance(active?.key, remote: pose.key) {
+                    if details.sleeping { pet.asleep = pose }
+                    else { pet.awake = pose }
+                }
+            }
+            if pet != previous { write(pet, to: petURL) }
+        }
+    }
+
+    private func matchesPetAppearance(_ local: String?, remote: String) -> Bool {
+        let appearance = remote.split(separator: ":")
+        guard appearance.count == 4, let local,
+              let fields = (try? JSONSerialization.jsonObject(with: Data(local.utf8))) as? [Any],
+              fields.count > 3, let species = fields[2] as? String, let revision = fields[3] as? Int else { return false }
+        return species == String(appearance[1]) && String(revision) == String(appearance[2])
     }
 
     func applyRefresh(_ doodle: DoodleWidgetDoodle?, session: DoodleWidgetSession, previousRevision: UUID?) -> DoodleWidgetState? {

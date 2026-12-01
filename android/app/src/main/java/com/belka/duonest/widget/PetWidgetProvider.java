@@ -35,6 +35,7 @@ public final class PetWidgetProvider extends AppWidgetProvider {
     @Override
     public void onUpdate(Context context, AppWidgetManager manager, int[] ids) {
         updateAsync(context);
+        PetWidgetRefreshWorker.enqueue(context);
     }
 
     @Override

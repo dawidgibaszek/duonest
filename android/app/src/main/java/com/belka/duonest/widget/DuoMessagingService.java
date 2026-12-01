@@ -22,6 +22,13 @@ public class DuoMessagingService extends MessagingService {
             }
             return;
         }
+        if ("pet".equals(widget)) {
+            DoodleWidgetStore.Session session = DoodleWidgetStore.get(this).session();
+            if (session != null && session.profileId.equals(remoteMessage.getData().get("recipientProfileId"))) {
+                PetWidgetRefreshWorker.enqueue(this);
+            }
+            return;
+        }
         super.onMessageReceived(remoteMessage);
     }
 }

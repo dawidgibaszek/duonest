@@ -172,7 +172,12 @@ final class DoodleWidgetStore {
         return new File(context.getNoBackupFilesDir(), PET_SLEEP_FILE);
     }
 
+    private long petVersion;
+
+    synchronized long petVersion() { return petVersion; }
+
     private void clearPet() {
+        petVersion++;
         pendingPetMotion = null;
         new AtomicFile(petFile()).delete();
         new AtomicFile(petSleepFile()).delete();
@@ -218,6 +223,9 @@ final class DoodleWidgetStore {
                     previous.optString("mood").equals(pet.optString("mood")) &&
                     previous.optString("name").equals(pet.optString("name"))) return false;
                 if (previous.has("frames")) copyPetFrames(previous, pet);
+                if (previous.optBoolean("sleeping") == pet.optBoolean("sleeping") && previous.has("remotePortrait")) {
+                    copyRemotePetPortrait(previous, pet);
+                }
             } catch (JSONException ignored) { }
         }
         writePet(petFile(), expected, pet);
@@ -230,6 +238,39 @@ final class DoodleWidgetStore {
         target.put("frameRevision", source.optString("frameRevision"));
         target.put("frameResolution", source.optInt("frameResolution"));
         target.put("motionKey", source.optString("motionKey"));
+    }
+
+    private static void copyRemotePetPortrait(JSONObject source, JSONObject target) throws JSONException {
+        for (String field : new String[] { "remotePortrait", "remoteKey", "remoteFrameRevision", "remoteSpecies", "remoteRevision" }) {
+            target.put(field, source.opt(field));
+        }
+    }
+
+    synchronized boolean applyPetRefresh(Session expected, long version, @Nullable JSONObject pet, @Nullable JSONObject portrait)
+        throws JSONException {
+        if (!expected.sameAccount(session) || !expected.credential.equals(session.credential) || version != petVersion) return false;
+        if (pet == null) return setPet(expected, null);
+        JSONObject previous = readPet(petFile());
+        if (previous != null) {
+            if (previous.has("room")) pet.put("room", previous.optString("room"));
+            if (previous.has("frames")) copyPetFrames(previous, pet);
+        }
+        String image = portrait == null ? "" : portrait.optString("image");
+        String key = portrait == null ? "" : portrait.optString("key");
+        if (!key.isEmpty() && !image.isEmpty()) {
+            if (previous != null && key.equals(previous.optString("remoteKey"))) {
+                copyRemotePetPortrait(previous, pet);
+            } else {
+                pet.put("remotePortrait", image);
+                pet.put("remoteKey", key);
+                pet.put("remoteFrameRevision", java.util.UUID.randomUUID().toString());
+                pet.put("remoteSpecies", pet.optString("species"));
+                pet.put("remoteRevision", pet.optLong("revision"));
+            }
+        }
+        if (previous != null && previous.toString().equals(pet.toString())) return false;
+        writePet(petFile(), expected, pet);
+        return true;
     }
 
     // A negative result rejects a chunk, zero accepts it, and one publishes the complete loop.
@@ -268,6 +309,7 @@ final class DoodleWidgetStore {
     }
 
     private void writePet(File file, Session expected, JSONObject pet) {
+        petVersion++;
         writeJson(file, () -> new JSONObject()
             .put("uid", expected.uid).put("profileId", expected.profileId)
             .put("partnershipId", expected.partnershipId).put("pet", pet));

@@ -1,6 +1,7 @@
 package com.belka.duonest.widget;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
@@ -45,6 +46,7 @@ public class PetWidgetOutfitTest {
         String revision = null;
         String previewRevision = null;
         String sleepRevision = null;
+        String remoteRevision = null;
         try {
             store.setSession(account);
             assertTrue(store.setPet(account, new JSONObject().put("animation", 0)));
@@ -101,6 +103,22 @@ public class PetWidgetOutfitTest {
             assertPortraitColor(target, asleep, Color.CYAN);
             assertTrue(store.setPet(account, new JSONObject().put("animation", 0)));
             assertPortraitColor(target, store.pet(), Color.MAGENTA);
+            JSONObject changed = new JSONObject().put("animation", 20).put("sleeping", true)
+                .put("species", "rabbit").put("revision", 2);
+            JSONObject remote = new JSONObject().put("key", "remote:rabbit:2:asleep")
+                .put("image", portrait(Color.GREEN, 384, Bitmap.CompressFormat.PNG));
+            long version = store.petVersion();
+            assertFalse(store.applyPetRefresh(account, version - 1, changed, remote));
+            assertTrue(store.applyPetRefresh(account, version, changed, remote));
+            assertPortraitColor(target, store.pet(), Color.GREEN);
+            PetWidgetFrames.Sequence remoteMotion = PetWidgetFrames.load(target, store.pet(), target.getPackageName(), true);
+            assertNotNull(remoteMotion);
+            remoteRevision = remoteMotion.revision();
+            assertEquals(96, remoteMotion.images().size());
+
+            String nextSleepKey = "[\"rive-care-v5\",\"pair:0\",\"rabbit\",2]";
+            assertEquals(1, store.setPetPortrait(account, new JSONArray().put(portrait(Color.CYAN)), 20, nextSleepKey, 0, 1));
+            assertPortraitColor(target, store.pet(), Color.CYAN);
             store.setSession(null);
             assertNull(store.pet());
             assertEquals("", store.sleepMotionKey());
@@ -108,6 +126,7 @@ public class PetWidgetOutfitTest {
             deleteFrameCache(target, revision);
             deleteFrameCache(target, previewRevision);
             deleteFrameCache(target, sleepRevision);
+            deleteFrameCache(target, remoteRevision);
             for (File file : directory.listFiles()) file.delete();
             directory.delete();
             target.deleteSharedPreferences(directory.getName());
@@ -123,12 +142,16 @@ public class PetWidgetOutfitTest {
     }
 
     private static String portrait(int color) {
-        Bitmap bitmap = Bitmap.createBitmap(PetWidgetFrames.SIZE, PetWidgetFrames.SIZE, Bitmap.Config.ARGB_8888);
+        return portrait(color, PetWidgetFrames.SIZE, Bitmap.CompressFormat.WEBP);
+    }
+
+    private static String portrait(int color, int size, Bitmap.CompressFormat format) {
+        Bitmap bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
         Paint paint = new Paint();
         paint.setColor(color);
-        new Canvas(bitmap).drawRect(24, 24, 192, 192, paint);
+        new Canvas(bitmap).drawRect(size / 9f, size / 9f, size * 8 / 9f, size * 8 / 9f, paint);
         ByteArrayOutputStream out = new ByteArrayOutputStream();
-        assertTrue(bitmap.compress(Bitmap.CompressFormat.WEBP, 100, out));
+        assertTrue(bitmap.compress(format, 100, out));
         bitmap.recycle();
         return Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP);
     }

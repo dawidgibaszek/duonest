@@ -87,7 +87,7 @@ final class DuoWidgetPlugin: CAPPlugin, CAPBridgedPlugin {
     @objc func hasPetWidget(_ call: CAPPluginCall) {
         WidgetCenter.shared.getCurrentConfigurations { [store = store] result in
             let installed = (try? result.get())?.contains { $0.kind == PetWidgetConfig.kind } ?? false
-            let pet = installed ? store.petSnapshot() : nil
+            let pet = store.petSnapshot()
             call.resolve([
                 "installed": installed,
                 "motionKey": pet?.awake?.key ?? "",
@@ -111,8 +111,9 @@ final class DuoWidgetPlugin: CAPPlugin, CAPBridgedPlugin {
             call.resolve(["saved": false])
             return
         }
-        let result = store.setPetPose(PetWidgetPose(key: key, animation: animation, image: image), session: session)
-        if result.reload { WidgetReloader.reload(PetWidgetConfig.kind) }
+        let pose = PetWidgetPose(key: key, animation: animation, image: image, fromScreen: call.getBool("fromScreen"))
+        let result = store.setPetPose(pose, session: session)
+        if result.reload { WidgetCenter.shared.reloadTimelines(ofKind: PetWidgetConfig.kind) }
         call.resolve(["saved": result.saved])
     }
 

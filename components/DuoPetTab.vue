@@ -70,7 +70,7 @@
                   :key="species"
                   :species="species"
                   class="briar-animation"
-                  :active="active && !wardrobeOpen && !editorOpen && !fridgeOpen && !arcadeOpen"
+                  :active="active && (iosWidgetPortrait || !wardrobeOpen) && !editorOpen && !fridgeOpen && !arcadeOpen"
                   :sleeping="sleeping"
                   :mood="petStatus.mood"
                   :dirt="petDirt"
@@ -363,8 +363,10 @@ import { type PetFridge } from '~/functions/src/petFood'
 import { DEFAULT_PET_SPECIES, listPetSpecies, PET_SPECIES, type PetSpecies } from '~/functions/src/petSpecies'
 import { Capacitor } from '@capacitor/core'
 import { DuoWidget } from '~/utils/iosWidgetAccess'
+import { capturePetWidgetMotion, iosPetWidgetPoseKey } from '~/utils/petWidgetMotion'
 
 const props = defineProps<{ active: boolean }>()
+const iosWidgetPortrait = Capacitor.getPlatform() === 'ios'
 const { authUser, currentUser, partnership, triggerToast } = useDuoState()
 const petName = computed(() => partnership.value?.pet_name?.trim() || '')
 const wardrobeCategories = PET_WARDROBE_SLOTS
@@ -384,7 +386,7 @@ watch(wardrobeCategory, field => {
 
 const wardrobeOpen = ref(false)
 const {
-  items, outfit, previewOutfit, ownedIds, ready: wardrobeReady, loadFailed: wardrobeLoadFailed,
+  items, outfit, previewOutfit, ownedIds, ready: wardrobeReady, revision: wardrobeRevision, loadFailed: wardrobeLoadFailed,
   saveFailed: wardrobeSaveFailed, saving: wardrobeSaving, refresh: refreshWardrobe, equip
 } = useDuoPetWardrobe(computed(() => props.active), wardrobeOpen)
 
@@ -444,6 +446,49 @@ if (Capacitor.isNativePlatform()) {
       uid, profileId, partnershipId,
       pet: { name, mood: currentStatus.label, animation: currentStatus.mood, sleeping: sleeping.value, room: roomId }
     }).catch(() => {})
+  }, { flush: 'post' })
+}
+
+if (iosWidgetPortrait) {
+  const pose = computed(() => {
+    const uid = authUser.value?.id
+    const profileId = currentUser.value.id
+    const partnershipId = partnership.value?.id
+    const revision = partnership.value?.pet_wardrobe_revision ?? 0
+    if (!props.active || status.value !== 'ready' || !wardrobeReady.value || !stats.value ||
+        !uid || !profileId || !partnershipId || wardrobeSaving.value || editorOpen.value ||
+        fridgeOpen.value || arcadeOpen.value || bathReaction.value ||
+        (wardrobeRevision.value !== undefined && wardrobeRevision.value !== revision)) return null
+    const animation = petStatus.value.mood
+    const key = iosPetWidgetPoseKey(`${partnershipId}:${lastCleanAt.value ?? 0}`, species.value,
+      revision, outfit.value, items.value, animation, stats.value.hygiene)
+    return { uid, profileId, partnershipId, animation, key }
+  })
+
+  let saved = ''
+  watch(pose, async (next, _, onCleanup) => {
+    if (!next || next.key === saved) return
+    let active = true
+    onCleanup(() => { active = false })
+    const current = () => active && pose.value?.key === next.key && !document.hidden
+    try {
+      await nextTick()
+      // Capture the final Rive pose after the in-app sleep or wake transition.
+      const deadline = performance.now() + 1500
+      do {
+        await new Promise<void>(resolve => requestAnimationFrame(() => resolve()))
+        if (!current()) return
+      } while (!character.value?.hasRenderedWidgetMood(next.animation) && performance.now() < deadline)
+      if (!character.value?.hasRenderedWidgetMood(next.animation)) return
+      const source = characterArea.value?.querySelector('canvas')
+      if (!source?.width || !current()) return
+      const frames = await capturePetWidgetMotion(source, undefined,
+        () => characterArea.value?.querySelector<SVGSVGElement>('.pet-stains'), current, true)
+      if (!frames.length || !current()) return
+      const { key, ...account } = next
+      const result = await DuoWidget.setPetPortrait({ ...account, frames, motionKey: key, offset: 0, total: 1, fromScreen: true })
+      if (result.saved && current()) saved = key
+    } catch { /* The background renderer can also prepare this portrait. */ }
   }, { flush: 'post' })
 }
 watch(species, () => { status.value = 'loading' })
@@ -705,7 +750,7 @@ async function savePet() {
 
 .briar-stage {
   position: relative;
-  isolation: isolate;
+  transform: translateZ(0);
   aspect-ratio: 3 / 2;
   min-height: 164px;
   overflow: hidden;
@@ -729,6 +774,13 @@ async function savePet() {
   content: '';
 }
 .briar-stage.is-dark::after { opacity: .64; }
+/* Give the layers over the animated Rive canvas their own compositing layers in WebKit. */
+.briar-stage[data-room="bedroom"]::after,
+.briar-stage > :deep(.food-floor),
+.briar-stage > :deep(.briar-bath),
+.briar-character > :deep(.briar-dirt) {
+  transform: translateZ(0);
+}
 .briar-scenery {
   position: absolute;
   inset: 0;
