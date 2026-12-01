@@ -1,0 +1,3 @@
+export const MEMORY_ENTRY_ENERGY = 10
+export const MEMORY_INSUFFICIENT_ENERGY = 4460
+export const MEMORY_COINS_PER_PAIR = 2

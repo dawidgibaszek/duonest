@@ -1,5 +1,7 @@
 import type { DuoFeature, NestCard, OnboardingStage } from '~/utils/duoPersonalization'
 import type { PetCareState } from '~/functions/src/petCare'
+import type { PetWallet } from '~/functions/src/petWallet'
+import type { PetFoodStock } from '~/functions/src/petFood'
 
 export interface Profile {
   id: string
@@ -52,6 +54,8 @@ export interface Partnership {
   pet_wardrobe_owned_ids?: string[]
   pet_wardrobe_revision?: number
   pet_care?: PetCareState
+  pet_wallet?: PetWallet
+  pet_food_stock?: PetFoodStock
   created_at: string
 }
 

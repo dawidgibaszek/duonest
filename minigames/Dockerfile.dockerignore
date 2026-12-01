@@ -4,6 +4,7 @@
 !minigames/package.json
 !minigames/package-lock.json
 !minigames/*.mjs
+!minigames/memoryRules.ts
 !minigames/memoryWardrobe.ts
 !assets/
 !assets/wardrobe/
@@ -11,6 +12,8 @@
 !functions/
 !functions/src/
 !functions/src/partnershipAccess.ts
+!functions/src/petCare.ts
 !functions/src/petSpecies.ts
+!functions/src/petWallet.ts
 !functions/src/petWardrobe.ts
 !functions/src/petFurPalettes.json

@@ -1,5 +1,5 @@
 <template>
-  <div class="pet-memory">
+  <div class="pet-memory" :style="{ '--memory-coin-duration': `${coinAnimationMs}ms` }">
     <section v-if="outcome" class="pet-memory-result" aria-labelledby="pet-memory-result-title">
       <div class="pet-memory-result-icon" :class="{ 'is-win': outcome.won }" aria-hidden="true">
         <ion-icon :icon="outcome.won ? trophyOutline : timeOutline" />
@@ -10,9 +10,19 @@
         <div><dt>Ty</dt><dd>{{ pairCount(outcome.ownPairs) }}</dd></div>
         <div><dt>{{ partnerDisplayName }}</dt><dd>{{ pairCount(outcome.partnerPairs) }}</dd></div>
       </dl>
+      <dl class="pet-memory-rewards" aria-label="Nagrody Gniazdka">
+        <div>
+          <dt><img src="/pet-currencies/coin.webp" alt="" width="24" height="24">Monety</dt>
+          <dd>{{ rewardCount(outcome.coins) }}</dd>
+        </div>
+        <div>
+          <dt><img src="/pet-currencies/diamond.webp" alt="" width="24" height="24">Diamenty</dt>
+          <dd>{{ rewardCount(outcome.diamonds) }}</dd>
+        </div>
+      </dl>
       <button ref="closeResult" type="button" class="dn-button-primary" @click="emit('exit')">Zamknij</button>
     </section>
-    <template v-else-if="state?.phase === 'playing' && portraitsReady">
+    <template v-else-if="portraitsReady && (state?.phase === 'playing' || state?.phase === 'finishing' || state?.phase === 'finished')">
       <div class="pet-memory-stats">
         <div><ion-icon :icon="timeOutline" aria-hidden="true" /> <span aria-label="Pozostały czas">{{ time }}</span></div>
         <div><ion-icon :icon="copyOutline" aria-hidden="true" /> <span>{{ state.matchedPairs }} z {{ state.outfits.length }} par</span></div>
@@ -35,10 +45,11 @@
             </span>
           </span>
           <ion-icon v-if="card.matched" class="pet-memory-match" :icon="checkmarkOutline" aria-hidden="true" />
+          <span v-if="card.matchNumber > 0 && card.matchNumber <= paidPairs" class="pet-memory-coin-gain" aria-hidden="true">
+            <img src="/pet-currencies/coin.webp" alt="" width="24" height="24">
+            +1
+          </span>
         </button>
-      </div>
-      <div class="pet-memory-actions">
-        <button type="button" class="dn-button-secondary" @click="emit('exit')">Opuść pokój</button>
       </div>
     </template>
     <section v-else class="pet-memory-lobby" aria-labelledby="pet-memory-lobby-title">
@@ -59,7 +70,7 @@
         </li>
       </ul>
       <div v-if="error || wardrobeMissing || localClothesError || portraitError" class="pet-memory-actions">
-        <button v-if="error" type="button" class="dn-button-primary" :disabled="joining" @click="join('duo', props.inviteRoomId)">
+        <button v-if="error" type="button" class="dn-button-primary" :disabled="joining" @click="joinMemory">
           Połącz ponownie
         </button>
         <button v-else type="button" class="dn-button-secondary" @click="retry">Przygotuj karty ponownie</button>
@@ -80,14 +91,17 @@ import type { PetSpecies } from '~/functions/src/petSpecies'
 import type { PetWardrobeItem, PetWardrobeOutfit } from '~/functions/src/petWardrobe'
 import { capturePetWidgetMotion } from '~/utils/petWidgetMotion'
 import { MEMORY_FALLBACK_CLOTHES } from '~/minigames/memoryWardrobe'
+import { MEMORY_COINS_PER_PAIR, MEMORY_INSUFFICIENT_ENERGY } from '~/minigames/memoryRules'
 
-type Card = { portrait: number; matched: boolean }
+type Card = { portrait: number; matched: boolean; matchNumber: number }
 type MemoryState = MinigameState & {
   species: PetSpecies
   furId: string
   outfits: { accessoryIds: string[] }[]
   cards: Card[]
   matchedPairs: number
+  coinsEarned: number
+  diamondsEarned: number
   secondsLeft: number
   scores: Record<string, number>
   activeSession: string
@@ -103,11 +117,19 @@ const props = defineProps<{
   wardrobeLoadFailed: boolean
   inviteRoomId?: string
 }>()
-const emit = defineEmits<{ refreshWardrobe: []; exit: []; finished: [] }>()
+const emit = defineEmits<{ refreshWardrobe: []; exit: []; finished: []; insufficientEnergy: [] }>()
 const { room, state, joining, reconnecting, error, self, connectedPlayers, join, send } =
-  useMinigame<MemoryState>('memory')
+  useMinigame<MemoryState>('memory', (code, consented) => {
+    if (code === MEMORY_INSUFFICIENT_ENERGY) emit('insufficientEnergy')
+    else if (consented) emit('exit')
+    else return false
+    return true
+  })
 const { partnerDisplayName } = useDuoGrammar()
-onMounted(() => { void join('duo', props.inviteRoomId) })
+async function joinMemory() {
+  if (await join('duo', props.inviteRoomId) === MEMORY_INSUFFICIENT_ENERGY) emit('insufficientEnergy')
+}
+onMounted(joinMemory)
 const plan = shallowRef<{ species: PetSpecies; items: readonly PetWardrobeItem[]; looks: Look[] }>()
 const portraits = ref<string[]>([])
 const localClothes = shallowRef<PetWardrobeItem[]>([])
@@ -226,14 +248,30 @@ function retry() {
 }
 
 const isMyTurn = computed(() => Boolean(room.value && state.value?.activeSession === room.value.sessionId))
-const status = computed(() => isMyTurn.value ? 'Twój ruch' : 'Kolej drugiej osoby')
-const outcome = shallowRef<{ won: boolean; detail: string; ownPairs: number; partnerPairs: number }>()
+const status = computed(() => state.value?.phase !== 'playing'
+  ? 'Podsumowanie rundy…' : isMyTurn.value ? 'Twój ruch' : 'Kolej drugiej osoby')
+const coinAnimationMs = 1050
+const paidPairs = computed(() => Math.floor((state.value?.coinsEarned ?? 0) / MEMORY_COINS_PER_PAIR))
+const coinAnimating = ref(false)
+watch(paidPairs, (total, previous, onCleanup) => {
+  if (total <= previous) return
+  coinAnimating.value = true
+  const timer = setTimeout(() => { coinAnimating.value = false }, coinAnimationMs)
+  onCleanup(() => {
+    clearTimeout(timer)
+    coinAnimating.value = false
+  })
+}, { flush: 'sync' })
+const outcome = shallowRef<{
+  won: boolean; detail: string; ownPairs: number; partnerPairs: number; coins: number; diamonds: number
+}>()
 const closeResult = ref<HTMLButtonElement>()
 
-watch([state, reconnecting], ([game, disconnected]) => {
+watch([state, reconnecting, coinAnimating], ([game, disconnected, animating]) => {
   const sessionId = room.value?.sessionId
   if (!game || !sessionId || outcome.value) return
   if (game.phase !== 'finished' && game.phase !== 'abandoned' && !(game.phase === 'playing' && disconnected)) return
+  if (game.phase === 'finished' && animating) return
 
   const won = game.result === 'solved'
   outcome.value = {
@@ -241,7 +279,9 @@ watch([state, reconnecting], ([game, disconnected]) => {
     detail: won ? 'Wszystkie pary dobrane!' : game.result === 'timeout' ? 'Czas minął.' :
       disconnected ? 'Połączenie z grą zostało przerwane.' : 'Druga osoba opuściła pokój.',
     ownPairs: game.scores?.[sessionId] ?? 0,
-    partnerPairs: Object.entries(game.scores ?? {}).find(([id]) => id !== sessionId)?.[1] ?? 0
+    partnerPairs: Object.entries(game.scores ?? {}).find(([id]) => id !== sessionId)?.[1] ?? 0,
+    coins: game.coinsEarned ?? 0,
+    diamonds: game.diamondsEarned ?? 0
   }
   emit('finished')
   void nextTick(() => closeResult.value?.focus())
@@ -250,6 +290,10 @@ watch([state, reconnecting], ([game, disconnected]) => {
 function pairCount(count: number) {
   if (count === 1) return '1 para'
   return `${count} ${count >= 2 && count <= 4 ? 'pary' : 'par'}`
+}
+
+function rewardCount(count: number) {
+  return count ? `+${count}` : '0'
 }
 
 const partner = computed(() => Object.entries(state.value?.players ?? {})
@@ -338,6 +382,54 @@ function cardLabel(card: Card, index: number) {
 .pet-memory-scores dt { overflow-wrap: anywhere; color: var(--dn-ink-soft); font-size: .82rem; }
 .pet-memory-scores dd { margin: 0; font-weight: 800; }
 .pet-memory-result .dn-button-primary { width: 100%; }
+.pet-memory-rewards {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  width: 100%;
+  margin: 0 0 6px;
+}
+.pet-memory-rewards > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 2px 6px;
+  padding: 6px 8px;
+  border: 1px solid var(--dn-line);
+  border-radius: 12px;
+  background: var(--dn-cream);
+  font-size: .82rem;
+}
+.pet-memory-rewards dt { display: flex; align-items: center; gap: 4px; }
+.pet-memory-rewards dd { margin: 0; font-weight: 850; }
+.pet-memory-rewards img, .pet-memory-coin-gain img { flex: none; object-fit: contain; }
+.pet-memory-coin-gain {
+  position: absolute;
+  z-index: 3;
+  inset: 40% 0 auto;
+  width: max-content;
+  margin-inline: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 7px 3px 5px;
+  border: 1px solid var(--dn-line);
+  border-radius: 999px;
+  background: var(--dn-cream);
+  color: var(--dn-ink);
+  box-shadow: 0 4px 14px color-mix(in srgb, var(--dn-ink) 18%, transparent);
+  font-size: .85rem;
+  font-weight: 850;
+  pointer-events: none;
+  animation: pet-memory-coin-in var(--memory-coin-duration) ease-out both;
+}
+@keyframes pet-memory-coin-in {
+  0% { opacity: 0; transform: translateY(10px) scale(.75); }
+  24% { opacity: 1; transform: translateY(-4px) scale(1.08); }
+  66% { opacity: 1; transform: translateY(-12px) scale(1); }
+  100% { opacity: 0; transform: translateY(-30px) scale(.92); }
+}
 .pet-memory-players {
   display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px;
   margin: 0; padding: 0; list-style: none;
@@ -386,7 +478,7 @@ function cardLabel(card: Card, index: number) {
 }
 .pet-memory-card-front { transform: rotateY(180deg); border: 1px solid var(--dn-line); background: var(--dn-bg); }
 .pet-memory-card.is-matched .pet-memory-card-front { background: color-mix(in srgb, var(--dn-icon-mint) 19%, var(--dn-bg)); }
-.pet-memory-card img { width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
+.pet-memory-card-front img { width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
 .pet-memory-portrait-leave-active { transition: opacity 10ms linear 185ms; }
 .pet-memory-portrait-leave-to { opacity: 0; }
 .pet-memory-match {
@@ -401,6 +493,11 @@ function cardLabel(card: Card, index: number) {
 @media (prefers-reduced-motion: reduce) {
   .pet-memory-card-flip, .pet-memory-portrait-leave-active { transition: none; }
   .pet-memory-match { animation: none; }
+  .pet-memory-coin-gain { animation-name: pet-memory-coin-fade; }
+}
+@keyframes pet-memory-coin-fade {
+  0%, 100% { opacity: 0; }
+  22%, 78% { opacity: 1; }
 }
 .pet-memory-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
 .pet-memory-capture { position: fixed; inset: 0 auto auto -1000px; width: 208px; visibility: hidden; pointer-events: none; }

@@ -4,11 +4,13 @@ import { once } from 'node:events'
 import { createServer } from 'node:net'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { test } from 'node:test'
-import { Client } from '@colyseus/sdk'
+import { Client, CloseCode } from '@colyseus/sdk'
 import { deleteApp, initializeApp } from 'firebase-admin/app'
 import { getAuth } from 'firebase-admin/auth'
 import { getFirestore } from 'firebase-admin/firestore'
+import { calculatePetCare, createPetCareState } from '../../functions/src/petCare.ts'
 import { PET_WARDROBE_SLOTS } from '../../functions/src/petWardrobe.ts'
+import { MEMORY_INSUFFICIENT_ENERGY } from '../memoryRules.ts'
 import { MemoryRoom } from '../memory.mjs'
 
 async function until(predicate) {
@@ -167,7 +169,12 @@ test('Firebase-authenticated template and memory rooms', { timeout: 55_000 }, as
   const fur = `fur-${suffix}`
   const furRef = catalog.doc(fur)
   wardrobe.set(furRef, { slot: 'pet_fur', active: true, furTone: 'white' })
-  wardrobe.update(db.collection('partnerships').doc(pair), { pet_fur: fur, pet_care: { species: 'rabbit' } })
+  const pairRef = db.collection('partnerships').doc(pair)
+  const initialCare = createPetCareState(Date.now())
+  const initialWallet = { coins: 25, diamonds: 7 }
+  initialCare.stats.energy = 9
+  initialCare.stats.happiness = 50
+  wardrobe.update(pairRef, { pet_fur: fur, pet_care: initialCare, pet_wallet: initialWallet })
   await wardrobe.commit()
   testAccessories.push(inactive, furRef)
 
@@ -182,6 +189,16 @@ test('Firebase-authenticated template and memory rooms', { timeout: 55_000 }, as
   }
   await lobby(outsider, 401)
   assert.deepEqual(await lobby(second), { state: 'idle' })
+  await assert.rejects(client(first).joinOrCreate('memory', duo), { code: MEMORY_INSUFFICIENT_ENERGY })
+  assert.equal((await pairRef.get()).get('pet_care.stats.energy'), 9)
+  assert.deepEqual(await lobby(second), { state: 'idle' })
+  await pairRef.update({ 'pet_care.stats.energy': 10 })
+  const soloLobby = await join(first, 'memory', duo)
+  await soloLobby.leave()
+  assert.deepEqual(await lobby(first), { state: 'idle' })
+  const beforeRound = (await pairRef.get()).get('pet_care')
+  assert.equal(beforeRound.stats.energy, 10)
+  assert.equal(beforeRound.revision, initialCare.revision)
   const memoryA = await join(first, 'memory', duo)
   await until(() => memoryA.state.cards?.length === 16)
   assert.equal(memoryA.state.species, 'rabbit')
@@ -208,13 +225,29 @@ test('Firebase-authenticated template and memory rooms', { timeout: 55_000 }, as
   const memoryB = await client(second).joinById(memoryA.roomId, duo)
   joinedRooms.push(memoryB)
   assert.equal(memoryA.roomId, memoryB.roomId)
+  assert.deepEqual((await pairRef.get()).get('pet_care'), beforeRound)
   memoryB.send('flip', { index: 0, turn: 0 })
   memoryB.send('ready')
   await until(() => memoryA.state.phase === 'playing' && memoryB.state.phase === 'playing')
+  const charged = (await pairRef.get()).get('pet_care')
+  assert.equal(charged.stats.energy, 0)
+  assert.equal(charged.revision, initialCare.revision + 1)
   assert.deepEqual(await lobby(second), { state: 'busy' })
   assert.equal(memoryA.state.cards[0].portrait, -1)
   const flip = (from, index, turn = from.state.turn) => from.send('flip', { index, turn })
   const activePlayer = () => memoryA.state.activeSession === memoryA.sessionId ? memoryA : memoryB
+  async function checkCoinAward() {
+    const pairs = memoryA.state.matchedPairs
+    const coins = pairs * 2
+    await until(() => memoryA.state.coinsEarned === coins && memoryB.state.coinsEarned === coins)
+    const rewardedCards = room => Array.from(room.state.cards, (card, index) => card.matchNumber === pairs ? index : -1)
+      .filter(index => index >= 0)
+    assert.equal(rewardedCards(memoryA).length, 2)
+    assert.deepEqual(rewardedCards(memoryA), rewardedCards(memoryB))
+    assert.deepEqual((await pairRef.get()).get('pet_wallet'), {
+      coins: initialWallet.coins + coins, diamonds: initialWallet.diamonds + (pairs === 8 ? memoryA.state.diamondsEarned : 0)
+    })
+  }
   const scores = { [memoryA.sessionId]: 0, [memoryB.sessionId]: 0 }
   assert.equal(activePlayer(), memoryA)
   flip(memoryB, 1)
@@ -246,6 +279,7 @@ test('Firebase-authenticated template and memory rooms', { timeout: 55_000 }, as
       await until(() => memoryA.state.turn > turn && memoryB.state.turn > turn)
       assert.equal(memoryA.state.cards[index].matched, true)
       scores[active.sessionId]++
+      await checkCoinAward()
     }
     assert.equal(activePlayer(), other)
   }
@@ -267,39 +301,90 @@ test('Firebase-authenticated template and memory rooms', { timeout: 55_000 }, as
     flip(active, right, turn)
     await until(() => memoryA.state.cards[right].matched && memoryB.state.turn > turn)
     scores[active.sessionId]++
+    await checkCoinAward()
   }
+  await until(() => memoryA.state.phase === 'finished' && memoryB.state.phase === 'finished')
   assert.equal(memoryA.state.matchedPairs, 8)
   assert.equal(memoryA.state.result, 'solved')
   assert.equal(memoryB.state.phase, 'finished')
+  assert.equal(memoryA.state.coinsEarned, 16)
+  assert.equal(memoryB.state.coinsEarned, 16)
+  const diamonds = memoryA.state.diamondsEarned
+  assert(diamonds >= 1 && diamonds <= 5)
+  assert.equal(memoryB.state.diamondsEarned, diamonds)
+  const winningWallet = { coins: initialWallet.coins + 16, diamonds: initialWallet.diamonds + diamonds }
+  assert.deepEqual((await pairRef.get()).get('pet_wallet'), winningWallet)
   assert.deepEqual(memoryA.state.scores.toJSON(), scores)
   assert.deepEqual(memoryB.state.scores.toJSON(), scores)
+  await until(async () => (await pairRef.get()).get('pet_care.revision') === charged.revision + 1)
+  const rewarded = (await pairRef.get()).get('pet_care')
+  const happinessGain = rewarded.stats.happiness - calculatePetCare(charged, rewarded.lastCalculatedAt).stats.happiness
+  assert(happinessGain >= 5 - 1e-8 && happinessGain <= 20 + 1e-8)
+  assert.equal(rewarded.stats.energy, 0)
   memoryA.send('ready')
   memoryB.send('ready')
   await sleep(120)
   assert.equal(memoryA.state.phase, 'finished')
+  assert.equal((await pairRef.get()).get('pet_care.revision'), rewarded.revision)
+  assert.deepEqual((await pairRef.get()).get('pet_wallet'), winningWallet)
   assert.deepEqual(await lobby(second), { state: 'idle' })
   await Promise.all([memoryA.leave(), memoryB.leave()])
 
   await catalog.doc(`memory-${suffix}-clothes-0`).delete()
   const otherClothes = await catalog.where('slot', '==', 'clothes').get()
   const usesFallback = otherClothes.docs.every(item => !item.get('active') || !item.get('art'))
-  for (const consented of [true, false]) {
+  await pairRef.update({ 'pet_care.stats.energy': 30 })
+  for (const { playing, consented } of [
+    { playing: false, consented: true },
+    { playing: true, consented: true },
+    { playing: true, consented: false }
+  ]) {
     const [remaining, departing] = await Promise.all([
       join(first, 'memory', duo), join(second, 'memory', duo)
     ])
-    remaining.send('ready')
-    departing.send('ready')
-    await until(() => remaining.state.phase === 'playing')
+    await until(() => remaining.state.phase === 'waiting' && remaining.state.players.size === 2)
+    if (playing) {
+      remaining.send('ready')
+      departing.send('ready')
+      await until(() => remaining.state.phase === 'playing')
+    }
+    const beforeExit = (await pairRef.get()).get('pet_care')
     if (usesFallback) {
       assert(remaining.state.outfits.every(outfit => outfit.accessoryIds.filter(id => id.startsWith('memory:clothes:')).length === 1))
     }
+    let remainingCloseCode
+    remaining.onLeave(code => { remainingCloseCode = code })
     departing.reconnection.enabled = false
     await departing.leave(consented)
-    await until(() => remaining.state.phase === 'abandoned')
-    assert.equal(remaining.state.scores.size, 2)
+    if (consented) {
+      await until(() => remainingCloseCode === CloseCode.CONSENTED)
+      assert.equal(remaining.connection.isOpen, false)
+      await assert.rejects(client(first).joinById(remaining.roomId, duo))
+    } else {
+      await until(() => remaining.state.phase === 'abandoned')
+      assert.equal(remaining.state.scores.size, 2)
+      await remaining.leave()
+    }
     assert.deepEqual(await lobby(first), { state: 'idle' })
-    await remaining.leave()
+    assert.deepEqual((await pairRef.get()).get('pet_care'), beforeExit)
+    assert.deepEqual((await pairRef.get()).get('pet_wallet'), winningWallet)
   }
+  assert.equal((await pairRef.get()).get('pet_care.stats.energy'), 10)
+
+  const [unfundedA, unfundedB] = await Promise.all([
+    join(first, 'memory', duo), join(second, 'memory', duo)
+  ])
+  await until(() => unfundedA.state.players?.size === 2)
+  await pairRef.update({ 'pet_care.stats.energy': 9 })
+  const closeCodes = []
+  for (const room of [unfundedA, unfundedB]) {
+    room.onLeave(code => closeCodes.push(code))
+    room.send('ready')
+  }
+  await until(() => closeCodes.length === 2)
+  assert.deepEqual(closeCodes, [MEMORY_INSUFFICIENT_ENERGY, MEMORY_INSUFFICIENT_ENERGY])
+  assert.equal((await pairRef.get()).get('pet_care.stats.energy'), 9)
+  assert.deepEqual(await lobby(first), { state: 'idle' })
 })
 
 test('memory finishes at the 120 second deadline', t => {
@@ -308,7 +393,7 @@ test('memory finishes at the 120 second deadline', t => {
   const clock = t.mock.method(performance, 'now', () => now)
   const timer = t.mock.method(room.clock, 'setInterval', () => ({ clear() {} }))
   t.mock.method(room, 'lock', async () => {})
-  room.start()
+  room.startRound()
   const tick = timer.mock.calls[0].arguments[0]
   clock.mock.mockImplementation(() => now + 119_999)
   tick()
@@ -319,4 +404,5 @@ test('memory finishes at the 120 second deadline', t => {
   assert.equal(room.state.secondsLeft, 0)
   assert.equal(room.state.result, 'timeout')
   assert.equal(room.state.phase, 'finished')
+  assert.equal(room.state.diamondsEarned, 0)
 })

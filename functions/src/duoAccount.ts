@@ -9,6 +9,7 @@
 
 import { randomInt, randomUUID } from 'node:crypto'
 import { createPetCareState } from './petCare'
+import { readPetWallet } from './petWallet'
 import { PET_WARDROBE_OWNED_FIELD } from './petWardrobe'
 import { removeDuoLocationForPair } from './duoLocation'
 import { isCurrentPairingCode, normalizePairingCode, PAIRING_CODE_ALPHABET, PAIRING_CODE_LENGTH } from './pairingCode'
@@ -308,6 +309,7 @@ export async function pairWithCode(
     pet_name: null,
     [PET_WARDROBE_OWNED_FIELD]: [],
     pet_care: createPetCareState(Date.parse(created)),
+    pet_wallet: readPetWallet(),
     created_at: created
   }
 

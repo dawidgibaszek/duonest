@@ -37,7 +37,7 @@ Szablon utrzymuje rundy w pamięci. Trwałe wyniki można zapisać w Firestore p
 
 ## Cloud Run
 
-Z katalogu repozytorium zbuduj obraz. Użyj istniejącego repozytorium Artifact Registry oraz konta usługi z uprawnieniami odczytu Firestore i Firebase Auth (`roles/datastore.viewer` i `roles/firebaseauth.viewer`).
+Z katalogu repozytorium zbuduj obraz. Użyj istniejącego repozytorium Artifact Registry oraz konta usługi z uprawnieniami odczytu Firebase Auth (`roles/firebaseauth.viewer`) i zapisu danych Firestore. Serwer odczytuje członkostwo i garderobę oraz zapisuje energię i szczęście zwierzaka w transakcjach. Do dotychczasowej roli `roles/datastore.viewer` dodaj rolę niestandardową z `datastore.entities.create` i `datastore.entities.update` albo użyj roli `roles/datastore.user`.
 
 ```powershell
 $project = 'duonest-38dc2'

@@ -4,12 +4,14 @@ import { getDuoFirebase } from '~/utils/firebaseInstance'
 type Mode = 'solo' | 'duo'
 export type MinigamePlayer = { connected: boolean; ready: boolean }
 export type MinigameState = {
-  phase: 'waiting' | 'playing' | 'finished' | 'abandoned'
+  phase: 'waiting' | 'playing' | 'finishing' | 'finished' | 'abandoned'
   seats: number
   players: Record<string, MinigamePlayer>
 }
 
-export function useMinigame<State extends MinigameState>(roomName: string) {
+export function useMinigame<State extends MinigameState>(
+  roomName: string, onRoomClosed?: (code: number, consented: boolean) => boolean
+) {
   type Snapshot = { toJSON(): State }
   const endpoint = useRuntimeConfig().public.minigameServerUrl
   const nuxt = useNuxtApp()
@@ -34,7 +36,7 @@ export function useMinigame<State extends MinigameState>(roomName: string) {
       const matchKey = mode === 'duo' ? partnership.value?.id : user?.uid
       if (!user || !matchKey) throw new Error('Missing game session')
 
-      const [{ Client }, token] = await Promise.all([import('@colyseus/sdk'), user.getIdToken()])
+      const [{ Client, CloseCode }, token] = await Promise.all([import('@colyseus/sdk'), user.getIdToken()])
       if (attempt !== currentAttempt) return
       const client = new Client(endpoint)
       client.auth.token = token
@@ -54,14 +56,16 @@ export function useMinigame<State extends MinigameState>(roomName: string) {
       if (initialState?.seats) state.value = initialState
       joined.onDrop(() => { if (room.value === joined) reconnecting.value = true })
       joined.onReconnect(() => { if (room.value === joined) reconnecting.value = false })
-      joined.onLeave(() => {
+      joined.onLeave(code => {
         if (room.value !== joined) return
         reset()
+        if (onRoomClosed?.(code, code === CloseCode.CONSENTED)) return
         error.value = 'Połączenie z pokojem zostało zakończone.'
       })
-    } catch {
+    } catch (cause) {
       if (attempt === currentAttempt) {
         error.value = 'Nie udało się dołączyć do pokoju. Spróbuj ponownie.'
+        if (typeof cause === 'object' && cause && 'code' in cause && typeof cause.code === 'number') return cause.code
       }
     } finally {
       if (attempt === currentAttempt) joining.value = false

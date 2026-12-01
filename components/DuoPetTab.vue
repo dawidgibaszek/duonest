@@ -32,11 +32,11 @@
             <div class="briar-wallet" role="group" aria-label="Saldo walut">
               <span class="briar-balance">
                 <img src="/pet-currencies/coin.webp" alt="Monety" width="22" height="22">
-                <span>0</span>
+                <span>{{ walletFormat.format(wallet.coins) }}</span>
               </span>
               <span class="briar-balance">
                 <img src="/pet-currencies/diamond.webp" alt="Diamenty" width="22" height="22">
-                <span>0</span>
+                <span>{{ walletFormat.format(wallet.diamonds) }}</span>
               </span>
             </div>
           </div>
@@ -164,7 +164,7 @@
               </button>
               <DuoPetFoodPortion v-if="portion && characterArea" :key="portion.id"
                 :item="portion" :character="characterArea" :disabled="status !== 'ready' || !!busyAction"
-                :consume="serveFood" @aim="character?.aimAtFood($event)" />
+                :consume="serveFood" @aim="character?.aimAtFood($event)" @put-back="portion = undefined" />
               <span v-if="portion && status === 'ready' && !foodError" class="dn-pill briar-room-hint" role="status">
                 Przeciągnij porcję do pyszczka i puść.
               </span>
@@ -242,7 +242,8 @@
       </main>
     </ion-content>
 
-    <DuoPetFridge v-model:open="fridgeOpen" :partnership-id="partnership?.id" :species="species" @select="chooseFood" />
+    <DuoPetFridge v-model:open="fridgeOpen" :partnership-id="partnership?.id" :species="species"
+      :coins="wallet.coins" :stock="partnership?.pet_food_stock" :busy="sleeping || !!busyAction" @select="chooseFood" />
     <ion-modal :is-open="arcadeOpen" class="dn-form-sheet-modal dn-pastel-sheet briar-arcade-modal"
       :breakpoints="[0, 1]" :initial-breakpoint="1" :expand-to-scroll="false"
       aria-labelledby="briar-games-title" @didDismiss="arcadeOpen = false">
@@ -268,6 +269,10 @@
             <span class="briar-game-card-copy">
               <strong>Pamięciówka</strong>
               <small>{{ memoryCardAction }}</small>
+              <span class="briar-game-energy">
+                <ion-icon :icon="flashOutline" aria-hidden="true" />
+                Zużywa {{ MEMORY_ENTRY_ENERGY }}% energii zwierzaka
+              </span>
             </span>
             <ion-icon :icon="chevronForwardOutline" aria-hidden="true" />
           </button>
@@ -290,7 +295,8 @@
       <ion-content>
         <DuoPetMemory v-if="memoryOpen" :items="items" :wardrobe-ready="wardrobeReady"
           :wardrobe-load-failed="wardrobeLoadFailed" :invite-room-id="memoryInviteRoomId"
-          @refresh-wardrobe="refreshWardrobe" @finished="memoryFinished = true" @exit="memoryOpen = false" />
+          @refresh-wardrobe="refreshWardrobe" @finished="memoryFinished = true" @exit="memoryOpen = false"
+          @insufficient-energy="showMemoryEnergyWarning" />
       </ion-content>
     </ion-modal>
     <DuoPetWardrobeModal
@@ -391,6 +397,7 @@ import DuoPetMemory from '~/components/DuoPetMemory.vue'
 import DuoPetWardrobeModal from '~/components/DuoPetWardrobeModal.vue'
 import { loadFromStorage, saveToStorage } from '~/composables/duo/utils'
 import { getPetStatus, PET_LIMITS, PET_STATUSES, type PetSettingsUpdate, type PetStats } from '~/functions/src/petCare'
+import { readPetWallet } from '~/functions/src/petWallet'
 import { PET_WARDROBE_SLOTS, type PetWardrobeSlot } from '~/functions/src/petWardrobe'
 import { type PetFridge } from '~/functions/src/petFood'
 import { DEFAULT_PET_SPECIES, listPetSpecies, PET_SPECIES, type PetSpecies } from '~/functions/src/petSpecies'
@@ -398,12 +405,15 @@ import { Capacitor } from '@capacitor/core'
 import { DuoWidget } from '~/utils/iosWidgetAccess'
 import { capturePetWidgetMotion, iosPetWidgetPoseKey } from '~/utils/petWidgetMotion'
 import { getDuoFirebase } from '~/utils/firebaseInstance'
+import { MEMORY_ENTRY_ENERGY } from '~/minigames/memoryRules'
 
 const props = defineProps<{ active: boolean }>()
 const { minigameServerUrl } = useRuntimeConfig().public
 const nuxt = useNuxtApp()
 const iosWidgetPortrait = Capacitor.getPlatform() === 'ios'
 const { authUser, currentUser, partnership, triggerToast } = useDuoState()
+const wallet = computed(() => readPetWallet(partnership.value?.pet_wallet))
+const walletFormat = new Intl.NumberFormat('pl-PL')
 const petName = computed(() => partnership.value?.pet_name?.trim() || '')
 const wardrobeCategories = PET_WARDROBE_SLOTS
 const defaultWardrobeCategory = 'pet_fur'
@@ -648,6 +658,7 @@ function switchLamp(event: MouseEvent) {
 
 function openFridge(event: MouseEvent) {
   if (swipedRoom && event.detail > 0) return
+  if (!busyAction.value) portion.value = undefined
   fridgeOpen.value = true
 }
 
@@ -664,6 +675,11 @@ function openMemory() {
   memoryOpen.value = true
 }
 
+function showMemoryEnergyWarning() {
+  memoryOpen.value = false
+  triggerToast('Zwierzak jest zbyt zmęczony, żeby zagrać.', { type: 'warning' })
+}
+
 function chooseFood(item: PetFridge['items'][number]) {
   if (room.value.id !== 'dining-room' || sleeping.value || busyAction.value) return
   portion.value = item
@@ -673,9 +689,9 @@ function chooseFood(item: PetFridge['items'][number]) {
 async function serveFood() {
   const item = portion.value
   if (!item) return
-  character.value?.trigger((item.effects.hydration ?? 0) > 0 && !item.effects.hunger ? 'drink' : 'feed')
   const result = await performCare('food', item.id)
   if (!result || portion.value !== item) return
+  character.value?.trigger((item.effects.hydration ?? 0) > 0 && !item.effects.hunger ? 'drink' : 'feed')
   portion.value = undefined
 }
 
@@ -972,6 +988,21 @@ async function savePet() {
 .briar-game-card-copy { display: grid; justify-self: start; gap: 2px; line-height: 1.15; }
 .briar-game-card-copy strong { font-size: 1rem; font-weight: 850; }
 .briar-game-card-copy small { color: var(--dn-ink-soft); font-size: .79rem; }
+.briar-game-energy {
+  display: inline-flex;
+  justify-self: start;
+  align-items: center;
+  gap: 4px;
+  margin-top: 4px;
+  padding: 3px 8px;
+  border: 1px solid var(--dn-line);
+  border-radius: 999px;
+  background: var(--dn-cream);
+  color: var(--dn-ink);
+  font-size: .72rem;
+  font-weight: 700;
+}
+.briar-game-energy ion-icon { flex: none; font-size: .85rem; }
 .briar-game-card.has-invitation { border-color: var(--dn-icon-lilac); }
 .briar-game-card.has-invitation small { color: var(--dn-ink); font-weight: 850; }
 .briar-game-card > ion-icon {
@@ -991,7 +1022,7 @@ async function savePet() {
 }
 .briar-memory-screen.has-result {
   --width: min(340px, calc(100% - 32px));
-  --height: min(290px, calc(100% - 32px));
+  --height: min(340px, calc(100% - 32px));
   --border-radius: 24px;
   --background: var(--dn-bg);
 }
@@ -1000,6 +1031,13 @@ async function savePet() {
 .briar-memory-screen :is(ion-header, ion-toolbar) {
   --background: transparent;
   background: transparent;
+}
+.briar-memory-screen ion-toolbar {
+  padding-top: calc(var(--ion-safe-area-top, 0px) + 10px);
+}
+.briar-memory-screen ion-title {
+  font-size: clamp(1.25rem, 5vw, 1.5rem);
+  font-weight: 800;
 }
 .briar-memory-screen ion-button {
   --background: transparent;

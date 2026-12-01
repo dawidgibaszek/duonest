@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { newDocumentId } from '~/composables/duo/utils'
 import {
-  PET_FOOD_MAX_IMAGE_LENGTH, PET_FOOD_MAX_ITEMS, PET_FOOD_STATS, type PetFoodCatalog, type PetFoodItem
+  PET_FOOD_MAX_IMAGE_LENGTH, PET_FOOD_MAX_ITEMS, PET_FOOD_STATS, petFoodPrice, type PetFoodCatalog, type PetFoodItem
 } from '~/functions/src/petFood'
 import type { PetStats } from '~/functions/src/petCare'
 import type { PetSpecies, PetSpeciesOption } from '~/functions/src/petSpecies'
@@ -51,6 +51,7 @@ function edit(item?: PetFoodItem) {
     id: item?.id ?? newDocumentId('food_'),
     label: item?.label ?? '',
     image: item?.image ?? null,
+    priceCoins: petFoodPrice(item?.priceCoins),
     effects: Object.fromEntries(availableSpecies.value.map(({ id }) => [id, { ...item?.effects[id] }])) as EffectDrafts
   }
   removing.value = false
@@ -158,6 +159,7 @@ async function remove() {
       <fieldset :disabled="locked || removing">
         <legend>{{ existing ? 'Edytuj produkt' : 'Nowy produkt' }}</legend>
         <label>Nazwa <input v-model.trim="draft.label" maxlength="64" required></label>
+        <label>Cena w monetach <input v-model.number="draft.priceCoins" type="number" min="0" step="1" required></label>
         <div class="food-admin-actions">
           <img v-if="draft.image" class="food-admin-preview" :src="draft.image" alt="Podgląd produktu">
           <label>Grafika produktu <input type="file" accept="image/png,image/jpeg,image/webp" @change="importImage"></label>

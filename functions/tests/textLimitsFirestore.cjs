@@ -73,6 +73,8 @@ test('Firestore enforces text and task reward limits and preserves legacy awards
     const nest = doc(firestore, 'partnerships', partnershipId)
     await updateDoc(nest, { nest_name: text(60) })
     await assert.rejects(updateDoc(nest, { nest_name: text(61) }), denied)
+    await assert.rejects(updateDoc(nest, { pet_wallet: { coins: 100, diamonds: 10 } }), denied)
+    await assert.rejects(updateDoc(nest, { pet_food_stock: { food_test: 1 } }), denied)
 
     const taskId = randomUUID()
     const taskRef = doc(firestore, 'tasks', taskId)

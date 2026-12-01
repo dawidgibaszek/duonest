@@ -8,7 +8,7 @@ const props = defineProps<{
   disabled: boolean
   consume: () => Promise<void>
 }>()
-const emit = defineEmits<{ aim: [target: { x: number; y: number; open: number } | null] }>()
+const emit = defineEmits<{ aim: [target: { x: number; y: number; open: number } | null]; putBack: [] }>()
 const scene = ref<HTMLElement>()
 const button = ref<HTMLButtonElement>()
 const home = { x: .46, y: .89 }
@@ -59,7 +59,10 @@ function move(x: number, y: number) {
 async function release() {
   const feed = atMouth && held.value && !props.disabled && !submitting.value
   putDown()
-  if (!feed) return
+  if (!feed) {
+    emit('putBack')
+    return
+  }
   submitting.value = true
   try {
     await props.consume()
@@ -96,6 +99,7 @@ function keyboardMove(event: KeyboardEvent) {
   if (event.key === 'Escape') {
     event.stopPropagation()
     putDown()
+    emit('putBack')
   }
   if (!direction || !button.value) return
   event.preventDefault()

@@ -40,13 +40,15 @@ test('Firestore pet care authorizes both partners and serializes and deduplicate
     const initialized = (await pairRef.get()).data().pet_care
     assert.equal(initialized.stats.hunger, 100)
     assert.equal(initialized.lastInteractionAt, null)
+    assert.deepEqual((await pairRef.get()).get('pet_wallet'), { coins: 0, diamonds: 0 })
     await read(first)
     assert.deepEqual((await pairRef.get()).data().pet_care, initialized)
 
     // Seed an existing pet and verify the read and write paths keep its progress.
     const stored = createPetCareState(Date.now() - 3_600_000)
     stored.stats = { hunger: 40, hydration: 40, hygiene: 70, happiness: 70, energy: 70, health: 45 }
-    await pairRef.update({ pet_care: stored })
+    const wallet = { coins: 125, diamonds: 8 }
+    await pairRef.update({ pet_care: stored, pet_wallet: wallet })
     assert.equal((await read(first)).state.stats.health, 45)
     const feedId = newRequest()
     const [fed, watered, replay] = await Promise.all([
@@ -57,6 +59,7 @@ test('Firestore pet care authorizes both partners and serializes and deduplicate
     assert.equal(replay.gained, 75)
     const updated = (await pairRef.get()).data()
     assert.equal(updated.pet_name, 'Puszek')
+    assert.deepEqual(updated.pet_wallet, wallet)
     assert.equal(updated.pet_care.revision, 2)
     assert.ok(updated.pet_care.stats.hunger > 96 && updated.pet_care.stats.hydration > 96)
     assert.equal(updated.pet_care.stats.health, 45)
@@ -98,20 +101,36 @@ test('Firestore pet care authorizes both partners and serializes and deduplicate
     assert.equal((await read(first)).state.sleeping, false)
 
     const effects = { rabbit: { health: -10, happiness: -5, hunger: -8 } }
-    const food = { label: 'Kurczak', image: null, effects }
+    const food = { label: 'Kurczak', image: null, priceCoins: 4, effects }
     await assert.rejects(savePetFood(db, foodId, { ...food, effects: { ...effects, dog: { hunger: 12 } } }),
       error => error.status === 400)
+    await assert.rejects(savePetFood(db, foodId, { ...food, priceCoins: -1 }), { status: 400 })
+    await assert.rejects(savePetFood(db, foodId, { ...food, priceCoins: 1.5 }), { status: 400 })
     const foodRef = db.collection('pet_food').doc(foodId)
     await foodRef.set({ ...food, id: foodId, effects: { dog: { hunger: 12 } } })
     await savePetFood(db, foodId, food)
+    assert.equal((await savePetFood(db, foodId, { ...food, priceCoins: undefined })).priceCoins, 4)
     assert.deepEqual((await foodRef.get()).get('effects.dog'), { hunger: 12 })
     await pairRef.update({ 'pet_care.species': 'dog' })
     const fridge = uid => mutateDuoData(db, uid, { action: 'pet/fridge', id: pair })
     const serve = (uid, requestId) => mutateDuoData(db, uid, { action: 'pet/care', id: pair, kind: 'food', requestId, foodId })
+    const take = (uid, priceCoins, requestId = newRequest()) =>
+      mutateDuoData(db, uid, { action: 'pet/take-food', id: pair, requestId, foodId, priceCoins })
     const catalog = await fridge(first)
     assert.equal(catalog.species, 'rabbit')
     assert.deepEqual(catalog.items.find(item => item.id === foodId).effects, effects.rabbit)
+    assert.equal(catalog.items.find(item => item.id === foodId).priceCoins, 4)
     assert.equal((await read(second)).state.revision, 5)
+    await assert.rejects(serve(first, newRequest()), { status: 409 })
+    await assert.rejects(take(first, null), { status: 409 })
+    await assert.rejects(take(first, 1), { status: 409 })
+    const purchase = newRequest()
+    await Promise.all([take(first, 4, purchase), take(first, 4, purchase), take(second, 4)])
+    assert.deepEqual((await pairRef.get()).get('pet_wallet'), { coins: 121, diamonds: 8 })
+    assert.deepEqual((await pairRef.get()).get('pet_food_stock'), { [foodId]: 1 })
+    await savePetFood(db, foodId, { ...food, priceCoins: 200 })
+    await take(second, null)
+    assert.deepEqual((await pairRef.get()).get('pet_wallet'), { coins: 121, diamonds: 8 })
     const portion = newRequest()
     const [ate, retried] = await Promise.all([serve(first, portion), serve(first, portion)])
     assert.equal(ate.state.revision, 6)
@@ -119,6 +138,17 @@ test('Firestore pet care authorizes both partners and serializes and deduplicate
     assert.equal(Math.round(ate.state.stats.health), 35)
     assert.ok(ate.state.stats.hunger > 91 && ate.state.stats.hunger <= 92)
     assert.equal((await read(second)).state.revision, 6)
+    assert.deepEqual((await pairRef.get()).get('pet_food_stock'), {})
+    await assert.rejects(take(first, 4, purchase), { status: 409 })
+    await assert.rejects(take(second, 200), { status: 409, message: 'Za mało monet na ten produkt.' })
+    assert.deepEqual((await pairRef.get()).get('pet_wallet'), { coins: 121, diamonds: 8 })
+    assert.equal((await savePetFood(db, foodId, { ...food, priceCoins: 0 })).priceCoins, 0)
+    await pairRef.update({ 'pet_wallet.coins': 0 })
+    assert.equal((await fridge(first)).items.find(item => item.id === foodId).priceCoins, 0)
+    await take(first, 0)
+    const freePortion = await pairRef.get()
+    assert.deepEqual(freePortion.get('pet_food_stock'), { [foodId]: 1 })
+    assert.deepEqual(freePortion.get('pet_wallet'), { coins: 0, diamonds: 8 })
     await act(second, 'rest', newRequest())
     await assert.rejects(serve(first, newRequest()), error => error.status === 409)
 
