@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { writeFile } from 'node:fs/promises'
 import { DUONEST_EMULATOR_PROJECT_ID } from '../utils/firebaseEmulatorProject'
 
@@ -30,9 +30,19 @@ if (args[0] === '--emulator-child') {
   await writeFile('functions/.secret.local', 'APNS_KEY_PRODUCTION=local\nAPNS_KEY_SANDBOX=local\nRESEND_API_KEY=local\n', { flag: 'wx' })
     .catch((error: NodeJS.ErrnoException) => { if (error.code !== 'EEXIST') throw error })
 
+  const env: NodeJS.ProcessEnv = { ...process.env, DUONEST_DEV_NUXT_ARGS: JSON.stringify(args) }
+  // An open Windows terminal may still have the environment from before Java was installed.
+  if (process.platform === 'win32' && !env.JAVA_HOME) {
+    const javaHome = spawnSync('powershell.exe', [
+      '-NoProfile', '-NonInteractive', '-Command',
+      "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; [Environment]::GetEnvironmentVariable('JAVA_HOME', 'User')"
+    ], { encoding: 'utf8' }).stdout?.trim()
+    if (javaHome) env.JAVA_HOME = javaHome
+  }
+
   await run(`firebase emulators:exec --ui --project ${DUONEST_EMULATOR_PROJECT_ID} --only auth,firestore,database,storage,functions "node --import tsx scripts/dev.ts --emulator-child"`, [], {
     shell: true,
-    env: { ...process.env, DUONEST_DEV_NUXT_ARGS: JSON.stringify(args) }
+    env
   })
 } else {
   await startNuxt(args, '0.0.0.0')
