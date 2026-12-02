@@ -66,6 +66,7 @@ export interface PetBathProgress {
 
 const needs = Object.keys(PET_NEEDS) as PetNeed[]
 const healthNeeds = needs.filter(need => need !== 'energy')
+const recoveryNeeds = healthNeeds.filter(need => need !== 'happiness')
 const healthRange = PET_LIMITS.full - PET_LIMITS.healthMin
 const healthLossPerNeedPerHour = healthRange / healthNeeds.length
 const healthRecoveryPerHour = healthRange * 2
@@ -88,20 +89,22 @@ export function calculatePetCare(state: PetCareState, now: number): PetCareState
   const time = Math.max(state.lastCalculatedAt, now)
   const hours = (time - state.lastCalculatedAt) / HOUR_MS
   const stats = { ...state.stats }
-  let recoveryHours = hours
+  // Needs only fall between actions. Recovery lasts until the first physical need reaches 50.
+  const recoveryHours = recoveryNeeds.reduce((duration, need) => {
+    const value = Math.min(PET_LIMITS.full, stats[need])
+    return Math.min(duration, Math.max(0, (value - PET_LIMITS.recovery) / PET_NEEDS[need].decay))
+  }, hours)
   let neglectedHours = 0
 
   for (const need of healthNeeds) {
     const { decay } = PET_NEEDS[need]
     const value = Math.min(PET_LIMITS.full, Math.max(0, stats[need]))
-    recoveryHours = Math.min(recoveryHours, Math.max(0, (value - PET_LIMITS.recovery) / decay))
-    neglectedHours += Math.max(0, hours - Math.max(0, (value - PET_LIMITS.neglected) / decay))
+    neglectedHours += Math.max(0, hours - Math.max(recoveryHours, (value - PET_LIMITS.neglected) / decay))
     stats[need] = Math.max(0, value - hours * decay)
   }
   stats.energy = Math.min(PET_LIMITS.full, Math.max(0, stats.energy) + (state.sleeping ? hours * sleepEnergyPerHour : 0))
 
   const startingHealth = Math.min(PET_LIMITS.full, Math.max(PET_LIMITS.healthMin, stats.health))
-  // Needs only fall between actions, so any recovery ends before any damage starts.
   const recoveredHealth = Math.min(PET_LIMITS.full, startingHealth + recoveryHours * healthRecoveryPerHour)
   stats.health = Math.max(PET_LIMITS.healthMin, recoveredHealth - neglectedHours * healthLossPerNeedPerHour)
   return { ...state, stats, lastCalculatedAt: time }
@@ -166,7 +169,7 @@ export function getPetStatus(stats: PetStats, sleeping = false) {
   const lowest = needs.reduce((first, need) => stats[need] < stats[first] ? need : first)
   if (stats[lowest] <= PET_LIMITS.neglected) return PET_STATUSES[lowest]
   if (stats.health < PET_LIMITS.full) {
-    return healthNeeds.every(need => stats[need] > PET_LIMITS.recovery) ? PET_STATUSES.recovering : PET_STATUSES.weakened
+    return recoveryNeeds.every(need => stats[need] > PET_LIMITS.recovery) ? PET_STATUSES.recovering : PET_STATUSES.weakened
   }
   if (stats[lowest] >= PET_LIMITS.happy) return PET_STATUSES.happy
   if (stats[lowest] <= PET_LIMITS.needsCare) return PET_STATUSES.needsCare

@@ -64,6 +64,21 @@ test('health only changes during the parts of an elapsed interval that meet the 
   assert.equal(calculatePetCare(state, hour).stats.health, 40)
 })
 
+test('happiness is excluded from recovery and counts towards neglect once recovery ends', () => {
+  const state = createPetCareState(0)
+  Object.assign(state.stats, { health: 5, happiness: 0, energy: 0 })
+  closeTo(calculatePetCare(state, hour / 4).stats.health, 52.5)
+  assert.equal(calculatePetCare(state, hour / 2).stats.health, 100)
+  assert.equal(getPetMood({ ...state.stats, health: 75, energy: 100, happiness: 30 }), 'Regeneruje się')
+
+  state.stats.hydration = 54.5
+  const atThreshold = calculatePetCare(state, hour / 4)
+  assert.equal(atThreshold.stats.hydration, 50)
+  const expected = 52.5 - 23.75 * 0.75
+  closeTo(calculatePetCare(state, hour).stats.health, expected)
+  closeTo(calculatePetCare(atThreshold, hour).stats.health, expected)
+})
+
 test('restoring needs allows gradual recovery from critical health', () => {
   const state = createPetCareState(0)
   Object.assign(state.stats, { health: 1, energy: 0 })
