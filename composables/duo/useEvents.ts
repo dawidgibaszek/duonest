@@ -14,7 +14,7 @@ export function useEvents(options: {
     saveToStorage('duonest_events', eventsList.value)
   }
 
-  const fail = () => options.triggerToast('Nie udało się zapisać zmian w terminarzu.', { type: 'warning' })
+  const fail = () => options.triggerToast('Nie zapisano zmian w terminarzu.', { type: 'warning' })
   const toIso = (value: string) => {
     const date = new Date(value)
     return Number.isFinite(date.getTime()) ? date.toISOString() : null
@@ -78,7 +78,7 @@ export function useEvents(options: {
     const event = eventsList.value.find(item => item.id === id)
     if (!event || !(await persistUpdate(event, updates))) return false
     options.broadcastToPartner('EVENT_UPDATE', { id, updates })
-    options.triggerToast('Zaktualizowano wydarzenie')
+    options.triggerToast('Zapisano plan')
     return true
   }
 

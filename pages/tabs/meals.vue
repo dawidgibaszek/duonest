@@ -2194,7 +2194,7 @@ const weekRangeLabel = computed(() => {
   if (days.length === 0) return ''
   const first = days[0].displayDate
   const last = days[6].displayDate
-  return `${first} – ${last}`
+  return `${first} - ${last}`
 })
 
 // Cook badge helpers

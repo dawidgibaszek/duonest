@@ -287,7 +287,7 @@
           <section v-if="card === 'gestures'" class="nx-section nx-gesture-tray dn-local-button-colors">
             <div class="nx-section-head">
               <h3 class="nx-section-title">Drobny gest</h3>
-              <span v-if="isNudgeRateLimited" class="nx-section-meta">Limit · {{ formattedNextNudgeTime }}</span>
+              <span v-if="isNudgeRateLimited" class="nx-section-meta">Kolejny za {{ formattedNextNudgeTime }}</span>
             </div>
 
             <div class="nx-gestures" data-no-swipe>
@@ -303,18 +303,15 @@
                 <span class="nx-gesture-label">{{ n.title }}</span>
               </button>
             </div>
-            <DuoNestDisclosure class="nx-disclosure" :label="nudgeMessage.trim() ? 'Edytuj wiadomość' : 'Dołącz wiadomość'">
+            <DuoNestDisclosure class="nx-disclosure" :label="nudgeMessage.trim() ? 'Edytuj wiadomość' : 'Dodaj wiadomość'">
               <ion-input
                 v-model="nudgeMessage" maxlength="200"
                 class="nx-card-input"
                 aria-label="Wiadomość do gestu"
-                placeholder="Wiadomość do gestu (opcjonalnie)"
+                placeholder="Wiadomość (opcjonalnie)"
                 :clear-input="true"
               />
             </DuoNestDisclosure>
-            <p v-if="isNudgeRateLimited" class="nx-gesture-limit">
-              Maksymalnie 5 gestów na minutę. Kolejny za {{ formattedNextNudgeTime }}.
-            </p>
             <DuoNestDisclosure v-if="nudgesList.length" class="nx-disclosure nx-nudge-history" label="Ostatnie gesty">
               <div v-for="nudge in nudgesList.slice(0, 4)" :key="nudge.id" class="nx-list-row">
                 <span class="nx-row-icon"><DuoNestIcon :name="'nudge-' + nudge.nudge_type" /></span>
@@ -4090,12 +4087,6 @@ ion-toolbar {
 .nx-gesture:disabled {
   opacity: 0.45;
   cursor: not-allowed;
-}
-
-.nx-gesture-limit {
-  margin: 10px 0 0;
-  font-size: 12.5px;
-  color: var(--dn-muted);
 }
 
 .nx-gesture-label {

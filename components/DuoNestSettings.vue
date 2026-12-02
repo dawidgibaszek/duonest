@@ -75,7 +75,7 @@
             </div>
             <p class="rl-hint">
               <template v-if="anniversaryInput">Razem od {{ formattedAnniversaryDisplay }} · {{ daysTogether }} dni</template>
-              <template v-else>Data pierwszej randki lub ślubu – od niej liczymy Wasze dni</template>
+              <template v-else>Data pierwszej randki lub ślubu - od niej liczymy Wasze dni</template>
             </p>
 
             <button type="button" class="dn-button-primary rl-full-btn" @click="handleSaveNestSettings">
@@ -706,7 +706,7 @@
                   <DuoMusicCard :playback="myMusicPlayback" :user-name="currentUser.name?.trim() || 'Druga osoba'" is-preview compact />
                 </div>
                 <p v-else class="rl-hint">
-                  {{ !musicConnection.visible_to_partner ? 'Udostępnianie jest wyłączone.' : 'Włącz utwór – pojawi się tu podgląd.' }}
+                  {{ !musicConnection.visible_to_partner ? 'Udostępnianie jest wyłączone.' : 'Włącz utwór, aby zobaczyć podgląd.' }}
                   Utwór się nie zmienia?
                   <a href="https://www.last.fm/settings/applications" target="_blank" rel="noopener noreferrer">Połącz ponownie Spotify w Last.fm</a>.
                 </p>
@@ -1181,7 +1181,7 @@ const handleAvatarFileChange = async (event: Event) => {
   try {
     await uploadMyAvatar(file)
     myAvatarImgError.value = false
-    triggerToast('Zaktualizowano zdjęcie profilowe')
+    triggerToast('Zapisano zdjęcie')
   } catch (error) {
     avatarError.value = translateAppError(error)
   } finally {
@@ -1197,7 +1197,7 @@ const handleRemoveAvatar = async () => {
   try {
     await removeMyAvatar()
     myAvatarImgError.value = false
-    triggerToast('Usunięto zdjęcie profilowe')
+    triggerToast('Usunięto zdjęcie')
   } catch (error) {
     avatarError.value = translateAppError(error)
   } finally {

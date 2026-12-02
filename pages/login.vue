@@ -206,7 +206,7 @@ const heading = computed(() => {
       return {
         title: 'Załóż konto',
         icon: 'settings-profile',
-        subtitle: 'Zakupy, obowiązki i wspólne plany – w jednym miejscu dla Was dwojga.'
+        subtitle: 'Zakupy, obowiązki i wspólne plany w jednym miejscu.'
       }
     case 'forgot':
       return {

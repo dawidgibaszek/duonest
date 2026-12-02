@@ -1196,28 +1196,28 @@ export function formatMealTitlePl(rawTitle?: string): string {
   // Jeśli tytuł jest już polskim tłumaczeniem (jest wartością w słowniku), nie tłumacz ponownie
   const lower = trimmed.toLowerCase()
   if (EXACT_MEAL_VALUES_SET.has(lower)) {
-    return trimmed
+    return trimmed.replace(/[–—]/g, '-')
   }
 
   // Jeśli tytuł zawiera polskie znaki diakrytyczne, to jest już po polsku
   if (/[ąćęłńóśźżĄĆĘŁŃÓŚŹŻ]/.test(trimmed)) {
-    return trimmed
+    return trimmed.replace(/[–—]/g, '-')
   }
 
   // 1. Sprawdzenie słownika dokładnych dopasowań
   if (EXACT_MEAL_TITLES_PL[trimmed]) {
-    return EXACT_MEAL_TITLES_PL[trimmed]
+    return EXACT_MEAL_TITLES_PL[trimmed].replace(/[–—]/g, '-')
   }
 
   // Wyszukiwanie case-insensitive
   for (const [key, val] of Object.entries(EXACT_MEAL_TITLES_PL)) {
     if (key.toLowerCase() === lower) {
-      return val
+      return val.replace(/[–—]/g, '-')
     }
   }
 
   // 2. Syntaktyczna inwersja szyku wyrazów dla popularnych wzorców kuchennych:
-  let s = trimmed.replace(/\bRecipe\b/gi, '').replace(/\bHome-made\b/gi, 'Domowe').replace(/\bHomemade\b/gi, 'Domowe').trim()
+  let s = trimmed.replace(/[–—]/g, '-').replace(/\bRecipe\b/gi, '').replace(/\bHome-made\b/gi, 'Domowe').replace(/\bHomemade\b/gi, 'Domowe').trim()
 
   // [X] and [Y] Pie -> Zapiekanka z [X] i [Y]
   const andPieMatch = s.match(/^(.+?)\s+(?:and|&)\s+(.+?)\s+Pie$/i)

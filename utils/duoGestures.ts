@@ -2,45 +2,33 @@ export interface DuoGesturePreset {
   id: 'hug' | 'kiss' | 'anger' | 'tea' | 'love' | 'massage'
   title: string
   defaultMsg: string
-  receivedSub: string
-  sentSub: string
 }
 
 export const DUO_GESTURE_PRESETS: DuoGesturePreset[] = [
   {
     id: 'hug',
     title: 'Uścisk',
-    defaultMsg: 'Ciepły uścisk w trakcie dnia!',
-    receivedSub: 'Przesyła Ci ciepły uścisk',
-    sentSub: 'Wysłano ciepły uścisk'
+    defaultMsg: 'Przytulam Cię!'
   },
   {
     id: 'kiss',
     title: 'Buziak',
-    defaultMsg: 'Słodki buziak dla Ciebie!',
-    receivedSub: 'Przesyła Ci słodkiego buziaka',
-    sentSub: 'Wysłano słodkiego buziaka'
+    defaultMsg: 'Buziak dla Ciebie!'
   },
   {
     id: 'anger',
     title: 'Złość',
-    defaultMsg: 'Złoszczę się. Potrzebuję chwili.',
-    receivedSub: 'Daje Ci znać, że czuje złość',
-    sentSub: 'Wysłano gest złości'
+    defaultMsg: 'Potrzebuję chwili.'
   },
   {
     id: 'love',
     title: 'Kocham Cię',
-    defaultMsg: 'Pamiętaj, że bardzo Cię kocham!',
-    receivedSub: 'Przesyła czułe wyznanie',
-    sentSub: 'Wysłano wyznanie miłości'
+    defaultMsg: 'Kocham Cię'
   },
   {
     id: 'massage',
     title: 'Masaż',
-    defaultMsg: 'Wieczorny relaksujący masaż czeka na Ciebie!',
-    receivedSub: 'Proponuje relaksujący masaż',
-    sentSub: 'Wysłano zaproszenie na masaż'
+    defaultMsg: 'Masz ochotę na masaż?'
   }
 ]
 
@@ -51,17 +39,13 @@ const GESTURE_BY_ID = new Map<string, DuoGesturePreset>(
 GESTURE_BY_ID.set('tea', {
   id: 'tea',
   title: 'Herbatka',
-  defaultMsg: 'Herbatka dla Ciebie!',
-  receivedSub: 'Zaprasza Cię na ciepłą herbatkę',
-  sentSub: 'Wysłano zaproszenie na herbatkę'
+  defaultMsg: 'Herbatka dla Ciebie!'
 })
 
 export function getDuoGestureMeta(type?: string | null): {
   id: string
   title: string
   defaultMsg: string
-  receivedSub: string
-  sentSub: string
 } {
   const normalized = String(type || '').toLowerCase().trim()
   const found = GESTURE_BY_ID.get(normalized)
@@ -69,9 +53,7 @@ export function getDuoGestureMeta(type?: string | null): {
   return {
     id: normalized || 'love',
     title: 'Drobny gest',
-    defaultMsg: 'Ciepła myśl dla Ciebie!',
-    receivedSub: 'Przesyła Ci drobny gest',
-    sentSub: 'Wysłano drobny gest'
+    defaultMsg: 'Myślę o Tobie!'
   }
 }
 

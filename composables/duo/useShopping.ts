@@ -38,7 +38,7 @@ export function useShopping(options: {
     saveToStorage('duonest_shopping', shoppingItems.value)
   }
 
-  const fail = () => options.triggerToast('Nie udało się zapisać zmiany na liście zakupów.', { type: 'warning' })
+  const fail = () => options.triggerToast('Nie zapisano zmian na liście.', { type: 'warning' })
   const normalize = (title: string) => title.trim().replace(/\s+/g, ' ').toLocaleLowerCase('pl-PL')
 
   const persistUpdate = async (item: ShoppingItem, updates: Partial<ShoppingItem>) => {
@@ -68,7 +68,7 @@ export function useShopping(options: {
       if (merged !== null && merged.length <= 30) {
         if (merged !== (duplicate.quantity || '') && !(await persistUpdate(duplicate, { quantity: merged }))) return null
         trackDuoEvent('duo_shopping_added')
-        options.triggerToast('Połączono z pozycją na liście')
+        options.triggerToast('Połączono produkty')
         return duplicate.id
       }
     }
@@ -89,7 +89,7 @@ export function useShopping(options: {
     syncShoppingToStorage()
     options.broadcastToPartner('SHOPPING_ADD', item)
     trackDuoEvent('duo_shopping_added')
-    options.triggerToast('Dodano produkt do listy zakupów')
+    options.triggerToast('Dodano produkt')
     return item.id
   }
 

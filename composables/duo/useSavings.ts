@@ -44,7 +44,7 @@ export function useSavings(options: {
     if (!result?.goal) return null
     options.broadcastToPartner('SAVINGS_GOAL_ADD', result.goal)
     trackDuoEvent('duo_savings_created')
-    options.triggerToast('Utworzono nową skarbonkę!')
+    options.triggerToast('Dodano skarbonkę')
     return result.goal
   }
 
@@ -74,7 +74,7 @@ export function useSavings(options: {
       newCurrentAmount: result.goal.current_amount, isCompleted: result.goal.is_completed
     })
     const entryAmount = result.contribution.amount
-    options.triggerToast(entryAmount > 0 ? `Wpłacono ${entryAmount} zł do skarbonki!` : `Wypłacono ${Math.abs(entryAmount)} zł`)
+    options.triggerToast(entryAmount > 0 ? `Wpłacono ${entryAmount} zł` : `Wypłacono ${Math.abs(entryAmount)} zł`)
     return true
   }
 

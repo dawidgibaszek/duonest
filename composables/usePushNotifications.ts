@@ -2,7 +2,7 @@ import { ref, reactive, watch, computed } from 'vue'
 import { App } from '@capacitor/app'
 import { Capacitor } from '@capacitor/core'
 import { FirebaseMessaging } from '@capacitor-firebase/messaging'
-import { activeToastItem, authSession, currentUser, isAuthLoading, isLoggingOut, isPaired } from './duo/state'
+import { authSession, currentUser, isAuthLoading, isLoggingOut, isPaired } from './duo/state'
 import { useRealtimeSync } from './duo/useRealtimeSync'
 import { getFirebaseBridge } from '~/composables/useFirebaseBridge'
 import { needsPairingOnboarding } from '~/composables/useDuoPersonalization'
@@ -217,40 +217,6 @@ export const clearAppBadge = async () => {
   } catch (_) {}
 }
 
-export const incrementAppBadge = async () => {
-  if (typeof window === 'undefined') return
-
-  let next = 1
-  if ('caches' in window) {
-    try {
-      const cache = await caches.open('duonest-badge')
-      const resp = await cache.match('/badge-count.json')
-      if (resp) {
-        const data = await resp.json()
-        next = (Number(data.count) || 0) + 1
-      }
-      await cache.put(
-        '/badge-count.json',
-        new Response(JSON.stringify({ count: next, updatedAt: Date.now() }), {
-          headers: { 'Content-Type': 'application/json' }
-        })
-      )
-    } catch (_) {
-      next = 1
-    }
-  }
-
-  try {
-    localStorage.setItem('duonest_badge_count', String(next))
-  } catch (_) {}
-
-  if ('setAppBadge' in navigator) {
-    try {
-      await (navigator as any).setAppBadge(next)
-    } catch (_) {}
-  }
-}
-
 let hasBadgeListeners = false
 export const initBadgeListeners = () => {
   if (typeof window === 'undefined') return
@@ -328,67 +294,6 @@ export const usePushNotifications = () => {
         void registerServiceWorkerSubscription()
       }
     }, { immediate: true })
-
-    // Listen to partner realtime events (via activeToastItem) and dispatch push notification
-    watch(activeToastItem, (newToast) => {
-      if (!newToast || needsPairingOnboarding.value) return
-      if (!isPushEnabled.value || permission.value !== 'granted') return
-
-      const m = newToast.message.toLowerCase()
-      // Skip self-feedback confirmation toasts
-      if (
-        m.includes('skopiowan') ||
-        m.includes('zapisano') ||
-        m.includes('zmieniono') ||
-        m.includes('twoje imię') ||
-        m.includes('twój profil') ||
-        m.includes('twój nastrój') ||
-        m.startsWith('zaktualizowano') ||
-        m.startsWith('dodano') ||
-        m.startsWith('usunięto') ||
-        m.startsWith('spełniono') ||
-        m.startsWith('oznaczono')
-      ) {
-        return
-      }
-
-      let category: keyof PushCategorySettings = 'nudges'
-      let targetUrl = '/tabs/nest'
-
-      if (newToast.type === 'calendar') {
-        category = 'calendar'
-        targetUrl = '/tabs/calendar'
-      } else if (newToast.type === 'shopping') {
-        category = 'shopping'
-        targetUrl = '/tabs/shopping'
-      } else if (newToast.type === 'tasks' || newToast.type === 'points') {
-        category = 'tasks'
-        targetUrl = '/tabs/tasks'
-      } else if (newToast.type === 'meals' || m.includes('obiad') || m.includes('posiłek') || m.includes('przepis')) {
-        category = 'meals'
-        targetUrl = '/tabs/meals'
-      } else if (newToast.type === 'wishlist' || newToast.type === 'movies' || m.includes('marzeni') || m.includes('wishlist') || m.includes('prezent') || m.includes('film') || m.includes('seans')) {
-        category = 'wishlist'
-        targetUrl = (newToast.type === 'movies' || m.includes('film') || m.includes('seans')) ? '/tabs/movies' : '/tabs/wishlist'
-      } else if (newToast.type === 'savings' || m.includes('skarbonk') || m.includes('wpłac') || m.includes('wypłac') || m.includes('cel')) {
-        category = 'savings'
-        targetUrl = '/tabs/savings'
-      } else if (newToast.type === 'mood') {
-        category = 'mood'
-      } else if (newToast.type === 'love') {
-        category = 'nudges'
-      } else if (m.includes('w aplikacji') || m.includes('jest online')) {
-        category = 'partnerOnline'
-      }
-
-      if (!pushSettings[category]) return
-
-      sendDirectNotification(
-        newToast.title || 'DuoNest',
-        newToast.message,
-        targetUrl
-      )
-    })
   }
 
   // Persist settings
@@ -593,7 +498,7 @@ export const usePushNotifications = () => {
     await saveNativeToken(nativeDevice.token, account)
   }).catch(() => {
     console.warn('[Push] Could not sync notification preferences')
-    triggerToast('Nie udało się zapisać ustawień powiadomień. Spróbujemy ponownie po powrocie do aplikacji.', { type: 'warning' })
+    triggerToast('Nie zapisano ustawień. Ponowimy próbę.', { type: 'warning' })
   })
 
   const requestNativePermission = async (deferRegistration = false): Promise<boolean> => {
@@ -602,7 +507,7 @@ export const usePushNotifications = () => {
       const { receive } = current.receive === 'granted' ? current : await FirebaseMessaging.requestPermissions()
       permission.value = mapNativePermission(receive)
     } catch {
-      triggerToast('Nie udało się sprawdzić uprawnień powiadomień.', { type: 'warning' })
+      triggerToast('Nie sprawdzono uprawnień.', { type: 'warning' })
       return false
     }
 
@@ -619,7 +524,7 @@ export const usePushNotifications = () => {
     saveNativePushPreference(true)
     const registered = await registerNativeDevice()
     triggerToast(
-      registered ? 'Włączono powiadomienia' : 'Nie udało się zarejestrować tego urządzenia. Spróbuj ponownie.',
+      registered ? 'Włączono powiadomienia' : 'Nie zarejestrowano urządzenia.',
       { type: registered ? 'success' : 'warning' }
     )
     return registered
@@ -640,7 +545,7 @@ export const usePushNotifications = () => {
       void Promise.all([
         FirebaseMessaging.createChannel({
           id: 'duonest_default',
-          name: 'DuoNest – Powiadomienia',
+          name: 'DuoNest - Powiadomienia',
           description: 'Powiadomienia ze wspólnego Gniazdka',
           importance: 4,
           vibration: true,
@@ -648,7 +553,7 @@ export const usePushNotifications = () => {
         }),
         FirebaseMessaging.createChannel({
           id: 'duonest_silent',
-          name: 'DuoNest – Ciche powiadomienia',
+          name: 'DuoNest - Ciche powiadomienia',
           description: 'Powiadomienia bez dźwięku',
           importance: 2,
           vibration: false,
@@ -744,13 +649,13 @@ export const usePushNotifications = () => {
           await FirebaseMessaging.removeAllDeliveredNotifications().catch(() => {})
           const updated = await registerSilentDevice(true)
           triggerToast(
-            updated ? 'Wyłączono powiadomienia' : 'Nie udało się zapisać ustawień powiadomień. Ponowimy próbę po połączeniu.',
+            updated ? 'Wyłączono powiadomienia' : 'Nie zapisano ustawień. Ponowimy próbę.',
             { type: updated ? 'info' : 'warning' }
           )
         } else {
           const detached = await queueNativeWork(forgetNativeDevice).catch(() => false)
           triggerToast(
-            detached ? 'Wyłączono powiadomienia' : 'Nie udało się odpiąć urządzenia. Ponowimy próbę po połączeniu.',
+            detached ? 'Wyłączono powiadomienia' : 'Nie odpięto urządzenia. Ponowimy próbę.',
             { type: detached ? 'info' : 'warning' }
           )
         }
@@ -821,95 +726,11 @@ export const usePushNotifications = () => {
     }
   }
 
-  // Check if user is currently looking at the app in the foreground
-  const isAppInForeground = (): boolean => {
-    if (typeof document === 'undefined') return false
-    return document.visibilityState === 'visible'
-  }
-
-  // Send real notification via Service Worker / Notification API
-  const sendDirectNotification = async (
-    title: string,
-    body: string,
-    url: string = '/tabs/nest',
-    force: boolean = false
-  ) => {
-    if (typeof window === 'undefined') return
-    if (!isSupported.value || permission.value !== 'granted' || needsPairingOnboarding.value) return
-
-    // Ensure title, body and url are always valid strings (never DOM events or objects)
-    const finalTitle = (typeof title === 'string' && title.trim()) ? title : 'DuoNest'
-    const finalBody = typeof body === 'string' ? body : String(body || '')
-    const finalUrl = (typeof url === 'string' && url.trim()) ? url : '/tabs/nest'
-
-    // Play in-app audio chime if allowed
-    if (pushSettings.sound !== false) {
-      playNotificationChime()
-    }
-
-    // Do NOT show system push notifications when the user is currently inside the active app!
-    if (!force && isAppInForeground()) {
-      return
-    }
-
-    // iOS app: system notifications come only from the server (FCM/APNs)
-    if (isNativeApp()) return
-
-    // App is in background/minimized -> increment badge counter for unread push notifications
-    await incrementAppBadge()
-
-    const isSilent = pushSettings.sound === false
-    const vibratePattern = pushSettings.vibrate ? [120, 60, 120, 60, 180] : []
-
-    try {
-      if ('serviceWorker' in navigator) {
-        const reg = await navigator.serviceWorker.ready
-        if (reg && 'showNotification' in reg) {
-          await reg.showNotification(finalTitle, {
-            body: finalBody,
-            icon: '/pwa-192x192.png',
-            badge: '/badge-96.png',
-            vibrate: vibratePattern,
-            silent: isSilent,
-            data: { url: finalUrl },
-            tag: 'duonest-' + Date.now(),
-            renotify: true
-          })
-          return
-        }
-      }
-
-      // Fallback if ServiceWorker not ready
-      new Notification(finalTitle, {
-        body: finalBody,
-        icon: '/pwa-192x192.png',
-        badge: '/badge-96.png',
-        vibrate: vibratePattern,
-        silent: isSilent
-      } as any)
-    } catch (err) {
-      console.warn('sendDirectNotification error:', err)
-    }
-  }
-
-  // Dispatch a notification if master and category settings allow
-  const dispatchPushIfAllowed = (
-    category: keyof PushCategorySettings,
-    title: string,
-    body: string,
-    url: string = '/tabs/nest'
-  ) => {
-    if (!isPushEnabled.value || permission.value !== 'granted') return
-    if (!pushSettings[category]) return
-
-    sendDirectNotification(title, body, url)
-  }
-
   // Test notification action (sends real backend push to registered device)
   const sendTestNotification = async () => {
     if (isTestingPush.value) return
     if (!isPushEnabled.value || permission.value !== 'granted') {
-      triggerToast('Najpierw włącz powiadomienia na tym urządzeniu.', { type: 'warning' })
+      triggerToast('Włącz powiadomienia na urządzeniu.', { type: 'warning' })
       return
     }
 
@@ -921,7 +742,7 @@ export const usePushNotifications = () => {
         : await registerServiceWorkerSubscription().then(subscription => subscription && { endpoint: subscription.endpoint })
       const headers = await getFreshAuthHeaders()
       if (!device || !headers) {
-        triggerToast('Nie udało się zarejestrować tego urządzenia.', { type: 'warning' })
+        triggerToast('Nie zarejestrowano urządzenia.', { type: 'warning' })
         return
       }
 
@@ -937,12 +758,12 @@ export const usePushNotifications = () => {
         timeout: 12000
       })
       if (!result?.success || !result.sentCount) {
-        triggerToast(result?.message || 'Wysyłka powiadomienia testowego nie powiodła się.', { type: 'warning' })
+        triggerToast(result?.message || 'Nie wysłano powiadomienia testowego.', { type: 'warning' })
         return
       }
-      triggerToast('Wysłano powiadomienie testowe na to urządzenie.', { type: 'success' })
+      triggerToast('Wysłano powiadomienie testowe.', { type: 'success' })
     } catch {
-      triggerToast('Wysyłka powiadomienia testowego nie powiodła się. Spróbuj ponownie.', { type: 'warning' })
+      triggerToast('Nie wysłano powiadomienia testowego.', { type: 'warning' })
     } finally {
       isTestingPush.value = false
     }
@@ -965,12 +786,9 @@ export const usePushNotifications = () => {
     ),
     toggleMasterPush,
     toggleCategory,
-    dispatchPushIfAllowed,
-    sendDirectNotification,
     sendTestNotification,
     playNotificationChime,
     playNotificationHaptic,
-    clearAppBadge,
-    incrementAppBadge
+    clearAppBadge
   }
 }

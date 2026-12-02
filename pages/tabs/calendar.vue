@@ -1313,7 +1313,7 @@ const currentWeekDays = computed(() => {
 
 const weekRangeFormat = new Intl.DateTimeFormat('pl-PL', { day: 'numeric', month: 'short' })
 const formatWeekRangeLabel = computed(() =>
-  weekRangeFormat.formatRange(currentWeekDays.value[0]!.date, currentWeekDays.value[6]!.date)
+  weekRangeFormat.formatRange(currentWeekDays.value[0]!.date, currentWeekDays.value[6]!.date).replace(/[–—]/g, '-')
 )
 
 const prevWeek = () => {

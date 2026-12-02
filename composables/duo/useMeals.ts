@@ -35,7 +35,7 @@ export function useMeals(options: {
 }) {
   const getDb = () => getFirebaseBridge()
   const syncMeals = () => saveToStorage('duonest_meals', mealsList.value)
-  const notifyFailure = () => options.triggerToast('Nie udało się zapisać zmiany. Spróbuj ponownie.', { type: 'warning' })
+  const notifyFailure = () => options.triggerToast('Nie zapisano zmiany.', { type: 'warning' })
 
   const addMeal = async (input: MealInput): Promise<MealItem | null> => {
     const pid = partnership.value?.id
@@ -102,7 +102,7 @@ export function useMeals(options: {
     const completed_at = is_completed ? new Date().toISOString() : null
     if (!(await persistMealUpdate(meal, { is_completed, completed_at }))) return false
     options.broadcastToPartner('MEAL_TOGGLE', { id, is_completed, title: meal.title })
-    if (is_completed) options.triggerToast('Oznaczono obiad jako zjedzony', { type: 'meals' })
+    if (is_completed) options.triggerToast('Obiad zjedzony', { type: 'meals' })
     return true
   }
 
@@ -165,7 +165,7 @@ export function useMeals(options: {
       const known = new Set(shoppingItems.value.map(item => item.id))
       shoppingItems.value = [...items.filter(item => !known.has(item.id)), ...shoppingItems.value]
       saveToStorage('duonest_shopping', shoppingItems.value)
-      options.triggerToast(`Dodano ${items.length} składników do listy zakupów`, { type: 'shopping' })
+      options.triggerToast(`Dodano do zakupów: ${items.length}`, { type: 'shopping' })
       return true
     } catch {
       notifyFailure()

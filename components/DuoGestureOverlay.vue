@@ -56,9 +56,6 @@ const {
   isPaired,
   isAuthLoading,
   isLoggingOut,
-  partnerGrammar,
-  partnerDisplayName,
-  formatPartnerVerb,
   triggerToast
 } = useDuoState()
 
@@ -177,12 +174,9 @@ watch(
 
     if (!latest.isOwn && Date.parse(latest.created_at || '') >= replay.value.since) {
       const meta = getDuoGestureMeta(latest.nudge_type)
-      const verb = formatPartnerVerb('przesłał')
-      const subject = partnerUser.value?.name?.trim() || partnerDisplayName.value
-      const label = !partnerUser.value?.name && partnerGrammar.value === 'impersonal'
-        ? `Przesłano gest: ${meta.title}`
-        : `${subject} ${verb}: ${meta.title}`
-      triggerToast(latest.message ? `${label} — ${latest.message}` : label, { type: meta.id === 'anger' ? 'info' : 'love' })
+      const name = partnerUser.value?.name?.trim()
+      const message = latest.message?.trim() || meta.title
+      triggerToast(name ? `${name} - ${message}` : message, { type: meta.id === 'anger' ? 'info' : 'love' })
     }
 
     if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {

@@ -44,7 +44,7 @@ export function useWishlist(options: {
     saveToStorage('duonest_wishlist', wishlistItems.value)
   }
 
-  const failedWrite = () => options.triggerToast('Nie udało się zapisać zmiany listy życzeń.', { type: 'warning' })
+  const failedWrite = () => options.triggerToast('Nie zapisano zmian na liście.', { type: 'warning' })
 
   const addWishlistItem = async (input: Pick<WishlistItem, 'title'> & Partial<Pick<WishlistItem,
     'url' | 'image_url' | 'price' | 'currency' | 'site_name' | 'note' | 'for_user_id' | 'is_visible_to_partner'

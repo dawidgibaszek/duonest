@@ -46,11 +46,11 @@ export function useTasks(options: {
       if (!tasksList.value.some(task => task.id === newTask.id)) tasksList.value.unshift(newTask)
       syncTasksToStorage()
       options.broadcastToPartner('TASK_ADD', newTask)
-      options.triggerToast('Dodano nowe zadanie')
+      options.triggerToast('Dodano zadanie')
       trackDuoEvent('duo_task_added')
       return newTask
     } catch {
-      options.triggerToast('Nie udało się dodać zadania. Spróbuj ponownie.', { type: 'warning' })
+      options.triggerToast('Nie dodano zadania.', { type: 'warning' })
       return null
     }
   }
@@ -78,7 +78,7 @@ export function useTasks(options: {
       if (result.task.is_completed) options.triggerToast(`Zadanie ukończone! +${result.task.points_awarded} pkt`, { type: 'points' })
       return true
     } catch (error) {
-      options.triggerToast(error instanceof Error ? error.message : 'Nie udało się zapisać zadania.', { type: 'warning' })
+      options.triggerToast(error instanceof Error ? error.message : 'Nie zapisano zadania.', { type: 'warning' })
       return false
     }
   }

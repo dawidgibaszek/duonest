@@ -88,7 +88,7 @@ export function useMovies(options: {
     } else if (statusVal === 'watching') {
       options.triggerToast(`Rozpoczęto seans "${title}"!`, { type: 'movies' })
     } else {
-      options.triggerToast(`Dodano "${title}" do listy do obejrzenia`, { type: 'movies' })
+      options.triggerToast('Dodano film', { type: 'movies' })
     }
     trackDuoEvent('duo_movie_added')
     return newMovie
@@ -138,7 +138,7 @@ export function useMovies(options: {
     }
     if (!(await persistMovieUpdate(movie, patch))) return false
     options.broadcastToPartner('MOVIE_TOGGLE_WATCHED', { id, title: movie.title, ...patch })
-    options.triggerToast(status === 'watched' ? 'Oznaczono jako obejrzane' : status === 'watching' ? 'Rozpoczęto seans' : 'Przeniesiono do planowanych', { type: 'movies' })
+    options.triggerToast(status === 'watched' ? 'Seans obejrzany' : status === 'watching' ? 'Rozpoczęto seans' : 'Seans zaplanowany', { type: 'movies' })
     return true
   }
 
@@ -161,7 +161,7 @@ export function useMovies(options: {
       const current = moviesList.value.find(row => row.id === id)
       if (current) current.reviews = { ...current.reviews, [profileId]: review }
       syncMoviesToStorage()
-      options.triggerToast(`Zapisano Twoją recenzję dla „${movie.title}”`, { type: 'movies' })
+      options.triggerToast(`Zapisano recenzję`, { type: 'movies' })
       return true
     } catch {
       options.triggerToast('Nie udało się zapisać recenzji.', { type: 'warning' })

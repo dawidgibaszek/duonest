@@ -252,7 +252,7 @@ const diagnosticGroups = computed(() => {
 const auditDate = new Intl.DateTimeFormat('pl-PL', { dateStyle: 'medium', timeStyle: 'short' })
 const auditStatus: Record<string, string> = { published: 'Opublikowano', pending: 'Wynik niepotwierdzony', failed: 'Publikacja odrzucona' }
 const auditChange = (previous: string | undefined, value: string) => previous !== undefined && previous !== value
-  ? `${previous || '—'} → ${value || '—'}` : value || '—'
+  ? `${previous || '-'} → ${value || '-'}` : value || '-'
 const numberFormat = new Intl.NumberFormat('pl-PL', { maximumFractionDigits: 2 })
 const formatNumber = (value: number) => numberFormat.format(value)
 

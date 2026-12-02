@@ -383,7 +383,7 @@ export function useAuthSession(options: {
         window.location.replace('/welcome')
       }
     } catch {
-      options.triggerToast('Nie udało się wylogować. Spróbuj ponownie.', { type: 'warning' })
+      options.triggerToast('Wylogowanie nie powiodło się.', { type: 'warning' })
     } finally {
       clearTimeout(pushTimeout)
       isLoggingOut.value = false

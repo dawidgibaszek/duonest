@@ -125,7 +125,7 @@ export function translateAppError(err: any): string {
 
   // 3. Logika parowania i związków
   if (msg.includes('email_not_verified')) {
-    return 'Najpierw potwierdź swój adres e-mail – kliknij link aktywacyjny, który wysłaliśmy na Twoją skrzynkę.'
+    return 'Potwierdź adres e-mail przez link aktywacyjny.'
   }
   if (msg.includes('auth/invalid-action-code') || msg.includes('auth/expired-action-code')) {
     return 'Link jest nieprawidłowy, został już użyty albo wygasł. Poproś o nowy.'

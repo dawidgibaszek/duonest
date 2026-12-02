@@ -223,7 +223,7 @@ export function usePairingSecurity(options: {
       }
 
       trackDuoPairing(bridge.auth.currentUser?.uid)
-      options.triggerToast('Konta zostały pomyślnie sparowane! Witamy w Waszym Gniazdku!', { type: 'love' })
+      options.triggerToast('Konta połączone!', { type: 'love' })
       return { success: true }
     } catch (err: any) {
       return { success: false, error: translateAppError(err) }
@@ -242,7 +242,7 @@ export function usePairingSecurity(options: {
     } catch (err) {
       // Do not pretend it worked – after a reload the nest would come back.
       console.warn('Błąd podczas rozłączania związku:', err)
-      options.triggerToast('Nie udało się rozłączyć. Sprawdź połączenie i spróbuj ponownie.', { type: 'warning' })
+      options.triggerToast('Nie udało się rozłączyć kont.', { type: 'warning' })
       return false
     }
 

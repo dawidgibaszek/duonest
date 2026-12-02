@@ -498,7 +498,7 @@ const handleSave = async () => {
       void broadcastToPartner('DOODLE_SAVE', {})
       triggerToast('Zapisano rysunek dla drugiej osoby', { type: 'love' })
     } else {
-      triggerToast('Wyczyszczono Twój rysunek')
+      triggerToast('Wyczyszczono rysunek')
     }
   }
   emit('close')

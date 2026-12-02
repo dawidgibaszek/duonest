@@ -22,7 +22,7 @@ export default defineNuxtConfig({
       htmlAttrs: { lang: 'pl' },
       title: 'DuoNest',
       meta: [
-        { name: 'description', content: 'DuoNest — aplikacja dla par na iOS i Androida.' },
+        { name: 'description', content: 'DuoNest - aplikacja dla par na iOS i Androida.' },
         { name: 'theme-color', content: '#fce1ee' }
       ],
       link: [{ rel: 'icon', href: '/logo.svg', type: 'image/svg+xml' }]

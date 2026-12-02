@@ -49,7 +49,7 @@ const config: CapacitorConfig = {
       style: 'LIGHT'
     },
     FirebaseMessaging: {
-      presentationOptions: ['alert', 'badge', 'sound']
+      presentationOptions: []
     },
     FirebaseAuthentication: {
       // Native sheet only returns the credential; the web SDK signs in, so the

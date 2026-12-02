@@ -186,7 +186,7 @@
                 </span>
                 <span class="mv-rate">
                   <span class="mv-rate-av" :style="{ backgroundColor: partnerUserAccentColor }">{{ partnerUser ? (partnerUser.name || 'P').charAt(0).toUpperCase() : '?' }}</span>
-                  {{ getPartnerReview(movie) ? getPartnerReview(movie)?.rating + '/10' : '—' }}
+                  {{ getPartnerReview(movie) ? getPartnerReview(movie)?.rating + '/10' : '-' }}
                 </span>
                 <span v-if="getDuoAverageRating(movie)" class="mv-rate-avg">
                   <ion-icon :icon="ioniconsStar" />{{ getDuoAverageRating(movie) }}
@@ -2679,8 +2679,6 @@ onMounted(() => {
   gap: 3px;
   min-width: 0;
   overflow-x: auto;
-  scrollbar-width: thin;
-  scrollbar-color: var(--dn-accent-press) transparent;
   padding: 3px;
   border-radius: 18px;
   background: var(--dn-accent);

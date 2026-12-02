@@ -269,7 +269,7 @@ export function useNudges(options: {
     if (recent.length >= NUDGE_RATE_LIMIT_MAX) {
       const oldest = recent[0] || now
       const waitSec = Math.max(1, Math.ceil((oldest + NUDGE_RATE_LIMIT_WINDOW_MS - now) / 1000))
-      options.triggerToast(`Maksymalnie ${NUDGE_RATE_LIMIT_MAX} gestów na minutę. Odczekaj ${waitSec} s.`, { type: 'warning' })
+      options.triggerToast(`Kolejny gest za ${waitSec} s.`, { type: 'warning' })
       return false
     }
 
@@ -285,7 +285,7 @@ export function useNudges(options: {
 
     const { error } = await getDb().from('nudges').insert(newNudge)
     if (error) {
-      options.triggerToast('Nie udało się wysłać gestu. Spróbuj ponownie.', { type: 'warning' })
+      options.triggerToast('Nie wysłano gestu.', { type: 'warning' })
       return false
     }
     if (partnership.value?.id !== newNudge.partnership_id || currentUser.value.id !== newNudge.sender_id) return false
@@ -304,7 +304,7 @@ export function useNudges(options: {
     playGestureAnimation(newNudge, true)
     options.broadcastToPartner('NUDGE_SEND', newNudge)
     trackDuoEvent('duo_gesture_sent')
-    options.triggerToast('Gest został wysłany', { type: nudgeType === 'anger' ? 'info' : 'love' })
+    options.triggerToast('Gest wysłany', { type: nudgeType === 'anger' ? 'info' : 'love' })
     return true
   }
 
@@ -324,10 +324,10 @@ export function useNudges(options: {
       saveToStorage('duonest_current_user', currentUser.value)
       options.broadcastToPartner('MOOD_UPDATE', { mood, note: updates.mood_note, updated_at: updates.mood_updated_at })
       trackDuoEvent('duo_mood_saved')
-      options.triggerToast('Zaktualizowano nastrój')
+      options.triggerToast('Zapisano nastrój')
       return true
     } catch {
-      options.triggerToast('Nie udało się zapisać nastroju.', { type: 'warning' })
+      options.triggerToast('Nie zapisano nastroju.', { type: 'warning' })
       return false
     }
   }

@@ -24,38 +24,20 @@ export function formatPartnerAction(
   switch (action) {
     case 'NUDGE_SEND': {
       const type = String(data?.nudge_type || 'love').toLowerCase()
-      const customMessage = typeof data?.message === 'string' ? data.message.trim().slice(0, 140) : ''
-      if (type === 'anger') {
-        return {
-          title: senderName ? `${senderName} czuje złość` : 'Gest złości',
-          body: customMessage || 'Otwórz DuoNest, aby zobaczyć gest.',
-          url: '/tabs/nest',
-          category: 'nudges'
-        }
-      }
-      let actionPhrase = `${subjectVerb('przesłał')} Ci drobny gest`
-      if (type.includes('hug') || type.includes('przytulas')) {
-        actionPhrase = `${subjectVerb('przesłał')} Ci ciepły uścisk`
-      } else if (type.includes('kiss') || type.includes('buziak')) {
-        actionPhrase = `${subjectVerb('przesłał')} Ci słodkiego buziaka`
-      } else if (type.includes('tea') || type.includes('herbat')) {
-        actionPhrase = `${subjectVerb('przesłał')} Ci ciepłą herbatkę`
-      } else if (type.includes('massage') || type.includes('masaż') || type.includes('masaz')) {
-        actionPhrase = `${subjectVerb('przesłał')} Ci zaproszenie na masaż`
-      } else if (type.includes('love') || type.includes('kocham')) {
-        actionPhrase = `${subjectVerb('przesłał')} Ci czułe „Kocham Cię”`
-      } else if (type.includes('touch') || type.includes('puk')) {
-        actionPhrase = `${subjectVerb('przesłał')} Ci delikatne puknięcie`
-      } else if (type.includes('miss') || type.includes('tęsk')) {
-        actionPhrase = `${subjectVerb('przesłał')} wiadomość, że za Tobą tęskni`
-      }
-      const title = !senderName && verbGrammar === 'impersonal' ? 'Nowy drobny gest' : `${name} myśli o Tobie!`
-      const body = customMessage
-        ? `${actionPhrase}: „${customMessage}”`
-        : `${actionPhrase}. Otwórz DuoNest, aby zobaczyć gest.`
+      const message = typeof data?.message === 'string' ? data.message.trim().slice(0, 140) : ''
+      let label = 'Drobny gest'
+      if (type === 'anger') label = 'Złość'
+      else if (/hug|przytulas/.test(type)) label = 'Uścisk'
+      else if (/kiss|buziak/.test(type)) label = 'Buziak'
+      else if (/tea|herbat/.test(type)) label = 'Herbatka'
+      else if (/massage|masa[żz]/.test(type)) label = 'Masaż'
+      else if (/love|kocham/.test(type)) label = 'Kocham Cię'
+      else if (/touch|puk/.test(type)) label = 'Puknięcie'
+      else if (/miss|tęsk/.test(type)) label = 'Tęsknię'
+      const sender = senderName.trim()
       return {
-        title,
-        body,
+        title: sender ? `${label} - ${sender}` : label,
+        body: message === label ? '' : message,
         url: '/tabs/nest',
         category: 'nudges'
       }

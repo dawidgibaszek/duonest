@@ -9,7 +9,7 @@
             <h1 class="dn-auth-title">Potwierdź swój e-mail</h1>
             <DuoAuthHero :tiles="heroTiles" bare />
             <p class="dn-auth-subtitle">
-              Wysłaliśmy link aktywacyjny na Twój adres. Kliknij go w wiadomości, a potem wróć tutaj — konto odblokuje się automatycznie.
+              Kliknij link aktywacyjny w e-mailu i wróć tutaj. Konto odblokuje się automatycznie.
             </p>
           </header>
 

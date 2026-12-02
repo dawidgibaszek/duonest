@@ -96,7 +96,7 @@
           <span v-if="currentProgress !== null" :aria-label="`Szacowany czas odtwarzania ${formatTime(currentProgress)}`">≈ {{ formatTime(currentProgress) }}</span>
           <span v-else-if="detectedElapsed !== null">Od wykrycia {{ formatTime(detectedElapsed) }}</span>
           <span class="music-progress-duration" :aria-label="trackDurationMs !== null ? `Długość utworu ${formatTime(trackDurationMs)}` : 'Długość utworu nieznana'">
-            {{ trackDurationMs !== null ? formatTime(trackDurationMs) : '—' }}
+            {{ trackDurationMs !== null ? formatTime(trackDurationMs) : '-' }}
           </span>
         </div>
       </div>

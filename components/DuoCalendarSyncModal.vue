@@ -425,13 +425,13 @@ const copyFeedUrl = async () => {
     if (typeof navigator !== 'undefined' && navigator.clipboard && webcalFeedUrl.value) {
       await navigator.clipboard.writeText(webcalFeedUrl.value)
       isCopied.value = true
-      triggerToast('Skopiowano link subskrypcji')
+      triggerToast('Skopiowano link')
       setTimeout(() => {
         isCopied.value = false
       }, 2500)
     }
   } catch (_) {
-    triggerToast('Zaznacz i skopiuj link ręcznie')
+    triggerToast('Skopiuj link ręcznie')
   }
 }
 
@@ -498,7 +498,7 @@ const handleFileDrop = (event: DragEvent) => {
 
 const processIcsFile = async (file: File) => {
   if (file.size > 2 * 1024 * 1024) {
-    triggerToast('Plik kalendarza może mieć maksymalnie 2 MB.', { type: 'warning' })
+    triggerToast('Limit pliku to 2 MB.', { type: 'warning' })
     return
   }
   uploadedFileName.value = file.name
@@ -506,7 +506,7 @@ const processIcsFile = async (file: File) => {
     const text = await file.text()
     const parsed = parseIcsContent(text)
     if (parsed.length === 0) {
-      triggerToast('Nie znaleziono wydarzeń w pliku')
+      triggerToast('Brak wydarzeń w pliku')
     } else {
       parsedEvents.value = parsed
       triggerToast(`Znaleziono ${parsed.length} planów`)
@@ -544,7 +544,7 @@ const handleImportParsedEvents = async () => {
     clearParsedEvents()
     emit('close')
   } catch (err) {
-    triggerToast('Błąd podczas importu planów')
+    triggerToast('Import nie powiódł się')
   } finally {
     isImporting.value = false
   }
