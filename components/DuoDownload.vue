@@ -12,19 +12,19 @@
             <ion-icon :icon="logoApple" aria-hidden="true" />
             <span><small>Download on the</small><strong>App Store</strong></span>
           </button>
-          <button type="button" class="download-badge dn-button-preview" disabled>
-            <ion-icon :icon="logoGooglePlaystore" aria-hidden="true" />
-            <span><small>Get it on</small><strong>Google Play</strong></span>
-          </button>
+          <a class="download-badge dn-button-preview" href="/downloads/DuoNest-1.0.1-2.apk" download>
+            <ion-icon :icon="logoAndroid" aria-hidden="true" />
+            <span><small>Pobierz APK</small><strong>Android</strong></span>
+          </a>
         </div>
-        <p class="download-availability">Linki pojawią się po udostępnieniu aplikacji w sklepach.</p>
+        <p class="download-availability">Android · wersja 1.0.1 (build 2)</p>
       </div>
     </main>
   </ion-content>
 </template>
 
 <script setup lang="ts">
-import { logoApple, logoGooglePlaystore } from 'ionicons/icons'
+import { logoApple, logoAndroid } from 'ionicons/icons'
 </script>
 
 <style scoped>
@@ -73,6 +73,7 @@ import { logoApple, logoGooglePlaystore } from 'ionicons/icons'
   min-height: 52px;
   min-width: 145px;
   text-align: left;
+  text-decoration: none;
 }
 
 .download-badge:disabled { opacity: .72; cursor: default; }

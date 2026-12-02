@@ -15,6 +15,14 @@
       },
       "oauth_client": [
         {
+          "client_id": "273218538953-8edd1p038b9iglf4ft2dmu8lc5im4ec0.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.belka.duonest",
+            "certificate_hash": "b7cc0f90f76680ee63f08a67785a85995faae4e4"
+          }
+        },
+        {
           "client_id": "273218538953-gh3akf08v6pdm2f69t0s06huhjb8jv7l.apps.googleusercontent.com",
           "client_type": 1,
           "android_info": {
