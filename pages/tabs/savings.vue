@@ -1145,8 +1145,6 @@ const handleRefresh = async (event: any) => {
   min-width: 0;
   overflow-x: auto;
   padding: 3px 2px 10px;
-  scrollbar-width: thin;
-  scrollbar-color: var(--dn-accent-press) transparent;
 }
 .status-pill,
 .filter-pill,

@@ -61,7 +61,10 @@ final class DuoMetricKitPlugin: CAPPlugin, CAPBridgedPlugin {
 
 final class DuoBridgeViewController: CAPBridgeViewController {
     override func webView(with frame: CGRect, configuration: WKWebViewConfiguration) -> WKWebView {
-        DuoMapWebView(frame: frame, configuration: configuration)
+        let webView = DuoMapWebView(frame: frame, configuration: configuration)
+        webView.scrollView.showsHorizontalScrollIndicator = false
+        webView.scrollView.showsVerticalScrollIndicator = false
+        return webView
     }
 
     override func capacitorDidLoad() {

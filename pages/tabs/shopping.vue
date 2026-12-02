@@ -812,8 +812,6 @@ const handleRefresh = async (event: any) => {
   min-width: 0;
   overflow-x: auto;
   padding: 3px 3px 10px;
-  scrollbar-width: thin;
-  scrollbar-color: var(--dn-accent-press) transparent;
 }
 
 .cat-chip,

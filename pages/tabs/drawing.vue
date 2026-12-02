@@ -365,8 +365,6 @@ watch([zoomCanvas, viewedDrawing], renderZoom, { flush: 'post' })
   overflow-x: auto;
   overscroll-behavior-inline: contain;
   padding-block: 4px 6px;
-  scrollbar-width: thin;
-  scrollbar-color: var(--dn-accent-press) transparent;
 }
 
 .drawing-days button {
