@@ -526,7 +526,7 @@ service cloud.firestore {
 
       function validDailyDoodle(data) {
         return data.keys().hasOnly([
-          'id', 'partnership_id', 'author_id', 'author_name', 'day_key', 'created_at', 'updated_at', 'strokes'
+          'id', 'partnership_id', 'author_id', 'author_name', 'day_key', 'created_at', 'updated_at', 'strokes', 'shared_at'
         ])
           && data.author_id == get(memberPath()).data.profile_id
           && data.author_name is string && data.author_name.size() <= 60
@@ -535,15 +535,23 @@ service cloud.firestore {
           && data.id == id && id == data.partnership_id + '~' + data.day_key + '~' + data.author_id
           && (!data.keys().hasAny(['created_at']) || isUtcIso(data.created_at))
           && isUtcIso(data.updated_at)
+          && (!data.keys().hasAny(['shared_at']) || isUtcIso(data.shared_at))
           && data.strokes is list;
+      }
+
+      function validShare(data) {
+        return data.get('shared_at', null) == data.updated_at && data.strokes.size() > 0;
       }
 
       allow read: if inPartnership(resource.data.partnership_id);
       allow create: if inPartnership(request.resource.data.partnership_id)
-        && validDailyDoodle(request.resource.data);
+        && validDailyDoodle(request.resource.data)
+        && (!request.resource.data.keys().hasAny(['shared_at']) || validShare(request.resource.data));
       allow update: if samePartnership()
-        && changedOnly(['author_name', 'created_at', 'updated_at', 'strokes'])
-        && validDailyDoodle(request.resource.data);
+        && changedOnly(['author_name', 'created_at', 'updated_at', 'strokes', 'shared_at'])
+        && validDailyDoodle(request.resource.data)
+        && (request.resource.data.get('shared_at', null) == resource.data.get('shared_at', null) ||
+          validShare(request.resource.data));
     }
 
     function isSharedCollection(collection) {

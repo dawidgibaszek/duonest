@@ -121,16 +121,18 @@ export const refreshSavedDoodleWidgets = region('europe-west1')
 
 export const refreshDailyDoodleWidgets = region('europe-west1')
   .runWith({ secrets: ['APNS_KEY_PRODUCTION', 'APNS_KEY_SANDBOX'], failurePolicy: true })
-  .firestore.document('daily_doodles/{id}').onWrite(async ({ after }, context) => {
+  .firestore.document('daily_doodles/{id}').onWrite(async ({ before, after }, context) => {
     if (!after.exists || Date.now() - Date.parse(context.timestamp) > 24 * 60 * 60_000) return
     const pid = after.get('partnership_id')
     const authorId = after.get('author_id')
     const authorName = after.get('author_name')
     const strokes = after.get('strokes')
+    const sharedAt = after.get('shared_at')
     if (typeof pid !== 'string' || !pid || pid.includes('/') ||
         typeof authorId !== 'string' || !authorId || !Array.isArray(strokes)) return
     await notifyDailyDoodleWidgets(db, getMessaging(), pid, authorId,
-      typeof authorName === 'string' ? authorName : '', strokes.length > 0)
+      typeof authorName === 'string' ? authorName : '', strokes.length > 0,
+      typeof sharedAt === 'string' && sharedAt === after.get('updated_at') && sharedAt !== before.get('shared_at'))
   })
 
 // Updates and revocations both invalidate the partner's iOS widget. No coordinates in pushes.

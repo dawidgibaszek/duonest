@@ -305,8 +305,8 @@ export function formatPartnerAction(
 
     case 'DOODLE_SAVE':
       return {
-        title: 'Rysunek dla Ciebie',
-        body: 'W Gniazdku czeka na Ciebie rysunek.',
+        title: 'Nowy rysunek',
+        body: 'Zobacz w Gniazdku.',
         url: '/tabs/nest',
         category: 'nudges'
       }

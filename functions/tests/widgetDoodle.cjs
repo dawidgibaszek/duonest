@@ -21,7 +21,7 @@ test('ending a live drawing sends a silent push to both native platforms', async
   assert.equal(android.android.priority, 'high')
 })
 
-function pushFixture(enabled = true) {
+function pushFixture(enabled = true, settings = {}) {
   const sent = []
   const recipients = []
   const db = { collection: name => {
@@ -32,7 +32,7 @@ function pushFixture(enabled = true) {
       assert.deepEqual([key, op, value], ['user_id', '==', 'partner'])
       recipients.push(name)
       const docs = name === 'widget_push_tokens' ? [] : ['android', 'ios'].map(platform => ({
-        data: () => ({ user_id: value, platform, type: 'fcm', fcm_token: platform, enabled })
+        data: () => ({ user_id: value, platform, type: 'fcm', fcm_token: platform, enabled, settings })
       }))
       return { get: async () => ({ docs, size: docs.length }) }
     } }
@@ -65,7 +65,7 @@ test('personal completion sends only a visible alert and old save payloads still
 
   await complete({})
   assert.equal(sent.length, 2)
-  assert.ok(sent.every(message => message.notification?.title === 'Rysunek dla Ciebie' && !message.data.doodleId))
+  assert.ok(sent.every(message => message.notification?.title === 'Nowy rysunek' && !message.data.doodleId))
 
   sent.length = 0
   await complete({ doodleId: 'doodle_legacy' })
@@ -74,4 +74,21 @@ test('personal completion sends only a visible alert and old save payloads still
   assert.equal(silent.length, 1)
   assert.equal(silent[0].token, 'android')
   assert.equal(silent[0].data.doodleId, 'doodle_legacy')
+})
+
+test('sharing a nonempty drawing alerts the partner and respects muted notifications', async () => {
+  for (const muted of [false, true]) {
+    const { db, sent, messaging } = pushFixture(true, { nudges: !muted })
+    await notifyDailyDoodleWidgets(db, messaging, 'nest', 'mine', 'Alex', true, true)
+    await notifyDailyDoodleWidgets(db, messaging, 'nest', 'mine', 'Alex', false, false)
+    const alerts = sent.filter(message => message.notification)
+    assert.equal(alerts.length, muted ? 0 : 2)
+    assert.equal(sent.filter(message => !message.notification).length, 4)
+    for (const message of alerts) {
+      assert.deepEqual(message.notification, { title: 'Nowy rysunek', body: 'Zobacz w Gniazdku.' })
+      assert.deepEqual(message.data, {
+        url: '/tabs/nest', category: 'nudges', action: 'DOODLE_SAVE', recipientProfileId: 'partner'
+      })
+    }
+  }
 })

@@ -92,6 +92,12 @@ test('daily doodle rules and widget reads keep each partner’s drawing independ
     assert.deepEqual(await widget(first), { doodle: asWidget(theirs) })
     assert.deepEqual(await widget(second), { doodle: asWidget(mine) })
 
+    await assert.rejects(setDoc(ref(partner, theirs), { shared_at: 'invalid' }, { merge: true }), denied)
+    await assert.rejects(setDoc(ref(partner, theirs), { shared_at: later }, { merge: true }), denied)
+    await setDoc(ref(partner, theirs), { shared_at: later, updated_at: later }, { merge: true })
+    await setDoc(ref(partner, theirs), { updated_at: at }, { merge: true })
+    assert.equal((await getDocFromServer(ref(own, theirs))).data().shared_at, later)
+
     await assert.rejects(setDoc(ref(own, theirs), { strokes: [] }, { merge: true }), denied)
     await assert.rejects(setDoc(ref(own, mine), { day_key: yesterday }, { merge: true }), denied)
     await assert.rejects(deleteDoc(ref(own, mine)), denied)

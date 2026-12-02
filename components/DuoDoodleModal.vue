@@ -155,8 +155,7 @@ const {
   ownDoodleLoaded,
   triggerToast,
   saveDoodle,
-  readOwnDoodleForDay,
-  broadcastToPartner
+  readOwnDoodleForDay
 } = useDuoState()
 const today = useDoodleToday()
 let editorDay = today.value
@@ -251,6 +250,7 @@ const editorLoadFailed = ref(false)
 const hasLocalChanges = ref(false)
 const isSavingDoodle = ref(false)
 const savedInSession = ref(false)
+let sharedInSession = false
 let activeSavePromise: Promise<boolean> | null = null
 const isClosing = ref(false)
 const editorAccountMatches = () => !!editorPartnershipId &&
@@ -276,7 +276,10 @@ const saveCurrentStrokes = async (): Promise<boolean> => {
     return true
   }
 
-  if (!editorAccountMatches() || !await saveDoodle(JSON.parse(snapshot), editorDay)) return false
+  const savedStrokes = JSON.parse(snapshot) as DuoDoodleStroke[]
+  const share = !sharedInSession && savedStrokes.length > 0
+  if (!editorAccountMatches() || !await saveDoodle(savedStrokes, editorDay, share)) return false
+  sharedInSession ||= share
   lastSavedStrokesJson = snapshot
   hasLocalChanges.value = JSON.stringify(strokes.value) !== snapshot
   savedInSession.value = true
@@ -348,6 +351,7 @@ watch(() => props.isOpen, (open) => {
     editorLoadFailed.value = false
     hasLocalChanges.value = false
     savedInSession.value = false
+    sharedInSession = false
     void loadOwnStrokes()
   } else {
     loadGeneration++
@@ -554,7 +558,7 @@ const flushBeforeClosing = async () => {
     isSavingDoodle.value = false
     isClosing.value = false
   }
-  triggerToast('Nie udało się zapisać rysunku', { type: 'warning' })
+  triggerToast('Nie zapisano rysunku', { type: 'warning' })
   return false
 }
 
@@ -573,8 +577,7 @@ const handleSave = async () => {
   if (savedInSession.value && editorAccountMatches()) {
     if (strokes.value.length) {
       trackDuoEvent('duo_doodle_saved')
-      void broadcastToPartner('DOODLE_SAVE', {})
-      triggerToast('Zapisano rysunek dla drugiej osoby', { type: 'love' })
+      triggerToast('Zapisano rysunek', { type: 'love' })
     } else {
       triggerToast('Wyczyszczono rysunek')
     }

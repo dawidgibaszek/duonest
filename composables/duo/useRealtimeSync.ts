@@ -158,8 +158,7 @@ export function useRealtimeSync(options?: {
         'MEAL_TOGGLE',
         'SAVINGS_GOAL_ADD',
         'SAVINGS_CONTRIBUTION_ADD',
-        'SAVINGS_GOAL_UPDATE',
-        'DOODLE_SAVE'
+        'SAVINGS_GOAL_UPDATE'
       ]
 
       if (actionsForPush.includes(action)) void sendPartnerPush(action, payload)
@@ -172,7 +171,7 @@ export function useRealtimeSync(options?: {
     })
   }
 
-  const saveDoodle = async (strokes: DuoDoodleStroke[], day: Date): Promise<DuoDailyDoodle | null> => {
+  const saveDoodle = async (strokes: DuoDoodleStroke[], day: Date, share: boolean): Promise<DuoDailyDoodle | null> => {
     const pid = partnership.value?.id
     const authorId = currentUser.value.id
     if (!pid || !authorId || !ownDoodleLoaded.value || needsPairingOnboarding.value) return null
@@ -189,7 +188,8 @@ export function useRealtimeSync(options?: {
       author_id: authorId,
       author_name: (currentUser.value.name || '').slice(0, 60),
       created_at: previous?.id === id ? previous.created_at : now,
-      updated_at: now
+      updated_at: now,
+      ...(share ? { shared_at: now } : {})
     }
     const { error } = await getDb().from('daily_doodles').upsert(doodle)
     if (error || partnership.value?.id !== pid || currentUser.value.id !== authorId) return null
@@ -290,12 +290,21 @@ export function useRealtimeSync(options?: {
         apply(rows)
       }, order))
     }
-    const observeDoodle = (authorId: string, drawing: typeof ownDoodle, loaded: typeof ownDoodleLoaded) =>
-      bridge.observeCollection('daily_doodles', { ...filters, author_id: authorId }, rows => {
+    const observeDoodle = (authorId: string, drawing: typeof ownDoodle, loaded: typeof ownDoodleLoaded) => {
+      let receivedSnapshot = false
+      return bridge.observeCollection('daily_doodles', { ...filters, author_id: authorId }, rows => {
         if (!isCurrent()) return
-        drawing.value = rows[0] ? normalizeDoodle<DuoDailyDoodle>(rows[0]) : null
+        const next = rows[0] ? normalizeDoodle<DuoDailyDoodle>(rows[0]) : null
+        if (authorId !== profileId && receivedSnapshot && next?.shared_at &&
+            next.shared_at !== drawing.value?.shared_at && next.strokes.length &&
+            document.visibilityState === 'visible') {
+          triggerToast('Nowy rysunek', { type: 'love' })
+        }
+        receivedSnapshot = true
+        drawing.value = next
         loaded.value = true
       }, { field: 'day_key', limit: 1 })
+    }
 
     partnershipDisposers.push(observeDoodle(profileId, ownDoodle, ownDoodleLoaded))
 

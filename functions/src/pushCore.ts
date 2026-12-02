@@ -445,7 +445,8 @@ export async function notifyDailyDoodleWidgets(
   partnershipId: string,
   authorId: string,
   authorName: string,
-  hasStrokes: boolean
+  hasStrokes: boolean,
+  shared = false
 ) {
   const partnerId = await resolvePartner(db, { profileId: authorId, partnershipId })
   if (typeof partnerId !== 'string' || !partnerId || partnerId === authorId) return
@@ -454,6 +455,11 @@ export async function notifyDailyDoodleWidgets(
     // Repeated saves use the same document ID. Omit it so Android fetches each revision.
     wakePartnerApps(db, messaging, partnerId, hasStrokes ? 'DOODLE_SAVE' : 'DOODLE_CLEAR', authorName)
   ])
+  if (shared && hasStrokes) {
+    const action = 'DOODLE_SAVE'
+    const notification = formatPartnerAction(action, {}, authorName)
+    if (notification) await deliverToProfile(db, messaging, partnerId, { ...notification, action }, true)
+  }
 }
 
 /** Deliver only a refresh signal. The widget fetches the position with its read credential. */

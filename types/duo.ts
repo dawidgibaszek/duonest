@@ -278,6 +278,7 @@ export interface DuoDoodle {
 
 export interface DuoDailyDoodle extends DuoDoodle {
   day_key: string
+  shared_at?: string
 }
 
 export type ToastType =
