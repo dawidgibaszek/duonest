@@ -35,6 +35,7 @@ const ownShared = ref<DuoPosition | null>(null)
 const partnerPosition = ref<DuoPosition | null>(null)
 const sharing = ref(false)
 const updatingSharing = ref(false)
+const firstFixDeadline = ref(0)
 const sharingError = ref('')
 const partnerLocationRequestMessage = ref('')
 const permissionState = ref<DuoLocationPermission>('unknown')
@@ -99,6 +100,7 @@ const deviceKey = computed(() => {
 const hasRememberedSharing = () => import.meta.client && Boolean(deviceKey.value && localStorage.getItem(STORAGE_KEY) === deviceKey.value)
 const validPosition = (point: DuoPosition | null) => point && clock.value - point.captured_at < 24 * 60 * 60_000 ? point : null
 const myPosition = computed(() => activePair.value ? validPosition(ownShared.value) : null)
+const awaitingFirstFix = computed(() => sharing.value && !myPosition.value && clock.value < firstFixDeadline.value)
 const theirPosition = computed(() => activePair.value ? validPosition(partnerPosition.value) : null)
 const distance = computed(() => {
   const a = myPosition.value
@@ -190,6 +192,7 @@ function bindStatusWatchers() {
 async function stopLocal() {
   ++sequence
   sharing.value = false
+  firstFixDeadline.value = 0
   renewedAt = 0
   registeredPushToken = undefined
   if (isNative()) await nativeLocation.stop().catch(() => {})
@@ -250,6 +253,9 @@ async function startSharing(action: 'start' | 'resume', newPushToken?: string) {
       return
     }
     localStorage.setItem(STORAGE_KEY, key)
+    if (platform === 'android' && action === 'start' && result.initialFixExpiresAt) {
+      firstFixDeadline.value = Date.now() + 40_000
+    }
     sharing.value = true
     registeredPushToken = pushToken
     renewedAt = Date.now()
@@ -303,7 +309,7 @@ export function observeDuoLocation(pair: typeof activePair.value) {
 export function useDuoLocation() {
   bindStatusWatchers()
   return {
-    activePair, deviceKey, clock, ownShared, myPosition, theirPosition, distance, sharing, updatingSharing, sharingError,
+    activePair, deviceKey, clock, ownShared, myPosition, theirPosition, distance, sharing, updatingSharing, sharingError, awaitingFirstFix,
     permissionState, isLocationNativeApp: isNative(),
     isLocationStatusOn, isLocationAttentionNeeded, locationStatusLabel, locationModeInfo, locationSettingsButtonLabel,
     refreshLocationStatus, hasRememberedSharing, requestPartnerLocation, partnerLocationRequestMessage,

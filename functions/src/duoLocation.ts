@@ -118,7 +118,7 @@ export async function requestDuoLocation(db: Firestore, messaging: Messaging, ui
         'apns-collapse-id': 'duo-location-request', 'apns-expiration': String(Math.floor(delivery.expiresAt / 1000)) },
         payload: { aps: { contentAvailable: true } } }
     } : {
-      token: delivery.token, data, android: { collapseKey: 'duo-location-request', ttl: requestLifetimeMs }
+      token: delivery.token, data, android: { priority: 'high', collapseKey: 'duo-location-request', ttl: requestLifetimeMs }
     })
     return { status: 'requested' }
   } catch (error: any) {

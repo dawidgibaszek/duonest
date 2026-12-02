@@ -102,6 +102,7 @@ test('expires pending Android requests and rejects a late response after sharing
   await f.session()
   await f.request()
   assert.equal(f.sent[0].android.ttl, 45_000)
+  assert.equal(f.sent[0].android.priority, 'high')
   f.records.get(recipientGrant).request.expiresAt = 0
   await assert.rejects(f.submit(f.sent[0].data.credential), { status: 401 })
   f.records.get(recipientGrant).request.sentAt = 0

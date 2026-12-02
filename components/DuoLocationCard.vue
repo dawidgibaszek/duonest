@@ -12,7 +12,7 @@ const { currentUser, partnerUser, currentUserAccentColor, partnerUserAccentColor
 const props = defineProps<{ partnerName: string; openFromWidget?: boolean; standalone?: boolean }>()
 const emit = defineEmits<{ mapClosed: [] }>()
 const {
-  ownShared, myPosition, theirPosition, distance, sharing, sharingError, updatingSharing, clock,
+  ownShared, myPosition, theirPosition, distance, sharing, sharingError, updatingSharing, clock, awaitingFirstFix,
   isLocationStatusOn, isLocationAttentionNeeded, locationStatusLabel, locationModeInfo, locationSettingsButtonLabel,
   refreshLocationStatus, openLocationSettings, startSharing, stopSharing, partnerLocationRequestMessage
 } = useDuoLocation()
@@ -334,7 +334,9 @@ async function stop() {
           <span class="location-dot" :style="{ backgroundColor: person.color }" aria-hidden="true" />
           <div>
             <strong>{{ person.label }}</strong>
-            <p>{{ person.point ? address(person.point).join(', ') || 'Adres niedostępny' : 'Brak aktualnej pozycji' }}</p>
+            <p v-if="person.point">{{ address(person.point).join(', ') || 'Adres niedostępny' }}</p>
+            <p v-else-if="person.role === 'mine' && awaitingFirstFix" role="status">Ustalam pozycję…</p>
+            <p v-else>Brak aktualnej pozycji</p>
             <small v-if="person.point">{{ age(person.point) }} · Dokładność ok. {{ Math.ceil(person.point.accuracy) }} m</small>
           </div>
         </button>

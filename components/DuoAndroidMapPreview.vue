@@ -8,7 +8,7 @@ const maps = registerPlugin<{
 }>('DuoGoogleMapPreview')
 
 const props = defineProps<{ partner: DuoMapPin | null }>()
-const emit = defineEmits<{ failed: [] }>()
+const emit = defineEmits<{ ready: []; failed: [] }>()
 const host = ref<HTMLElement>()
 const image = ref('')
 let resizeObserver: ResizeObserver | undefined
@@ -35,6 +35,7 @@ function update() {
   }).then(result => {
     if (!result || version !== requestVersion || stopped) return
     image.value = result.image
+    emit('ready')
   }).catch(() => {
     if (version !== requestVersion || stopped) return
     emit('failed')

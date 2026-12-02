@@ -1,5 +1,7 @@
 package com.belka.duonest;
 
+import android.content.pm.ApplicationInfo;
+import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import org.json.JSONArray;
@@ -31,6 +33,20 @@ public final class DuoGoogleMapPreviewPlugin extends Plugin {
     private PluginCall pendingCall;
     private Runnable timeout;
     private boolean mapStarted;
+
+    @PluginMethod
+    public void isConfigured(PluginCall call) {
+        boolean configured = false;
+        try {
+            ApplicationInfo info = getContext().getPackageManager().getApplicationInfo(
+                getContext().getPackageName(), PackageManager.GET_META_DATA);
+            String key = info.metaData == null ? null : info.metaData.getString("com.google.android.geo.API_KEY");
+            configured = key != null && !key.trim().isEmpty();
+        } catch (PackageManager.NameNotFoundException ignored) {
+            // The maps SDK needs the key from the installed package.
+        }
+        call.resolve(new JSObject().put("configured", configured));
+    }
 
     @PluginMethod
     public void snapshot(PluginCall call) {

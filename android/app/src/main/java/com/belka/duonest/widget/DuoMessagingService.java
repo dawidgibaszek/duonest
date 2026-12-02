@@ -11,7 +11,7 @@ public class DuoMessagingService extends MessagingService {
     @Override
     public void onMessageReceived(@NonNull RemoteMessage remoteMessage) {
         if ("duo_location_request".equals(remoteMessage.getData().get("action"))) {
-            DuoLocationWorker.enqueue(this, remoteMessage.getData());
+            DuoLocationWorker.enqueue(this, remoteMessage.getData(), remoteMessage.getPriority() == RemoteMessage.PRIORITY_HIGH);
             return;
         }
         String widget = remoteMessage.getData().get("widget");

@@ -2,14 +2,14 @@
 import { Capacitor } from '@capacitor/core'
 import type { Marker, Map as LeafletMap } from 'leaflet'
 import type { DuoMapPin } from '~/utils/duoMapPin'
+import { androidMapAvatars } from '~/utils/androidMapAvatar'
 import 'leaflet/dist/leaflet.css'
 
 const props = defineProps<{ mine: DuoMapPin | null; partner: DuoMapPin | null; preview?: boolean; detailsTop?: number; sheet?: HTMLElement; controls?: HTMLElement; interactive?: boolean; focusRequest?: { role: 'mine' | 'partner'; token: number } }>()
 const emit = defineEmits<{ open: [] }>()
 const apple = Capacitor.getPlatform() === 'ios' && Capacitor.isNativePlatform()
-const android = Capacitor.getPlatform() === 'android' && Capacitor.isNativePlatform() &&
-  useRuntimeConfig().public.googleMapsAndroidConfigured
-const androidPreviewFailed = ref(false)
+const android = Capacitor.getPlatform() === 'android' && Capacitor.isNativePlatform()
+const androidConfigured = ref(false)
 const surface = ref<HTMLElement>()
 const failed = ref(false)
 const bottomInset = computed(() => props.detailsTop === undefined ? 0 : Math.max(0, (surface.value?.getBoundingClientRect().bottom ?? 0) - props.detailsTop))
@@ -168,15 +168,15 @@ function startLeaflet() {
   visibilityObserver.observe(surface.value)
 }
 
-function useLeafletPreview() {
-  if (androidPreviewFailed.value) return
-  androidPreviewFailed.value = true
-  void nextTick(startLeaflet)
-}
-
 onMounted(() => {
-  if (apple || android) return
-  startLeaflet()
+  if (android) {
+    void androidMapAvatars.isConfigured().then(({ configured }) => {
+      androidConfigured.value = configured
+      failed.value = !configured
+    }).catch(() => { failed.value = true })
+  } else if (!apple) {
+    startLeaflet()
+  }
 })
 
 watch(() => [props.mine, props.partner], draw)
@@ -196,15 +196,15 @@ onBeforeUnmount(() => {
   <div class="duo-map" :class="{ 'duo-map--preview': preview }"
     :style="{ '--duo-map-bottom-inset': `${bottomInset}px` }">
     <DuoAppleLocationMap v-if="apple" :mine="mine" :partner="partner" :preview="Boolean(preview)" :sheet="sheet" :details-top="detailsTop" :controls="controls" :interactive="interactive" :focus-request="focusRequest" />
-    <DuoAndroidMapPreview v-else-if="android && preview && !androidPreviewFailed" :partner="partner" @failed="useLeafletPreview" />
-    <DuoAndroidLocationMap v-else-if="android && !preview" :mine="mine" :partner="partner" :details-top="detailsTop" :controls="controls" :interactive="interactive" :focus-request="focusRequest" />
+    <DuoAndroidMapPreview v-else-if="androidConfigured && preview" :partner="partner" @ready="failed = false" @failed="failed = true" />
+    <DuoAndroidLocationMap v-else-if="androidConfigured" :mine="mine" :partner="partner" :details-top="detailsTop" :controls="controls" :interactive="interactive" :focus-request="focusRequest" />
     <div v-else ref="surface" class="duo-map-surface" :role="preview ? undefined : 'region'"
       :aria-label="preview ? undefined : 'Mapa Waszych pozycji'" :aria-hidden="preview || undefined" />
     <button v-if="!apple && !android && !preview" type="button" class="duo-map-center" aria-label="Dopasuj mapę do pozycji" @click="fit">
       <ion-icon :icon="ioniconsLocateOutline" aria-hidden="true" />
     </button>
     <button v-if="preview" type="button" class="duo-map-preview-link dn-button-preview" aria-label="Otwórz mapę lokalizacji" @click="emit('open')" />
-    <a v-if="preview && !apple && (!android || androidPreviewFailed)" class="duo-map-credit" href="https://www.openstreetmap.org/copyright"
+    <a v-if="preview && !apple && !android" class="duo-map-credit" href="https://www.openstreetmap.org/copyright"
       target="_blank" rel="noopener">© OpenStreetMap</a>
     <span v-if="failed" class="duo-map-unavailable" role="status">Mapa jest chwilowo niedostępna</span>
   </div>

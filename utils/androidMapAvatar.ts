@@ -2,6 +2,7 @@ import { CapacitorHttp, registerPlugin } from '@capacitor/core'
 import type { DuoMapPin } from './duoMapPin'
 
 export const androidMapAvatars = registerPlugin<{
+  isConfigured(): Promise<{ configured: boolean }>
   setMarkers(options: { id: string; points: Array<{ latitude: number; longitude: number; name: string; icon: string }> }): Promise<void>
 }>('DuoGoogleMapPreview')
 
