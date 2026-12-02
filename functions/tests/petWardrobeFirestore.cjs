@@ -1,6 +1,8 @@
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
 const { randomUUID } = require('node:crypto')
+const { readFileSync } = require('node:fs')
+const { join } = require('node:path')
 const { initializeApp, deleteApp } = require('firebase-admin/app')
 const { getFirestore } = require('firebase-admin/firestore')
 const { getStorage } = require('firebase-admin/storage')
@@ -11,10 +13,50 @@ const { changeAllPetWardrobeGrants, changePetWardrobeGrant, deletePetWardrobeIte
 const { listPetWardrobePairs } = require('../lib/petWardrobeAccounts')
 const { legacyPetWardrobeRendering } = require('../lib/petWardrobeAssets')
 const { isPetWardrobePurchasable, isPetWardrobeVisibleInShop, PET_WARDROBE_BUILT_INS } = require('../lib/petWardrobe')
+const { inspectPetWardrobeGif } = require('../lib/petWardrobeGif')
 
 const emulator = /^(127\.0\.0\.1|localhost):(\d+)$/.exec(process.env.FIRESTORE_EMULATOR_HOST || '')
 const storageEmulator = /^(127\.0\.0\.1|localhost):\d+$/.test(process.env.FIREBASE_STORAGE_EMULATOR_HOST || '')
 const projectId = 'demo-duonest-pet-wardrobe'
+
+test('wardrobe preserves animated artwork, tempo and the static fallback through a replacement', {
+  skip: (!emulator || !storageEmulator) && 'Requires local Firestore and Storage emulators'
+}, async () => {
+  const id = 'gif_' + randomUUID().replaceAll('-', '')
+  const app = initializeApp({ projectId: 'demo-duonest-pet-gif' }, id)
+  const db = getFirestore(app)
+  const bucket = getStorage(app).bucket('demo-duonest-pet-gif.appspot.com')
+  const fixture = join(__dirname, '../../assets/wardrobe/rgb_wave_cap')
+  const gif = readFileSync(fixture + '.gif')
+  const image = readFileSync(fixture + '.png', 'base64')
+  const art = { x: 0.321, y: 0.223, width: 0.36, image, gif: gif.toString('base64'), gifSpeed: 1.5, strokes: [] }
+  const item = { label: 'Czapka RGB', rarity: 'divine', slot: 'pet_headwear', priceDiamonds: 1500, active: true }
+  const save = value => savePetWardrobeItem(db, id, { ...item, art: value }, bucket)
+  try {
+    assert.deepEqual(inspectPetWardrobeGif(gif), { width: 176, height: 96, frames: 40 })
+    assert.equal(inspectPetWardrobeGif(gif.subarray(0, -1)), undefined)
+    const oversized = Buffer.from(gif)
+    oversized.writeUInt16LE(257, 6)
+    await assert.rejects(save({ ...art, gif: oversized.toString('base64') }), { status: 400 })
+    await assert.rejects(save({ ...art, gifSpeed: 3 }), { status: 400 })
+    const saved = (await save(art)).item.art
+    assert.equal(saved.gifSpeed, 1.5)
+    assert.equal(saved.gif, undefined)
+    assert.deepEqual((await bucket.file(saved.gifPath).download())[0], gif)
+    assert.equal((await bucket.file(saved.gifPath).getMetadata())[0].contentType, 'image/gif')
+    assert.equal((await bucket.file(saved.imagePath).download())[0].toString('base64'), image)
+    const edited = (await save({ ...art, flipX: true, gifSpeed: 0.75 })).item.art
+    assert.equal(edited.flipX, true)
+    assert.equal(edited.gifSpeed, 0.75)
+    assert.equal((await bucket.file(saved.gifPath).exists())[0], false)
+    await deletePetWardrobeItem(db, id, bucket)
+    assert.equal((await bucket.file(edited.gifPath).exists())[0], false)
+  } finally {
+    await db.collection('pet_wardrobe_catalog').doc(id).delete()
+    await db.collection('pet_wardrobe_removals').doc(id).delete()
+    await deleteApp(app)
+  }
+})
 
 test('shop sells accessories to the pair once at the confirmed diamond price', {
   skip: !emulator && 'Requires a local Firestore emulator'
@@ -257,6 +299,18 @@ test('wardrobe migrates legacy grants to the pair, locks writes, and clears revo
       assert.equal(changed.item.art, undefined)
     }
     await assert.rejects(save('catalog_fur', { ...fur.item, furTone: 'unknown' }), { status: 400 })
+    const variants = await save('catalog_fur', { ...fur.item, furArt: { cat: art, dog: imageArt } })
+    const catPath = variants.item.furArt.cat.drawingPath
+    const dogPath = variants.item.furArt.dog.imagePath
+    assert.ok(catPath && dogPath)
+    const updated = await save('catalog_fur', { ...fur.item, furTone: 'lilac', furArt: { cat: null } })
+    assert.equal(updated.item.art, undefined)
+    assert.equal(updated.item.furArt.cat, undefined)
+    assert.equal(updated.item.furArt.dog.imagePath, dogPath)
+    assert.equal((await bucket.file(catPath).exists())[0], false)
+    await assert.rejects(save('catalog_fur', { ...fur.item, furArt: { fox: art } }), { status: 400 })
+    await save('catalog_fur', { ...fur.item, furArt: { dog: null } })
+    assert.equal((await bucket.file(dogPath).exists())[0], false)
     const drawing = { ...imageArt, strokes: Array.from({ length: 100 }, () => ({
       ...art.strokes[0], points: Array.from({ length: 40 }, (_, index) => index / 40)
     })) }

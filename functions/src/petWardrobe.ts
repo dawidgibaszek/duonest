@@ -1,5 +1,5 @@
 import furPalettes from './petFurPalettes.json'
-import { DEFAULT_PET_SPECIES, PET_SPECIES } from './petSpecies'
+import { DEFAULT_PET_SPECIES, PET_SPECIES, type PetSpecies } from './petSpecies'
 
 export const PET_RARITIES = {
   ordinary: { label: 'Zwykły' },
@@ -40,7 +40,13 @@ export const PET_WARDROBE_LIMITS = {
   maxImageSourceBytes: 10 * 1024 * 1024,
   maxImageBase64Length: 96 * 1024,
   maxImageSide: 384,
-  maxRequestBytes: 224 * 1024,
+  maxGifBase64Length: 512 * 1024,
+  maxGifSide: 256,
+  maxGifFrames: 90,
+  maxGifPixels: 3 * 1024 * 1024,
+  minGifSpeed: 0.5,
+  maxGifSpeed: 2,
+  maxRequestBytes: (224 + 512) * 1024 * Object.keys(PET_SPECIES).length,
   minBrushWidth: 0.003,
   maxBrushWidth: 0.15,
   minArtWidth: 0.03,
@@ -48,6 +54,12 @@ export const PET_WARDROBE_LIMITS = {
 } as const
 
 export type PetWardrobeRarity = keyof typeof PET_RARITIES
+const rarityOrder = Object.keys(PET_RARITIES)
+
+export function comparePetWardrobeRarity(a: Pick<PetWardrobeItem, 'rarity'>, b: Pick<PetWardrobeItem, 'rarity'>) {
+  return Math.max(0, rarityOrder.indexOf(a.rarity)) - Math.max(0, rarityOrder.indexOf(b.rarity))
+}
+
 export type PetWardrobeSlot = keyof typeof PET_WARDROBE_SLOTS
 export const PET_FUR_PALETTES = furPalettes
 export type PetWardrobeFurTone = keyof typeof furPalettes
@@ -71,6 +83,9 @@ export interface PetWardrobeArt {
   torsoPlacement?: { x: number; y: number; width: number }
   strokes: PetWardrobeStroke[]
   image?: string
+  gif?: string
+  gifPath?: string
+  gifSpeed?: number
   drawingPath?: string
   imagePath?: string
   x: number
@@ -90,7 +105,16 @@ export interface PetWardrobeItem {
   shopPurchasable?: boolean
   previewPath?: string
   furTone?: PetWardrobeFurTone
+  furArt?: Partial<Record<Exclude<PetSpecies, 'rabbit'>, PetWardrobeArt>>
   art?: PetWardrobeArt
+}
+
+export function wardrobeArtForSpecies(item: PetWardrobeItem, species: PetSpecies) {
+  return item.slot === 'pet_fur' && species !== 'rabbit' ? item.furArt?.[species] : item.art
+}
+
+export function fitsPetSpecies(item: PetWardrobeItem, species: PetSpecies) {
+  return item.slot !== 'pet_fur' || !!item.furTone || !!wardrobeArtForSpecies(item, species)
 }
 
 export function petWardrobePrice(value: unknown): number {

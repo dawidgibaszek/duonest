@@ -32,6 +32,7 @@
     "@rive-app/canvas-lite": "^2.55.1",
     "firebase": "^13.4.0",
     "firebase-admin": "^14.5.1",
+    "gifuct-js": "2.1.2",
     "html5-qrcode": "^2.3.8",
     "ionicons": "^7.4.0",
     "jsqr": "^1.4.0",

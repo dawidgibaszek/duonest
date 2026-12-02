@@ -12,7 +12,7 @@ export function petWardrobeBucket() {
 export type PetWardrobeBucket = ReturnType<typeof petWardrobeBucket>
 
 export async function storePetWardrobeArt(bucket: PetWardrobeBucket, itemId: string, art: PetWardrobeArt): Promise<PetWardrobeArt> {
-  const { x, y, width, flipX, strokes, image } = art
+  const { x, y, width, flipX, strokes, image, gif, gifSpeed } = art
   const prefix = `pet-wardrobe/items/${itemId}/${randomUUID()}`
   const stored: PetWardrobeArt = { x, y, width, strokes: [], ...(flipX ? { flipX } : {}) }
   try {
@@ -30,6 +30,14 @@ export async function storePetWardrobeArt(bucket: PetWardrobeBucket, itemId: str
         metadata: { contentType: 'image/png', cacheControl: 'public, max-age=86400, immutable' }
       })
     }
+    if (gif) {
+      stored.gifPath = `${prefix}/animation.gif`
+      stored.gifSpeed = gifSpeed ?? 1
+      await bucket.file(stored.gifPath).save(Buffer.from(gif, 'base64'), {
+        resumable: false, preconditionOpts: { ifGenerationMatch: 0 },
+        metadata: { contentType: 'image/gif', cacheControl: 'public, max-age=86400, immutable' }
+      })
+    }
     return stored
   } catch (error) {
     await removePetWardrobeArt(bucket, itemId, stored).catch(() => {})
@@ -39,9 +47,9 @@ export async function storePetWardrobeArt(bucket: PetWardrobeBucket, itemId: str
 
 export async function removePetWardrobeArt(bucket: PetWardrobeBucket, itemId: string, art?: PetWardrobeArt) {
   const prefix = `pet-wardrobe/items/${itemId}/`
-  const paths = [art?.drawingPath, art?.imagePath].filter((path): path is string =>
+  const paths = [art?.drawingPath, art?.imagePath, art?.gifPath].filter((path): path is string =>
     typeof path === 'string' && path.startsWith(prefix) &&
-    /^[a-f0-9-]{36}\/(drawing\.json|image\.png)$/.test(path.slice(prefix.length)))
+    /^[a-f0-9-]{36}\/(drawing\.json|image\.png|animation\.gif)$/.test(path.slice(prefix.length)))
   await Promise.all(paths.map(path => bucket.file(path).delete({ ignoreNotFound: true })))
 }
 
@@ -49,7 +57,7 @@ export async function legacyPetWardrobeItem(item: PetWardrobeItem) {
   const art = item.art
   if (!art?.drawingPath && !art?.imagePath) return item
   const bucket = petWardrobeBucket()
-  const { drawingPath, imagePath, ...layout } = art
+  const { drawingPath, imagePath, gifPath: _gifPath, gifSpeed: _gifSpeed, ...layout } = art
   const [drawing, image] = await Promise.all([
     drawingPath ? bucket.file(drawingPath).download() : null,
     imagePath ? bucket.file(imagePath).download() : null

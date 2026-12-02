@@ -1,6 +1,6 @@
 <template>
   <div v-if="renderKey" ref="surface" class="widget-pet-renderer" aria-hidden="true">
-    <DuoPetCharacter :key="renderKey" ref="character" active :species="species"
+    <DuoPetCharacter :key="renderKey" ref="character" active :species="species" :wardrobe-motion="false"
       :sleeping="renderMood === sleepMood" :mood="renderMood" :outfit="outfit" :items="items" :dirt="dirt"
       @status="onStatus" />
   </div>
@@ -56,10 +56,9 @@ function motionKey(mood: number) {
   if (!enabled.value || !ready.value) return ''
   const wardrobeRevision = partnership.value?.pet_wardrobe_revision ?? 0
   if (revision.value !== undefined && revision.value !== wardrobeRevision) return ''
-  if (portraitOnly) return iosPetWidgetPoseKey(cycle.value, species.value, wardrobeRevision,
+  const pose = iosPetWidgetPoseKey(cycle.value, species.value, wardrobeRevision,
     outfit.value, items.value, mood, stats.value?.hygiene ?? 100)
-  const equipped = Object.entries(outfit.value).sort(([a], [b]) => a.localeCompare(b))
-  return JSON.stringify(['rive-care-v5', cycle.value, species.value, wardrobeRevision, equipped, mood, dirtiness.value])
+  return portraitOnly ? pose : 'motion:' + pose
 }
 
 const sleepKey = computed(() => motionKey(sleepMood))

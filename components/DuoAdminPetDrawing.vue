@@ -1,11 +1,13 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, shallowRef } from 'vue'
+import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { arrowUndoOutline, backspaceOutline, brushOutline, cloudUploadOutline } from 'ionicons/icons'
 import { PET_WARDROBE_LIMITS, type PetWardrobeArt, type PetWardrobeStroke } from '~/functions/src/petWardrobe'
+import { readPetWardrobeImageBytes } from '~/utils/petWardrobeArt'
+import { loadPetWardrobeGif, petWardrobeGifFrame, type WardrobeGif } from '~/utils/petWardrobeGif'
 
 const art = defineModel<PetWardrobeArt>({ required: true })
 const importing = defineModel<boolean>('importing', { required: true })
-const props = defineProps<{ disabled: boolean; furGuide: boolean }>()
+const props = defineProps<{ disabled: boolean; furGuide: boolean; species: import('~/functions/src/petSpecies').PetSpecies }>()
 const limits = PET_WARDROBE_LIMITS
 const color = ref('#5b345d')
 const brushWidth = ref(0.035)
@@ -19,6 +21,14 @@ const importError = ref('')
 const showGuide = ref(true)
 let pointerId: number | undefined
 let disposed = false
+const animation = shallowRef<WardrobeGif>()
+const gifCanvas = ref<HTMLCanvasElement>()
+const frameIndex = ref(0)
+const playingGif = ref(false)
+const gifSpeed = computed({
+  get: () => art.value.gifSpeed ?? 1,
+  set: (gifSpeed: number) => { art.value = { ...art.value, gifSpeed } }
+})
 
 onBeforeUnmount(() => {
   disposed = true
@@ -32,12 +42,70 @@ const gestureActive = computed(() => !!activeStroke.value || !!erasing.value)
 const boardDisabled = computed(() => props.disabled || importing.value || (tool.value === 'draw' && full.value))
 const visibleArt = computed(() => ({
   ...art.value,
+  image: animation.value ? undefined : art.value.image,
   strokes: erasing.value ?? (activeStroke.value ? [...art.value.strokes, activeStroke.value] : art.value.strokes)
 }))
+
+watch(() => art.value.gif, async (gif, _, onCleanup) => {
+  animation.value = undefined
+  frameIndex.value = 0
+  playingGif.value = false
+  if (!gif || !import.meta.client) return
+  let current = true
+  onCleanup(() => { current = false })
+  try {
+    const decoded = await loadPetWardrobeGif(`data:image/gif;base64,${gif}`)
+    if (!current) return
+    animation.value = decoded
+    playingGif.value = decoded.frames.length > 1 && !window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  } catch {
+    if (current) importError.value = 'Nie udało się odczytać klatek GIF-a.'
+  }
+}, { immediate: true })
+
+watch([animation, playingGif, gifSpeed], ([gif, playing, speed], _, onCleanup) => {
+  if (!gif || !playing) return
+  const startedAt = performance.now() - (gif.frames[frameIndex.value - 1]?.endsAt ?? 0) / speed
+  let request = 0
+  function advance(now: number) {
+    frameIndex.value = petWardrobeGifFrame(gif!, now - startedAt, speed)
+    request = requestAnimationFrame(advance)
+  }
+  request = requestAnimationFrame(advance)
+  onCleanup(() => cancelAnimationFrame(request))
+})
+
+watch([gifCanvas, animation, frameIndex], ([canvas, gif, index]) => {
+  const frame = gif?.frames[index]?.pixels
+  if (!canvas || !frame) return
+  if (canvas.width !== frame.width || canvas.height !== frame.height) {
+    canvas.width = frame.width
+    canvas.height = frame.height
+  }
+  canvas.getContext('2d')?.putImageData(frame, 0, 0)
+}, { flush: 'post' })
 const guideStyle = computed(() => {
   const { x, y, width } = art.value
   return { width: `${100 / width}%`, left: `${-100 * x / width}%`, top: `${-100 * y / width}%` }
 })
+
+function pngPreview(drawable: CanvasImageSource, sourceWidth: number, sourceHeight: number) {
+  const canvas = document.createElement('canvas')
+  const context = canvas.getContext('2d')
+  const longestSide = Math.max(sourceWidth, sourceHeight)
+  if (!context || !longestSide) throw new Error('Image unavailable')
+  for (const maxSide of [limits.maxImageSide, 320, 256, 192, 128]) {
+    const side = Math.min(longestSide, maxSide)
+    canvas.width = side
+    canvas.height = side
+    const width = side * sourceWidth / longestSide
+    const height = side * sourceHeight / longestSide
+    context.drawImage(drawable, (side - width) / 2, (side - height) / 2, width, height)
+    const png = canvas.toDataURL('image/png').split(',')[1]
+    if (png && png.length <= limits.maxImageBase64Length) return png
+  }
+  throw new Error('Image too large')
+}
 
 async function importImage(event: Event) {
   const input = event.currentTarget as HTMLInputElement
@@ -45,39 +113,42 @@ async function importImage(event: Event) {
   input.value = ''
   if (!file || importing.value || props.disabled) return
   importError.value = ''
-  if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type) || file.size > limits.maxImageSourceBytes) {
-    importError.value = 'Wybierz grafikę PNG, JPG lub WebP o rozmiarze do 10 MB.'
+  const gif = file.type === 'image/gif' || (!file.type && /\.gif$/i.test(file.name))
+  if (gif ? file.size > limits.maxGifBase64Length * 3 / 4
+    : !['image/png', 'image/jpeg', 'image/webp'].includes(file.type) || file.size > limits.maxImageSourceBytes) {
+    importError.value = gif ? 'GIF może mieć do 384 KB.' : 'Wybierz GIF albo grafikę PNG, JPG lub WebP do 10 MB.'
     return
   }
 
   importing.value = true
   const url = URL.createObjectURL(file)
   try {
+    if (gif) {
+      const source = await readPetWardrobeImageBytes(file)
+      const decoded = await loadPetWardrobeGif(`data:image/gif;base64,${source}`)
+      if (disposed) return
+      const frame = decoded.frames[0].pixels
+      const canvas = document.createElement('canvas')
+      canvas.width = frame.width
+      canvas.height = frame.height
+      const context = canvas.getContext('2d')
+      if (!context) throw new Error('GIF canvas unavailable')
+      context.putImageData(frame, 0, 0)
+      art.value = { ...art.value, image: pngPreview(canvas, frame.width, frame.height), gif: source, gifSpeed: 1 }
+      return
+    }
+
     const image = new Image()
     image.src = url
     await image.decode()
     if (disposed) return
 
-    const canvas = document.createElement('canvas')
-    const context = canvas.getContext('2d')
-    const longestSide = Math.max(image.naturalWidth, image.naturalHeight)
-    if (!context || longestSide === 0) throw new Error('Image unavailable')
-    for (const maxSide of [limits.maxImageSide, 320, 256, 192, 128]) {
-      const side = Math.min(longestSide, maxSide)
-      canvas.width = side
-      canvas.height = side
-      const width = side * image.naturalWidth / longestSide
-      const height = side * image.naturalHeight / longestSide
-      context.drawImage(image, (side - width) / 2, (side - height) / 2, width, height)
-      const png = canvas.toDataURL('image/png').split(',')[1]
-      if (png && png.length <= limits.maxImageBase64Length) {
-        art.value = { ...art.value, image: png }
-        return
-      }
-    }
-    throw new Error('Image too large')
+    const png = pngPreview(image, image.naturalWidth, image.naturalHeight)
+    art.value = { ...art.value, image: png, gif: undefined, gifSpeed: undefined }
   } catch {
-    if (!disposed) importError.value = 'Nie udało się wczytać grafiki. Wybierz inny plik.'
+    if (!disposed) importError.value = gif
+      ? 'Nie udało się wczytać GIF-a. Użyj pliku do 256 × 256 px, do 90 klatek i do 3 mln pikseli łącznie.'
+      : 'Nie udało się wczytać grafiki. Wybierz inny plik.'
   } finally {
     URL.revokeObjectURL(url)
     if (!disposed) importing.value = false
@@ -88,7 +159,8 @@ function pointerPoint(event: PointerEvent): Point | undefined {
   const { left, top, width, height } = (event.currentTarget as HTMLElement).getBoundingClientRect()
   if (!width || !height) return
   const normalize = (value: number) => Math.round(Math.min(1, Math.max(0, value)) * 1000) / 1000
-  return [normalize((event.clientX - left) / width), normalize((event.clientY - top) / height)]
+  const x = (event.clientX - left) / width
+  return [normalize(art.value.flipX ? 1 - x : x), normalize((event.clientY - top) / height)]
 }
 
 function addPoint([x, y]: Point) {
@@ -187,13 +259,32 @@ function finishStroke(event: PointerEvent) {
       <ion-icon :icon="cloudUploadOutline" aria-hidden="true" />
       <span>
         <strong>{{ art.image ? 'Zmień grafikę' : 'Wgraj grafikę' }}</strong>
-        <small>PNG, JPG lub WebP</small>
+        <small>GIF, PNG, JPG lub WebP</small>
       </span>
-      <input type="file" accept="image/png,image/jpeg,image/webp" :disabled="disabled || importing || gestureActive"
+      <input type="file" accept="image/gif,image/png,image/jpeg,image/webp" :disabled="disabled || importing || gestureActive"
         @change="importImage">
     </label>
     <p v-if="importing" class="pet-drawing-note" role="status">Wczytywanie grafiki…</p>
     <p v-if="importError" class="pet-drawing-note pet-drawing-error" role="alert">{{ importError }}</p>
+    <fieldset v-if="animation" class="pet-drawing-gif" :disabled="disabled || importing || gestureActive">
+      <legend>Animacja GIF</legend>
+      <div class="pet-drawing-actions">
+        <button type="button" class="dn-button-secondary" :disabled="animation.frames.length < 2"
+          @click="playingGif = !playingGif">{{ playingGif ? 'Zatrzymaj' : 'Odtwórz' }}</button>
+        <label><input v-model="art.flipX" type="checkbox"> Odbij w poziomie</label>
+      </div>
+      <label>Klatka {{ frameIndex + 1 }} / {{ animation.frames.length }}
+        <input v-model.number="frameIndex" type="range" min="0" :max="animation.frames.length - 1"
+          :disabled="animation.frames.length < 2" @input="playingGif = false">
+      </label>
+      <label>Tempo
+        <select v-model.number="gifSpeed">
+          <option v-for="speed in [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2]" :key="speed" :value="speed">
+            {{ speed.toLocaleString('pl-PL') }}×
+          </option>
+        </select>
+      </label>
+    </fieldset>
     <div class="pet-drawing-toolbar">
       <div class="pet-drawing-tool-row">
         <div class="pet-drawing-tools" role="group" aria-label="Narzędzie rysowania">
@@ -205,7 +296,7 @@ function finishStroke(event: PointerEvent) {
           </button>
         </div>
         <label v-if="furGuide" class="pet-drawing-guide-toggle">
-          <input v-model="showGuide" type="checkbox"> Pokaż wzór królika
+          <input v-model="showGuide" type="checkbox"> Pokaż sylwetkę zwierzaka
         </label>
       </div>
       <div class="pet-drawing-brush">
@@ -221,7 +312,8 @@ function finishStroke(event: PointerEvent) {
       :aria-disabled="boardDisabled"
       @pointerdown="startStroke" @pointermove="moveStroke" @pointerup="finishStroke"
       @pointercancel="finishStroke" @lostpointercapture="finishStroke">
-      <DuoPetCharacter v-if="furGuide && showGuide" active still :outfit="{}" class="pet-drawing-guide" :style="guideStyle" />
+      <DuoPetCharacter v-if="furGuide && showGuide" active still :species="species" :outfit="{}" class="pet-drawing-guide" :style="guideStyle" />
+      <canvas v-if="animation" ref="gifCanvas" class="pet-drawing-gif-frame" :class="{ 'is-flipped': art.flipX }" />
       <DuoPetItemArt :art="visibleArt" />
     </div>
     <div class="pet-drawing-actions">
@@ -230,7 +322,7 @@ function finishStroke(event: PointerEvent) {
       <button class="dn-button-secondary" type="button" :disabled="disabled || !art.strokes.length || gestureActive"
         @click="commitStrokes([])">Wyczyść kreski</button>
       <button v-if="art.image" class="dn-button-secondary" type="button" :disabled="disabled || importing || gestureActive"
-        @click="art = { ...art, image: undefined }">Usuń grafikę</button>
+        @click="art = { ...art, image: undefined, gif: undefined, gifSpeed: undefined }">Usuń grafikę</button>
     </div>
     <p class="pet-drawing-note pet-drawing-usage">{{ art.strokes.length }} / {{ limits.maxStrokes }} kresek · {{ pointCount }} / {{ limits.maxPoints }} punktów</p>
     <p v-if="tool === 'erase'" class="pet-drawing-note">Dotknij kreski, aby ją usunąć.</p>
@@ -268,6 +360,15 @@ function finishStroke(event: PointerEvent) {
 .pet-drawing-board[aria-disabled="true"] { cursor: default; }
 .pet-drawing-board :deep(svg), .pet-drawing-board :deep(canvas) { display: block; width: 100%; height: 100%; pointer-events: none; }
 .pet-drawing-board > svg { position: relative; }
+.pet-drawing-gif-frame { position: absolute; inset: 0; object-fit: contain; }
+.pet-drawing-gif-frame.is-flipped { transform: scaleX(-1); }
+.pet-drawing-gif {
+  display: grid; gap: 8px; margin: 0; padding: 8px; border: 1px solid var(--dn-line);
+  border-radius: 12px; font-size: .86rem;
+}
+.pet-drawing-gif > label { display: grid; gap: 4px; }
+.pet-drawing-gif input[type="range"] { width: 100%; margin: 0; accent-color: var(--dn-ink); }
+.pet-drawing-gif select { min-height: 36px; border: 1px solid var(--dn-line); border-radius: 8px; background: var(--dn-field); }
 .pet-drawing-board .pet-drawing-guide { position: absolute; pointer-events: none; }
 .pet-drawing-board .pet-drawing-guide.is-ready { opacity: .45; }
 .pet-drawing-guide-toggle { display: flex; align-items: center; gap: 7px; font-size: .86rem; }

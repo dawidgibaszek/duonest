@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { closeOutline, shirtOutline, storefrontOutline } from 'ionicons/icons'
 import {
-  isPetWardrobePurchasable, isPetWardrobeVisibleInShop, PET_WARDROBE_SLOTS, petWardrobePrice,
-  type PetWardrobeItem, type PetWardrobeOutfit, type PetWardrobeSlot
+  comparePetWardrobeRarity, fitsPetSpecies, isPetWardrobePurchasable, isPetWardrobeVisibleInShop, PET_WARDROBE_SLOTS, petWardrobePrice,
+  wardrobeArtForSpecies, type PetWardrobeItem, type PetWardrobeOutfit, type PetWardrobeSlot
 } from '~/functions/src/petWardrobe'
 import type { PetSpecies } from '~/functions/src/petSpecies'
 import { usePetWardrobeAssetUrl } from '~/utils/petWardrobeArt'
+import { formatPetCurrency, formatPetCurrencyFull } from '~/utils/petCurrencyFormat'
 
 const open = defineModel<boolean>('open', { required: true })
 const props = defineProps<{
@@ -23,25 +24,27 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ buy: [item: PetWardrobeItem]; refresh: [] }>()
 const assetUrl = usePetWardrobeAssetUrl()
-const format = new Intl.NumberFormat('pl-PL')
 const categoryChoice = ref<PetWardrobeSlot>()
 const selectedId = ref<string>()
 const previewStatus = ref<'loading' | 'ready' | 'error'>('loading')
 const previewAttempt = ref(0)
 const list = ref<HTMLElement>()
 
-const offers = computed(() => props.items.filter(item => isPetWardrobeVisibleInShop(item) && !props.ownedIds.has(item.id)))
+const offers = computed(() => props.items.filter(item => fitsPetSpecies(item, props.species)
+  && isPetWardrobeVisibleInShop(item) && !props.ownedIds.has(item.id)))
 const categories = computed(() => (Object.keys(PET_WARDROBE_SLOTS) as PetWardrobeSlot[])
   .filter(slot => offers.value.some(item => item.slot === slot)))
 const category = computed(() => categoryChoice.value && categories.value.includes(categoryChoice.value)
   ? categoryChoice.value : categories.value[0])
-const visibleItems = computed(() => offers.value.filter(item => item.slot === category.value))
+const visibleItems = computed(() => offers.value.filter(item => item.slot === category.value).sort(comparePetWardrobeRarity))
 const selected = computed(() => visibleItems.value.find(item => item.id === selectedId.value))
 const selectedPrice = computed(() => petWardrobePrice(selected.value?.priceDiamonds))
 const canBuySelected = computed(() => !!selected.value && isPetWardrobePurchasable(selected.value))
 const previewOutfit = computed(() => selected.value
   ? { ...props.outfit, [selected.value.slot]: selected.value.id }
   : props.outfit)
+const animatedPreview = computed(() => props.items.some(item =>
+  previewOutfit.value[item.slot] === item.id && !!wardrobeArtForSpecies(item, props.species)?.gifPath))
 
 watch(open, shown => {
   if (!shown) return
@@ -68,9 +71,10 @@ watch(category, () => {
             <h2 id="pet-shop-title" class="dn-form-sheet-title">Sklep</h2>
           </div>
           <div class="shop-header-actions">
-            <span class="shop-balance">
-              <img src="/pet-currencies/diamond.webp" alt="Diamenty" width="22" height="22">
-              {{ format.format(diamonds) }}
+            <span class="shop-balance" role="img" :aria-label="`Diamenty: ${formatPetCurrencyFull(diamonds)}`"
+              :title="formatPetCurrencyFull(diamonds)">
+              <img src="/pet-currencies/diamond.webp" alt="" width="22" height="22">
+              {{ formatPetCurrency(diamonds) }}
             </span>
             <button type="button" class="dn-form-sheet-close" aria-label="Zamknij sklep" @click="open = false">
               <ion-icon :icon="closeOutline" aria-hidden="true" />
@@ -81,19 +85,15 @@ watch(category, () => {
     </ion-header>
 
     <div class="shop-layout">
-      <section v-if="ready" class="shop-preview" aria-labelledby="pet-shop-preview-title">
-        <div class="shop-preview-copy">
-          <h3 id="pet-shop-preview-title">{{ selected?.label ?? name }}</h3>
-          <button v-if="previewStatus === 'error'" type="button" class="dn-button-secondary"
-            @click="previewStatus = 'loading'; previewAttempt++">Ponów podgląd</button>
-          <p v-else-if="!selected && offers.length">Wybierz dodatek, aby go przymierzyć.</p>
-          <p v-else-if="previewStatus === 'loading'" role="status">Wczytywanie podglądu…</p>
-        </div>
-        <div class="shop-preview-scene" aria-hidden="true">
+      <section v-if="ready" class="shop-preview" :aria-label="`Podgląd zwierzaka ${name}`">
+        <div class="shop-preview-scene" :data-species="species" aria-hidden="true">
           <DuoPetCharacter v-if="open" :key="`${species}:${previewAttempt}`" :active="active && open"
-            :species="species" :items="items" :outfit="previewOutfit" still
+            :species="species" :items="items" :outfit="previewOutfit" :still="!animatedPreview"
             @status="previewStatus = $event" />
         </div>
+        <button v-if="previewStatus === 'error'" type="button" class="dn-button-secondary shop-preview-message"
+          @click="previewStatus = 'loading'; previewAttempt++">Ponów podgląd</button>
+        <p v-else-if="previewStatus === 'loading'" class="shop-preview-message" role="status">Wczytywanie podglądu…</p>
       </section>
       <nav v-if="categories.length" class="shop-categories" aria-label="Kategorie dodatków">
         <button v-for="slot in categories" :key="slot" type="button" :aria-pressed="slot === category"
@@ -110,7 +110,9 @@ watch(category, () => {
           <button v-for="item in visibleItems" :key="item.id" type="button" class="shop-item dn-button-preview"
             :data-pet-rarity="item.rarity" :aria-pressed="selectedId === item.id" @click="selectedId = item.id">
             <span class="shop-item-art" aria-hidden="true">
-              <DuoPetItemArt v-if="item.art" :art="item.art" />
+              <DuoPetCharacter v-if="item.slot === 'pet_fur' && open" :key="species" still :active="active"
+                :species="species" :items="[item]" :outfit="{ pet_fur: item.id }" />
+              <DuoPetItemArt v-else-if="item.art" :art="item.art" />
               <img v-else-if="item.previewPath" :src="assetUrl(item.previewPath)" alt="" loading="lazy">
               <ion-icon v-else :icon="shirtOutline" />
             </span>
@@ -119,9 +121,10 @@ watch(category, () => {
             <span v-if="!isPetWardrobePurchasable(item)" class="shop-price">Tylko podgląd</span>
             <span v-else-if="petWardrobePrice(item.priceDiamonds) === 0" class="shop-price">Darmowe</span>
             <span v-else class="shop-price" :class="{ 'is-unaffordable': diamonds < petWardrobePrice(item.priceDiamonds) }"
-              role="img" :aria-label="`Cena w diamentach ${format.format(petWardrobePrice(item.priceDiamonds))}`">
+              role="img" :aria-label="`Cena w diamentach ${formatPetCurrencyFull(petWardrobePrice(item.priceDiamonds))}`"
+              :title="formatPetCurrencyFull(petWardrobePrice(item.priceDiamonds))">
               <img src="/pet-currencies/diamond.webp" alt="" width="17" height="17">
-              {{ format.format(petWardrobePrice(item.priceDiamonds)) }}
+              {{ formatPetCurrency(petWardrobePrice(item.priceDiamonds)) }}
             </span>
           </button>
         </div>
@@ -134,7 +137,9 @@ watch(category, () => {
           <span v-else-if="!canBuySelected">Niedostępny do kupienia</span>
           <span v-else-if="diamonds < selectedPrice">Za mało diamentów</span>
           <span v-else-if="selectedPrice === 0">Odbierz dodatek</span>
-          <span v-else>Kup za {{ format.format(selectedPrice) }} <img src="/pet-currencies/diamond.webp" alt="diamenty" width="19" height="19"></span>
+          <span v-else role="img" :aria-label="`Kup za ${formatPetCurrencyFull(selectedPrice)} diamentów`">
+            Kup za {{ formatPetCurrency(selectedPrice, { exact: true }) }} <img src="/pet-currencies/diamond.webp" alt="" width="19" height="19">
+          </span>
         </button>
       </div>
     </div>
@@ -148,6 +153,11 @@ watch(category, () => {
   --shop-gutter: clamp(12px, 4vw, 20px);
 }
 .pet-shop :deep(.ion-delegate-host) { min-height: 0; }
+.pet-shop .dn-form-sheet-header ion-toolbar {
+  --padding-start: 0;
+  --padding-end: 0;
+  padding-inline: var(--shop-gutter);
+}
 .shop-header-actions, .shop-balance, .shop-price, .shop-checkout button > span {
   display: inline-flex; align-items: center; gap: 5px;
 }
@@ -163,20 +173,18 @@ watch(category, () => {
   background: var(--dn-canvas);
 }
 .shop-preview {
-  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: center;
-  flex: none; height: clamp(110px, 24dvh, 190px); overflow: hidden;
+  position: relative; flex: none; height: clamp(110px, 24dvh, 190px); overflow: hidden;
   margin: 8px var(--shop-gutter) 0; border: 1px solid var(--dn-line); border-radius: 22px;
-  background: radial-gradient(ellipse at 76% 45%, var(--dn-bg), transparent 68%), var(--dn-cream);
+  background: radial-gradient(ellipse at center, var(--dn-bg), transparent 72%), var(--dn-cream);
 }
-.shop-preview-copy { z-index: 1; padding-inline: 14px 0; }
-.shop-preview-copy h3 {
-  margin: 0; color: var(--dn-ink); font: 700 clamp(1.05rem, 4.4vw, 1.4rem) / 1.15 var(--dn-serif);
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+.shop-preview-scene { position: absolute; inset: 0; container-type: size; }
+.shop-preview-scene > * {
+  position: absolute; top: 50%; left: 50%; width: min(100%, 145cqh);
+  transform: translate(-50%, var(--shop-preview-offset, -53%));
 }
-.shop-preview-copy p { margin: 5px 0 0; color: var(--dn-ink-soft); font-size: .79rem; }
-.shop-preview-copy button { margin-top: 6px; min-height: 36px; font-size: .72rem; }
-.shop-preview-scene { display: grid; place-items: center; height: 100%; min-width: 0; container-type: size; }
-.shop-preview-scene > * { width: min(100%, 112cqh); }
+.shop-preview-scene[data-species='cat'] { --shop-preview-offset: -57%; }
+.shop-preview-scene[data-species='dog'] { --shop-preview-offset: -60%; }
+.shop-preview-message { position: absolute; bottom: 8px; left: 50%; transform: translateX(-50%); margin: 0; font-size: .79rem; }
 .shop-categories {
   display: flex; flex: none; gap: 6px; overflow-x: auto; overscroll-behavior-x: contain;
   padding: 10px var(--shop-gutter) 6px;

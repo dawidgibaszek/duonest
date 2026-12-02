@@ -90,6 +90,7 @@ import type { MinigameState } from '~/composables/useMinigame'
 import type { PetSpecies } from '~/functions/src/petSpecies'
 import type { PetWardrobeItem, PetWardrobeOutfit } from '~/functions/src/petWardrobe'
 import { capturePetWidgetMotion } from '~/utils/petWidgetMotion'
+import { formatPetCurrency } from '~/utils/petCurrencyFormat'
 import { MEMORY_FALLBACK_CLOTHES } from '~/minigames/memoryWardrobe'
 import { MEMORY_COINS_PER_PAIR, MEMORY_INSUFFICIENT_ENERGY } from '~/minigames/memoryRules'
 
@@ -296,7 +297,7 @@ function pairCount(count: number) {
 }
 
 function rewardCount(count: number) {
-  return count ? `+${count}` : '0'
+  return count ? `+${formatPetCurrency(count)}` : '0'
 }
 
 const partner = computed(() => Object.entries(state.value?.players ?? {})

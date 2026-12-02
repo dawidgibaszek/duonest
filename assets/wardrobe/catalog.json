@@ -30,7 +30,7 @@
     "slot": "pet_headwear",
     "id": "picnic_bow",
     "label": "Kokarda piknikowa",
-    "rarity": "rare",
+    "rarity": "ordinary",
     "x": 0.490234375,
     "y": 0.3043619791666667,
     "width": 0.154296875
@@ -39,7 +39,7 @@
     "slot": "pet_headwear",
     "id": "mushroom_hat",
     "label": "Kapelusik maślaka",
-    "rarity": "rare",
+    "rarity": "epic",
     "x": 0.33203125,
     "y": 0.21809895833333334,
     "width": 0.2591145833333333
@@ -48,7 +48,7 @@
     "slot": "pet_headwear",
     "id": "sleepy_cap",
     "label": "Szlafmyca z księżycem",
-    "rarity": "rare",
+    "rarity": "epic",
     "x": 0.3776041666666667,
     "y": 0.21744791666666666,
     "width": 0.23567708333333334
@@ -66,7 +66,7 @@
     "slot": "pet_headwear",
     "id": "honey_boater",
     "label": "Słomkowy kapelusz z wstążką",
-    "rarity": "rare",
+    "rarity": "epic",
     "x": 0.3287760416666667,
     "y": 0.22819010416666666,
     "width": 0.26171875
@@ -75,7 +75,7 @@
     "slot": "pet_eyewear",
     "id": "tea_readers",
     "label": "Herbaciane okulary do czytania",
-    "rarity": "rare",
+    "rarity": "ordinary",
     "x": 0.2734375,
     "y": 0.333984375,
     "width": 0.453125
@@ -84,7 +84,7 @@
     "slot": "pet_eyewear",
     "id": "fern_rounds",
     "label": "Paprociowe lenonki",
-    "rarity": "rare",
+    "rarity": "ordinary",
     "x": 0.2734375,
     "y": 0.3294270833333333,
     "width": 0.453125
@@ -93,7 +93,7 @@
     "slot": "pet_eyewear",
     "id": "rose_hearts",
     "label": "Okulary malinowe serduszka",
-    "rarity": "rare",
+    "rarity": "epic",
     "x": 0.2734375,
     "y": 0.3284505208333333,
     "width": 0.453125
@@ -102,7 +102,7 @@
     "slot": "pet_eyewear",
     "id": "honey_monocle",
     "label": "Miodowy monokl",
-    "rarity": "rare",
+    "rarity": "legendary",
     "x": 0.5436197916666666,
     "y": 0.4713541666666667,
     "width": 0.17057291666666666
@@ -111,7 +111,7 @@
     "slot": "pet_eyewear",
     "id": "lavender_cat",
     "label": "Lawendowe kocie oczka",
-    "rarity": "rare",
+    "rarity": "ordinary",
     "x": 0.2734375,
     "y": 0.3343098958333333,
     "width": 0.453125
@@ -129,7 +129,7 @@
     "slot": "pet_eyewear",
     "id": "quilting_mask",
     "label": "Pikowana maska do drzemki",
-    "rarity": "rare",
+    "rarity": "epic",
     "x": 0.2643229166666667,
     "y": 0.3141276041666667,
     "width": 0.4713541666666667
@@ -156,7 +156,7 @@
     "slot": "pet_neckwear",
     "id": "velvet_bow",
     "label": "Aksamitna muszka",
-    "rarity": "rare",
+    "rarity": "ordinary",
     "x": 0.4075520833333333,
     "y": 0.6315104166666666,
     "width": 0.18489583333333334
@@ -192,7 +192,7 @@
     "slot": "pet_neckwear",
     "id": "knit_snood",
     "label": "Komin w jodełkę",
-    "rarity": "rare",
+    "rarity": "ordinary",
     "x": 0.4075520833333333,
     "y": 0.6311848958333334,
     "width": 0.18489583333333334
@@ -219,7 +219,7 @@
     "slot": "pet_neckwear",
     "id": "clover_beads",
     "label": "Koraliki z koniczyną",
-    "rarity": "rare",
+    "rarity": "epic",
     "x": 0.4075520833333333,
     "y": 0.64453125,
     "width": 0.18294270833333334
@@ -228,10 +228,20 @@
     "slot": "pet_neckwear",
     "id": "bakers_cravat",
     "label": "Chustka piekarza",
-    "rarity": "rare",
+    "rarity": "ordinary",
     "x": 0.4075520833333333,
     "y": 0.6376953125,
     "width": 0.18489583333333334
+  },
+  {
+    "slot": "clothes",
+    "id": "yuletide_knit",
+    "label": "Świąteczny sweterek",
+    "rarity": "epic",
+    "priceDiamonds": 240,
+    "x": 0.3125,
+    "y": 0.5,
+    "width": 0.375
   },
   {
     "slot": "clothes",
@@ -395,7 +405,7 @@
     "slot": "pet_left_shoe",
     "id": "shoe_rain_left",
     "label": "Lewy kalosz w kropelki",
-    "rarity": "rare",
+    "rarity": "ordinary",
     "x": 0.3092447916666667,
     "y": 0.7171223958333334,
     "width": 0.12890625
@@ -404,7 +414,7 @@
     "slot": "pet_right_shoe",
     "id": "shoe_rain_right",
     "label": "Prawy kalosz w kropelki",
-    "rarity": "rare",
+    "rarity": "ordinary",
     "x": 0.5618489583333334,
     "y": 0.7210286458333334,
     "width": 0.12890625
@@ -413,7 +423,7 @@
     "slot": "pet_left_shoe",
     "id": "shoe_wool_left",
     "label": "Lewy wełniany bambosz",
-    "rarity": "rare",
+    "rarity": "ordinary",
     "x": 0.310546875,
     "y": 0.7288411458333334,
     "width": 0.12760416666666666
@@ -422,7 +432,7 @@
     "slot": "pet_right_shoe",
     "id": "shoe_wool_right",
     "label": "Prawy wełniany bambosz",
-    "rarity": "rare",
+    "rarity": "ordinary",
     "x": 0.5618489583333334,
     "y": 0.7327473958333334,
     "width": 0.12760416666666666
@@ -431,7 +441,7 @@
     "slot": "pet_left_shoe",
     "id": "shoe_berry_left",
     "label": "Lewy trzewik poziomkowy",
-    "rarity": "rare",
+    "rarity": "epic",
     "x": 0.3092447916666667,
     "y": 0.7171223958333334,
     "width": 0.12890625
@@ -440,7 +450,7 @@
     "slot": "pet_right_shoe",
     "id": "shoe_berry_right",
     "label": "Prawy trzewik poziomkowy",
-    "rarity": "rare",
+    "rarity": "epic",
     "x": 0.5618489583333334,
     "y": 0.7210286458333334,
     "width": 0.12890625
@@ -449,7 +459,7 @@
     "slot": "pet_left_shoe",
     "id": "shoe_plimsoll_left",
     "label": "Lewy płócienny trampek",
-    "rarity": "rare",
+    "rarity": "ordinary",
     "x": 0.310546875,
     "y": 0.73046875,
     "width": 0.12760416666666666
@@ -458,7 +468,7 @@
     "slot": "pet_right_shoe",
     "id": "shoe_plimsoll_right",
     "label": "Prawy płócienny trampek",
-    "rarity": "rare",
+    "rarity": "ordinary",
     "x": 0.5618489583333334,
     "y": 0.734375,
     "width": 0.12760416666666666
@@ -485,7 +495,7 @@
     "slot": "pet_left_shoe",
     "id": "shoe_cloud_left",
     "label": "Lewy kapeć chmurka",
-    "rarity": "rare",
+    "rarity": "epic",
     "x": 0.310546875,
     "y": 0.7255859375,
     "width": 0.12760416666666666
@@ -494,7 +504,7 @@
     "slot": "pet_right_shoe",
     "id": "shoe_cloud_right",
     "label": "Prawy kapeć chmurka",
-    "rarity": "rare",
+    "rarity": "epic",
     "x": 0.5618489583333334,
     "y": 0.7294921875,
     "width": 0.12760416666666666
@@ -521,7 +531,7 @@
     "slot": "pet_left_shoe",
     "id": "shoe_moon_left",
     "label": "Lewy pantofel księżycowy",
-    "rarity": "rare",
+    "rarity": "epic",
     "x": 0.310546875,
     "y": 0.73046875,
     "width": 0.12760416666666666
@@ -530,7 +540,7 @@
     "slot": "pet_right_shoe",
     "id": "shoe_moon_right",
     "label": "Prawy pantofel księżycowy",
-    "rarity": "rare",
+    "rarity": "epic",
     "x": 0.5618489583333334,
     "y": 0.734375,
     "width": 0.12760416666666666
@@ -567,7 +577,7 @@
     "slot": "pet_left_held_item",
     "id": "hold_honey_dipper",
     "label": "Pałeczka do miodu",
-    "rarity": "rare",
+    "rarity": "ordinary",
     "x": 0.380664,
     "y": 0.61599,
     "width": 0.11848958333333333,
@@ -595,7 +605,7 @@
     "slot": "pet_left_held_item",
     "id": "hold_pencil",
     "label": "Ołówek z gumką",
-    "rarity": "rare",
+    "rarity": "ordinary",
     "x": 0.357695,
     "y": 0.637637,
     "width": 0.115234375,
@@ -605,7 +615,7 @@
     "slot": "pet_left_held_item",
     "id": "hold_lantern",
     "label": "Latarenka świetlików",
-    "rarity": "rare",
+    "rarity": "legendary",
     "x": 0.347786,
     "y": 0.699186,
     "width": 0.12044270833333333
@@ -614,7 +624,7 @@
     "slot": "pet_left_held_item",
     "id": "hold_windmill",
     "label": "Wiatraczek z papieru",
-    "rarity": "rare",
+    "rarity": "epic",
     "x": 0.378906,
     "y": 0.60485,
     "width": 0.13020833333333334,
@@ -624,7 +634,7 @@
     "slot": "pet_left_held_item",
     "id": "hold_jam",
     "label": "Słoiczek konfitury",
-    "rarity": "rare",
+    "rarity": "epic",
     "x": 0.386198,
     "y": 0.663281,
     "width": 0.09375
@@ -633,7 +643,7 @@
     "slot": "pet_left_held_item",
     "id": "hold_yarn",
     "label": "Kłębek z drutami",
-    "rarity": "rare",
+    "rarity": "epic",
     "x": 0.380065,
     "y": 0.647331,
     "width": 0.11067708333333333
@@ -651,7 +661,7 @@
     "slot": "pet_left_held_item",
     "id": "hold_carrot",
     "label": "Marchewka z ogródka",
-    "rarity": "rare",
+    "rarity": "ordinary",
     "x": 0.329271,
     "y": 0.676237,
     "width": 0.10807291666666667,
@@ -661,7 +671,7 @@
     "slot": "pet_right_held_item",
     "id": "hold_watercan",
     "label": "Konewka ogrodnika",
-    "rarity": "rare",
+    "rarity": "epic",
     "x": 0.486784,
     "y": 0.644948,
     "width": 0.13346354166666666,
@@ -680,7 +690,7 @@
     "slot": "pet_right_held_item",
     "id": "hold_mushroom",
     "label": "Borowik z koszyka",
-    "rarity": "rare",
+    "rarity": "ordinary",
     "x": 0.541289,
     "y": 0.626465,
     "width": 0.11263020833333333
@@ -689,7 +699,7 @@
     "slot": "pet_right_held_item",
     "id": "hold_spoon",
     "label": "Łyżka do ciasta",
-    "rarity": "rare",
+    "rarity": "ordinary",
     "x": 0.514779,
     "y": 0.619707,
     "width": 0.11263020833333333,
@@ -699,7 +709,7 @@
     "slot": "pet_right_held_item",
     "id": "hold_tulip",
     "label": "Tulipan z rabatki",
-    "rarity": "rare",
+    "rarity": "ordinary",
     "x": 0.50793,
     "y": 0.60916,
     "width": 0.12565104166666666,
@@ -709,7 +719,7 @@
     "slot": "pet_right_held_item",
     "id": "hold_camera",
     "label": "Aparat na spacer",
-    "rarity": "rare",
+    "rarity": "legendary",
     "x": 0.506973,
     "y": 0.654805,
     "width": 0.10872395833333333
@@ -727,7 +737,7 @@
     "slot": "pet_right_held_item",
     "id": "hold_basket",
     "label": "Koszyczek piknikowy",
-    "rarity": "rare",
+    "rarity": "epic",
     "x": 0.530729,
     "y": 0.692012,
     "width": 0.111328125
@@ -736,7 +746,7 @@
     "slot": "pet_left_held_item",
     "id": "hold_paintbrush",
     "label": "Pędzel w szałwiowej farbie",
-    "rarity": "rare",
+    "rarity": "ordinary",
     "x": 0.372552,
     "y": 0.626302,
     "width": 0.11067708333333333
@@ -745,7 +755,7 @@
     "slot": "pet_face",
     "id": "face_whiskers",
     "label": "Wąsiki susła",
-    "rarity": "rare",
+    "rarity": "ordinary",
     "x": 0.2994791666666667,
     "y": 0.4205729166666667,
     "width": 0.4010416666666667
@@ -763,7 +773,7 @@
     "slot": "pet_face",
     "id": "face_toast",
     "label": "Grzanka w pyszczku",
-    "rarity": "rare",
+    "rarity": "epic",
     "x": 0.458984375,
     "y": 0.6090494791666666,
     "width": 0.08268229166666667
@@ -790,7 +800,7 @@
     "slot": "pet_face",
     "id": "face_clover",
     "label": "Koniczyna w pyszczku",
-    "rarity": "rare",
+    "rarity": "ordinary",
     "x": 0.40234375,
     "y": 0.591796875,
     "width": 0.09635416666666667
@@ -817,7 +827,7 @@
     "slot": "pet_face",
     "id": "face_mask",
     "label": "Maseczka w listki",
-    "rarity": "rare",
+    "rarity": "epic",
     "x": 0.2727864583333333,
     "y": 0.4026692708333333,
     "width": 0.4583333333333333
@@ -826,7 +836,7 @@
     "slot": "pet_face",
     "id": "face_jam_kiss",
     "label": "Malinowy buziak",
-    "rarity": "rare",
+    "rarity": "ordinary",
     "x": 0.6328125,
     "y": 0.5846354166666666,
     "width": 0.052734375
@@ -835,7 +845,7 @@
     "slot": "pet_expression",
     "id": "expression_uwu",
     "label": "UwU",
-    "rarity": "rare",
+    "rarity": "ordinary",
     "x": 0.3125,
     "y": 0.375,
     "width": 0.375
@@ -853,7 +863,7 @@
     "slot": "pet_expression",
     "id": "expression_wink",
     "label": "Mrugnięcie",
-    "rarity": "rare",
+    "rarity": "ordinary",
     "x": 0.3125,
     "y": 0.375,
     "width": 0.375
@@ -880,7 +890,7 @@
     "slot": "pet_expression",
     "id": "expression_bunny_grin",
     "label": "Króliczy uśmiech",
-    "rarity": "rare",
+    "rarity": "epic",
     "x": 0.3125,
     "y": 0.375,
     "width": 0.375
@@ -898,7 +908,7 @@
     "slot": "pet_expression",
     "id": "expression_starstruck",
     "label": "Iskierki zachwytu",
-    "rarity": "rare",
+    "rarity": "legendary",
     "x": 0.3125,
     "y": 0.375,
     "width": 0.375
@@ -907,7 +917,7 @@
     "slot": "pet_expression",
     "id": "expression_pout",
     "label": "Mały foch",
-    "rarity": "rare",
+    "rarity": "ordinary",
     "x": 0.3125,
     "y": 0.375,
     "width": 0.375
@@ -916,7 +926,7 @@
     "slot": "pet_expression",
     "id": "expression_kiss",
     "label": "Całusek",
-    "rarity": "rare",
+    "rarity": "epic",
     "x": 0.3125,
     "y": 0.375,
     "width": 0.375

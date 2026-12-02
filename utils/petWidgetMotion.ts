@@ -1,17 +1,19 @@
-import type { PetWardrobeItem, PetWardrobeOutfit } from '~/functions/src/petWardrobe'
+import { wardrobeArtForSpecies, type PetWardrobeItem, type PetWardrobeOutfit } from '~/functions/src/petWardrobe'
+import type { PetSpecies } from '~/functions/src/petSpecies'
 
 const fps = 24
 
 export function iosPetWidgetPoseKey(
-  cycle: string, species: string, revision: number, outfit: Partial<PetWardrobeOutfit>,
+  cycle: string, species: PetSpecies, revision: number, outfit: Partial<PetWardrobeOutfit>,
   items: readonly PetWardrobeItem[], mood: number, hygiene: number
 ) {
   const equipped = Object.entries(outfit).sort(([a], [b]) => a.localeCompare(b))
   const artwork = equipped.map(([slot, id]) => {
     const item = items.find(item => item.slot === slot && item.id === id)
-    return [item?.furTone, item?.art?.drawingPath, item?.art?.imagePath]
+    const art = item && wardrobeArtForSpecies(item, species)
+    return [item?.furTone, art?.drawingPath, art?.imagePath]
   })
-  return JSON.stringify(['rive-ios-v4', cycle, species, revision, equipped, mood, Math.round((100 - hygiene) / 5) / 20, artwork])
+  return JSON.stringify(['rive-ios-v6', cycle, species, revision, equipped, mood, Math.round((100 - hygiene) / 5) / 20, artwork])
 }
 
 export async function capturePetWidgetMotion(

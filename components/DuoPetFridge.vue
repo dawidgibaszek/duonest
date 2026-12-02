@@ -4,6 +4,7 @@ import { getFirebaseBridge } from '~/composables/useFirebaseBridge'
 import { newDocumentId } from '~/composables/duo/utils'
 import { PET_FOOD_STATS, petFoodQuantity, type PetFoodStock, type PetFridge } from '~/functions/src/petFood'
 import type { PetSpecies } from '~/functions/src/petSpecies'
+import { formatPetCurrency, formatPetCurrencyFull } from '~/utils/petCurrencyFormat'
 
 const open = defineModel<boolean>('open', { required: true })
 const props = defineProps<{ partnershipId?: string; species: PetSpecies; coins: number; stock?: PetFoodStock; busy: boolean }>()
@@ -97,9 +98,9 @@ watch([open, () => props.partnershipId, () => props.species, attempt], async ([s
               <span v-if="quantity" class="fridge-price fridge-stock">{{ quantity }} szt.</span>
               <span v-else-if="item.priceCoins === 0" class="fridge-price fridge-free">Darmowe</span>
               <span v-else class="fridge-price" :class="{ 'is-unaffordable': tooExpensive }" role="img"
-                :aria-label="`Cena w monetach ${item.priceCoins}${tooExpensive ? ' · za mało monet' : ''}`">
+                :aria-label="`Cena w monetach ${formatPetCurrencyFull(item.priceCoins)}${tooExpensive ? ' · za mało monet' : ''}`">
                 <img src="/pet-currencies/coin.webp" alt="" width="15" height="15">
-                <span>{{ item.priceCoins }}</span>
+                <span>{{ formatPetCurrency(item.priceCoins, { exact: true }) }}</span>
               </span>
               <template v-if="Object.keys(item.effects).length">
                 <span v-for="(delta, stat) in item.effects" :key="stat" class="fridge-effect">

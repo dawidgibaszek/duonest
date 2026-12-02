@@ -128,10 +128,12 @@ async function importWardrobe(bucket: PetWardrobeBucket, headers: HeadersInit) {
   const writes: Write[] = documents.map(({ name, fields }) => {
     const id = name.split('/').at(-1) ?? ''
     assert.match(id, /^[a-z][a-z0-9_]{0,47}$/, 'Niepoprawny identyfikator akcesorium.')
-    const art = fields.art?.mapValue?.fields
-    for (const path of [fields.previewPath?.stringValue, art?.imagePath?.stringValue, art?.drawingPath?.stringValue]) {
+    const artwork = [fields.art?.mapValue?.fields, ...Object.values(fields.furArt?.mapValue?.fields ?? {}).map(variant => variant.mapValue?.fields)]
+    for (const path of [fields.previewPath?.stringValue, ...artwork.flatMap(art => [
+      art?.imagePath?.stringValue, art?.drawingPath?.stringValue, art?.gifPath?.stringValue
+    ])]) {
       if (!path) continue
-      assert.match(path, /^pet-wardrobe\/(?:previews\/[a-z0-9_-]+\.png|items\/[a-z0-9_]+\/[a-f0-9-]+\/(?:drawing\.json|image\.png))$/)
+      assert.match(path, /^pet-wardrobe\/(?:previews\/[a-z0-9_-]+\.png|items\/[a-z0-9_]+\/[a-f0-9-]+\/(?:drawing\.json|image\.png|animation\.gif))$/)
       paths.add(path)
     }
     return { update: { name: `${localDocuments}/${wardrobe}/${id}`, fields } }

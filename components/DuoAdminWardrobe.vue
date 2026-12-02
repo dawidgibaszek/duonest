@@ -8,6 +8,7 @@ import {
   type PetWardrobeGrantAction, type PetWardrobeGrantSnapshot, type PetWardrobeItem, type PetWardrobeSlot
 } from '~/functions/src/petWardrobe'
 import { editPetWardrobeArt, usePetWardrobeAssetUrl } from '~/utils/petWardrobeArt'
+import { DEFAULT_PET_SPECIES, listPetSpecies, type PetSpecies } from '~/functions/src/petSpecies'
 
 const props = defineProps<{
   active: boolean
@@ -42,6 +43,27 @@ const importing = ref(false)
 const catalogError = ref('')
 const catalogMessage = ref('')
 const draft = ref<PetWardrobeItem>()
+const speciesOptions = listPetSpecies()
+const previewSpecies = ref<PetSpecies>(DEFAULT_PET_SPECIES)
+const variantSpecies = ['cat', 'dog'] as const
+let savedVariants: Partial<Record<'cat' | 'dog', string>> = {}
+const editArt = computed({
+  get() {
+    const item = draft.value
+    const species = previewSpecies.value
+    return item?.slot === 'pet_fur' && species !== 'rabbit' ? item.furArt?.[species] : item?.art
+  },
+  set(value: PetWardrobeArt | undefined) {
+    const item = draft.value
+    if (!item || !value) return
+    const species = previewSpecies.value
+    if (item.slot === 'pet_fur' && species !== 'rabbit') (item.furArt ??= {})[species] = value
+    else item.art = value
+  }
+})
+function hasDrawing(art?: PetWardrobeArt) {
+  return !!(art?.image || art?.strokes.length)
+}
 const shopVisible = computed({
   get: () => draft.value?.shopVisible ?? (draft.value?.rarity !== 'beta'),
   set: (value: boolean) => { if (draft.value) draft.value.shopVisible = value }
@@ -98,7 +120,7 @@ const isExisting = computed(() => items.value.some(item => item.id === draft.val
 const canSave = computed(() => {
   const item = draft.value
   return !!item?.label.trim() && item.priceDiamonds === petWardrobePrice(item.priceDiamonds) &&
-    (!!item.furTone || !!item.art?.image || !!item.art?.strokes.length)
+    (!!item.furTone || hasDrawing(item.art) || Object.values(item.furArt ?? {}).some(hasDrawing))
 })
 
 function defaultArt(slot: PetWardrobeSlot): PetWardrobeArt {
@@ -128,6 +150,10 @@ function errorText(error: unknown, fallback: string) {
 
 function copyItem(item: PetWardrobeItem): PetWardrobeItem {
   item = { ...item, priceDiamonds: petWardrobePrice(item.priceDiamonds) }
+  if (item.slot === 'pet_fur') item.furArt = {
+    cat: item.furArt?.cat ?? defaultArt('pet_fur'), dog: item.furArt?.dog ?? defaultArt('pet_fur')
+  }
+  savedVariants = Object.fromEntries(variantSpecies.map(id => [id, JSON.stringify(item.furArt?.[id])]))
   if (item.slot === 'pet_fur' && !isPetFurTone(item.furTone)) item = { ...item, furTone: undefined }
   const { art } = item
   if (!art) return item.slot === 'pet_fur' ? { ...item, art: defaultArt(item.slot) } : { ...item }
@@ -143,10 +169,14 @@ async function setDraft(item?: PetWardrobeItem) {
   catalogError.value = ''
   if (item) {
     const art = item.art
-    if (art?.drawingPath || art?.imagePath) {
+    if (art?.drawingPath || art?.imagePath || art?.gifPath || item.furArt) {
       draftLoading.value = true
       try {
-        item = { ...item, art: await editPetWardrobeArt(art, assetUrl) }
+        const furArt = { ...item.furArt }
+        await Promise.all(variantSpecies.map(async id => {
+          if (furArt[id]) furArt[id] = await editPetWardrobeArt(furArt[id], assetUrl)
+        }))
+        item = { ...item, furArt, art: art && await editPetWardrobeArt(art, assetUrl) }
       } catch {
         catalogError.value = 'Nie udało się wczytać grafiki przedmiotu. Spróbuj ponownie.'
         return
@@ -156,6 +186,7 @@ async function setDraft(item?: PetWardrobeItem) {
     }
     draft.value = copyItem(item)
   } else {
+    savedVariants = {}
     draft.value = {
       id: 'item_' + crypto.randomUUID().replace(/-/g, ''),
       label: '', rarity: 'ordinary', slot: 'pet_headwear', active: true, builtIn: false,
@@ -173,9 +204,11 @@ function setSlot(event: Event) {
   if (!current || isExisting.value || !Object.hasOwn(PET_WARDROBE_SLOTS, target.value)) return
   const slot = target.value as PetWardrobeSlot
   current.slot = slot
+  current.furArt = slot === 'pet_fur' ? { cat: defaultArt(slot), dog: defaultArt(slot) } : undefined
   if (slot !== 'pet_fur') current.furTone = undefined
-  const { strokes, image } = current.art ?? defaultArt(slot)
-  current.art = { ...defaultArt(slot), strokes, image }
+  const placement = defaultArt(slot)
+  const { x, y, width } = placement
+  current.art = { ...placement, ...current.art, x, y, width }
 }
 
 async function loadItems() {
@@ -207,11 +240,14 @@ async function save() {
   try {
     const { label, slot, rarity, active, furTone, priceDiamonds, shopVisible, shopPurchasable } = item
     const art = item.art?.image || item.art?.strokes.length ? item.art : undefined
+    const furArt = slot === 'pet_fur' ? Object.fromEntries(variantSpecies
+      .filter(id => JSON.stringify(item.furArt?.[id]) !== savedVariants[id])
+      .map(id => [id, hasDrawing(item.furArt?.[id]) ? item.furArt?.[id] : null])) : undefined
     const { item: saved } = await props.request<{ item: PetWardrobeItem }>(`/pet-wardrobe/items/${item.id}?assets=storage&rendering=catalog`,
-      putJson({ label, slot, rarity, active, priceDiamonds, shopVisible, shopPurchasable, furTone: furTone || null, art }))
+      putJson({ label, slot, rarity, active, priceDiamonds, shopVisible, shopPurchasable, furTone: furTone || null, art, furArt }))
     items.value = isExisting.value ? items.value.map(row => row.id === saved.id ? saved : row) : [...items.value, saved]
     expandedSlots[saved.slot] = true
-    draft.value = copyItem({ ...saved, ...(art ? { art } : {}) })
+    draft.value = copyItem({ ...saved, furArt: item.furArt, ...(art ? { art } : {}) })
     catalogMessage.value = 'Zapisano przedmiot.'
   } catch (error) {
     catalogError.value = errorText(error, 'Nie udało się zapisać przedmiotu.')
@@ -449,9 +485,14 @@ watch([() => props.active, () => props.refreshId], ([active]) => {
               <label>Cena w diamentach
                 <input v-model.number="draft.priceDiamonds" type="number" min="0" step="1" required>
               </label>
-              <label v-if="draft.slot === 'pet_fur'">Kolor sierści
+              <label>Gatunek w podglądzie
+                <select v-model="previewSpecies" :disabled="importing || saving" @change="previewStatus = 'loading'">
+                  <option v-for="option in speciesOptions" :key="option.id" :value="option.id">{{ option.label }}</option>
+                </select>
+              </label>
+              <label v-if="draft.slot === 'pet_fur'">Kolor sierści dla wszystkich gatunków
                 <select v-model="draft.furTone">
-                  <option :value="undefined">Domyślna (kremowa)</option>
+                  <option :value="undefined">Naturalny dla gatunku</option>
                   <option v-for="(palette, tone) in PET_FUR_PALETTES" :key="tone" :value="tone">{{ palette.label }}</option>
                 </select>
               </label>
@@ -471,15 +512,15 @@ watch([() => props.active, () => props.refreshId], ([active]) => {
               </div>
             </div>
             <div class="wardrobe-admin-studio">
-              <div v-if="draft.art" class="wardrobe-admin-workbench">
-                <h3>Grafika przedmiotu</h3>
-                <DuoAdminPetDrawing v-model="draft.art" v-model:importing="importing" :disabled="saving"
+              <div v-if="editArt" class="wardrobe-admin-workbench">
+                <h3>{{ draft.slot === 'pet_fur' ? 'Wzór sierści dla wybranego gatunku' : 'Grafika przedmiotu' }}</h3>
+                <DuoAdminPetDrawing :key="draft.id + previewSpecies" v-model="editArt" :species="previewSpecies" v-model:importing="importing" :disabled="saving"
                   :fur-guide="active && draft.slot === 'pet_fur'" />
               </div>
               <div class="wardrobe-admin-preview">
                 <h3>Podgląd na zwierzaku</h3>
                 <div class="wardrobe-admin-stage">
-                  <DuoPetCharacter v-if="active" ref="preview" :active="active" :outfit="previewOutfit" :items="previewItems"
+                  <DuoPetCharacter v-if="active" ref="preview" :key="previewSpecies" :species="previewSpecies" :active="active" :outfit="previewOutfit" :items="previewItems"
                     @status="previewStatus = $event" />
                   <p v-if="previewStatus !== 'ready'" role="status">{{ previewStatus === 'error'
                     ? 'Podgląd jest niedostępny.' : 'Wczytywanie animacji…' }}</p>
@@ -488,16 +529,16 @@ watch([() => props.active, () => props.refreshId], ([active]) => {
                   <button v-for="(label, animation) in animations" :key="animation" class="dn-button-secondary" type="button"
                     :disabled="previewStatus !== 'ready'" @click="preview?.trigger(animation)">{{ label }}</button>
                 </div>
-                <div v-if="draft.art" class="wardrobe-editor-placement" role="group" aria-labelledby="wardrobe-placement-title">
+                <div v-if="editArt" class="wardrobe-editor-placement" role="group" aria-labelledby="wardrobe-placement-title">
                   <h4 id="wardrobe-placement-title">Położenie i rozmiar</h4>
                   <label>Poziom
-                    <input v-model.number="draft.art.x" type="range" min="0" max="1" step="0.005">
+                    <input v-model.number="editArt.x" type="range" min="0" max="1" step="0.005">
                   </label>
                   <label>Pion
-                    <input v-model.number="draft.art.y" type="range" min="0" max="1" step="0.005">
+                    <input v-model.number="editArt.y" type="range" min="0" max="1" step="0.005">
                   </label>
                   <label>Rozmiar
-                    <input v-model.number="draft.art.width" type="range" :min="PET_WARDROBE_LIMITS.minArtWidth"
+                    <input v-model.number="editArt.width" type="range" :min="PET_WARDROBE_LIMITS.minArtWidth"
                       :max="PET_WARDROBE_LIMITS.maxArtWidth" step="0.005">
                   </label>
                 </div>

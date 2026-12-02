@@ -3,7 +3,7 @@ import {
   banOutline, checkmarkOutline, closeOutline, colorPaletteOutline, eyeOutline, happyOutline,
   handLeftOutline, handRightOutline, pawOutline, shirtOutline
 } from 'ionicons/icons'
-import { PET_WARDROBE_SLOTS, type PetWardrobeItem, type PetWardrobeOutfit, type PetWardrobeSlot } from '~/functions/src/petWardrobe'
+import { comparePetWardrobeRarity, fitsPetSpecies, PET_WARDROBE_SLOTS, type PetWardrobeItem, type PetWardrobeOutfit, type PetWardrobeSlot } from '~/functions/src/petWardrobe'
 import { usePetWardrobeAssetUrl } from '~/utils/petWardrobeArt'
 import type { PetSpecies } from '~/functions/src/petSpecies'
 
@@ -42,6 +42,7 @@ const categoryNames = {
   ...PET_WARDROBE_SLOTS, pet_left_held_item: 'Lewa łapka', pet_right_held_item: 'Prawa łapka'
 }
 const rail = ref<HTMLElement>()
+const visibleSlots = Object.keys(categoryNames) as PetWardrobeSlot[]
 const inventory = ref<HTMLElement>()
 const previewStatus = ref<'loading' | 'ready' | 'error'>('loading')
 const previewKey = ref(0)
@@ -49,7 +50,7 @@ const hasPreview = ref(false)
 const showPreviewLoader = ref(false)
 const selectedItem = computed(() => props.outfit[category.value] ?? null)
 const ownedItems = computed(() => props.items.filter(item =>
-  item.slot === category.value && props.ownedIds.has(item.id)))
+  item.slot === category.value && props.ownedIds.has(item.id) && fitsPetSpecies(item, props.species)).sort(comparePetWardrobeRarity))
 const previewError = computed(() => previewStatus.value === 'error' || (!props.ready && props.loadFailed))
 const previewLoading = computed(() => props.available && !previewError.value && (!props.ready || previewStatus.value === 'loading'))
 
@@ -168,7 +169,7 @@ function retryPreview() {
       <section class="wardrobe-inventory" aria-labelledby="bunny-inventory-title">
         <div ref="rail" class="wardrobe-categories" role="group" aria-label="Kategorie garderoby">
           <button
-            v-for="(label, slot) in categoryNames"
+            v-for="slot in visibleSlots"
             :key="slot"
             type="button"
             class="wardrobe-category"
@@ -177,7 +178,7 @@ function retryPreview() {
             @click="category = slot"
           >
             <ion-icon class="dn-pastel-icon" data-tone="rose" :icon="categoryIcons[slot]" aria-hidden="true" />
-            <span>{{ label }}</span>
+            <span>{{ categoryNames[slot] }}</span>
           </button>
         </div>
         <div class="wardrobe-inventory-heading">
@@ -193,7 +194,7 @@ function retryPreview() {
                 @click="emit('equip', category, null)"
               >
                 <span class="wardrobe-tile-art" aria-hidden="true"><ion-icon :icon="banOutline" /></span>
-                <span class="wardrobe-tile-label">{{ category === 'pet_fur' ? 'Kremowa sierść' : 'Bez dodatku' }}</span>
+                <span class="wardrobe-tile-label">{{ category === 'pet_fur' ? 'Naturalna sierść' : 'Bez dodatku' }}</span>
                 <span v-if="selectedItem === null" class="wardrobe-tile-marker" aria-hidden="true">
                   <ion-icon :icon="checkmarkOutline" />
                 </span>
@@ -209,7 +210,9 @@ function retryPreview() {
                 @click="item.active && emit('equip', category, item.id)"
               >
                 <span class="wardrobe-tile-art" aria-hidden="true">
-                  <DuoPetItemArt v-if="item.art" :art="item.art" />
+                  <DuoPetCharacter v-if="item.slot === 'pet_fur' && open" :key="species" still :active="active"
+                    :species="species" :items="[item]" :outfit="{ pet_fur: item.id }" />
+                  <DuoPetItemArt v-else-if="item.art" :art="item.art" />
                   <img v-else-if="item.previewPath" :src="assetUrl(item.previewPath)" alt="" loading="lazy" />
                   <ion-icon v-else :icon="categoryIcons[category]" />
                 </span>

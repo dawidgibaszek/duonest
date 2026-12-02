@@ -5,11 +5,14 @@ import { PET_DIRT_SPOT_COUNT, PET_FOAM_SPOT_COUNT, type PetDirtPatch, type PetFo
 import wasmUrl from '@rive-app/canvas-lite/rive.wasm?url'
 import fallbackWasmUrl from '@rive-app/canvas-lite/rive_fallback.wasm?url'
 import rabbitRigUrl from '~/assets/bunny-status.riv?url'
+import catRigUrl from '~/assets/duonest-cat.riv?url'
+import dogRigUrl from '~/assets/duonest-dog.riv?url'
 import { PET_STATUSES } from '~/functions/src/petCare'
-import { isPetFurTone, PET_FUR_PALETTES } from '~/functions/src/petWardrobe'
+import { isPetFurTone, PET_FUR_PALETTES, wardrobeArtForSpecies } from '~/functions/src/petWardrobe'
 import { DEFAULT_PET_SPECIES, PET_SPECIES, type PetSpecies } from '~/functions/src/petSpecies'
-import type { PetWardrobeItem, PetWardrobeOutfit, PetWardrobeSlot } from '~/functions/src/petWardrobe'
-import { preparePetWardrobeTexture, usePetWardrobeAssetUrl } from '~/utils/petWardrobeArt'
+import type { PetWardrobeArt, PetWardrobeItem, PetWardrobeOutfit, PetWardrobeSlot } from '~/functions/src/petWardrobe'
+import { preparePetWardrobeTexture, rasterizePetWardrobeArt, usePetWardrobeAssetUrl } from '~/utils/petWardrobeArt'
+import { loadPetWardrobeGif, petWardrobeGifFrame, petWardrobeGifSource, type WardrobeGif } from '~/utils/petWardrobeGif'
 
 type Status = 'loading' | 'ready' | 'error'
 
@@ -22,14 +25,15 @@ const props = withDefaults(defineProps<{
   foam?: readonly (PetFoamPatch | undefined)[]
   bathReaction?: 'soap' | 'shower'
   still?: boolean
+  wardrobeMotion?: boolean
   outfitReady?: boolean
   outfit: Partial<PetWardrobeOutfit>
   items?: readonly PetWardrobeItem[]
-}>(), { outfitReady: true, species: DEFAULT_PET_SPECIES })
+}>(), { outfitReady: true, species: DEFAULT_PET_SPECIES, wardrobeMotion: true })
 const emit = defineEmits<{ status: [status: Status] }>()
 const assetUrl = usePetWardrobeAssetUrl()
 const definition = PET_SPECIES[props.species]
-const rigUrl = props.species === 'rabbit' ? rabbitRigUrl : assetUrl(definition.rigPath)
+const rigUrl = { rabbit: rabbitRigUrl, cat: catRigUrl, dog: dogRigUrl }[props.species]
 const canvas = ref<HTMLCanvasElement | null>(null)
 const stainMarks: (SVGGElement | null)[] = []
 const visibleStains = computed(() => props.dirt?.flatMap((patch, id) => patch.opacity > 0 ? [{ id, patch }] : []) ?? [])
@@ -56,29 +60,29 @@ type FoodAim = { x: number; y: number; open: number }
 let foodTarget: FoodAim | null = null
 let foodBindings: Record<keyof FoodAim, { value: number }> | undefined
 let lastAimFrame = 0
-let foodAnimation: { elapsed: number; duration: number; from: number } | undefined
-// Briar's exported clips run at 60 fps and blend back to idle over 140 ms.
-const foodAnimationSeconds = { feed: 64 / 60 + 0.14, drink: 150 / 60 + 0.14 }
-const foodExpressionReturnSeconds = 0.22
+let actionAnimation: { elapsed: number; duration: number; from: number } | undefined
+// Clip lengths in frames at 60 fps, shared by the three care rigs.
+const actionFrames: Record<string, number> = { celebrate: 90, feed: 64, drink: 150, wash: 180, play: 180, pet: 90 }
+const expressionReturnSeconds = 0.22
 
 function easeExpression(progress: number) {
   const t = Math.min(1, Math.max(0, progress))
   return t * t * (3 - 2 * t)
 }
 
-function foodExpressionWeight() {
+function animatedExpressionWeight() {
   const anticipation = easeExpression((foodBindings?.open.value ?? 0) / 0.4)
-  if (!foodAnimation) return anticipation
-  const { elapsed, duration, from } = foodAnimation
+  if (!actionAnimation) return anticipation
+  const { elapsed, duration, from } = actionAnimation
   const enter = from + (1 - from) * easeExpression(elapsed / 0.09)
-  const exit = 1 - easeExpression((elapsed - duration) / foodExpressionReturnSeconds)
+  const exit = 1 - easeExpression((elapsed - duration) / expressionReturnSeconds)
   return Math.max(anticipation, enter * exit)
 }
 
 function updateExpressionOpacity(mood: number) {
   if (!customExpressionOpacity) return
-  const awake = mood > sleepingMood ? 1 : 1 - Math.min(1, Math.max(0, mood / sleepingMood))
-  const opacity = hasCustomExpression ? awake * (1 - foodExpressionWeight()) : 0
+  const calm = 1 - easeExpression(Math.abs(mood - idleMood) / (sleepingMood - idleMood))
+  const opacity = hasCustomExpression ? calm * (1 - animatedExpressionWeight()) : 0
   if (customExpressionOpacity.value !== opacity) customExpressionOpacity.value = opacity
 }
 
@@ -114,17 +118,75 @@ const imageSlots = {
 } satisfies Record<PetWardrobeSlot, string>
 const slots = Object.keys(imageSlots) as PetWardrobeSlot[]
 const applied = new Map<PetWardrobeSlot, string>()
+const gifSlots = new Map<PetWardrobeSlot, {
+  art: PetWardrobeArt
+  source: string
+  animation?: WardrobeGif
+  loading: boolean
+  startedAt: number
+  requestedAt: number
+  frame: number
+  pending: boolean
+  encoded: Map<number, Uint8Array>
+}>()
+let reducedMotion: MediaQueryList | undefined
 let paintedKey: string | undefined
 let nextPaint: { key: string; frames: number } | undefined
 const wardrobe = computed(() => {
   return slots.map(slot => {
     const item = props.items?.find(item => item.slot === slot && item.id === props.outfit[slot])
-    const art = item?.art
+    const art = item && wardrobeArtForSpecies(item, props.species)
     const palette = isPetFurTone(item?.furTone) ? PET_FUR_PALETTES[item.furTone].index : 0
     return { slot, art, palette, key: art ? JSON.stringify(art) : '' }
   })
 })
 const wardrobeKey = computed(() => JSON.stringify(wardrobe.value.map(({ key, palette }) => [key, palette])))
+
+function advanceWardrobeGifs() {
+  const model = player?.viewModelInstance
+  const decode = decodeImage
+  if (!model || !decode || !gifSlots.size || props.still || !props.wardrobeMotion || !props.active ||
+      status.value !== 'ready' || document.hidden || reducedMotion?.matches) return
+
+  const now = performance.now()
+  for (const [slot, entry] of gifSlots) {
+    if (!entry.animation) {
+      if (entry.loading) continue
+      entry.loading = true
+      void loadPetWardrobeGif(entry.source).then(animation => {
+        entry.animation = animation
+        entry.startedAt = performance.now()
+      }).catch(() => {
+        if (gifSlots.get(slot) === entry) gifSlots.delete(slot)
+      })
+      continue
+    }
+
+    const index = petWardrobeGifFrame(entry.animation, now - entry.startedAt, entry.art.gifSpeed ?? 1)
+    if (entry.pending || index === entry.frame || now - entry.requestedAt < 50) continue
+    const target = model.image(imageSlots[slot])
+    if (!target) continue
+    const frame = entry.animation.frames[index].pixels
+    entry.pending = true
+    entry.requestedAt = now
+    void (async () => {
+      const bytes = entry.encoded.get(index) ?? await rasterizePetWardrobeArt(entry.art, assetUrl, frame)
+      if (disposed || gifSlots.get(slot) !== entry) return
+      entry.encoded.set(index, bytes)
+      const texture = await decode(bytes)
+      try {
+        if (!disposed && props.active && !props.still && !reducedMotion?.matches && gifSlots.get(slot) === entry) {
+          target.value = texture
+          entry.frame = index
+        }
+      } finally {
+        texture.unref()
+      }
+    })().catch(() => {
+      if (gifSlots.get(slot) === entry) gifSlots.delete(slot)
+    }).finally(() => { entry.pending = false })
+  }
+}
 
 function setStatus(value: Status) {
   if (status.value === value) return
@@ -169,7 +231,7 @@ watch([introReady, () => props.outfitReady, () => props.active, wardrobeKey], as
   const choices = wardrobe.value
   const changes = choices.filter(choice => applied.get(choice.slot) !== choice.key)
   const prepared = await Promise.allSettled(changes.map(async ({ slot, key, art }) => ({
-    slot, key,
+    slot, key, art,
     texture: art ? await decode(await preparePetWardrobeTexture(rigUrl + key, art, assetUrl)) : null
   })))
   const textures = prepared.flatMap(result => result.status === 'fulfilled' ? [result.value] : [])
@@ -179,8 +241,17 @@ watch([introReady, () => props.outfitReady, () => props.active, wardrobeKey], as
       setStatus('error')
       return
     }
-    for (const { slot, key, texture } of textures) {
+    for (const { slot, key, art, texture } of textures) {
       model.image(imageSlots[slot])!.value = texture
+      const source = art && petWardrobeGifSource(art, assetUrl)
+      if (art && source) {
+        gifSlots.set(slot, {
+          art, source, loading: false, startedAt: 0, requestedAt: -Infinity,
+          frame: 0, pending: false, encoded: new Map()
+        })
+      } else {
+        gifSlots.delete(slot)
+      }
       if (slot === 'pet_expression') {
         hasCustomExpression = Boolean(texture)
         updateExpressionOpacity(model.number('mood')!.value)
@@ -269,8 +340,8 @@ function trigger(name: string) {
   if (!model) return
   const animation = model.trigger(name)
   if (!animation) return
-  if (name === 'feed' || name === 'drink') {
-    foodAnimation = { elapsed: 0, duration: foodAnimationSeconds[name], from: foodExpressionWeight() }
+  if (actionFrames[name]) {
+    actionAnimation = { elapsed: 0, duration: actionFrames[name] / 60 + 0.14, from: animatedExpressionWeight() }
   }
   animation.trigger()
 }
@@ -332,6 +403,7 @@ watch([canvas, () => props.active], async ([surface, active]) => {
     if (disposed || player || !props.active || canvas.value !== surface) return
 
     decodeImage = decode
+    reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
     setStatus('loading')
     RuntimeLoader.setWasmUrl(wasmUrl)
     RuntimeLoader.setWasmFallbackUrl(fallbackWasmUrl)
@@ -398,9 +470,9 @@ watch([canvas, () => props.active], async ([surface, active]) => {
       },
       onAdvance: ({ data }) => {
         advanceFoodAim()
-        if (foodAnimation && typeof data === 'number') {
-          foodAnimation.elapsed += data
-          if (foodAnimation.elapsed >= foodAnimation.duration + foodExpressionReturnSeconds) foodAnimation = undefined
+        if (actionAnimation && typeof data === 'number') {
+          actionAnimation.elapsed += data
+          if (actionAnimation.elapsed >= actionAnimation.duration + expressionReturnSeconds) actionAnimation = undefined
         }
         const mood = moodProperty
         if (moodBlend) {
@@ -411,6 +483,7 @@ watch([canvas, () => props.active], async ([surface, active]) => {
         }
         if (mood && hasCustomExpression) updateExpressionOpacity(mood.value)
         if (introReady.value) {
+          advanceWardrobeGifs()
           placeStains()
           if (props.active && props.outfitReady && nextPaint?.key === wardrobeKey.value && ++nextPaint.frames >= 2) {
             paintedKey = nextPaint.key
@@ -448,6 +521,7 @@ watch([canvas, () => props.active], async ([surface, active]) => {
 
 onBeforeUnmount(() => {
   disposed = true
+  gifSlots.clear()
   resizeObserver?.disconnect()
   player?.cleanup()
   player = undefined

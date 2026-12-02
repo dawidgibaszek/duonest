@@ -31,13 +31,15 @@
             </div>
             <div class="briar-wallet-actions">
               <div class="briar-wallet" role="group" aria-label="Saldo walut">
-                <span class="briar-balance">
-                  <img src="/pet-currencies/coin.webp" alt="Monety" width="22" height="22">
-                  <span>{{ walletFormat.format(wallet.coins) }}</span>
+                <span class="briar-balance" role="img" :aria-label="`Monety: ${formatPetCurrencyFull(wallet.coins)}`"
+                  :title="formatPetCurrencyFull(wallet.coins)">
+                  <img src="/pet-currencies/coin.webp" alt="" width="22" height="22">
+                  <span>{{ formatPetCurrency(wallet.coins) }}</span>
                 </span>
-                <span class="briar-balance">
-                  <img src="/pet-currencies/diamond.webp" alt="Diamenty" width="22" height="22">
-                  <span>{{ walletFormat.format(wallet.diamonds) }}</span>
+                <span class="briar-balance" role="img" :aria-label="`Diamenty: ${formatPetCurrencyFull(wallet.diamonds)}`"
+                  :title="formatPetCurrencyFull(wallet.diamonds)">
+                  <img src="/pet-currencies/diamond.webp" alt="" width="22" height="22">
+                  <span>{{ formatPetCurrency(wallet.diamonds) }}</span>
                 </span>
               </div>
               <button type="button" class="briar-shop-button dn-button-preview" aria-label="Otwórz sklep"
@@ -427,6 +429,7 @@ import { DEFAULT_PET_SPECIES, listPetSpecies, PET_SPECIES, type PetSpecies } fro
 import { Capacitor } from '@capacitor/core'
 import { DuoWidget } from '~/utils/iosWidgetAccess'
 import { capturePetWidgetMotion, iosPetWidgetPoseKey } from '~/utils/petWidgetMotion'
+import { formatPetCurrency, formatPetCurrencyFull } from '~/utils/petCurrencyFormat'
 import { getDuoFirebase } from '~/utils/firebaseInstance'
 import { MEMORY_ENTRY_ENERGY } from '~/minigames/memoryRules'
 
@@ -436,7 +439,6 @@ const nuxt = useNuxtApp()
 const iosWidgetPortrait = Capacitor.getPlatform() === 'ios'
 const { authUser, currentUser, partnership, triggerToast } = useDuoState()
 const wallet = computed(() => readPetWallet(partnership.value?.pet_wallet))
-const walletFormat = new Intl.NumberFormat('pl-PL')
 const petName = computed(() => partnership.value?.pet_name?.trim() || '')
 const wardrobeCategories = PET_WARDROBE_SLOTS
 const defaultWardrobeCategory = 'pet_fur'
@@ -984,7 +986,7 @@ async function savePet() {
   color: var(--dn-cream-ink);
   touch-action: manipulation;
 }
-.briar-fridge { right: 2.5%; bottom: 9%; width: clamp(84px, 27%, 150px); }
+.briar-fridge { right: 0; bottom: 9%; width: clamp(84px, 27%, 150px); }
 .briar-arcade { left: 8%; right: auto; bottom: 10%; width: clamp(48px, 22%, 138px); }
 .briar-arcade::before {
   content: '';
@@ -1109,7 +1111,8 @@ async function savePet() {
   max-width: calc(100% - 16px);
   margin: 0;
   padding: 4px 9px;
-  transform: translateX(-50%);
+  /* Keep the hint on a separate compositing layer above the Rive canvas in WebKit. */
+  transform: translate3d(-50%, 0, 0);
   border: 1px solid var(--dn-line);
   background: var(--dn-bg);
   color: var(--dn-cream-ink);

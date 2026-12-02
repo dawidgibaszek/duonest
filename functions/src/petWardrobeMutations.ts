@@ -4,8 +4,11 @@ import { documentId, DuoDataError, requirePartnership, type PartnershipAccess } 
 import { petWardrobeBucket, removePetWardrobeArt, storePetWardrobeArt, type PetWardrobeBucket } from './petWardrobeAssets'
 import { readPetWardrobePairBatch, wardrobeAccountFilter } from './petWardrobeAccounts'
 import { readPetWallet } from './petWallet'
+import { isPetSpecies } from './petSpecies'
+import { inspectPetWardrobeGif } from './petWardrobeGif'
 import {
-  furPreviewPath, isPetFurTone, isPetWardrobePurchasable, petWardrobePrice, PET_RARITIES, PET_WARDROBE_BASE_FUR_ID, PET_WARDROBE_CATALOG_COLLECTION as catalogCollection, PET_WARDROBE_LIMITS, PET_WARDROBE_OWNED_FIELD, PET_WARDROBE_SLOTS,
+  comparePetWardrobeRarity, furPreviewPath, isPetFurTone, isPetWardrobePurchasable, petWardrobePrice,
+  PET_RARITIES, PET_WARDROBE_BASE_FUR_ID, PET_WARDROBE_CATALOG_COLLECTION as catalogCollection, PET_WARDROBE_LIMITS, PET_WARDROBE_OWNED_FIELD, PET_WARDROBE_SLOTS,
   type PetWardrobeArt, type PetWardrobeBulkGrantResult, type PetWardrobeGrantSnapshot,
   type PetWardrobeItem, type PetWardrobeOutfit, type PetWardrobeRarity,
   type PetWardrobeSlot, type PetWardrobeSnapshot, type PetWardrobeStroke
@@ -61,9 +64,17 @@ function readImage(value: unknown) {
 
 function readArt(value: unknown): PetWardrobeArt {
   if (!value || typeof value !== 'object' || Array.isArray(value)) invalidItem()
-  const { x, y, width, flipX, strokes, image: uploadedImage } = value as Record<string, unknown>
+  const { x, y, width, flipX, strokes, image: uploadedImage, gif, gifSpeed } = value as Record<string, unknown>
   const image = readImage(uploadedImage)
   const limits = PET_WARDROBE_LIMITS
+  if (gif !== undefined) {
+    if (!image || typeof gif !== 'string' || gif.length > limits.maxGifBase64Length) invalidItem()
+    const bytes = Buffer.from(gif, 'base64')
+    if (bytes.toString('base64') !== gif || !inspectPetWardrobeGif(bytes)) {
+      throw new DuoDataError(400, 'Sprawdź format, rozmiar i liczbę klatek GIF-a.')
+    }
+  }
+  if (gifSpeed !== undefined && (!gif || !inRange(gifSpeed, limits.minGifSpeed, limits.maxGifSpeed))) invalidItem()
   if (!inRange(x, 0, 1) || !inRange(y, 0, 1) || !inRange(width, limits.minArtWidth, limits.maxArtWidth) ||
     (flipX !== undefined && typeof flipX !== 'boolean') ||
     !Array.isArray(strokes) || (!image && strokes.length === 0) || strokes.length > limits.maxStrokes) invalidItem()
@@ -80,7 +91,11 @@ function readArt(value: unknown): PetWardrobeArt {
     if (pointsCount > limits.maxPoints) invalidItem()
     return { color, width, points }
   })
-  return { x, y, width, strokes: lines, ...(flipX === true ? { flipX } : {}), ...(image ? { image } : {}) }
+  return {
+    x, y, width, strokes: lines,
+    ...(flipX === true ? { flipX } : {}), ...(image ? { image } : {}),
+    ...(typeof gif === 'string' ? { gif, gifSpeed: typeof gifSpeed === 'number' ? gifSpeed : 1 } : {})
+  }
 }
 
 function catalogItems(snapshot: QuerySnapshot): PetWardrobeItem[] {
@@ -90,6 +105,7 @@ function catalogItems(snapshot: QuerySnapshot): PetWardrobeItem[] {
       const item = doc.data() as PetWardrobeItem
       return { ...item, id: doc.id, priceDiamonds: petWardrobePrice(item.priceDiamonds) }
     })
+    .sort(comparePetWardrobeRarity)
 }
 
 function ownedItems(value: unknown) {
@@ -211,7 +227,33 @@ export async function savePetWardrobeItem(db: Firestore, id: unknown, body: Reco
   if (requestedTone != null && (slot !== 'pet_fur' || (requestedTone !== 'cream' && !furTone))) invalidItem()
   const toneProvided = Object.hasOwn(body, 'furTone')
   const drawing = body.art != null ? readArt(body.art) : undefined
-  const art = drawing ? await storePetWardrobeArt(bucket ?? petWardrobeBucket(), id, drawing) : undefined
+  const variants = body.furArt
+  if (variants !== undefined && (slot !== 'pet_fur' || !variants || typeof variants !== 'object' || Array.isArray(variants))) invalidItem()
+  const updates: NonNullable<PetWardrobeItem['furArt']> = {}
+  const removedVariants: ('cat' | 'dog')[] = []
+  for (const [species, value] of Object.entries(variants ?? {})) {
+    if (!isPetSpecies(species) || species === 'rabbit') invalidItem()
+    if (value === null) removedVariants.push(species)
+    else updates[species] = readArt(value)
+  }
+  const uploaded: PetWardrobeArt[] = []
+  const upload = async (value: PetWardrobeArt) => {
+    const stored = await storePetWardrobeArt(bucket ?? petWardrobeBucket(), id, value)
+    uploaded.push(stored)
+    return stored
+  }
+  const discard = (assets: PetWardrobeArt[]) => Promise.all(assets.map(value =>
+    removePetWardrobeArt(bucket ?? petWardrobeBucket(), id, value).catch(() => {})))
+  let art: PetWardrobeArt | undefined
+  try {
+    if (drawing) art = await upload(drawing)
+    for (const species of ['cat', 'dog'] as const) {
+      if (updates[species]) updates[species] = await upload(updates[species])
+    }
+  } catch (error) {
+    await discard(uploaded)
+    throw error
+  }
   const catalog = db.collection(catalogCollection)
   const { item, previousArt } = await db.runTransaction(async tx => {
     const [snapshot, [meta, removed]] = await Promise.all([
@@ -227,7 +269,9 @@ export async function savePetWardrobeItem(db: Firestore, id: unknown, body: Reco
     const nextArt = art ?? (toneProvided ? undefined : old?.art)
     const nextTone = toneProvided ? furTone : old?.furTone
     const previewPath = slot === 'pet_fur' ? nextTone && furPreviewPath(nextTone) : old?.previewPath
-    if (!nextArt && !nextTone) invalidItem()
+    const furArt = { ...old?.furArt, ...updates }
+    for (const species of removedVariants) delete furArt[species]
+    if (!nextArt && !nextTone && !Object.keys(furArt).length) invalidItem()
     const visible = typeof shopVisible === 'boolean' ? shopVisible : old?.shopVisible
     const purchasable = typeof shopPurchasable === 'boolean' ? shopPurchasable : old?.shopPurchasable
     const item: PetWardrobeItem = {
@@ -237,20 +281,20 @@ export async function savePetWardrobeItem(db: Firestore, id: unknown, body: Reco
       ...(purchasable !== undefined ? { shopPurchasable: purchasable } : {}),
       ...(previewPath ? { previewPath } : {}),
       ...(nextArt ? { art: nextArt } : {}),
+      ...(Object.keys(furArt).length ? { furArt } : {}),
       ...(nextTone ? { furTone: nextTone } : {})
     }
     tx.set(catalog.doc(id), item)
     tx.set(meta.ref, { revision: FieldValue.increment(1) }, { merge: true })
-    return { item, previousArt: nextArt === old?.art ? undefined : old?.art }
+    const previousArt = Object.values(old?.furArt ?? {}).filter(value => !Object.values(furArt).includes(value))
+    if (old?.art && nextArt !== old.art) previousArt.push(old.art)
+    return { item, previousArt }
   }).catch(async error => {
     // A transport failure can leave the new files referenced by a successful commit.
-    if (art && error instanceof DuoDataError) await removePetWardrobeArt(bucket ?? petWardrobeBucket(), id, art).catch(() => {})
+    if (error instanceof DuoDataError) await discard(uploaded)
     throw error
   })
-  if (previousArt?.drawingPath || previousArt?.imagePath) {
-    await removePetWardrobeArt(bucket ?? petWardrobeBucket(), id, previousArt)
-      .catch(error => console.warn('[wardrobe] Could not remove superseded artwork', error?.code))
-  }
+  await discard(previousArt)
   return { item }
 }
 
@@ -262,20 +306,20 @@ export async function deletePetWardrobeItem(db: Firestore, id: unknown, bucket?:
   const pending = await db.runTransaction(async tx => {
     const [stored, deleted] = await tx.getAll(catalog, removal)
     if (deleted.exists) return deleted.get('pending')
-      ? { slot: deleted.get('slot') as PetWardrobeSlot, art: deleted.get('art') as PetWardrobeArt | undefined }
+      ? { slot: deleted.get('slot') as PetWardrobeSlot, art: deleted.get('art') as PetWardrobeArt | undefined, furArt: deleted.get('furArt') as PetWardrobeItem['furArt'] }
       : null
     const item = stored.data() as PetWardrobeItem | undefined
     if (!item) throw new DuoDataError(404, 'Nie znaleziono przedmiotu.')
 
     // Mark the ID before cleanup so a concurrent grant, equip or save cannot revive it.
     const art = item.art?.drawingPath || item.art?.imagePath ? item.art : undefined
-    tx.set(removal, { slot: item.slot, label: item.label, pending: true, ...(art ? { art } : {}) })
+    tx.set(removal, { slot: item.slot, label: item.label, pending: true, ...(art ? { art } : {}), ...(item.furArt ? { furArt: item.furArt } : {}) })
     tx.delete(catalog)
     tx.set(meta, {
       revision: FieldValue.increment(1),
       ...(item.builtIn ? { removedBuiltIns: FieldValue.arrayUnion(id) } : {})
     }, { merge: true })
-    return { slot: item.slot, art }
+    return { slot: item.slot, art, furArt: item.furArt }
   })
   if (!pending) return
 
@@ -299,7 +343,8 @@ export async function deletePetWardrobeItem(db: Firestore, id: unknown, bucket?:
     }
   }
   if (pending.art) await removePetWardrobeArt(bucket ?? petWardrobeBucket(), id, pending.art)
-  await removal.update({ pending: false, art: FieldValue.delete() })
+  for (const variant of Object.values(pending.furArt ?? {})) await removePetWardrobeArt(bucket ?? petWardrobeBucket(), id, variant)
+  await removal.update({ pending: false, art: FieldValue.delete(), furArt: FieldValue.delete() })
 }
 
 async function recipientPartnership(tx: Transaction, db: Firestore, uid: string) {

@@ -34,8 +34,7 @@ export function readPetWardrobeDrawing(url: string) {
   return drawing
 }
 
-async function readPetWardrobeImage(url: string) {
-  const blob = await (await fetchAsset(url)).blob()
+export function readPetWardrobeImageBytes(blob: Blob) {
   return new Promise<string>((resolve, reject) => {
     const reader = new FileReader()
     reader.onload = () => resolve(String(reader.result).split(',')[1] ?? '')
@@ -45,12 +44,14 @@ async function readPetWardrobeImage(url: string) {
 }
 
 export async function editPetWardrobeArt(art: PetWardrobeArt, assetUrl: (path: string) => string): Promise<PetWardrobeArt> {
-  const { drawingPath, imagePath, torsoPlacement, ...layout } = art
-  const [strokes, image] = await Promise.all([
+  const { drawingPath, imagePath, gifPath, torsoPlacement, ...layout } = art
+  const readImage = (path: string) => fetchAsset(assetUrl(path)).then(response => response.blob()).then(readPetWardrobeImageBytes)
+  const [strokes, image, gif] = await Promise.all([
     drawingPath ? readPetWardrobeDrawing(assetUrl(drawingPath)) : layout.strokes,
-    imagePath ? readPetWardrobeImage(assetUrl(imagePath)) : layout.image
+    imagePath ? readImage(imagePath) : layout.image,
+    gifPath ? readImage(gifPath) : layout.gif
   ])
-  return { ...layout, ...torsoPlacement, strokes, image }
+  return { ...layout, ...torsoPlacement, strokes, image, gif }
 }
 
 export function preparePetWardrobeTexture(key: string, art: PetWardrobeArt, assetUrl: (path: string) => string) {
@@ -75,10 +76,10 @@ export function preparePetWardrobeTexture(key: string, art: PetWardrobeArt, asse
   return texture
 }
 
-async function rasterizePetWardrobeArt(art: PetWardrobeArt, assetUrl: (path: string) => string) {
+export async function rasterizePetWardrobeArt(art: PetWardrobeArt, assetUrl: (path: string) => string, frame?: ImageData) {
   const { x, y, width } = art.torsoPlacement ?? art
   const { drawingPath, imagePath, image } = art
-  const source = imagePath ? assetUrl(imagePath) : image ? `data:image/png;base64,${image}` : undefined
+  const source = frame ? undefined : imagePath ? assetUrl(imagePath) : image ? `data:image/png;base64,${image}` : undefined
   const raster = source ? new Image() : null
   if (raster && source) {
     raster.crossOrigin = 'anonymous'
@@ -104,11 +105,23 @@ async function rasterizePetWardrobeArt(art: PetWardrobeArt, assetUrl: (path: str
     ctx.translate(1, 0)
     ctx.scale(-1, 1)
   }
-  if (raster) {
-    const side = Math.max(raster.naturalWidth, raster.naturalHeight)
-    const imageWidth = raster.naturalWidth / side
-    const imageHeight = raster.naturalHeight / side
-    ctx.drawImage(raster, (1 - imageWidth) / 2, (1 - imageHeight) / 2, imageWidth, imageHeight)
+  if (raster || frame) {
+    let drawable: CanvasImageSource
+    if (frame) {
+      const sourceCanvas = document.createElement('canvas')
+      sourceCanvas.width = frame.width
+      sourceCanvas.height = frame.height
+      sourceCanvas.getContext('2d')!.putImageData(frame, 0, 0)
+      drawable = sourceCanvas
+    } else {
+      drawable = raster!
+    }
+    const width = frame?.width ?? raster!.naturalWidth
+    const height = frame?.height ?? raster!.naturalHeight
+    const side = Math.max(width, height)
+    const imageWidth = width / side
+    const imageHeight = height / side
+    ctx.drawImage(drawable, (1 - imageWidth) / 2, (1 - imageHeight) / 2, imageWidth, imageHeight)
   }
   ctx.lineCap = 'round'
   ctx.lineJoin = 'round'
