@@ -29,15 +29,21 @@
               <DuoNestIcon name="pet" tile />
               <h2 id="briar-name" :title="displayName">{{ displayName }}</h2>
             </div>
-            <div class="briar-wallet" role="group" aria-label="Saldo walut">
-              <span class="briar-balance">
-                <img src="/pet-currencies/coin.webp" alt="Monety" width="22" height="22">
-                <span>{{ walletFormat.format(wallet.coins) }}</span>
-              </span>
-              <span class="briar-balance">
-                <img src="/pet-currencies/diamond.webp" alt="Diamenty" width="22" height="22">
-                <span>{{ walletFormat.format(wallet.diamonds) }}</span>
-              </span>
+            <div class="briar-wallet-actions">
+              <div class="briar-wallet" role="group" aria-label="Saldo walut">
+                <span class="briar-balance">
+                  <img src="/pet-currencies/coin.webp" alt="Monety" width="22" height="22">
+                  <span>{{ walletFormat.format(wallet.coins) }}</span>
+                </span>
+                <span class="briar-balance">
+                  <img src="/pet-currencies/diamond.webp" alt="Diamenty" width="22" height="22">
+                  <span>{{ walletFormat.format(wallet.diamonds) }}</span>
+                </span>
+              </div>
+              <button type="button" class="briar-shop-button dn-button-preview" aria-label="Otwórz sklep"
+                aria-haspopup="dialog" :disabled="!partnership" @click="shopOpen = true">
+                <ion-icon :icon="storefrontOutline" aria-hidden="true" />
+              </button>
             </div>
           </div>
           <div
@@ -70,7 +76,7 @@
                   :key="species"
                   :species="species"
                   class="briar-animation"
-                  :active="active && (iosWidgetPortrait || !wardrobeOpen) && !editorOpen && !fridgeOpen && !arcadeOpen"
+                  :active="active && (iosWidgetPortrait || (!wardrobeOpen && !shopOpen)) && !editorOpen && !fridgeOpen && !arcadeOpen"
                   :sleeping="sleeping"
                   :mood="petStatus.mood"
                   :dirt="petDirt"
@@ -316,6 +322,22 @@
       @equip="equip"
       @refresh="refreshWardrobe"
     />
+    <DuoPetShop
+      v-model:open="shopOpen"
+      :active="active"
+      :name="displayName"
+      :species="species"
+      :items="items"
+      :owned-ids="ownedIds"
+      :outfit="outfit"
+      :diamonds="wallet.diamonds"
+      :ready="wardrobeReady"
+      :load-failed="wardrobeLoadFailed"
+      :buying="wardrobeBuying"
+      :purchase-error="wardrobePurchaseError"
+      @buy="buyAccessory"
+      @refresh="refreshWardrobe"
+    />
 
     <ion-modal
       :is-open="editorOpen"
@@ -383,7 +405,7 @@
 </template>
 
 <script setup lang="ts">
-import { checkmarkOutline, chevronBackOutline, chevronForwardOutline, closeOutline, flashOutline, gameControllerOutline, happyOutline, heartOutline, leafOutline, moonOutline, pawOutline, pencilOutline, restaurantOutline, shirtOutline, sparklesOutline, waterOutline } from 'ionicons/icons'
+import { checkmarkOutline, chevronBackOutline, chevronForwardOutline, closeOutline, flashOutline, gameControllerOutline, happyOutline, heartOutline, leafOutline, moonOutline, pawOutline, pencilOutline, restaurantOutline, shirtOutline, sparklesOutline, storefrontOutline, waterOutline } from 'ionicons/icons'
 import { useDuoState } from '~/composables/useDuoState'
 import { useDuoPetCare } from '~/composables/useDuoPetCare'
 import { useDuoPetWardrobe } from '~/composables/useDuoPetWardrobe'
@@ -394,11 +416,12 @@ import DuoPetCharacter from '~/components/DuoPetCharacter.vue'
 import DuoPetFoodPortion from '~/components/DuoPetFoodPortion.vue'
 import DuoPetFridge from '~/components/DuoPetFridge.vue'
 import DuoPetMemory from '~/components/DuoPetMemory.vue'
+import DuoPetShop from '~/components/DuoPetShop.vue'
 import DuoPetWardrobeModal from '~/components/DuoPetWardrobeModal.vue'
 import { loadFromStorage, saveToStorage } from '~/composables/duo/utils'
 import { getPetStatus, PET_LIMITS, PET_STATUSES, type PetSettingsUpdate, type PetStats } from '~/functions/src/petCare'
 import { readPetWallet } from '~/functions/src/petWallet'
-import { PET_WARDROBE_SLOTS, type PetWardrobeSlot } from '~/functions/src/petWardrobe'
+import { PET_WARDROBE_SLOTS, type PetWardrobeItem, type PetWardrobeSlot } from '~/functions/src/petWardrobe'
 import { type PetFridge } from '~/functions/src/petFood'
 import { DEFAULT_PET_SPECIES, listPetSpecies, PET_SPECIES, type PetSpecies } from '~/functions/src/petSpecies'
 import { Capacitor } from '@capacitor/core'
@@ -431,10 +454,16 @@ watch(wardrobeCategory, field => {
 })
 
 const wardrobeOpen = ref(false)
+const shopOpen = ref(false)
 const {
   items, outfit, previewOutfit, ownedIds, ready: wardrobeReady, revision: wardrobeRevision, loadFailed: wardrobeLoadFailed,
-  saveFailed: wardrobeSaveFailed, saving: wardrobeSaving, refresh: refreshWardrobe, equip
-} = useDuoPetWardrobe(computed(() => props.active), wardrobeOpen)
+  saveFailed: wardrobeSaveFailed, saving: wardrobeSaving, buying: wardrobeBuying, purchaseError: wardrobePurchaseError,
+  refresh: refreshWardrobe, equip, buy
+} = useDuoPetWardrobe(computed(() => props.active), computed(() => wardrobeOpen.value || shopOpen.value))
+
+async function buyAccessory(item: PetWardrobeItem) {
+  if (await buy(item)) triggerToast('Dodatek w garderobie.', { type: 'success' })
+}
 
 const statOptions = [
   { id: 'hunger', label: 'Najedzenie', icon: restaurantOutline, tone: 'peach' },
@@ -677,7 +706,7 @@ function openMemory() {
 
 function showMemoryEnergyWarning() {
   memoryOpen.value = false
-  triggerToast('Zwierzak jest zbyt zmęczony, żeby zagrać.', { type: 'warning' })
+  triggerToast('Zwierzak jest zbyt zmęczony.', { type: 'warning' })
 }
 
 function chooseFood(item: PetFridge['items'][number]) {
@@ -839,8 +868,13 @@ async function savePet() {
 }
 .briar-mood ion-icon { flex: none; font-size: 14px; }
 
-.briar-wallet {
+.briar-wallet-actions {
   justify-self: end;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.briar-wallet {
   display: flex;
   align-items: center;
   padding: 4px 0;
@@ -861,6 +895,21 @@ async function savePet() {
 }
 .briar-balance + .briar-balance { border-inline-start: 1px solid var(--dn-line); }
 .briar-balance img { flex: none; object-fit: contain; }
+.briar-shop-button {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 1px solid var(--dn-line);
+  border-radius: 14px;
+  background: var(--dn-cream);
+  color: var(--dn-ink);
+  font-size: 23px;
+}
+.briar-shop-button:not(:disabled) { cursor: pointer; }
+.briar-shop-button:disabled { opacity: .6; }
+.briar-shop-button:focus-visible { outline: 2px solid var(--dn-ink); outline-offset: 2px; }
 
 .briar-stage {
   position: relative;

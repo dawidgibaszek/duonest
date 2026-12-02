@@ -2,7 +2,8 @@
 import { computed, nextTick, reactive, ref, watch } from 'vue'
 import { footstepsOutline, glassesOutline, handLeftOutline, handRightOutline, happyOutline, pawOutline, personOutline, ribbonOutline, shirtOutline, sparklesOutline } from 'ionicons/icons'
 import {
-  PET_FUR_PALETTES, PET_RARITIES, PET_WARDROBE_ACCOUNT_STATUSES, PET_WARDROBE_LIMITS, PET_WARDROBE_SLOTS, isPetFurTone,
+  PET_FUR_PALETTES, PET_RARITIES, PET_WARDROBE_ACCOUNT_STATUSES, PET_WARDROBE_DEFAULT_PRICE, PET_WARDROBE_LIMITS, PET_WARDROBE_SLOTS,
+  isPetFurTone, petWardrobePrice,
   type PetWardrobeAccountFilters, type PetWardrobeArt, type PetWardrobeBulkGrantResult, type PetWardrobePair,
   type PetWardrobeGrantAction, type PetWardrobeGrantSnapshot, type PetWardrobeItem, type PetWardrobeSlot
 } from '~/functions/src/petWardrobe'
@@ -41,6 +42,14 @@ const importing = ref(false)
 const catalogError = ref('')
 const catalogMessage = ref('')
 const draft = ref<PetWardrobeItem>()
+const shopVisible = computed({
+  get: () => draft.value?.shopVisible ?? (draft.value?.rarity !== 'beta'),
+  set: (value: boolean) => { if (draft.value) draft.value.shopVisible = value }
+})
+const shopPurchasable = computed({
+  get: () => draft.value?.shopPurchasable ?? (draft.value?.rarity !== 'beta'),
+  set: (value: boolean) => { if (draft.value) draft.value.shopPurchasable = value }
+})
 type Removal = Pick<PetWardrobeItem, 'id' | 'label'>
 const pendingRemovals = ref<Removal[]>([])
 const removalTarget = ref<Removal>()
@@ -88,7 +97,8 @@ watch(pickerItems, available => {
 const isExisting = computed(() => items.value.some(item => item.id === draft.value?.id))
 const canSave = computed(() => {
   const item = draft.value
-  return !!item?.label.trim() && (!!item.furTone || !!item.art?.image || !!item.art?.strokes.length)
+  return !!item?.label.trim() && item.priceDiamonds === petWardrobePrice(item.priceDiamonds) &&
+    (!!item.furTone || !!item.art?.image || !!item.art?.strokes.length)
 })
 
 function defaultArt(slot: PetWardrobeSlot): PetWardrobeArt {
@@ -117,6 +127,7 @@ function errorText(error: unknown, fallback: string) {
 }
 
 function copyItem(item: PetWardrobeItem): PetWardrobeItem {
+  item = { ...item, priceDiamonds: petWardrobePrice(item.priceDiamonds) }
   if (item.slot === 'pet_fur' && !isPetFurTone(item.furTone)) item = { ...item, furTone: undefined }
   const { art } = item
   if (!art) return item.slot === 'pet_fur' ? { ...item, art: defaultArt(item.slot) } : { ...item }
@@ -148,6 +159,7 @@ async function setDraft(item?: PetWardrobeItem) {
     draft.value = {
       id: 'item_' + crypto.randomUUID().replace(/-/g, ''),
       label: '', rarity: 'ordinary', slot: 'pet_headwear', active: true, builtIn: false,
+      priceDiamonds: PET_WARDROBE_DEFAULT_PRICE,
       art: defaultArt('pet_headwear')
     }
   }
@@ -193,10 +205,10 @@ async function save() {
   catalogMessage.value = ''
   catalogError.value = ''
   try {
-    const { label, slot, rarity, active, furTone } = item
+    const { label, slot, rarity, active, furTone, priceDiamonds, shopVisible, shopPurchasable } = item
     const art = item.art?.image || item.art?.strokes.length ? item.art : undefined
     const { item: saved } = await props.request<{ item: PetWardrobeItem }>(`/pet-wardrobe/items/${item.id}?assets=storage&rendering=catalog`,
-      putJson({ label, slot, rarity, active, furTone: furTone || null, art }))
+      putJson({ label, slot, rarity, active, priceDiamonds, shopVisible, shopPurchasable, furTone: furTone || null, art }))
     items.value = isExisting.value ? items.value.map(row => row.id === saved.id ? saved : row) : [...items.value, saved]
     expandedSlots[saved.slot] = true
     draft.value = copyItem({ ...saved, ...(art ? { art } : {}) })
@@ -434,9 +446,8 @@ watch([() => props.active, () => props.refreshId], ([active]) => {
                   <option v-for="(rarity, key) in PET_RARITIES" :key="key" :value="key">{{ rarity.label }}</option>
                 </select>
               </label>
-              <label class="wardrobe-admin-toggle">
-                <span>Przedmiot aktywny</span>
-                <input v-model="draft.active" type="checkbox" role="switch">
+              <label>Cena w diamentach
+                <input v-model.number="draft.priceDiamonds" type="number" min="0" step="1" required>
               </label>
               <label v-if="draft.slot === 'pet_fur'">Kolor sierści
                 <select v-model="draft.furTone">
@@ -444,6 +455,20 @@ watch([() => props.active, () => props.refreshId], ([active]) => {
                   <option v-for="(palette, tone) in PET_FUR_PALETTES" :key="tone" :value="tone">{{ palette.label }}</option>
                 </select>
               </label>
+              <div class="wardrobe-admin-toggles">
+                <label class="wardrobe-admin-toggle">
+                  <span>Przedmiot aktywny</span>
+                  <input v-model="draft.active" type="checkbox" role="switch">
+                </label>
+                <label class="wardrobe-admin-toggle">
+                  <span>Widoczny w sklepie</span>
+                  <input v-model="shopVisible" type="checkbox" role="switch">
+                </label>
+                <label class="wardrobe-admin-toggle">
+                  <span>Można kupić</span>
+                  <input v-model="shopPurchasable" type="checkbox" role="switch">
+                </label>
+              </div>
             </div>
             <div class="wardrobe-admin-studio">
               <div v-if="draft.art" class="wardrobe-admin-workbench">
@@ -669,7 +694,7 @@ watch([() => props.active, () => props.refreshId], ([active]) => {
   padding: var(--wardrobe-editor-padding);
 }
 .wardrobe-admin-fields {
-  grid-template-columns: minmax(0, 2fr) repeat(2, minmax(0, 1fr)) auto;
+  grid-template-columns: minmax(0, 2fr) repeat(3, minmax(0, 1fr));
   align-items: end;
   background: white;
   border-bottom: 1px solid var(--dn-line);
@@ -690,6 +715,7 @@ watch([() => props.active, () => props.refreshId], ([active]) => {
 .wardrobe-admin-recipient h3:focus { outline-offset: 3px; }
 .wardrobe-admin-recipient-heading { display: grid; gap: 4px; overflow-wrap: anywhere; }
 .wardrobe-admin-fields label { display: grid; gap: 5px; font-weight: 700; font-size: .86rem; }
+.wardrobe-admin-toggles { display: flex; flex-wrap: wrap; gap: 8px; grid-column: 1 / -1; }
 .wardrobe-admin-fields .wardrobe-admin-toggle {
   display: flex; align-items: center; justify-content: space-between; gap: 8px;
   min-height: 44px; padding: 6px 10px; border: 1px solid var(--dn-line); border-radius: 10px;

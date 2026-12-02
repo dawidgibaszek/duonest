@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import {
   banOutline, checkmarkOutline, closeOutline, colorPaletteOutline, eyeOutline, happyOutline,
-  handLeftOutline, handRightOutline, lockClosedOutline, pawOutline, shirtOutline
+  handLeftOutline, handRightOutline, pawOutline, shirtOutline
 } from 'ionicons/icons'
 import { PET_WARDROBE_SLOTS, type PetWardrobeItem, type PetWardrobeOutfit, type PetWardrobeSlot } from '~/functions/src/petWardrobe'
 import { usePetWardrobeAssetUrl } from '~/utils/petWardrobeArt'
@@ -41,7 +41,6 @@ const categoryIcons = {
 const categoryNames = {
   ...PET_WARDROBE_SLOTS, pet_left_held_item: 'Lewa łapka', pet_right_held_item: 'Prawa łapka'
 }
-const view = ref<'owned' | 'locked'>('owned')
 const rail = ref<HTMLElement>()
 const inventory = ref<HTMLElement>()
 const previewStatus = ref<'loading' | 'ready' | 'error'>('loading')
@@ -49,18 +48,10 @@ const previewKey = ref(0)
 const hasPreview = ref(false)
 const showPreviewLoader = ref(false)
 const selectedItem = computed(() => props.outfit[category.value] ?? null)
-const categoryItems = computed(() => props.items.filter(item =>
-  item.slot === category.value && (item.active || props.ownedIds.has(item.id))))
-const ownedItems = computed(() => categoryItems.value.filter(item => props.ownedIds.has(item.id)))
-const lockedItems = computed(() => categoryItems.value.filter(item => !props.ownedIds.has(item.id)))
-const visibleItems = computed(() => view.value === 'owned' ? ownedItems.value : lockedItems.value)
+const ownedItems = computed(() => props.items.filter(item =>
+  item.slot === category.value && props.ownedIds.has(item.id)))
 const previewError = computed(() => previewStatus.value === 'error' || (!props.ready && props.loadFailed))
 const previewLoading = computed(() => props.available && !previewError.value && (!props.ready || previewStatus.value === 'loading'))
-
-function selectCategory(slot: PetWardrobeSlot) {
-  category.value = slot
-  view.value = 'owned'
-}
 
 function centerCategory() {
   const strip = rail.value
@@ -71,13 +62,12 @@ function centerCategory() {
   strip.scrollTo({ left: strip.scrollLeft + offset - (strip.clientWidth - button.offsetWidth) / 2, behavior })
 }
 
-watch([category, view], () => {
+watch(category, () => {
   if (inventory.value) inventory.value.scrollTop = 0
+  centerCategory()
 }, { flush: 'post' })
-watch(category, centerCategory, { flush: 'post' })
 watch(open, shown => {
   if (!shown) return
-  view.value = 'owned'
   hasPreview.value = false
   previewStatus.value = 'loading'
 })
@@ -184,7 +174,7 @@ function retryPreview() {
             class="wardrobe-category"
             :aria-label="PET_WARDROBE_SLOTS[slot]"
             :aria-pressed="category === slot"
-            @click="selectCategory(slot)"
+            @click="category = slot"
           >
             <ion-icon class="dn-pastel-icon" data-tone="rose" :icon="categoryIcons[slot]" aria-hidden="true" />
             <span>{{ label }}</span>
@@ -192,21 +182,11 @@ function retryPreview() {
         </div>
         <div class="wardrobe-inventory-heading">
           <h3 id="bunny-inventory-title">{{ categoryNames[category] }}</h3>
-          <div class="wardrobe-filters" role="group" aria-label="Dostępność przedmiotów">
-            <button type="button" :aria-pressed="view === 'owned'" @click="view = 'owned'">
-              Moje <span>{{ ownedItems.length }}</span>
-            </button>
-            <button type="button" :aria-pressed="view === 'locked'" @click="view = 'locked'">
-              <ion-icon :icon="lockClosedOutline" aria-hidden="true" />
-              Zablokowane <span>{{ lockedItems.length }}</span>
-            </button>
-          </div>
         </div>
         <div ref="inventory" class="wardrobe-items-scroll ion-content-scroll-host" :aria-busy="available && !ready && !loadFailed">
-          <div v-if="ready" :key="category + view" class="wardrobe-inventory-content">
-            <div v-if="view === 'owned' || visibleItems.length" class="wardrobe-grid">
+          <div v-if="ready" :key="category" class="wardrobe-inventory-content">
+            <div class="wardrobe-grid">
               <button
-                v-if="view === 'owned'"
                 type="button"
                 class="wardrobe-tile wardrobe-tile--empty"
                 :aria-pressed="selectedItem === null"
@@ -219,14 +199,14 @@ function retryPreview() {
                 </span>
               </button>
               <component
-                :is="view === 'owned' && item.active ? 'button' : 'div'"
-                v-for="item in visibleItems"
+                :is="item.active ? 'button' : 'div'"
+                v-for="item in ownedItems"
                 :key="item.id"
-                :type="view === 'owned' && item.active ? 'button' : undefined"
+                :type="item.active ? 'button' : undefined"
                 class="wardrobe-tile"
                 :data-pet-rarity="item.rarity"
-                :aria-pressed="view === 'owned' && item.active ? selectedItem === item.id : undefined"
-                @click="view === 'owned' && item.active && emit('equip', category, item.id)"
+                :aria-pressed="item.active ? selectedItem === item.id : undefined"
+                @click="item.active && emit('equip', category, item.id)"
               >
                 <span class="wardrobe-tile-art" aria-hidden="true">
                   <DuoPetItemArt v-if="item.art" :art="item.art" />
@@ -236,13 +216,12 @@ function retryPreview() {
                 <span class="wardrobe-tile-label">{{ item.label }}</span>
                 <DuoPetRarityBadge v-if="item.active" :rarity="item.rarity" />
                 <span v-else class="wardrobe-tile-archived">Archiwalny</span>
-                <span v-if="view === 'locked' || selectedItem === item.id" class="wardrobe-tile-marker" aria-hidden="true">
-                  <ion-icon :icon="view === 'locked' ? lockClosedOutline : checkmarkOutline" />
+                <span v-if="selectedItem === item.id" class="wardrobe-tile-marker" aria-hidden="true">
+                  <ion-icon :icon="checkmarkOutline" />
                 </span>
               </component>
             </div>
-            <p v-else class="wardrobe-empty">Brak zablokowanych przedmiotów w tej kategorii.</p>
-            <p v-if="view === 'owned' && !ownedItems.length" class="wardrobe-empty">Nie masz jeszcze dodatków w tej kategorii.</p>
+            <p v-if="!ownedItems.length" class="wardrobe-empty">Nie masz jeszcze dodatków w tej kategorii.</p>
           </div>
           <div v-else-if="available && !loadFailed" class="wardrobe-grid" aria-hidden="true">
             <div v-for="slot in 6" :key="slot" class="wardrobe-tile wardrobe-skeleton" />
@@ -385,11 +364,8 @@ function retryPreview() {
   overflow-x: auto;
   overscroll-behavior-x: contain;
   padding: 10px var(--wardrobe-gutter) 5px;
-  scrollbar-width: thin;
-  scrollbar-color: var(--dn-field-line) transparent;
 }
-.wardrobe-category,
-.wardrobe-filters button {
+.wardrobe-category {
   border: 1px solid var(--dn-line);
   background: var(--dn-bg);
   color: var(--dn-muted);
@@ -397,8 +373,6 @@ function retryPreview() {
   font-weight: 650;
   cursor: pointer;
   transition: background-color .2s ease, color .2s ease, border-color .2s ease, transform .16s ease;
-}
-.wardrobe-category {
   display: grid;
   flex: 0 0 auto;
   place-items: center;
@@ -411,17 +385,12 @@ function retryPreview() {
   white-space: nowrap;
 }
 .wardrobe-category ion-icon { font-size: 21px; }
-.wardrobe-category[aria-pressed='true'],
-.wardrobe-filters button[aria-pressed='true'] {
+.wardrobe-category[aria-pressed='true'] {
   border-color: var(--dn-accent-ink);
   background: var(--dn-accent);
   color: var(--dn-accent-ink);
 }
 .wardrobe-inventory-heading {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  column-gap: 10px;
   padding: 4px var(--wardrobe-gutter);
 }
 .wardrobe-inventory-heading h3 {
@@ -430,23 +399,9 @@ function retryPreview() {
   font-size: .92rem;
   overflow-wrap: anywhere;
 }
-.wardrobe-filters { display: flex; gap: 4px; }
-.wardrobe-filters button {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  min-height: 44px;
-  padding: 0 8px;
-  border-color: transparent;
-  border-radius: 14px;
-  background: transparent;
-  font-size: .7rem;
-}
-.wardrobe-filters button span { font-variant-numeric: tabular-nums; }
 .wardrobe-items-scroll {
   overflow-y: auto;
   overscroll-behavior-y: contain;
-  scrollbar-gutter: stable;
   padding: 5px var(--wardrobe-gutter) calc(14px + env(safe-area-inset-bottom, 0px));
 }
 .wardrobe-inventory-content { animation: wardrobe-in .23s ease-out both; }
@@ -517,10 +472,8 @@ button.wardrobe-tile { cursor: pointer; }
   animation: wardrobe-shimmer 1.5s ease-in-out infinite;
 }
 .wardrobe-category:focus-visible,
-.wardrobe-filters button:focus-visible,
 .wardrobe-tile:focus-visible { outline: 2px solid var(--dn-ink); outline-offset: -3px; }
 .wardrobe-category:active,
-.wardrobe-filters button:active,
 button.wardrobe-tile:active { transform: scale(.965); }
 .wardrobe-fade-enter-active,
 .wardrobe-fade-leave-active { transition: opacity .2s ease; }
@@ -547,7 +500,7 @@ button.wardrobe-tile:active { transform: scale(.965); }
   .wardrobe-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (prefers-reduced-motion: reduce) {
-  .wardrobe-scene > .wardrobe-rabbit, .wardrobe-category, .wardrobe-filters button, .wardrobe-tile,
+  .wardrobe-scene > .wardrobe-rabbit, .wardrobe-category, .wardrobe-tile,
   .wardrobe-fade-enter-active, .wardrobe-fade-leave-active { transition: none; }
   .wardrobe-inventory-content, .wardrobe-skeleton, .wardrobe-tile[aria-pressed='true'] .wardrobe-tile-marker { animation: none; }
 }

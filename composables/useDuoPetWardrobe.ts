@@ -1,13 +1,15 @@
 import { computed, onScopeDispose, ref, shallowRef, watch, type Ref } from 'vue'
 import { authUser, partnership } from '~/composables/duo/state'
 import { getFirebaseBridge } from '~/composables/useFirebaseBridge'
-import type { PetWardrobeOutfit, PetWardrobeSlot, PetWardrobeSnapshot } from '~/functions/src/petWardrobe'
+import { petWardrobePrice, type PetWardrobeItem, type PetWardrobeOutfit, type PetWardrobeSlot, type PetWardrobeSnapshot } from '~/functions/src/petWardrobe'
 
-export function useDuoPetWardrobe(active: Ref<boolean>, open: Ref<boolean>) {
+export function useDuoPetWardrobe(active: Readonly<Ref<boolean>>, open: Readonly<Ref<boolean>>) {
   const wardrobe = shallowRef<PetWardrobeSnapshot>()
   const loadFailed = ref(false)
   const saveFailed = ref(false)
   const saving = ref(false)
+  const buying = ref(false)
+  const purchaseError = ref('')
   const pending = shallowRef<Partial<PetWardrobeOutfit>>({})
   const scope = computed(() => authUser.value?.id && partnership.value?.id
     ? `${authUser.value.id}/${partnership.value.id}`
@@ -17,7 +19,7 @@ export function useDuoPetWardrobe(active: Ref<boolean>, open: Ref<boolean>) {
 
   async function refresh() {
     const id = partnership.value?.id
-    if (!id || !scope.value || !active.value || saving.value) return
+    if (!id || !scope.value || !active.value || saving.value || buying.value) return
     const version = ++readVersion
     loadFailed.value = false
     try {
@@ -39,7 +41,7 @@ export function useDuoPetWardrobe(active: Ref<boolean>, open: Ref<boolean>) {
 
   async function equip(slot: PetWardrobeSlot, itemId: string | null) {
     const id = partnership.value?.id
-    if (!id || !scope.value || !wardrobe.value || (previewOutfit.value[slot] ?? null) === itemId) return
+    if (!id || !scope.value || !wardrobe.value || buying.value || (previewOutfit.value[slot] ?? null) === itemId) return
     if (itemId !== null && (!ownedIds.value.has(itemId) ||
       !items.value.some(item => item.id === itemId && item.slot === slot && item.active))) return
     pending.value = { ...pending.value, [slot]: itemId }
@@ -80,6 +82,34 @@ export function useDuoPetWardrobe(active: Ref<boolean>, open: Ref<boolean>) {
     }
   }
 
+  async function buy(item: PetWardrobeItem) {
+    const id = partnership.value?.id
+    if (!id || !scope.value || !wardrobe.value || buying.value || saving.value || ownedIds.value.has(item.id)) return false
+    const session = sessionVersion
+    ++readVersion
+    buying.value = true
+    purchaseError.value = ''
+    try {
+      const { ownedIds: purchased } = await getFirebaseBridge().callApi<Pick<PetWardrobeSnapshot, 'ownedIds'>>('/api/duo/mutate', {
+        action: 'pet/buy-accessory', id, itemId: item.id, priceDiamonds: petWardrobePrice(item.priceDiamonds)
+      })
+      if (session !== sessionVersion || !wardrobe.value) return false
+      wardrobe.value = { ...wardrobe.value, ownedIds: purchased }
+      return true
+    } catch (error) {
+      if (session === sessionVersion) {
+        const status = (error as { status?: number })?.status
+        purchaseError.value = status === 409 && error instanceof Error ? error.message : 'Nie udało się kupić dodatku. Spróbuj ponownie.'
+      }
+      return false
+    } finally {
+      if (session === sessionVersion) {
+        buying.value = false
+        void refresh()
+      }
+    }
+  }
+
   watch(scope, () => {
     ++sessionVersion
     ++readVersion
@@ -87,6 +117,8 @@ export function useDuoPetWardrobe(active: Ref<boolean>, open: Ref<boolean>) {
     loadFailed.value = false
     saveFailed.value = false
     saving.value = false
+    buying.value = false
+    purchaseError.value = ''
     pending.value = {}
   }, { flush: 'sync' })
   watch([scope, active], ([account, shown], _, onCleanup) => {
@@ -112,6 +144,7 @@ export function useDuoPetWardrobe(active: Ref<boolean>, open: Ref<boolean>) {
   watch(open, shown => {
     if (!shown) return
     saveFailed.value = false
+    purchaseError.value = ''
     void refresh()
   })
   watch(() => partnership.value?.pet_wardrobe_revision, (next, previous) => {
@@ -122,5 +155,5 @@ export function useDuoPetWardrobe(active: Ref<boolean>, open: Ref<boolean>) {
     ++readVersion
   })
 
-  return { items, outfit, previewOutfit, ownedIds, ready, revision, loadFailed, saveFailed, saving, refresh, equip }
+  return { items, outfit, previewOutfit, ownedIds, ready, revision, loadFailed, saveFailed, saving, buying, purchaseError, refresh, equip, buy }
 }

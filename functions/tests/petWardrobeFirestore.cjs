@@ -10,11 +10,87 @@ const { mutateDuoData } = require('../lib/duoMutations')
 const { changeAllPetWardrobeGrants, changePetWardrobeGrant, deletePetWardrobeItem, listPetWardrobe, readPetWardrobeGrants, savePetWardrobeItem } = require('../lib/petWardrobeMutations')
 const { listPetWardrobePairs } = require('../lib/petWardrobeAccounts')
 const { legacyPetWardrobeRendering } = require('../lib/petWardrobeAssets')
-const { PET_WARDROBE_BUILT_INS } = require('../lib/petWardrobe')
+const { isPetWardrobePurchasable, isPetWardrobeVisibleInShop, PET_WARDROBE_BUILT_INS } = require('../lib/petWardrobe')
 
 const emulator = /^(127\.0\.0\.1|localhost):(\d+)$/.exec(process.env.FIRESTORE_EMULATOR_HOST || '')
 const storageEmulator = /^(127\.0\.0\.1|localhost):\d+$/.test(process.env.FIREBASE_STORAGE_EMULATOR_HOST || '')
 const projectId = 'demo-duonest-pet-wardrobe'
+
+test('shop sells accessories to the pair once at the confirmed diamond price', {
+  skip: !emulator && 'Requires a local Firestore emulator'
+}, async () => {
+  const pair = randomUUID()
+  const users = [randomUUID(), randomUUID()]
+  const app = initializeApp({ projectId: 'demo-duonest-pet-shop' }, pair)
+  const db = getFirestore(app)
+  const pairRef = db.doc(`partnerships/${pair}`)
+  const catalog = db.collection('pet_wardrobe_catalog')
+  const legacy = 'legacy_' + pair.replaceAll('-', '')
+  const paid = `${legacy}_paid`
+  const free = `${legacy}_free`
+  const inactive = `${legacy}_off`
+  const beta = `${legacy}_beta`
+  const fur = { label: 'Srebrna sierść', slot: 'pet_fur', rarity: 'rare', active: true, furTone: 'silver' }
+  const refs = [pairRef, ...users.flatMap(uid => ['profiles', 'members', 'pet_wardrobe_grants'].map(collection =>
+    db.doc(`${collection}/${uid}`))), ...[legacy, paid, free, inactive, beta].map(id => catalog.doc(id))]
+  const purchase = (uid, itemId, priceDiamonds) =>
+    mutateDuoData(db, uid, { action: 'pet/buy-accessory', id: pair, itemId, priceDiamonds })
+  const read = uid => mutateDuoData(db, uid, { action: 'pet/wardrobe', id: pair })
+  try {
+    await Promise.all([
+      pairRef.set({ partner1_id: users[0], partner2_id: users[1], pet_wallet: { coins: 14, diamonds: 3 } }),
+      ...users.flatMap(uid => [
+        db.doc(`profiles/${uid}`).set({ auth_user_id: uid, partnership_id: pair }),
+        db.doc(`members/${uid}`).set({ profile_id: uid, partnership_id: pair })
+      ]),
+      db.doc(`pet_wardrobe_grants/${users[0]}`).set({ ownedIds: [legacy] }),
+      catalog.doc(legacy).set(fur),
+      catalog.doc(inactive).set({ ...fur, active: false })
+    ])
+    await assert.rejects(savePetWardrobeItem(db, paid, { ...fur, priceDiamonds: -1 }), { status: 400 })
+    await assert.rejects(savePetWardrobeItem(db, paid, { ...fur, shopVisible: 'true' }), { status: 400 })
+    await assert.rejects(savePetWardrobeItem(db, paid, { ...fur, shopPurchasable: 1 }), { status: 400 })
+    const saved = await savePetWardrobeItem(db, paid, { ...fur, priceDiamonds: 3 })
+    assert.equal(saved.item.priceDiamonds, 3)
+    assert.equal((await savePetWardrobeItem(db, paid, fur)).item.priceDiamonds, 3)
+    assert.equal((await read(users[0])).items.find(item => item.id === legacy).priceDiamonds, 1)
+    await assert.rejects(purchase(users[0], paid, 1), { status: 409 })
+    await assert.rejects(purchase(users[0], inactive, 1), { status: 409 })
+    await assert.rejects(purchase(randomUUID(), paid, 3), { status: 403 })
+    assert.deepEqual((await purchase(users[1], legacy, 1)).ownedIds, [legacy])
+
+    const results = await Promise.all(users.map(uid => purchase(uid, paid, 3)))
+    assert.deepEqual(results.map(result => result.ownedIds), [[legacy, paid], [legacy, paid]])
+    const purchased = await pairRef.get()
+    assert.deepEqual(purchased.get('pet_wallet'), { coins: 14, diamonds: 0 })
+    assert.equal(purchased.get('pet_wardrobe_revision'), 1)
+    assert.equal((await read(users[1])).outfit.pet_fur, null)
+    assert.equal((await mutateDuoData(db, users[1], { action: 'pet/equip', id: pair, slot: 'pet_fur', itemId: paid })).outfit.pet_fur, paid)
+    await savePetWardrobeItem(db, free, { ...fur, priceDiamonds: 2 })
+    await assert.rejects(purchase(users[0], free, 2), { status: 409, message: 'Za mało diamentów na ten dodatek.' })
+    await savePetWardrobeItem(db, free, { ...fur, priceDiamonds: 0 })
+    assert.deepEqual((await purchase(users[0], free, 0)).ownedIds, [legacy, paid, free])
+    assert.deepEqual((await pairRef.get()).get('pet_wallet'), { coins: 14, diamonds: 0 })
+
+    const betaInput = { ...fur, rarity: 'beta', priceDiamonds: 0 }
+    const defaultBeta = (await savePetWardrobeItem(db, beta, betaInput)).item
+    assert.equal(isPetWardrobeVisibleInShop(defaultBeta), false)
+    assert.equal(isPetWardrobePurchasable(defaultBeta), false)
+    await assert.rejects(purchase(users[0], beta, 0), { status: 409 })
+
+    const previewOnly = (await savePetWardrobeItem(db, beta, { ...betaInput, shopVisible: true })).item
+    assert.equal(isPetWardrobeVisibleInShop(previewOnly), true)
+    assert.equal(isPetWardrobePurchasable(previewOnly), false)
+    await assert.rejects(purchase(users[0], beta, 0), { status: 409 })
+    await savePetWardrobeItem(db, beta, { ...betaInput, shopVisible: false, shopPurchasable: true })
+    await assert.rejects(purchase(users[0], beta, 0), { status: 409 })
+    await savePetWardrobeItem(db, beta, { ...betaInput, shopVisible: true })
+    assert.deepEqual((await purchase(users[0], beta, 0)).ownedIds, [legacy, paid, free, beta])
+  } finally {
+    await Promise.all(refs.map(ref => ref.delete()))
+    await deleteApp(app)
+  }
+})
 
 test('wardrobe migrates legacy grants to the pair, locks writes, and clears revoked outfits', {
   skip: (!emulator || !storageEmulator) && 'Requires local Firestore and Storage emulators with DuoNest rules'

@@ -220,6 +220,7 @@ export function mutateDuoData(db: Firestore, uid: string, body: Record<string, a
       case 'pet/take-food':
       case 'pet/care': return managePetCare(tx, db, access, id, body)
       case 'pet/wardrobe':
+      case 'pet/buy-accessory':
       case 'pet/equip': return managePetWardrobe(tx, db, access, id, body)
       case 'tasks/complete': return setTaskCompleted(tx, db, access, id, desiredState(body.completed), now)
       case 'tasks/delete': return deleteTask(tx, db, access, id, now)

@@ -3,8 +3,9 @@ import { FieldValue, type DocumentData, type DocumentSnapshot, type Firestore, t
 import { documentId, DuoDataError, requirePartnership, type PartnershipAccess } from './partnershipAccess'
 import { petWardrobeBucket, removePetWardrobeArt, storePetWardrobeArt, type PetWardrobeBucket } from './petWardrobeAssets'
 import { readPetWardrobePairBatch, wardrobeAccountFilter } from './petWardrobeAccounts'
+import { readPetWallet } from './petWallet'
 import {
-  furPreviewPath, isPetFurTone, PET_RARITIES, PET_WARDROBE_BASE_FUR_ID, PET_WARDROBE_CATALOG_COLLECTION as catalogCollection, PET_WARDROBE_LIMITS, PET_WARDROBE_OWNED_FIELD, PET_WARDROBE_SLOTS,
+  furPreviewPath, isPetFurTone, isPetWardrobePurchasable, petWardrobePrice, PET_RARITIES, PET_WARDROBE_BASE_FUR_ID, PET_WARDROBE_CATALOG_COLLECTION as catalogCollection, PET_WARDROBE_LIMITS, PET_WARDROBE_OWNED_FIELD, PET_WARDROBE_SLOTS,
   type PetWardrobeArt, type PetWardrobeBulkGrantResult, type PetWardrobeGrantSnapshot,
   type PetWardrobeItem, type PetWardrobeOutfit, type PetWardrobeRarity,
   type PetWardrobeSlot, type PetWardrobeSnapshot, type PetWardrobeStroke
@@ -85,7 +86,10 @@ function readArt(value: unknown): PetWardrobeArt {
 function catalogItems(snapshot: QuerySnapshot): PetWardrobeItem[] {
   return snapshot.docs
     .filter(doc => doc.id !== PET_WARDROBE_BASE_FUR_ID)
-    .map(doc => ({ ...doc.data(), id: doc.id } as PetWardrobeItem))
+    .map(doc => {
+      const item = doc.data() as PetWardrobeItem
+      return { ...item, id: doc.id, priceDiamonds: petWardrobePrice(item.priceDiamonds) }
+    })
 }
 
 function ownedItems(value: unknown) {
@@ -132,8 +136,30 @@ function pairWardrobeIds(tx: Transaction, db: Firestore, access: WardrobePair, s
 
 export async function managePetWardrobe(
   tx: Transaction, db: Firestore, access: PartnershipAccess, id: string, body: Record<string, unknown>
-): Promise<PetWardrobeSnapshot | { outfit: PetWardrobeOutfit }> {
+): Promise<PetWardrobeSnapshot | { outfit: PetWardrobeOutfit } | Pick<PetWardrobeSnapshot, 'ownedIds'>> {
   if (access.partnershipId !== id) throw new DuoDataError(403, 'Brak dostępu do zwierzaka.')
+
+  if (body.action === 'pet/buy-accessory') {
+    const { itemId } = body
+    if (!isItemId(itemId) || itemId === PET_WARDROBE_BASE_FUR_ID) invalidItem()
+    const [snapshot, meta] = await tx.getAll(db.collection(catalogCollection).doc(itemId), db.doc(catalogMetaPath))
+    const item = snapshot.data() as PetWardrobeItem | undefined
+    if (!item || !isPetWardrobePurchasable(item)) throw new DuoDataError(409, 'Tego dodatku nie można teraz kupić.')
+    const ownedIds = await pairWardrobeIds(tx, db, access, meta.get('grantScope'))
+    if (ownedIds.includes(itemId)) return { ownedIds }
+
+    const price = petWardrobePrice(item.priceDiamonds)
+    if (body.priceDiamonds !== price) throw new DuoDataError(409, 'Cena dodatku się zmieniła. Sprawdź ją ponownie.')
+    const wallet = readPetWallet(access.partnership.pet_wallet)
+    if (wallet.diamonds < price) throw new DuoDataError(409, 'Za mało diamentów na ten dodatek.')
+    const purchased = [...ownedIds, itemId]
+    tx.update(db.collection('partnerships').doc(id), {
+      [ownedField]: purchased,
+      pet_wallet: { ...wallet, diamonds: wallet.diamonds - price },
+      pet_wardrobe_revision: FieldValue.increment(1)
+    })
+    return { ownedIds: purchased }
+  }
 
   const [catalog, meta] = await Promise.all([tx.get(db.collection(catalogCollection)), tx.get(db.doc(catalogMetaPath))])
   const items = catalogItems(catalog)
@@ -170,9 +196,16 @@ export async function savePetWardrobeItem(db: Firestore, id: unknown, body: Reco
   if (!isItemId(id) || !body) invalidItem()
   if (id === PET_WARDROBE_BASE_FUR_ID) throw new DuoDataError(409, 'Domyślna sierść jest częścią wyglądu królika.')
   const label = typeof body.label === 'string' ? body.label.trim() : ''
-  const { slot, rarity, active } = body
+  const { slot, rarity, active, shopVisible, shopPurchasable } = body
   if (!label || label.length > PET_WARDROBE_LIMITS.maxLabelLength || !isSlot(slot) || !isRarity(rarity) ||
     typeof active !== 'boolean') invalidItem()
+  const price = petWardrobePrice(body.priceDiamonds)
+  if (body.priceDiamonds !== undefined && body.priceDiamonds !== price) {
+    throw new DuoDataError(400, 'Cena musi być liczbą całkowitą od 0 wzwyż.')
+  }
+  if ([shopVisible, shopPurchasable].some(flag => flag !== undefined && typeof flag !== 'boolean')) {
+    throw new DuoDataError(400, 'Sprawdź ustawienia dostępności w sklepie.')
+  }
   const requestedTone = body.furTone
   const furTone = isPetFurTone(requestedTone) ? requestedTone : undefined
   if (requestedTone != null && (slot !== 'pet_fur' || (requestedTone !== 'cream' && !furTone))) invalidItem()
@@ -195,8 +228,13 @@ export async function savePetWardrobeItem(db: Firestore, id: unknown, body: Reco
     const nextTone = toneProvided ? furTone : old?.furTone
     const previewPath = slot === 'pet_fur' ? nextTone && furPreviewPath(nextTone) : old?.previewPath
     if (!nextArt && !nextTone) invalidItem()
+    const visible = typeof shopVisible === 'boolean' ? shopVisible : old?.shopVisible
+    const purchasable = typeof shopPurchasable === 'boolean' ? shopPurchasable : old?.shopPurchasable
     const item: PetWardrobeItem = {
       id, label, slot, rarity, active, builtIn: old?.builtIn ?? false,
+      priceDiamonds: body.priceDiamonds === undefined ? old?.priceDiamonds ?? price : price,
+      ...(visible !== undefined ? { shopVisible: visible } : {}),
+      ...(purchasable !== undefined ? { shopPurchasable: purchasable } : {}),
       ...(previewPath ? { previewPath } : {}),
       ...(nextArt ? { art: nextArt } : {}),
       ...(nextTone ? { furTone: nextTone } : {})

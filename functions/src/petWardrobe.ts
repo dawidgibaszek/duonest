@@ -29,6 +29,7 @@ export const PET_WARDROBE_RIG_PATH = PET_SPECIES[DEFAULT_PET_SPECIES].rigPath
 export const PET_WARDROBE_CATALOG_COLLECTION = 'pet_wardrobe_catalog'
 export const PET_WARDROBE_OWNED_FIELD = 'pet_wardrobe_owned_ids'
 export const PET_WARDROBE_BASE_FUR_ID = 'cream'
+export const PET_WARDROBE_DEFAULT_PRICE = 1
 
 export const PET_WARDROBE_LIMITS = {
   maxItems: 128,
@@ -84,9 +85,24 @@ export interface PetWardrobeItem {
   rarity: PetWardrobeRarity
   active: boolean
   builtIn: boolean
+  priceDiamonds?: number
+  shopVisible?: boolean
+  shopPurchasable?: boolean
   previewPath?: string
   furTone?: PetWardrobeFurTone
   art?: PetWardrobeArt
+}
+
+export function petWardrobePrice(value: unknown): number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : PET_WARDROBE_DEFAULT_PRICE
+}
+
+export function isPetWardrobeVisibleInShop(item: PetWardrobeItem): boolean {
+  return item.active && (item.shopVisible ?? (item.rarity !== 'beta'))
+}
+
+export function isPetWardrobePurchasable(item: PetWardrobeItem): boolean {
+  return isPetWardrobeVisibleInShop(item) && (item.shopPurchasable ?? (item.rarity !== 'beta'))
 }
 
 export type PetWardrobeOutfit = Record<PetWardrobeSlot, string | null>
