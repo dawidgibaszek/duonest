@@ -52,4 +52,4 @@ gcloud run deploy duonest-minigames --image $image --project $project --region $
 
 Cloud Run udostępnia publiczny adres HTTPS. Dostęp do pokojów nadal wymaga tokenu Firebase. Jedna instancja utrzymuje wspólny stan matchmakingu. Restart instancji kończy aktywne rundy. Przed uruchomieniem wielu instancji skonfiguruj współdzielony matchmaking Colyseus i sprawdź kierowanie połączeń do instancji, która utrzymuje dany pokój. [WebSocket w Cloud Run](https://docs.cloud.google.com/run/docs/triggering/websockets)
 
-Ustaw `NUXT_PUBLIC_MINIGAME_SERVER_URL` na adres HTTPS Cloud Run **przed buildem iOS lub Androida**. Firebase Hosting korzysta z osobnego buildu strony pobierania i panelu administratora.
+Buildy iOS i Androida domyślnie używają adresu HTTPS usługi `duonest-minigames` z `nuxt.config.ts`. Aby zbudować aplikację z innym serwerem, ustaw `NUXT_PUBLIC_MINIGAME_SERVER_URL` przed buildem. Firebase Hosting korzysta z osobnego buildu strony pobierania i panelu administratora.
