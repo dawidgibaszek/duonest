@@ -49,9 +49,16 @@ struct PartnerLocationProvider: TimelineProvider {
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<PartnerLocationEntry>) -> Void) {
         Task {
-            let state = await LocationWidgetSync.refresh() ?? DoodleWidgetStore.shared.state()
-            let current = entry(state: state)
-            let image = await snapshot(current.location, context: context)
+            let store = DoodleWidgetStore.shared
+            let state: DoodleWidgetState
+            if let prepared = store.takePreparedLocation() { state = prepared }
+            else { state = await LocationWidgetSync.refresh() ?? store.state() }
+            let original = entry(state: state)
+            let snapshotImage = await snapshot(original.location, context: context)
+            let current = entry(state: DoodleWidgetStore.shared.state())
+            let image = current.location?.captured_at == original.location?.captured_at &&
+                current.location?.latitude == original.location?.latitude &&
+                current.location?.longitude == original.location?.longitude ? snapshotImage : nil
             let ready = PartnerLocationEntry(date: current.date, connected: current.connected, name: current.name,
                                              location: current.location, map: image, locationStatus: current.locationStatus)
             var entries = [ready]
@@ -76,10 +83,14 @@ struct PartnerLocationProvider: TimelineProvider {
         options.region = MKCoordinateRegion(center: CLLocationCoordinate2D(latitude: location.latitude, longitude: location.longitude),
                                             latitudinalMeters: 1500, longitudinalMeters: 1500)
         options.size = CGSize(width: max(64, context.displaySize.width - 24), height: max(45, context.displaySize.height * 0.46))
+        let store = DoodleWidgetStore.shared
+        if let image = store.cachedMap(for: location, size: options.size) { return image }
         options.scale = 2
         options.traitCollection = UITraitCollection(userInterfaceStyle: .light)
         options.pointOfInterestFilter = .excludingAll
-        return try? await MKMapSnapshotter(options: options).start().image
+        guard let image = try? await MKMapSnapshotter(options: options).start().image else { return nil }
+        store.saveMap(image, for: location, size: options.size)
+        return image
     }
 }
 

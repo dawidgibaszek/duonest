@@ -22,6 +22,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         FirebaseApp.configure()
         MetricKitDiagnostics.shared.start()
         DuoLocationPlugin.shared.migrateSharing()
+        DuoLocationPlugin.shared.syncMovement()
         DispatchQueue.main.async {
             application.registerForRemoteNotifications()
         }

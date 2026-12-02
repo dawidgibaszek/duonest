@@ -14,6 +14,11 @@ struct PartnerLocation: Codable {
     let expires_at: Double?
     let address: [String: String]
 
+    func sameMapArea(latitude: Double, longitude: Double) -> Bool {
+        (self.latitude * 10_000).rounded() == (latitude * 10_000).rounded() &&
+            (self.longitude * 10_000).rounded() == (longitude * 10_000).rounded()
+    }
+
     var date: Date { Date(timeIntervalSince1970: captured_at / 1000) }
     var expires: Date {
         let maxAge = date.addingTimeInterval(24 * 60 * 60)
@@ -29,11 +34,12 @@ struct PartnerLocation: Codable {
 
 enum LocationWidgetSync {
     private struct Response: Decodable {
+        let readAt: Int64?
         let partnerName: String?
         let location: PartnerLocation?
     }
 
-    static func refresh() async -> DoodleWidgetState? {
+    static func refresh(prepareTimeline: Bool = false) async -> DoodleWidgetState? {
         let store = DoodleWidgetStore.shared
         guard let session = store.session(), let credential = session.credential else { return nil }
         let previousCapturedAt = store.state().location?.captured_at
@@ -52,7 +58,7 @@ enum LocationWidgetSync {
                 return nil
             }
             let body = try JSONDecoder().decode(Response.self, from: data)
-            return store.applyLocation(body.location, name: body.partnerName ?? store.state().partnerName, session: session, previousCapturedAt: previousCapturedAt)
+            return store.applyLocation(body.location, name: body.partnerName ?? store.state().partnerName, session: session, previousCapturedAt: previousCapturedAt, readAt: body.readAt, prepareTimeline: prepareTimeline)
         } catch {
             store.markLocationRefreshFailed(session: session)
             return nil
@@ -68,10 +74,16 @@ enum LocationWidgetPush {
             completion(.noData)
             return true
         }
-        Task {
-            let refreshed = await LocationWidgetSync.refresh()
-            WidgetCenter.shared.reloadTimelines(ofKind: LocationWidgetConfig.kind)
-            completion(refreshed == nil ? .failed : .newData)
+        WidgetCenter.shared.getCurrentConfigurations { configurations in
+            guard (try? configurations.get())?.contains(where: { $0.kind == LocationWidgetConfig.kind }) == true else {
+                completion(.noData)
+                return
+            }
+            Task {
+                let state = await LocationWidgetSync.refresh(prepareTimeline: true)
+                WidgetCenter.shared.reloadTimelines(ofKind: LocationWidgetConfig.kind)
+                completion(state == nil ? .failed : .newData)
+            }
         }
         return true
     }

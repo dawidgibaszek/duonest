@@ -3,13 +3,14 @@ import { FieldValue, type DocumentData, type Firestore, type Transaction } from 
 import type { Auth } from 'firebase-admin/auth'
 import type { Messaging } from 'firebase-admin/messaging'
 import { DuoDataError } from './partnershipAccess'
+import { sendLocationPush } from './pushCore'
 import { isNativeVersionAllowed } from './clientAccess'
 
 const lifetimeMs = 7 * 24 * 60 * 60_000
 const onDemandLifetimeMs = 90 * 24 * 60 * 60_000
 const maxAgeMs = 24 * 60 * 60_000
 const requestCooldownMs = 120_000
-const requestLifetimeMs = 45_000
+const requestLifetimeMs = 90_000
 const initialFixLifetimeMs = 5 * 60_000
 const hash = (token: string) => createHash('sha256').update(token).digest('hex')
 const grantRef = (db: Firestore, uid: string) => db.collection('location_grants').doc(uid)
@@ -31,18 +32,47 @@ async function membership(db: Firestore, tx: Transaction, uid: string) {
   return { pid, profileId }
 }
 
-export async function revokeDuoLocation(db: Firestore, uid: string) {
+export async function revokeDuoLocation(db: Firestore, uid: string, expectedGrant?: unknown, expectedPid?: unknown, expectedVersion?: unknown) {
   await db.runTransaction(async tx => {
     const ref = grantRef(db, uid)
     const grant = (await tx.get(ref)).data()
+    if (expectedVersion !== undefined && expectedVersion !== grant?.sessionVersion) return
+    if (expectedGrant !== undefined && grant?.grantId !== expectedGrant) return
+    if (expectedPid !== undefined && grant?.pid !== expectedPid) return
     if (grant) tx.delete(locationRef(db, grant.pid, grant.profileId))
     tx.delete(ref)
   })
   return { enabled: false }
 }
 
-export async function locationSession(db: Firestore, uid: string, authenticatedAt: number, action: unknown, expectedPid: unknown, client?: { platform: 'ios' | 'android'; version: string; build: string }, pushToken?: unknown) {
-  if (action === 'stop') return revokeDuoLocation(db, uid)
+interface LocationSessionOptions {
+  grantId?: unknown
+  movement?: unknown
+  deviceBound?: unknown
+  sessionVersion?: unknown
+  locationPushToken?: unknown
+}
+
+export async function locationSession(
+  db: Firestore, uid: string, authenticatedAt: number, action: unknown, expectedPid: unknown,
+  client?: { platform: 'ios' | 'android'; version: string; build: string },
+  pushToken?: unknown, options: LocationSessionOptions = {}
+) {
+  if (action === 'stop') return revokeDuoLocation(db, uid, options.grantId, expectedPid, options.sessionVersion)
+  if (action === 'registerLocationPush') {
+    const token = options.locationPushToken
+    if (client?.platform !== 'ios' || (token !== null && (typeof token !== 'string' || !/^[a-f0-9]{32,512}$/.test(token))) ||
+        typeof options.grantId !== 'string') throw new DuoDataError(400, 'Nieprawidłowa sesja lokalizacji.')
+    return db.runTransaction(async tx => {
+      const member = await membership(db, tx, uid)
+      const ref = grantRef(db, uid)
+      const grant = (await tx.get(ref)).data()
+      if (!member || !grant || member.pid !== expectedPid || grant.pid !== member.pid || grant.profileId !== member.profileId ||
+          grant.grantId !== options.grantId || grant.client?.platform !== 'ios' || grant.expires_at.toMillis() <= Date.now()) return { enabled: false }
+      tx.update(ref, { locationPushToken: token ?? FieldValue.delete() })
+      return { enabled: true }
+    })
+  }
   if (action !== 'start' && action !== 'resume') throw new DuoDataError(400, 'Nieprawidłowe ustawienie lokalizacji.')
   if (client && (client.version.length > 32 || client.build.length > 32)) {
     throw new DuoDataError(400, 'Nieprawidłowa wersja aplikacji.')
@@ -57,26 +87,37 @@ export async function locationSession(db: Firestore, uid: string, authenticatedA
     const ref = grantRef(db, uid)
     const previous = (await tx.get(ref)).data()
     const samePair = previous?.pid === member.pid && previous?.profileId === member.profileId
-    if (action === 'resume' && (!samePair || (!pushToken && previous.grantId))) return { enabled: false }
-    if (previous && !samePair) tx.delete(locationRef(db, previous.pid, previous.profileId))
-    const sameDevice = action === 'resume' && samePair && pushToken === previous.pushToken && previous.client?.platform === client?.platform
+    const sameInstallation = samePair && previous.client?.platform === client?.platform &&
+      (options.grantId !== undefined ? previous.grantId === options.grantId : !previous.deviceBound && previous.pushToken === pushToken)
+    if (action === 'resume' && (!samePair || previous.expires_at.toMillis() <= Date.now() ||
+        (previous.grantId && (!pushToken || !sameInstallation)))) return { enabled: false }
+    if (previous && (!samePair || action === 'start')) tx.delete(locationRef(db, previous.pid, previous.profileId))
+    const sameDevice = action === 'resume' && sameInstallation
     const grantId = pushToken ? (sameDevice && previous.grantId || randomBytes(16).toString('hex')) : undefined
     const now = Date.now()
     const initialFixExpiresAt = grantId && action === 'start' ? now + initialFixLifetimeMs : undefined
     const pendingInitialFix = sameDevice && previous.initialFixExpiresAt > now && previous.tokenHash
       ? { tokenHash: previous.tokenHash, initialFixExpiresAt: previous.initialFixExpiresAt } : {}
+    const movementToken = grantId && action === 'start' && options.movement === true
+      ? `${encodeURIComponent(uid)}.${randomBytes(32).toString('base64url')}` : undefined
+    const sessionVersion = sameDevice && previous.sessionVersion || randomBytes(16).toString('hex')
+    const movementHash = movementToken ? hash(movementToken) : sameDevice && previous.movementHash
     tx.set(ref, {
       ...member,
+      ...(grantId && (options.deviceBound === true || (sameDevice && previous.deviceBound)) ? { deviceBound: true } : {}),
+      sessionVersion,
+      ...(movementHash ? { movementHash } : {}),
       authenticatedAt,
       ...(client ? { client } : {}),
       ...(grantId ? { grantId, pushToken } : {}),
+      ...(sameDevice && previous.locationPushToken ? { locationPushToken: previous.locationPushToken } : {}),
       ...(sameDevice && previous.request ? { request: previous.request } : {}),
       ...pendingInitialFix,
       ...(!grantId || initialFixExpiresAt ? { tokenHash: hash(token) } : {}),
       ...(initialFixExpiresAt ? { initialFixExpiresAt } : {}),
       expires_at: new Date(now + (grantId ? onDemandLifetimeMs : lifetimeMs))
     })
-    return { enabled: true, token, grantId, initialFixExpiresAt }
+    return { enabled: true, token, grantId, initialFixExpiresAt, movementToken, sessionVersion }
   })
 }
 
@@ -106,19 +147,21 @@ export async function requestDuoLocation(db: Firestore, messaging: Messaging, ui
     const credential = `${encodeURIComponent(partnerUid)}.${secret}`
     tx.update(ref, { request: { tokenHash: hash(credential), sentAt: now, expiresAt } })
     return { token: grant.pushToken as string, grantId: grant.grantId as string,
-      platform: grant.client?.platform, credential, expiresAt }
+      locationPushToken: grant.locationPushToken, platform: grant.client?.platform, credential, expiresAt }
   })
   if (!delivery || typeof delivery === 'string') return { status: delivery || 'unavailable' }
   const data = { action: 'duo_location_request', grantId: delivery.grantId,
     credential: delivery.credential, expiresAt: String(delivery.expiresAt) }
   try {
+    if (delivery.platform === 'ios' && delivery.locationPushToken &&
+        await sendLocationPush(delivery.locationPushToken, data).catch(() => false)) return { status: 'requested' }
     await messaging.send(delivery.platform === 'ios' ? {
       token: delivery.token, data,
       apns: { headers: { 'apns-push-type': 'background', 'apns-priority': '5',
         'apns-collapse-id': 'duo-location-request', 'apns-expiration': String(Math.floor(delivery.expiresAt / 1000)) },
         payload: { aps: { contentAvailable: true } } }
     } : {
-      token: delivery.token, data, android: { priority: 'high', collapseKey: 'duo-location-request', ttl: requestLifetimeMs }
+      token: delivery.token, data, android: { priority: 'normal', collapseKey: 'duo-location-request', ttl: requestLifetimeMs }
     })
     return { status: 'requested' }
   } catch (error: any) {
@@ -161,6 +204,7 @@ export async function publishDuoLocation(db: Firestore, auth: Auth, header: stri
   const uploadType = (grant: DocumentData | undefined) => {
     const now = Date.now()
     if (!grant || grant.expires_at.toMillis() <= now) return
+    if (grant.grantId && grant.movementHash === expectedHash) return 'movement'
     if (grant.tokenHash === expectedHash) {
       if (!grant.grantId) return 'legacy'
       if (grant.initialFixExpiresAt > now) return 'initial'
@@ -187,14 +231,24 @@ export async function publishDuoLocation(db: Firestore, auth: Auth, header: stri
     if (member?.pid !== grant.pid || member?.profileId !== grant.profileId) throw fail()
     const target = locationRef(db, grant.pid, grant.profileId)
     const previous = (await tx.get(target)).data()
+    if (type === 'movement' && previous) {
+      const interval = 15 * 60_000
+      if (data.captured_at - previous.captured_at < interval || Date.now() - previous.updated_at.toMillis() < interval) return { success: true }
+      const rad = Math.PI / 180
+      const chord = Math.sin((data.latitude - previous.latitude) * rad / 2) ** 2 +
+        Math.cos(data.latitude * rad) * Math.cos(previous.latitude * rad) *
+        Math.sin((data.longitude - previous.longitude) * rad / 2) ** 2
+      const metres = 12_742_017.6 * Math.asin(Math.sqrt(Math.min(1, chord)))
+      if (metres < Math.max(500, data.accuracy, previous.accuracy)) return { success: true }
+    }
     if (type === 'initial') tx.update(ref, { tokenHash: FieldValue.delete(), initialFixExpiresAt: FieldValue.delete() })
     if (type === 'requested') tx.update(ref, { 'request.tokenHash': FieldValue.delete() })
     if (previous && (previous.captured_at >= data.captured_at || Date.now() - previous.updated_at.toMillis() < 12_000)) {
       return { success: true }
     }
     const now = Date.now()
-    tx.set(target, { ...data, updated_at: new Date(now), expires_at: new Date(now + maxAgeMs) })
-    if (type === 'initial') {
+    tx.set(target, { ...data, ...(grant.sessionVersion ? { sessionVersion: grant.sessionVersion } : {}), updated_at: new Date(now), expires_at: new Date(now + maxAgeMs) })
+    if (type === 'initial' || !previous || previous.expires_at.toMillis() <= now) {
       tx.set(db.collection('partnership_locations').doc(grant.pid), { initial_fix_revision: FieldValue.increment(1) }, { merge: true })
     }
     if (grant.expires_at.toMillis() - now < maxAgeMs) {

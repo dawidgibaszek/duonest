@@ -1,6 +1,8 @@
 package com.belka.duonest;
 
 import android.Manifest;
+import android.app.PendingIntent;
+import android.content.Intent;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
@@ -62,10 +64,62 @@ public final class DuoLocationWorker extends Worker {
         return preferences(context).getString(GRANT, null);
     }
 
-    static void setGrant(Context context, String grant) {
+    private static PendingIntent movementIntent(Context context) {
+        Intent intent = new Intent(context, DuoMovementReceiver.class).setAction(DuoMovementReceiver.MOVED);
+        int flags = PendingIntent.FLAG_UPDATE_CURRENT;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) flags |= PendingIntent.FLAG_MUTABLE;
+        return PendingIntent.getBroadcast(context, 0, intent, flags);
+    }
+
+    static boolean movementEnabled(Context context) {
+        return preferences(context).contains("movementToken");
+    }
+
+    @SuppressWarnings("MissingPermission")
+    static void syncMovement(Context context) {
+        LocationManager manager = context.getSystemService(LocationManager.class);
+        if (manager == null) return;
+        PendingIntent intent = movementIntent(context);
+        try {
+            if (movementEnabled(context) && canLocateInBackground(context) && grant(context) != null) {
+                manager.requestLocationUpdates(LocationManager.PASSIVE_PROVIDER, 15 * 60_000L, 500f, intent);
+            } else {
+                manager.removeUpdates(intent);
+            }
+        } catch (IllegalArgumentException | SecurityException ignored) {
+            // Access can be revoked while the process is in the background.
+        }
+    }
+
+    static synchronized void enableMovement(Context context, String credential) {
+        preferences(context).edit().putString("movementToken", credential).apply();
+        syncMovement(context);
+    }
+
+    private static synchronized void discardRevokedMovement(Context context, String credential) {
+        if (credential.equals(preferences(context).getString("movementToken", null))) {
+            preferences(context).edit().remove("movementToken").apply();
+            syncMovement(context);
+        }
+    }
+
+    static void enqueueMovement(Context context) {
+        String grant = grant(context);
+        if (grant == null || !movementEnabled(context) || !canLocateInBackground(context)) return;
+        long last = preferences(context).getLong("lastMovement", 0);
+        long now = System.currentTimeMillis();
+        if (now >= last && now - last < 15 * 60_000L) return;
+        OneTimeWorkRequest work = new OneTimeWorkRequest.Builder(DuoLocationWorker.class)
+            .setInputData(new Data.Builder().putString(GRANT, grant).putBoolean("movement", true).build())
+            .addTag(WORK + ":" + grant).build();
+        WorkManager.getInstance(context).enqueueUniqueWork(WORK + ":movement:" + grant, ExistingWorkPolicy.KEEP, work);
+    }
+
+    static synchronized void setGrant(Context context, String grant) {
         String previous = grant(context);
         if (Objects.equals(previous, grant)) return;
-        preferences(context).edit().putString(GRANT, grant).remove(EXPIRY).apply();
+        preferences(context).edit().putString(GRANT, grant).remove(EXPIRY).remove("movementToken").remove("lastMovement").apply();
+        syncMovement(context);
         if (previous != null) WorkManager.getInstance(context).cancelAllWorkByTag(WORK + ":" + previous);
     }
 
@@ -111,6 +165,19 @@ public final class DuoLocationWorker extends Worker {
         String grant = getInputData().getString(GRANT);
         String credential = getInputData().getString(CREDENTIAL);
         try {
+            if (getInputData().getBoolean("movement", false)) {
+                if (grant == null || !grant.equals(grant(context)) || !canLocateInBackground(context)) return Result.success();
+                String movementToken = preferences(context).getString("movementToken", null);
+                LocationManager manager = context.getSystemService(LocationManager.class);
+                Location last = manager == null ? null : manager.getLastKnownLocation(LocationManager.PASSIVE_PROVIDER);
+                if (movementToken != null && usable(last)) {
+                    long deadline = System.currentTimeMillis() + 15_000;
+                    preferences(context).edit().putLong("lastMovement", System.currentTimeMillis()).apply();
+                    JSONObject body = payload(context, last, deadline);
+                    if (!isStopped() && grant.equals(grant(context))) send(movementToken, body, deadline);
+                }
+                return Result.success();
+            }
             long expires = getInputData().getLong(EXPIRY, 0);
             if (grant == null || credential == null || !grant.equals(grant(context)) ||
                 expires <= System.currentTimeMillis()) return Result.success();
@@ -124,13 +191,18 @@ public final class DuoLocationWorker extends Worker {
                 == PackageManager.PERMISSION_GRANTED;
             if (manager == null || ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION)
                 != PackageManager.PERMISSION_GRANTED) return Result.success();
-            long lookupUntil = expires - 5_000;
-            Location fix = locateFused(context, lookupUntil, precise);
+            long lookupUntil = Math.min(expires - 5_000, System.currentTimeMillis() + 30_000);
+            Location fix = locateFused(context, lookupUntil, false);
+            boolean mapRequest = !getInputData().getBoolean(INITIAL, false);
+            if (mapRequest && precise && (!usable(fix) || fix.getAccuracy() > 200)) {
+                Location accurate = locateFused(context, lookupUntil, true);
+                if (usable(accurate) && (!usable(fix) || accurate.getAccuracy() < fix.getAccuracy())) fix = accurate;
+            }
             if (!usable(fix) && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 fix = locate(manager, LocationManager.FUSED_PROVIDER, lookupUntil, 5_000);
             }
             if (!usable(fix)) fix = locate(manager, LocationManager.NETWORK_PROVIDER, lookupUntil, 5_000);
-            if (!usable(fix) && precise) fix = locate(manager, LocationManager.GPS_PROVIDER, lookupUntil, 10_000);
+            if (!usable(fix) && mapRequest && precise) fix = locate(manager, LocationManager.GPS_PROVIDER, lookupUntil, 10_000);
             if (usable(fix) && !isStopped() && expires > System.currentTimeMillis() && grant.equals(grant(context))) {
                 JSONObject body = payload(context, fix, expires);
                 if (!isStopped() && expires > System.currentTimeMillis() && grant.equals(grant(context))) send(credential, body, expires);
@@ -240,6 +312,7 @@ public final class DuoLocationWorker extends Worker {
                 stream.write(body.toString().getBytes(StandardCharsets.UTF_8));
             }
             int status = connection.getResponseCode();
+            if (status == 401) discardRevokedMovement(getApplicationContext(), credential);
             if (status != 200) Log.w(TAG, "Location upload rejected (HTTP " + status + ")");
         } catch (Exception ignored) {
             Log.d(TAG, "Location upload failed");

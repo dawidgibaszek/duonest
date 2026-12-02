@@ -13,7 +13,7 @@ function fixture() {
     location_grants: { pid: 'nest', profileId: 'partner', expires_at: future },
     location_fixes: { latitude: 52, longitude: 21, accuracy: 15, captured_at: Date.now(), address: { city: 'Warszawa' }, expires_at: future }
   }
-  const snap = (data) => ({ exists: !!data, data: () => data, get: key => data?.[key] })
+  const snap = (data) => ({ readTime: { seconds: 123, nanoseconds: 456000 }, exists: !!data, data: () => data, get: key => data?.[key] })
   const collection = (name) => ({ doc: (id) => {
     const data = name === 'widget_read_sessions' ? session : name === 'profiles' ? records.profiles[id] : records[name]
     return { get: async () => snap(data), collection }
@@ -33,6 +33,7 @@ test('returns only the paired partner location and public fields', async () => {
   const f = fixture()
   const result = await f.request()
   assert.equal(result.status, 200)
+  assert.equal(result.body.readAt, 123000456)
   assert.equal(result.body.partnerName, 'Alex')
   assert.equal(result.body.location.latitude, 52)
   assert.ok(result.body.location.expires_at > Date.now())

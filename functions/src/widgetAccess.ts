@@ -96,6 +96,7 @@ function readWidgetData(db: Firestore, auth: Auth, kind: 'doodle' | 'location' |
           db.collection('profiles').doc(session.profileId),
           db.collection('partnerships').doc(session.partnershipId)
         )
+        if (!access || !member || !profile || !nest) return null
         const current = access.data()
         if (!current || widgetExpired(current) || current.uid !== session.uid ||
             current.profileId !== session.profileId || current.partnershipId !== session.partnershipId ||
@@ -103,25 +104,27 @@ function readWidgetData(db: Firestore, auth: Auth, kind: 'doodle' | 'location' |
             profile.get('auth_user_id') !== session.uid || profile.get('partnership_id') !== session.partnershipId ||
             ![nest.get('partner1_id'), nest.get('partner2_id')].includes(session.profileId)) return null
 
+        const readAt = kind === 'location' ? access.readTime.seconds * 1_000_000 + Math.floor(access.readTime.nanoseconds / 1000) : undefined
         if (kind === 'pet') return readPetWidget(tx, nest, profile)
         const partnerId = nest.get('partner1_id') === session.profileId ? nest.get('partner2_id') : nest.get('partner1_id')
         if (typeof partnerId !== 'string' || !partnerId || partnerId.includes('/') || partnerId === session.profileId) {
-          return kind === 'location' ? { location: null } : { doodle: null }
+          return kind === 'location' ? { readAt, location: null } : { doodle: null }
         }
 
         if (kind === 'location') {
           const partner = await tx.get(db.collection('profiles').doc(partnerId))
           const partnerUid = partner.get('auth_user_id')
-          if (partner.get('partnership_id') !== session.partnershipId || typeof partnerUid !== 'string' || !partnerUid || partnerUid.includes('/')) return { location: null }
+          if (partner.get('partnership_id') !== session.partnershipId || typeof partnerUid !== 'string' || !partnerUid || partnerUid.includes('/')) return { readAt, location: null }
           const [grant, fix] = await tx.getAll(
             db.collection('location_grants').doc(partnerUid),
             db.collection('partnership_locations').doc(session.partnershipId).collection('location_fixes').doc(partnerId)
           )
+          if (!fix || !grant) return { readAt, location: null }
           const expiresAt = Math.min(grant.get('expires_at')?.toMillis() ?? 0, fix.get('expires_at')?.toMillis() ?? 0)
           const visible = grant.get('pid') === session.partnershipId && grant.get('profileId') === partnerId &&
             expiresAt > Date.now()
           const data = fix.data()
-          return { partnerName: partner.get('name') || '', location: visible && data ? {
+          return { readAt, partnerName: partner.get('name') || '', location: visible && data ? {
             latitude: data.latitude, longitude: data.longitude, accuracy: data.accuracy,
             captured_at: data.captured_at, expires_at: expiresAt, address: data.address
           } : null }

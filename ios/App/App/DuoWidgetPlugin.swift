@@ -43,22 +43,13 @@ final class DuoWidgetPlugin: CAPPlugin, CAPBridgedPlugin {
         if sessionChanged {
             if previous?.sameAccount(session) != true { WidgetReloader.reload(PetWidgetConfig.kind) }
             WidgetCenter.shared.reloadTimelines(ofKind: LocationWidgetConfig.kind)
-            if session != nil {
-                Task {
-                    _ = await LocationWidgetSync.refresh()
-                    WidgetCenter.shared.reloadTimelines(ofKind: LocationWidgetConfig.kind)
-                }
-            }
         }
         call.resolve()
     }
 
     @objc func refreshLocation(_ call: CAPPluginCall) {
-        Task {
-            _ = await LocationWidgetSync.refresh()
-            WidgetCenter.shared.reloadTimelines(ofKind: LocationWidgetConfig.kind)
-            call.resolve()
-        }
+        WidgetCenter.shared.reloadTimelines(ofKind: LocationWidgetConfig.kind)
+        call.resolve()
     }
 
     @objc func setDoodle(_ call: CAPPluginCall) {

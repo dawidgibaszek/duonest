@@ -581,7 +581,7 @@ function apnsProviderToken(environment: ApnsEnvironment) {
   return jwt
 }
 
-function sendApnsWidgetPush(environment: ApnsEnvironment, token: string): Promise<{ status: number; reason?: string }> {
+function sendApnsPush(environment: ApnsEnvironment, token: string, location?: Record<string, string>): Promise<{ status: number; reason?: string }> {
   let jwt: string | null
   try {
     jwt = apnsProviderToken(environment)
@@ -609,9 +609,10 @@ function sendApnsWidgetPush(environment: ApnsEnvironment, token: string): Promis
       ':method': 'POST',
       ':path': `/3/device/${token}`,
       authorization: `bearer ${jwt}`,
-      'apns-push-type': 'widgets',
-      'apns-topic': APNS_WIDGET_TOPIC,
-      'apns-expiration': String(Math.floor(Date.now() / 1000) + TTL_SECONDS),
+      'apns-push-type': location ? 'location' : 'widgets',
+      'apns-topic': location ? 'com.belka.duonest.location-query' : APNS_WIDGET_TOPIC,
+      ...(location ? { 'apns-priority': '10', 'apns-collapse-id': 'duo-location-request' } : {}),
+      'apns-expiration': String(location ? Math.floor(Number(location.expiresAt) / 1000) : Math.floor(Date.now() / 1000) + TTL_SECONDS),
       'content-type': 'application/json'
     })
     let status = 0
@@ -625,8 +626,14 @@ function sendApnsWidgetPush(environment: ApnsEnvironment, token: string): Promis
       finish({ status, reason })
     })
     request.on('error', () => finish({ status: 0, reason: 'RequestError' }))
-    request.end(JSON.stringify({ aps: { 'content-changed': true } }))
+    request.end(JSON.stringify(location ? { aps: {}, ...location } : { aps: { 'content-changed': true } }))
   })
+}
+
+export async function sendLocationPush(token: string, data: Record<string, string>) {
+  let result = await sendApnsPush('production', token, data)
+  if (result.reason === 'BadDeviceToken') result = await sendApnsPush('development', token, data)
+  return result.status === 200
 }
 
 async function pushWidgetReloads(db: Db, partnerId: string) {
@@ -635,11 +642,11 @@ async function pushWidgetReloads(db: Db, partnerId: string) {
     const entry = doc.data() || {}
     if (!validWidgetToken(entry.token)) return
     const environment: ApnsEnvironment = entry.environment === 'development' ? 'development' : 'production'
-    let result = await sendApnsWidgetPush(environment, entry.token)
+    let result = await sendApnsPush(environment, entry.token)
     // A Release build installed directly from Xcode can still be signed for sandbox APNs.
     if (result.reason === 'BadDeviceToken') {
       const alternate = environment === 'production' ? 'development' : 'production'
-      result = await sendApnsWidgetPush(alternate, entry.token)
+      result = await sendApnsPush(alternate, entry.token)
       if (result.status === 200) {
         await doc.ref.update({ environment: alternate }).catch(() => {})
         return

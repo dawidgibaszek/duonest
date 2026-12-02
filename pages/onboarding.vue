@@ -120,6 +120,7 @@
               <p v-if="locationAllowed" class="setup-status" role="status">
                 <ion-icon :icon="checkmarkCircle" aria-hidden="true" /> Udostępnianie pozycji jest włączone na tym urządzeniu.
               </p>
+              <p v-else-if="!canStartLocation" class="setup-hint">Udostępnianie pozycji włączysz w aplikacji na telefonie.</p>
               <button v-else type="button" class="dn-auth-btn dn-auth-btn--outline" :disabled="busy" @click="enableLocation">
                 {{ locationBusy ? 'Włączanie…' : 'Udostępnij lokalizację' }}
               </button>
@@ -196,7 +197,7 @@ const { currentUser, currentUserAccentColor, isPaired, partnership, updateMyProf
 const { onboardingStage, enabledFeatures } = useDuoPersonalization()
 const { ownAvatarImage } = useDuoAvatars()
 const { refreshMusicStatus, connectMusicUsername, setMusicService, errorMessage: musicError } = useMusic()
-const { sharing: locationSharing, sharingError, startSharing, isLocationNativeApp, hasRememberedSharing,
+const { canStartLocation, sharing: locationSharing, sharingError, startSharing, isLocationNativeApp, hasRememberedSharing,
   permissionState: locationPermission } = useDuoLocation()
 const { isNativeApp: isPushNativeApp, permission: pushPermission, requestPermission,
   saveNativePushPreference, hasSavedNativePushForCurrentAccount } = usePushNotifications()

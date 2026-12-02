@@ -28,7 +28,7 @@ import { storeNativeDiagnosticReports } from './nativeDiagnostics'
 import { createAdminRouter } from './adminAccess'
 import { PET_WARDROBE_LIMITS, type PetWardrobeSnapshot } from './petWardrobe'
 import { legacyPetWardrobeCatalog, legacyPetWardrobeItems } from './petWardrobeAssets'
-import { locationSession, publishDuoLocation, requestDuoLocation } from './duoLocation'
+import { locationSession, revokeDuoLocation, publishDuoLocation, requestDuoLocation } from './duoLocation'
 import { requestPasswordReset, sendVerificationEmail } from './authEmails'
 import { LAST_FM_CALLBACK_PATH } from './lastFmHandoff'
 import { forwardEmailAction, returnFromLastFm } from './webHandoffs'
@@ -173,6 +173,17 @@ app.post('/api/location/update', express.json({ limit: '3kb' }), async (req, res
   } catch (error) {
     respondToDataError(res, error)
   }
+})
+// A stopped installation may reconnect after signing out. Its random grant can only revoke itself.
+app.post('/api/location/revoke-device', express.json({ limit: '1kb' }), async (req, res) => {
+  const grant = /^Bearer ([a-f0-9]{32})$/.exec(req.get('Authorization') || '')?.[1]
+  const uid = req.body?.uid
+  if (!grant || typeof uid !== 'string' || !uid || uid.length > 128 || uid.includes('/')) return res.sendStatus(400)
+  res.set('Cache-Control', 'no-store')
+  try {
+    await revokeDuoLocation(db, uid, grant)
+    res.sendStatus(204)
+  } catch (error) { respondToDataError(res, error) }
 })
 app.use(requireDuoClient)
 const maxJsonBytes = 100 * 1024
@@ -450,7 +461,9 @@ app.post('/api/location/session', requireAuth, async (req: any, res) => {
       return res.status(403).json({ error: 'native_app_required' })
     }
     const client = platform ? { platform, version: req.get('X-DuoNest-Version') ?? '', build: req.get('X-DuoNest-Build') ?? '' } : undefined
-    res.json(await locationSession(db, req.user.uid, req.user.auth_time * 1000, req.body?.action, req.body?.partnershipId, client, req.body?.pushToken))
+    res.json(await locationSession(db, req.user.uid, req.user.auth_time * 1000, req.body?.action, req.body?.partnershipId, client, req.body?.pushToken, {
+      grantId: req.body?.grantId, deviceBound: req.body?.deviceBound, movement: req.body?.movement, sessionVersion: req.body?.sessionVersion, locationPushToken: req.body?.locationPushToken
+    }))
   } catch (error) {
     respondToDataError(res, error)
   }

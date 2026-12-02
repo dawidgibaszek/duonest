@@ -12,7 +12,7 @@ const { currentUser, partnerUser, currentUserAccentColor, partnerUserAccentColor
 const props = defineProps<{ partnerName: string; openFromWidget?: boolean; standalone?: boolean }>()
 const emit = defineEmits<{ mapClosed: [] }>()
 const {
-  ownShared, myPosition, theirPosition, distance, sharing, sharingError, updatingSharing, clock, awaitingFirstFix,
+  mapVisible, nextMapRequestAt, mapRequestBusy, refreshAttempt, pendingStop, canStartLocation, ownShared, myPosition, theirPosition, distance, sharing, sharingError, updatingSharing, clock, awaitingFirstFix,
   isLocationStatusOn, isLocationAttentionNeeded, locationStatusLabel, locationModeInfo, locationSettingsButtonLabel,
   refreshLocationStatus, openLocationSettings, startSharing, stopSharing, partnerLocationRequestMessage
 } = useDuoLocation()
@@ -109,6 +109,7 @@ async function showMap() {
   expanded.value = true
   routeError.value = ''
   settingsError.value = ''
+  mapVisible.value = true
   void refreshLocationStatus()
   mapReady.value = true
   await nextTick()
@@ -154,6 +155,7 @@ function closeMap() {
 }
 
 function beginMapDismiss() {
+  mapVisible.value = false
   closing.value = true
 }
 
@@ -181,6 +183,7 @@ function finishMapDismiss() {
 }
 
 onBeforeUnmount(() => {
+  if (isOpen.value) mapVisible.value = false
   if (closeTimer) clearTimeout(closeTimer)
   sheetObserver?.disconnect()
   cancelAnimationFrame(trackFrame)
@@ -326,6 +329,7 @@ async function stop() {
         </div>
         <p v-if="routeError" class="location-error" role="status">{{ routeError }}</p>
         <p v-if="partnerLocationRequestMessage" class="location-request-status" role="status">{{ partnerLocationRequestMessage }}</p>
+        <button type="button" class="dn-button-secondary location-action" :disabled="mapRequestBusy || clock < nextMapRequestAt || clock < (theirPosition?.captured_at ?? 0) + 120_000" @click="refreshAttempt++">Odśwież pozycję</button>
         <div v-if="distanceLabel" class="location-summary">
           <span>Odległość między ostatnimi odczytami</span><strong>{{ distanceLabel }}</strong>
         </div>
@@ -351,11 +355,11 @@ async function stop() {
         </div>
         <p v-if="sharingError" class="location-error" role="status">{{ sharingError }}</p>
         <p v-if="settingsError" class="location-error" role="status">{{ settingsError }}</p>
-        <button v-if="sharing || ownShared || sharingError.startsWith('Telefon przestał')" type="button" class="dn-button-primary location-action"
+        <button v-if="sharing || ownShared || pendingStop || sharingError.startsWith('Telefon przestał')" type="button" class="dn-button-primary location-action"
           :disabled="stopping || updatingSharing" @click="stop">
           {{ stopping ? 'Zatrzymuję…' : (sharing || ownShared) ? 'Zatrzymaj udostępnianie' : 'Usuń ostatni odczyt' }}
         </button>
-        <button v-else type="button" class="dn-button-primary location-action" :disabled="updatingSharing" @click="startSharing">
+        <button v-else-if="canStartLocation" type="button" class="dn-button-primary location-action" :disabled="updatingSharing" @click="startSharing">
           {{ updatingSharing ? 'Włączam…' : 'Udostępnij moją pozycję' }}
         </button>
         <button v-if="native" type="button" class="dn-button-secondary location-action" @click="openSystemLocationSettings">

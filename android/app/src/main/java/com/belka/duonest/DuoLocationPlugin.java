@@ -25,6 +25,11 @@ import org.json.JSONObject;
     @Permission(alias = "approximate", strings = {Manifest.permission.ACCESS_COARSE_LOCATION})
 })
 public final class DuoLocationPlugin extends Plugin {
+    @Override protected void handleOnResume() {
+        super.handleOnResume();
+        if (DuoLocationWorker.movementEnabled(getContext())) DuoLocationWorker.syncMovement(getContext());
+    }
+
     @PluginMethod public void start(PluginCall call) { withPermission(call); }
 
     @PluginMethod public void status(PluginCall call) {
@@ -33,6 +38,8 @@ public final class DuoLocationPlugin extends Plugin {
             ? (DuoLocationWorker.canLocateInBackground(getContext()) ? "always" : "whenInUse")
             : (state == PermissionState.DENIED ? "denied" : "prompt");
         call.resolve(new JSObject()
+            .put("movement", DuoLocationWorker.movementEnabled(getContext()))
+            .put("grantId", DuoLocationWorker.grant(getContext()))
             .put("active", state == PermissionState.GRANTED && DuoLocationWorker.grant(getContext()) != null)
             .put("permission", permission));
     }
@@ -111,7 +118,8 @@ public final class DuoLocationPlugin extends Plugin {
 
     private void withPermission(PluginCall call) {
         if (getPermissionState("approximate") == PermissionState.GRANTED) locationPermission(call);
-        else requestPermissionForAlias("location", call, "locationPermission");
+        else if (Boolean.TRUE.equals(call.getBoolean("requestBackground"))) requestPermissionForAlias("location", call, "locationPermission");
+        else call.reject("Zezwól na lokalizację w ustawieniach telefonu.");
     }
 
     @PermissionCallback
@@ -126,6 +134,9 @@ public final class DuoLocationPlugin extends Plugin {
             return;
         }
         DuoLocationWorker.setGrant(getContext(), grant);
+        String movement = call.getString("movementToken");
+        if (movement != null) DuoLocationWorker.enableMovement(getContext(), movement);
+        else DuoLocationWorker.syncMovement(getContext());
         String credential = call.getString("initialCredential");
         Long expires = call.getLong("initialExpiresAt");
         if (credential != null && expires != null) {

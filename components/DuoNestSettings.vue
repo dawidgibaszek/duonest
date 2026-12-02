@@ -104,14 +104,20 @@
             <div class="rl-loc-actions">
               <button v-if="canStopLocationSharing" type="button" class="dn-button-secondary rl-full-btn"
                 :disabled="locationSharingStopping || locationSharingStarting" @click="stopLocationFromSettings">
-                {{ locationSharingStopping ? 'Zatrzymywanie…' : 'Zatrzymaj udostępnianie lokalizacji' }}
+                {{ locationSharingStopping ? 'Zatrzymywanie…' : pendingStop && !isLocationSharing ? 'Ponów usunięcie odczytu' : 'Zatrzymaj udostępnianie lokalizacji' }}
               </button>
-              <button v-else type="button" class="dn-button-primary rl-full-btn"
+              <button v-else-if="canStartLocation" type="button" class="dn-button-primary rl-full-btn"
                 :disabled="locationSharingStarting" @click="startSharing">
                 <ion-icon :icon="ioniconsLocationOutline" aria-hidden="true" />
                 {{ locationSharingStarting ? 'Włączanie…' : 'Udostępnij moją pozycję' }}
               </button>
 
+              <button v-if="isLocationNativeApp && movement" type="button" class="dn-button-secondary rl-full-btn"
+                :disabled="locationSharingStarting || locationSharingStopping" @click="startSharing">Udostępniaj tylko na żądanie</button>
+              <button v-else-if="isLocationNativeApp" type="button" class="dn-button-secondary rl-full-btn"
+                :disabled="locationSharingStarting || locationSharingStopping" @click="startMovement">
+                Udostępniaj także przy zmianie miejsca
+              </button>
               <button v-if="isLocationNativeApp" type="button" class="dn-button-secondary rl-full-btn"
                 @click="openSystemLocationSettings">
                 <ion-icon :icon="ioniconsSettingsOutline" aria-hidden="true" />
@@ -836,10 +842,10 @@ const {
   sharing: isLocationSharing, ownShared: hasSharedPosition, updatingSharing: locationSharingStarting,
   sharingError: locationSharingError, isLocationNativeApp,
   isLocationStatusOn, isLocationAttentionNeeded, locationStatusLabel, locationModeInfo, locationSettingsButtonLabel,
-  refreshLocationStatus, openLocationSettings, startSharing, stopSharing
+  movement, pendingStop, startMovement, canStartLocation, refreshLocationStatus, openLocationSettings, startSharing, stopSharing
 } = useDuoLocation()
 const canStopLocationSharing = computed(() => isLocationSharing.value || hasSharedPosition.value
-  || locationSharingError.value.startsWith('Telefon przestał'))
+  || pendingStop.value || locationSharingError.value.startsWith('Telefon przestał'))
 
 async function openSystemLocationSettings() {
   try {

@@ -41,7 +41,7 @@ public final class PartnerLocationRefreshWorker extends Worker {
         OneTimeWorkRequest request = new OneTimeWorkRequest.Builder(PartnerLocationRefreshWorker.class)
             .setConstraints(NETWORK)
             .build();
-        WorkManager.getInstance(context).enqueueUniqueWork(WORK_NAME, ExistingWorkPolicy.KEEP, request);
+        WorkManager.getInstance(context).enqueueUniqueWork(WORK_NAME, ExistingWorkPolicy.REPLACE, request);
     }
 
     static void schedulePeriodic(Context context) {
@@ -88,8 +88,13 @@ public final class PartnerLocationRefreshWorker extends Worker {
                 if (isStopped() || !store.sameLocationSession(session)) return Result.success();
                 PartnerLocation location = PartnerLocation.fromJson(response.optJSONObject("location"));
                 Bitmap map = location == null ? null : store.mapForLocation(session, location);
-                if (location != null && map == null) map = PartnerLocationMap.snapshot(context, location);
-                if (!isStopped()) store.setPartnerLocation(session, response, false, map);
+                if (isStopped() || !PartnerLocationWidgetProvider.hasWidgets(context)) return Result.success();
+                store.setPartnerLocation(session, response, false, map);
+                PartnerLocationWidgetProvider.render(context);
+                if (location != null && map == null) {
+                    map = PartnerLocationMap.snapshot(context, location);
+                    if (map != null && !isStopped()) store.restoreLocationMap(session, location, map);
+                }
                 if (location != null && map == null && getRunAttemptCount() < 2) return Result.retry();
             }
             return Result.success();

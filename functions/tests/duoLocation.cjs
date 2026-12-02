@@ -42,8 +42,8 @@ function fixture(platform = 'ios') {
   return {
     records, sent,
     request: (pid = 'nest') => requestDuoLocation(db, messaging, 'me', pid),
-    session: (action = 'start') => locationSession(db, 'them', Date.now(), action, 'nest',
-      { platform, version: '1.0.0', build: '1' }, `${platform}-registered-device-token`),
+    session: (action = 'start', options = {}, token = `${platform}-registered-device-token`) => locationSession(db, 'them', Date.now(), action, 'nest',
+      { platform, version: '1.0.0', build: '1' }, token, options),
     legacySession: action => locationSession(db, 'them', Date.now(), action, 'nest'),
     submit: token => publishDuoLocation(db, auth, `Bearer ${token}`, {
       latitude: 52, longitude: 21, accuracy: 100, captured_at: Date.now()
@@ -101,8 +101,8 @@ test('expires pending Android requests and rejects a late response after sharing
   const f = fixture('android')
   await f.session()
   await f.request()
-  assert.equal(f.sent[0].android.ttl, 45_000)
-  assert.equal(f.sent[0].android.priority, 'high')
+  assert.equal(f.sent[0].android.ttl, 90_000)
+  assert.equal(f.sent[0].android.priority, 'normal')
   f.records.get(recipientGrant).request.expiresAt = 0
   await assert.rejects(f.submit(f.sent[0].data.credential), { status: 401 })
   f.records.get(recipientGrant).request.sentAt = 0
@@ -124,4 +124,55 @@ test('preserves legacy uploads until the sharing device upgrades', async () => {
   assert.deepEqual(await f.legacySession('resume'), { enabled: false })
   assert.equal(f.records.get(recipientGrant).grantId, grantId)
   await assert.rejects(f.submit(token), { status: 401 })
+})
+
+test('only the active installation can rotate its token or revoke a replacement conditionally', async () => {
+  const f = fixture()
+  const first = await f.session('start', { deviceBound: true })
+  const rotated = 'another-registered-device-token'
+  assert.equal((await f.session('resume', {}, rotated)).enabled, false)
+  assert.equal((await f.session('resume')).enabled, false)
+  assert.equal((await f.session('resume', { grantId: first.grantId }, rotated)).grantId, first.grantId)
+  const next = await f.session('start', { deviceBound: true }, rotated)
+  await f.session('stop', { grantId: first.grantId })
+  assert.equal(f.records.get(recipientGrant).grantId, next.grantId)
+  assert.equal((await f.session('resume', { grantId: first.grantId }, rotated)).enabled, false)
+  await f.session('stop', { grantId: next.grantId })
+  assert.equal(f.records.has(recipientGrant), false)
+})
+
+test('movement requires explicit consent, limits time and distance and ends with the grant', async () => {
+  const f = fixture()
+  const normal = await f.session()
+  assert.equal(normal.movementToken, undefined)
+  assert.equal((await f.session('resume', { movement: true })).movementToken, undefined)
+  const active = await f.session('start', { movement: true })
+  await f.submit(active.movementToken)
+  const previous = f.records.get(target)
+  previous.latitude = 50
+  previous.updated_at = { toMillis: () => Date.now() - 3_600_000 }
+  await f.submit(active.movementToken)
+  assert.equal(f.records.get(target).latitude, 50)
+  previous.captured_at -= 3_600_000
+  previous.latitude = 52.0001
+  await f.submit(active.movementToken)
+  assert.equal(f.records.get(target).latitude, 52.0001)
+  previous.latitude = 50
+  await f.session('resume', { grantId: active.grantId })
+  await f.submit(active.movementToken)
+  assert.equal(f.records.get(target).latitude, 52)
+  await f.session('stop')
+  await assert.rejects(f.submit(active.movementToken), { status: 401 })
+})
+
+test('registration for location pushes is scoped to the current iOS grant', async () => {
+  const f = fixture()
+  const { grantId } = await f.session()
+  const locationPushToken = 'a'.repeat(64)
+  assert.equal((await f.session('registerLocationPush', { grantId: 'old', locationPushToken })).enabled, false)
+  assert.equal((await f.session('registerLocationPush', { grantId, locationPushToken })).enabled, true)
+  await f.session('resume', { grantId })
+  assert.equal(f.records.get(recipientGrant).locationPushToken, locationPushToken)
+  await f.session('start')
+  assert.equal(f.records.get(recipientGrant).locationPushToken, undefined)
 })
