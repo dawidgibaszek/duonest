@@ -1,0 +1,61 @@
+---
+title: Audyt udostępniania lokalizacji w DuoNest
+date: 2026-12-02
+tags:
+  - lokalizacja
+  - audyt
+---
+
+# Udostępnianie lokalizacji i odświeżanie widżetu
+
+> [!info] Zakres czasowy
+> Ustalenia poniżej opisują stan przed poprawkami. Aktualny przepływ i wymagania wydania opisuje [[ios-location-widget]]. Po zmianach przeszło 16 testów Functions związanych z lokalizacją i widżetami. Na emulatorze Androida 17 test potwierdził, że starsza odpowiedź serwera nie przywraca usuniętej pozycji. Do weryfikacji na urządzeniach pozostają dostarczenie żądania APNs do rozszerzenia iOS oraz zużycie baterii podczas postoju i podróży.
+
+Widżet może odświeżać się przez cały dzień i ciągle pokazywać punkt z rana. Dziś oba systemy co około 30 minut pytają serwer o **ostatnią udostępnioną pozycję**. Podróż osoby udostępniającej sama nie powoduje zapisu. Największą poprawę da powiązanie publikacji z istotnym przemieszczeniem, a jednorazowego zapytania z otwarciem mapy przez drugą osobę.
+
+## Jak działa obecna wersja
+
+| Etap | Zachowanie w kodzie |
+|---|---|
+| Zgoda | Onboarding, ustawienia i karta mapy korzystają z `useDuoLocation`. Przy włączeniu backend sprawdza oboje członków pary na etapie żądania pozycji, a przy tworzeniu sesji sprawdza członkostwo nadawcy. Wiąże sesję natywną z kontem, parą i tokenem telefonu. |
+| Pierwszy pomiar | Telefon dostaje jednorazowe uprawnienie do zapisu ważne 5 minut. iOS wywołuje `requestLocation()` z dokładnością docelową 100 m i limitem 24 s. Android zleca jednorazową pracę, wykorzystuje świeży wynik systemowy lub uruchamia dostawców lokalizacji. Obie platformy próbują także ustalić adres. |
+| Kolejne pomiary | `plugins/duo-location.client.ts` prosi o pozycję po wejściu aplikacji na pierwszy plan. Backend wykorzystuje wynik młodszy niż 2 minuty. W przeciwnym razie może wysłać push z jednorazowym uprawnieniem ważnym 45 s. Kolejna prośba ma limit 2 minut. Zgoda na pracę w tle ma znaczenie przy zablokowanym ekranie. |
+| Zapis i mapa | `functions/src/duoLocation.ts` sprawdza sesję, aktualne członkostwo, czas i zakres pomiaru. Przechowuje jeden punkt dla profilu. Mapa słucha Firestore, pokazuje czas pomiaru i dokładność. Odległość liczy z dwóch ostatnich punktów, które mogą pochodzić z różnych godzin. |
+| Widżety | Po zapisie lub usunięciu punktu trigger wysyła sygnał bez współrzędnych. Android ma WorkManager z wymogiem sieci i ponownie wykorzystuje bitmapę okolicy. iOS ma timeline, osobny wpis na wygaśnięcie punktu i obsługę WidgetKit push w iOS 26+. Oba pobierają dane przez `GET /api/widget/location`. |
+| Dostęp i retencja | Odczyt widżetu sprawdza konto, parę, profil partnera, sesję odczytu, zgodę i wygaśnięcie punktu. Sesja widżetu ma 14 dni, natywna zgoda serwerowa 90 dni z mechanizmem odnowienia. Klienci ukrywają pozycję najpóźniej po 24 h od pomiaru. Firestore ma skonfigurowane TTL. |
+| Zatrzymanie | Stop lokalnie wyłącza zbieranie, a transakcja na serwerze usuwa zgodę i punkt. Rozwiązanie pary usuwa oba zestawy danych. Ekran odbiorcy offline może pokazywać wcześniej pobrany punkt do odświeżenia lub wygaśnięcia. |
+
+## Ustalenia według kolejności napraw
+
+1. **Wznowienie może zmienić telefon udostępniający.** W `locationSession` akcja `resume` dla tej samej pary przyjmuje inny token push i tworzy nowy identyfikator zgody. Lokalny znacznik pamięta konto i parę. Jeśli dwa telefony były wcześniej używane do udostępniania, otwarcie starszego może przestawić źródło pozycji. Ten sam mechanizm obsługuje potrzebną rotację tokenu. Powiązać zgodę ze stabilnym identyfikatorem instalacji i dowodem posiadania aktywnej sesji. Zmianę telefonu powiązać z jawnym włączeniem.
+2. **Widżet Androida może cofnąć stan po wyłączeniu udostępniania.** Praca okresowa i jednorazowa mają różne nazwy. W `PartnerLocationRefreshWorker` między odczytem API a zapisem może jeszcze powstawać mapa. `DoodleWidgetStore.setPartnerLocation` sprawdza sesję odbiorcy, która pozostaje ważna po cofnięciu zgody nadawcy. Starsza odpowiedź może nadpisać nowsze wyczyszczenie. Uporządkować zapisy według wersji obejmującej również usunięcie. Oddzielić zapis danych od dłuższego renderowania mapy. Sprawdzić również push przychodzący, gdy jednorazowa praca z polityką KEEP jest już w toku.
+3. **Prośba o pomiar jest powiązana z całym DuoNest.** Otwarcie kalendarza może wybudzić drugi telefon, a późniejsze otwarcie mapy w tej samej sesji w ogóle go nie zapyta. `DuoLocationCard.showMap` odświeża uprawnienia. Przenieść żądanie na faktyczne otwarcie mapy, także przez widżet, i wznowienie aplikacji z widoczną mapą. Zachować deduplikację na serwerze. Dodać ręczne ponowienie po upływie limitu.
+4. **Cichy push daje zmienną dostępność.** Przy oknie 45 s opóźnienie systemu wystarcza do utraty całego pomiaru. Apple może ograniczać ciche powiadomienia i zaleca najwyżej około 2–3 na godzinę. Android może obniżyć priorytet wiadomości high, które nie skutkują widocznym powiadomieniem. Krótszy interwał wysyłki nie rozwiązuje tego problemu. Dla iOS ocenić Location Push Service Extension, przewidziane do zapytań między osobami za ich zgodą. Wymaga uprawnienia lokalizacyjnego „Zawsze”, odpowiedniej capability, osobnego tokenu i obsługi typu push `location`. [Apple – praca w tle](https://developer.apple.com/documentation/usernotifications/pushing-background-updates-to-your-app) · [Apple – Location Push Service Extension](https://developer.apple.com/documentation/corelocation/creating-a-location-push-service-extension) · [Firebase – priorytet wiadomości](https://firebase.google.com/docs/cloud-messaging/android-message-priority)
+5. **Wyłączenie offline kończy część lokalną, ale nie gwarantuje usunięcia zapisu na serwerze.** `stopDuoLocation` kasuje znacznik przed wywołaniem API. Po błędzie UI informuje o konieczności połączenia. Wylogowanie w `useAuthSession` czeka na porządki maksymalnie 2,5 s. Zachować informację o oczekującym cofnięciu i bezpiecznie ponowić przy odzyskaniu połączenia w odpowiedniej sesji. Powiązać ponowienie z konkretną zgodą, aby nie skasowało późniejszego świadomego włączenia. Rozróżnić w UI zatrzymanie telefonu i potwierdzenie serwera.
+6. **Koszt pojedynczego pomiaru Androida zależy od zgody na precyzję.** `DuoLocationWorker.locateFused` od razu wybiera wysoką dokładność przy pełnym uprawnieniu. Po niepowodzeniu może jeszcze próbować kolejnych dostawców, włącznie z GPS. Zacząć od przydatnego świeżego odczytu lub `BALANCED_POWER_ACCURACY`. Podnosić dokładność wyłącznie dla jawnego żądania na mapie, jeśli pierwszy wynik jest zbyt niedokładny. [Android – koszt dokładności](https://developer.android.com/develop/sensors-and-location/location/battery)
+7. **iOS powtarza pracę po jednym zdarzeniu.** Zarówno `LocationWidgetPush.handle`, jak i `DuoWidgetPlugin.refreshLocation` pobierają dane i zlecają przeładowanie. Gdy WidgetKit wywoła `getTimeline`, rozszerzenie ponownie pobiera dane i generuje obraz MapKit. Po udanym odczycie współdzielić jego wynik i obraz dla tej samej okolicy i rozmiaru. Sygnał usunięcia musi zawsze unieważniać pamięć podręczną.
+8. **Obsługa błędu Firestore generuje stały ruch.** `observeDuoLocation` ponawia błędny nasłuch co 30 s dla każdego punktu. Reguła dopuszcza brak dokumentu, ale odrzuca dokument wygasły, który wciąż czeka na usunięcie TTL. Użyć rosnących odstępów i istniejącego sygnału zmiany rewizji, z natychmiastowym ponowieniem po powrocie do mapy. Globalny zegar UI co 20 s jedynie przelicza wiek pozycji.
+9. **Wersja przeglądarkowa wymaga jednoznacznego zakresu.** Composable przewiduje jednorazowy odczyt przez przeglądarkę. Konfiguracje produkcyjne Nuxt i Firebase Hosting ustawiają `geolocation=()`; przy egzekwowanym App Check backend ogranicza uruchomienie sesji do aplikacji natywnej. Hosting ma osobny build. Tam, gdzie interfejs przeglądarkowy jest wystawiony z tą konfiguracją, komunikat o przyznaniu zgody w przeglądarce prowadzi donikąd. Ukryć akcję lub jasno opisać obsługiwane środowisko.
+
+## Proponowane zachowanie
+
+| Sytuacja | Telefon udostępniający | Mapa i widżet odbiorcy |
+|---|---|---|
+| Oboje w domu | Po pierwszym pomiarze telefon może pozostać bezczynny. | Widżet pokazuje rzeczywisty czas pomiaru. Powtórny odczyt serwera nie zmienia tej godziny. |
+| Osoba przemieszcza się z zamkniętą aplikacją | Opcjonalny tryb aktualizacji przy ruchu. iOS może wykorzystać significant-change. Android może przyjmować pasywne pozycje systemowe; ich dostępność zależy od innych źródeł. Za punkt startowy do pomiarów przyjąć zmianę ok. 500 m, większą od szumu dokładności, i odstęp co najmniej 15 min między automatycznymi publikacjami. | Po zapisie istniejący trigger informuje widżet. Przy opóźnieniu pozostaje stary punkt z czasem i dokładnością w szczegółach. |
+| Otwarcie mapy lub stuknięcie widżetu | Dla starego punktu jedna ograniczona czasowo próba uzyskania bieżącej pozycji. | Natychmiast pokazać ostatni punkt, a po nowym pomiarze przesunąć znacznik. Po przekroczeniu czasu zachować datę poprzedniego odczytu i pokazać wynik próby. |
+| Brak push lub sieci | Telefon udostępniający nie jest budzony przez cykl widżetu. | Pozostawić istniejący cykl około 30 min jako odczyt serwera. Android wymaga sieci. iOS przydziela budżet odświeżeń. Po wygaśnięciu punkt znika. |
+
+Tryb ruchu rozszerza dzisiejszą zgodę opisaną jako „na żądanie”. Wprowadzić go z jawnym wyborem użytkownika i opisem tego, kiedy pozycja trafi do partnera. Dzisiejszy protokół natywny dopuszcza pierwszy zapis i odpowiedź na konkretne żądanie. Dla zdarzeń ruchu potrzebna będzie osobna, odwoływalna autoryzacja związana z instalacją, sprawdzenie członkostwa przy zapisie i limit publikacji. Dotychczas włączonych sesji nie migrować automatycznie do szerszego zakresu. [Apple – usługi lokalizacyjne](https://developer.apple.com/documentation/corelocation/getting-the-current-location-of-a-device) · [Android – pasywne aktualizacje](https://developer.android.com/develop/sensors-and-location/location/battery/scenarios)
+
+Interwał 30 min oznacza docelowo 48 okazji do sprawdzenia danych na dobę. System decyduje o faktycznej porze. Apple podaje typowy budżet 40–70 odświeżeń na dobę dla często oglądanego widżetu. Android może przesunąć zadanie w Doze. Odświeżenie ekranu, pobranie danych i uzyskanie nowej pozycji powinny mieć osobne liczniki. [Apple – WidgetKit](https://developer.apple.com/documentation/widgetkit/keeping-a-widget-up-to-date/) · [Android – PeriodicWorkRequest](https://developer.android.com/reference/androidx/work/PeriodicWorkRequest)
+
+## Weryfikacja i kryteria odbioru
+
+Lokalnie zbudowano Firebase Functions i uruchomiono `functions/tests/duoLocation.cjs` oraz `functions/tests/widgetLocation.cjs`. Wszystkie 10 testów przeszło. Obejmują m.in. jednorazowość zapisu, cofnięcie zgody, sprawdzanie pary i sygnały do widżetów. Używają atrap usług. W audycie nie wykonano wdrożenia ani pomiarów energii na urządzeniach.
+
+- **Prywatność.** Na dwóch telefonach z tym samym kontem sprawdzić wznowienie, rotację tokenu i świadomą zmianę telefonu. Cofnąć zgodę podczas równoległego pobierania danych do widżetu. Kryterium po potwierdzonym usunięciu to brak ponownego pojawienia się starego punktu. Powtórzyć przy wylogowaniu, rozwiązaniu pary i utracie sieci.
+- **Świeżość.** Sprawdzić pary iOS–Android w obu kierunkach, urządzenie zablokowane, Doze, oszczędzanie energii, brak zgody w tle, lokalizację przybliżoną i ręczne zamknięcie aplikacji. Zmierzyć wiek punktu przy otwarciu widżetu, odsetek udanych żądań mapy i czas do pojawienia się nowego punktu. Uwzględnić scenariusz, w którym nikt przez dobę nie otwiera aplikacji.
+- **Bateria.** Porównać na tych samych telefonach powtarzalne doby ze zbliżonym użyciem ekranu i sieci. Osobno zmierzyć udostępnianie wyłączone, obecny tryb na żądanie i proponowany tryb ruchu, najpierw podczas postoju, następnie na tej samej trasie. Zbierać liczbę wybudzeń, czas pracy lokalizacji, liczbę pobrań widżetu i zużycie energii na obu telefonach. Użyć Instruments i Android Battery Historian lub danych batterystats. Kryterium funkcjonalne to zero aktywnych pomiarów wywołanych wyłącznie harmonogramem widżetu. Próg procentowy baterii ustalić na podstawie powtórzonych pomiarów.
+
+Powiązana dokumentacja [[ios-location-widget]] uwzględnia obsługiwaną rodzinę widżetu iOS `.systemSmall`.
