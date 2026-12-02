@@ -112,6 +112,7 @@ private enum PetWidgetSync {
 
 struct PetWidgetView: View {
     let entry: PetWidgetEntry
+    @Environment(\.widgetRenderingMode) private var renderingMode
 
     var body: some View {
         ZStack(alignment: .topLeading) {
@@ -119,6 +120,7 @@ struct PetWidgetView: View {
                 let side = min(geometry.size.width, geometry.size.height)
                 portrait
                     .resizable()
+                    .duoWidgetFullColor()
                     .scaledToFit()
                     .frame(width: side * 0.79, height: side * 0.79)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
@@ -126,10 +128,12 @@ struct PetWidgetView: View {
             }
             .accessibilityHidden(true)
 
-            Color(uiColor: UIColor(hex: "#25203D"))
-                .opacity(entry.sleeping ? 0.64 : 0)
-                .animation(nil, value: entry.sleeping)
-                .accessibilityHidden(true)
+            if renderingMode == .fullColor {
+                Color(uiColor: UIColor(hex: "#25203D"))
+                    .opacity(entry.sleeping ? 0.64 : 0)
+                    .animation(nil, value: entry.sleeping)
+                    .accessibilityHidden(true)
+            }
 
             Label {
                 Text(entry.mood)
@@ -143,8 +147,16 @@ struct PetWidgetView: View {
                 .foregroundStyle(DuoWidgetPalette.accent)
                 .padding(.horizontal, 8)
                 .padding(.vertical, 5)
-                .background(DuoWidgetPalette.cream, in: Capsule())
-                .overlay { Capsule().strokeBorder(DuoWidgetPalette.line) }
+                .background {
+                    if renderingMode == .fullColor {
+                        Capsule().fill(DuoWidgetPalette.cream)
+                    }
+                }
+                .overlay {
+                    if renderingMode == .fullColor {
+                        Capsule().strokeBorder(DuoWidgetPalette.line)
+                    }
+                }
                 .padding(8)
                 .accessibilityLabel(entry.name.isEmpty ? entry.mood : "\(entry.name) · \(entry.mood)")
         }

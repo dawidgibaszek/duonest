@@ -1,3 +1,4 @@
+import { translateAppError } from '~/utils/errorTranslator'
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch, type Ref } from 'vue'
 import { App } from '@capacitor/app'
 import { Capacitor, type PluginListenerHandle } from '@capacitor/core'
@@ -18,7 +19,6 @@ export function useDuoPetCare(active: Ref<boolean>) {
   const busyAction = ref<PetActionType>()
   const failures = ref<Partial<Record<CareActionGroup, { message: string; retry?: CareRequest }>>>({})
   const lampError = computed(() => failures.value.sleep?.message)
-  const lampRetry = computed(() => failures.value.sleep?.retry?.kind)
   const cleanError = computed(() => failures.value.clean?.message)
   const foodError = computed(() => failures.value.food?.message)
   const stats = computed(() => snapshot.value && calculatePetCare(snapshot.value, now.value).stats)
@@ -85,10 +85,10 @@ export function useDuoPetCare(active: Ref<boolean>) {
     const changesSleep = kind === 'rest' || kind === 'wake'
     const group = changesSleep ? 'sleep' : kind
     const pending = failures.value[group]?.retry
-    const retry = pending?.foodId === foodId ? pending : undefined
+    const retry = pending?.kind === kind && pending.foodId === foodId ? pending : undefined
     const current = stats.value
     if (kind === 'food' && (!foodId || sleeping.value)) return
-    if (retry ? retry.kind !== kind : !current || (!changesSleep && kind !== 'food' && current[PET_ACTIONS[kind].need] >= PET_LIMITS.full)) return
+    if (!retry && (!current || (!changesSleep && kind !== 'food' && current[PET_ACTIONS[kind].need] >= PET_LIMITS.full))) return
 
     const session = generation
     const request = retry ?? { kind, requestId: newDocumentId('pet_'), ...(foodId ? { foodId } : {}), ...(bath ? { bath } : {}) }
@@ -105,10 +105,11 @@ export function useDuoPetCare(active: Ref<boolean>) {
       const status = (error as { status?: number })?.status
       failures.value[group] = {
         retry: !status || status >= 500 || status === 429 ? request : undefined,
-        message: changesSleep
+        message: kind === 'wake' ? 'Nie udało się obudzić zwierzaka. Spróbuj ponownie.'
+          : changesSleep
           ? 'Nie udało się potwierdzić zmiany światła. Spróbuj ponownie.'
           : kind === 'food'
-          ? (status === 409 && error instanceof Error ? error.message : 'Nie udało się podać jedzenia. Spróbuj ponownie.')
+          ? translateAppError(error, 'Nie udało się podać jedzenia. Spróbuj ponownie.')
           : 'Nie udało się zapisać mycia. Podnieś i odłóż słuchawkę prysznicową, aby spróbować ponownie.'
       }
     } finally {
@@ -162,6 +163,6 @@ export function useDuoPetCare(active: Ref<boolean>) {
 
   return {
     stats, sleeping, species, lastCleanAt, cleanedDirt, loading, syncError, busyAction,
-    lampError, lampRetry, cleanError, foodError, refresh, performCare, savePetSettings
+    lampError, cleanError, foodError, refresh, performCare, savePetSettings
   }
 }

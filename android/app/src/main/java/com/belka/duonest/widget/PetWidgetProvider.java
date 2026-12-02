@@ -9,19 +9,24 @@ import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.graphics.Bitmap;
-import android.graphics.BitmapFactory;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.view.View;
 import android.widget.RemoteViews;
 import com.belka.duonest.R;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import org.json.JSONObject;
 
 public final class PetWidgetProvider extends AppWidgetProvider {
     private static final ExecutorService WIDGET_UPDATES = Executors.newSingleThreadExecutor();
+    private static final Map<Integer, Presentation> PRESENTED = new HashMap<>();
+    private record Appearance(String room, String mood, String name, boolean sleeping, int animation,
+                              String frameRevision, String remoteFrameRevision, String species, long revision) {}
+    private record Presentation(Appearance appearance, int side, boolean allowMotion) {}
     private static ComponentName component(Context context) {
         return new ComponentName(context, PetWidgetProvider.class);
     }
@@ -57,13 +62,26 @@ public final class PetWidgetProvider extends AppWidgetProvider {
     static synchronized void render(Context context) {
         AppWidgetManager manager = AppWidgetManager.getInstance(context);
         int[] ids = manager.getAppWidgetIds(component(context));
+        PRESENTED.keySet().removeIf(id -> java.util.Arrays.stream(ids).noneMatch(installed -> installed == id));
         if (ids.length == 0) {
             PetWidgetFrames.retain(context, null);
             return;
         }
 
-        RemoteViews views = new RemoteViews(context.getPackageName(), R.layout.widget_pet);
         JSONObject pet = DoodleWidgetStore.get(context).pet();
+        boolean allowMotion = Build.VERSION.SDK_INT < 26 || ValueAnimator.areAnimatorsEnabled();
+        Appearance appearance = pet == null ? null : new Appearance(
+            pet.optString("room"), pet.optString("mood"), pet.optString("name"), pet.optBoolean("sleeping"),
+            pet.optInt("animation", -1), pet.optString("frameRevision"), pet.optString("remoteFrameRevision"),
+            pet.optString("species"), pet.optLong("revision", -1));
+        Map<Integer, Presentation> changes = new HashMap<>();
+        for (int id : ids) {
+            var presentation = new Presentation(appearance, WidgetSquare.side(manager.getAppWidgetOptions(id)), allowMotion);
+            if (!presentation.equals(PRESENTED.get(id))) changes.put(id, presentation);
+        }
+        if (changes.isEmpty()) return;
+
+        RemoteViews views = new RemoteViews(context.getPackageName(), R.layout.widget_pet);
         String retained = null;
         if (pet != null) {
             boolean sleeping = pet.optBoolean("sleeping");
@@ -74,7 +92,7 @@ public final class PetWidgetProvider extends AppWidgetProvider {
             String status = pet.optString("mood", context.getString(R.string.widget_pet_empty));
             views.setTextViewText(R.id.widget_pet_status, status);
             views.setContentDescription(R.id.widget_pet_status, pet.optString("name") + " · " + status);
-            retained = setFrames(context, views, pet);
+            retained = setFrames(context, views, pet, allowMotion);
         } else {
             views.removeAllViews(R.id.widget_pet_frames);
             showMotion(views, false);
@@ -86,19 +104,21 @@ public final class PetWidgetProvider extends AppWidgetProvider {
             views.setContentDescription(R.id.widget_pet_status, null);
         }
         WidgetTap.bind(context, views, "pet");
-        for (int id : ids) {
+        for (var change : changes.entrySet()) {
+            int id = change.getKey();
+            var presentation = change.getValue();
             RemoteViews sized = views.clone();
-            WidgetSquare.apply(sized, android.R.id.background, WidgetSquare.side(manager.getAppWidgetOptions(id)));
+            WidgetSquare.apply(sized, android.R.id.background, presentation.side());
             manager.updateAppWidget(id, sized);
+            PRESENTED.put(id, presentation);
         }
         PetWidgetFrames.retain(context, retained);
     }
 
-    private static String setFrames(Context context, RemoteViews views, JSONObject pet) {
+    private static String setFrames(Context context, RemoteViews views, JSONObject pet, boolean allowMotion) {
         views.removeAllViews(R.id.widget_pet_frames);
         Intent home = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME);
         ResolveInfo launcher = context.getPackageManager().resolveActivity(home, PackageManager.MATCH_DEFAULT_ONLY);
-        boolean allowMotion = Build.VERSION.SDK_INT < 26 || ValueAnimator.areAnimatorsEnabled();
         if (launcher != null && launcher.activityInfo != null &&
             !"android".equals(launcher.activityInfo.packageName)) {
             PetWidgetFrames.Sequence sequence = PetWidgetFrames.load(context, pet, launcher.activityInfo.packageName, allowMotion);

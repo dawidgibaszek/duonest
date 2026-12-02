@@ -84,6 +84,7 @@ import {
 } from 'ionicons/icons'
 import type { DuoAuthHeroTile } from '~/components/DuoAuthHero.vue'
 import { useDuoState } from '~/composables/useDuoState'
+import { translateAppError } from '~/utils/errorTranslator'
 
 const {
   authUser,
@@ -160,7 +161,7 @@ const handleResend = async () => {
   try {
     const { error } = await resendVerificationEmail()
     if (error) {
-      errorMessage.value = error.message
+      errorMessage.value = translateAppError(error, 'Nie udało się wysłać linku. Spróbuj ponownie za chwilę.')
     } else {
       successMessage.value = `Wysłaliśmy nowy link na ${email.value}. Sprawdź skrzynkę (i folder SPAM).`
       startCooldown()

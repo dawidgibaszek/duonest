@@ -224,7 +224,7 @@ const handleResendResetEmail = async () => {
   try {
     const { error } = await requestPasswordReset(cleanEmail)
     if (error) {
-      resendErrorMessage.value = error.message || 'Nie udało się wysłać nowego linku. Odczekaj chwilę.'
+      resendErrorMessage.value = translateAppError(error, 'Nie udało się wysłać linku. Spróbuj ponownie za chwilę.')
       return
     }
     resendSuccessMessage.value = `Jeśli konto ${cleanEmail} istnieje, wysłaliśmy na nie nowy link. Sprawdź skrzynkę (i folder SPAM).`

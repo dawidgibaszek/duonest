@@ -396,7 +396,7 @@ const submitPairing = async (code: string, opts: { fromScanner?: boolean } = {})
     if (myNameInput.value.trim()) await updateMyName(myNameInput.value)
     const res = await pairWithCode(code.trim())
     if (res.success) return { ok: true }
-    const message = translateAppError(res.error) || 'Nie udało się połączyć kont.'
+    const message = res.error || 'Nie udało się połączyć kont.'
     if (!opts.fromScanner) pairingError.value = message
     return { ok: false, error: message }
   } catch (err: any) {

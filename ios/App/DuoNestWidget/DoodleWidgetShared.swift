@@ -437,12 +437,18 @@ enum DoodleRenderer {
         format.opaque = false
         return UIGraphicsImageRenderer(size: size, format: format).image { context in
             let cg = context.cgContext
+            cg.saveGState()
             cg.translateBy(x: x, y: y)
             cg.scaleBy(x: scale, y: scale)
             cg.clip(to: board)
             for stroke in strokes {
                 draw(stroke, in: cg)
             }
+            cg.restoreGState()
+            // Fill behind the strokes after applying the eraser so dark ink stays legible in clear mode.
+            cg.setBlendMode(.destinationOver)
+            cg.setFillColor(UIColor.white.cgColor)
+            cg.fill(CGRect(origin: .zero, size: size))
         }
     }
 

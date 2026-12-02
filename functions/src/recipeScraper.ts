@@ -15,6 +15,13 @@ export function decodeHtmlEntities(str: string): string {
 
 import { formatRecipeWithGroq } from './groqRecipeFormatter'
 import { fetchPublicUrl } from './safeExternalFetch'
+import { recipeImportFailure, type RecipeImportErrorCode } from './recipeImportMessages'
+
+class RecipeImportError extends Error {
+  constructor(readonly code: RecipeImportErrorCode, detail?: string) {
+    super(detail ?? code)
+  }
+}
 
 export interface ScrapedRecipeData {
   title: string
@@ -268,7 +275,7 @@ async function fetchTikTokJson(url: string) {
 async function scrapeTikTok(targetUrl: string): Promise<ScrapedRecipeData> {
   const input = new URL(targetUrl)
   input.protocol = 'https:'
-  if (!isTikTokPageUrl(input)) throw new Error('Wklej publiczny link do filmu lub posta z TikToka.')
+  if (!isTikTokPageUrl(input)) throw new RecipeImportError('invalid_video_link')
   const page = await fetchTikTokPage(input)
   const postUrl = TIKTOK_POST_PATH.test(page.url.pathname) ? page.url.href : input.href
   let metadata = page.metadata
@@ -289,7 +296,7 @@ async function scrapeTikTok(targetUrl: string): Promise<ScrapedRecipeData> {
   const description = metadata.caption
   const title = description.split(/\r?\n/).map(cleanRecipeTitle).find(Boolean)?.slice(0, 90)
   if (!title) {
-    throw new Error('Nie udało się odczytać opisu z TikToka. Sprawdź, czy film jest publiczny i zawiera opis przepisu. Możesz też dodać przepis ręcznie.')
+    throw new RecipeImportError('video_unavailable')
   }
 
   return {
@@ -431,7 +438,7 @@ async function scrapeRecipeWebsite(targetUrl: string): Promise<ScrapedRecipeData
       if (!location) break
       const nextUrl = new URL(location, currentUrl)
       if (!['http:', 'https:'].includes(nextUrl.protocol) || isPrivateHost(nextUrl.hostname)) {
-        throw new Error('Niedozwolony cel przekierowania ze względów bezpieczeństwa.')
+        throw new RecipeImportError('invalid_link', 'Redirect destination is unavailable for import')
       }
       currentUrl = nextUrl.href
       redirectCount++
@@ -443,12 +450,15 @@ async function scrapeRecipeWebsite(targetUrl: string): Promise<ScrapedRecipeData
   }
 
   if (!response || !response.ok) {
-    throw new Error(`Strona zwróciła błąd HTTP ${response?.status || 500}`)
+    const status = response?.status
+    const code = status === 401 || status === 403 ? 'blocked_page'
+      : status === 404 || status === 410 ? 'missing_page' : 'failed'
+    throw new RecipeImportError(code, `Source status: ${status ?? 'no response'}`)
   }
 
   const contentType = (response.headers.get('content-type') || '').toLowerCase()
   if (contentType && !contentType.includes('text/html') && !contentType.includes('application/xhtml')) {
-    throw new Error('Adres nie prowadzi do strony HTML.')
+    throw new RecipeImportError('invalid_link', 'Source content is not a web page')
   }
 
   // Limit read size to 1.5MB to prevent memory exhaustion while retaining full markup
@@ -712,9 +722,10 @@ export async function processRecipeImport(rawUrl: string): Promise<{
   success: boolean
   recipe?: ScrapedRecipeData
   error?: string
+  errorCode?: RecipeImportErrorCode
 }> {
   if (!rawUrl || !rawUrl.trim()) {
-    return { success: false, error: 'Wklej link do przepisu, TikToka lub YouTube Shorts.' }
+    return recipeImportFailure('invalid_link')
   }
 
   let targetUrl = rawUrl.trim()
@@ -726,15 +737,11 @@ export async function processRecipeImport(rawUrl: string): Promise<{
   try {
     parsedUrl = new URL(targetUrl)
   } catch (_) {
-    return { success: false, error: 'Niepoprawny format adresu URL. Upewnij się, że link jest poprawny.' }
+    return recipeImportFailure('invalid_link')
   }
 
-  if (!['http:', 'https:'].includes(parsedUrl.protocol)) {
-    return { success: false, error: 'Dozwolone są wyłącznie adresy stron internetowych (HTTP / HTTPS).' }
-  }
-
-  if (isPrivateHost(parsedUrl.hostname)) {
-    return { success: false, error: 'Podany adres URL jest niedozwolony ze względów bezpieczeństwa.' }
+  if (!['http:', 'https:'].includes(parsedUrl.protocol) || parsedUrl.username || parsedUrl.password || isPrivateHost(parsedUrl.hostname)) {
+    return recipeImportFailure('invalid_link')
   }
 
   const hostname = parsedUrl.hostname.toLowerCase()
@@ -766,10 +773,13 @@ export async function processRecipeImport(rawUrl: string): Promise<{
     }
 
     return { success: true, recipe }
-  } catch (err: any) {
-    return {
-      success: false,
-      error: err?.message || 'Nie udało się pobrać danych z tego linku. Możesz dodać przepis ręcznie.'
+  } catch (err) {
+    if (err instanceof RecipeImportError) {
+      if (err.message !== err.code) console.warn('[recipe-import]', err.message)
+      return recipeImportFailure(err.code)
     }
+    if (err instanceof Error && ['AbortError', 'TimeoutError'].includes(err.name)) return recipeImportFailure('timeout')
+    console.warn('[recipe-import] Unexpected failure:', err instanceof Error ? err.name : typeof err)
+    return recipeImportFailure('failed')
   }
 }

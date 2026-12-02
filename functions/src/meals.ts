@@ -552,7 +552,8 @@ export async function lookupMealById(id: string) {
 
     return { success: true, meal }
   } catch (err: any) {
-    return { success: false, error: err?.message || 'SERVER_ERROR', meal: null }
+    console.error('[meals/lookup]', err)
+    return { success: false, error: 'Nie udało się wczytać przepisu.', meal: null }
   }
 }
 

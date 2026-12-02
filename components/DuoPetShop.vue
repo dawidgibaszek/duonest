@@ -5,7 +5,6 @@ import {
   wardrobeArtForSpecies, type PetWardrobeItem, type PetWardrobeOutfit, type PetWardrobeSlot
 } from '~/functions/src/petWardrobe'
 import type { PetSpecies } from '~/functions/src/petSpecies'
-import { usePetWardrobeAssetUrl } from '~/utils/petWardrobeArt'
 import { formatPetCurrency, formatPetCurrencyFull } from '~/utils/petCurrencyFormat'
 
 const open = defineModel<boolean>('open', { required: true })
@@ -23,7 +22,6 @@ const props = defineProps<{
   purchaseError: string
 }>()
 const emit = defineEmits<{ buy: [item: PetWardrobeItem]; refresh: [] }>()
-const assetUrl = usePetWardrobeAssetUrl()
 const categoryChoice = ref<PetWardrobeSlot>()
 const selectedId = ref<string>()
 const previewStatus = ref<'loading' | 'ready' | 'error'>('loading')
@@ -93,7 +91,10 @@ watch(category, () => {
         </div>
         <button v-if="previewStatus === 'error'" type="button" class="dn-button-secondary shop-preview-message"
           @click="previewStatus = 'loading'; previewAttempt++">Ponów podgląd</button>
-        <p v-else-if="previewStatus === 'loading'" class="shop-preview-message" role="status">Wczytywanie podglądu…</p>
+        <span v-else-if="previewStatus === 'loading'" class="dn-pill shop-preview-message shop-preview-loader" role="status">
+          <ion-spinner name="crescent" aria-hidden="true" />
+          Wczytywanie…
+        </span>
       </section>
       <nav v-if="categories.length" class="shop-categories" aria-label="Kategorie dodatków">
         <button v-for="slot in categories" :key="slot" type="button" :aria-pressed="slot === category"
@@ -110,11 +111,9 @@ watch(category, () => {
           <button v-for="item in visibleItems" :key="item.id" type="button" class="shop-item dn-button-preview"
             :data-pet-rarity="item.rarity" :aria-pressed="selectedId === item.id" @click="selectedId = item.id">
             <span class="shop-item-art" aria-hidden="true">
-              <DuoPetCharacter v-if="item.slot === 'pet_fur' && open" :key="species" still :active="active"
-                :species="species" :items="[item]" :outfit="{ pet_fur: item.id }" />
-              <DuoPetItemArt v-else-if="item.art" :art="item.art" />
-              <img v-else-if="item.previewPath" :src="assetUrl(item.previewPath)" alt="" loading="lazy">
-              <ion-icon v-else :icon="shirtOutline" />
+              <DuoPetItemThumbnail :item="item" :species="species" :active="active && open">
+                <ion-icon :icon="shirtOutline" />
+              </DuoPetItemThumbnail>
             </span>
             <strong>{{ item.label }}</strong>
             <DuoPetRarityBadge :rarity="item.rarity" />
@@ -185,6 +184,13 @@ watch(category, () => {
 .shop-preview-scene[data-species='cat'] { --shop-preview-offset: -57%; }
 .shop-preview-scene[data-species='dog'] { --shop-preview-offset: -60%; }
 .shop-preview-message { position: absolute; bottom: 8px; left: 50%; transform: translateX(-50%); margin: 0; font-size: .79rem; }
+.shop-preview-loader {
+  border: 1px solid var(--dn-line);
+  background: var(--dn-bg);
+  font-weight: 650;
+  pointer-events: none;
+}
+.shop-preview-loader ion-spinner { flex: none; width: 14px; height: 14px; color: var(--dn-accent-ink); }
 .shop-categories {
   display: flex; flex: none; gap: 6px; overflow-x: auto; overscroll-behavior-x: contain;
   padding: 10px var(--shop-gutter) 6px;

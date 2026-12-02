@@ -144,7 +144,8 @@ async function onStatus(rendererStatus: 'loading' | 'ready' | 'error') {
     if (!portraitOnly && !preparingSleep) {
       await DuoWidget.setPet({
         ...account, pet: { name: nest.pet_name?.trim() || PET_SPECIES[species.value].label,
-          mood: status.value.label, animation, sleeping: false }
+          mood: status.value.label, animation, sleeping: false,
+          species: species.value, revision: nest.pet_wardrobe_revision ?? 0 }
       })
     }
     const frames = portraitOnly ? portrait ?? [] : await capturePetWidgetMotion(source, motion, stains, visible)

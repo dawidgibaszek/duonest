@@ -417,7 +417,7 @@ export class FirebaseBridge {
 
   public async callApi<T = any>(path: string, body: object = {}, timeoutMs = 10_000): Promise<T> {
     const user = this.auth.currentUser
-    if (!user) throw new Error('Brak autoryzacji')
+    if (!user) throw Object.assign(new Error('Brak autoryzacji'), { status: 401 })
     const token = await user.getIdToken()
     const res = await fetch(path, {
       method: 'POST',
@@ -430,6 +430,7 @@ export class FirebaseBridge {
       const message = json?.data?.message || json?.message || json?.error || json?.statusMessage || `HTTP ${res.status}`
       throw Object.assign(new Error(message), {
         status: res.status,
+        userMessage: json?.userMessage,
         retryAfterSeconds: res.status === 429 ? Number(res.headers.get('Retry-After')) : undefined
       })
     }

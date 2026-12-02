@@ -1,5 +1,6 @@
 import { getMealCategoriesAndAreas, searchMealsCatalog, lookupMealById } from './meals'
 import { processRecipeImport } from './recipeScraper'
+import { recipeImportFailure } from './recipeImportMessages'
 
 export async function handleMealsCategories() {
   try {
@@ -42,12 +43,7 @@ export async function handleMealsLookup(query: any) {
 
 export async function handleMealsImport(body: any) {
   const rawUrl = typeof body?.url === 'string' ? body.url.trim() : ''
-  if (!rawUrl) {
-    return {
-      success: false,
-      error: 'Wklej poprawny link do przepisu, TikToka lub YouTube Shorts.'
-    }
-  }
-  if (rawUrl.length > 2048) return { success: false, error: 'Link jest zbyt długi.' }
+  if (!rawUrl) return recipeImportFailure('invalid_link')
+  if (rawUrl.length > 2048) return recipeImportFailure('link_too_long')
   return await processRecipeImport(rawUrl)
 }

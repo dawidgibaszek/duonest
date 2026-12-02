@@ -2,17 +2,13 @@
 import type { Rive } from '@rive-app/canvas-lite'
 import type { Artboard, CanvasRenderer } from '@rive-app/canvas-lite/rive_advanced.mjs'
 import { PET_DIRT_SPOT_COUNT, PET_FOAM_SPOT_COUNT, type PetDirtPatch, type PetFoamPatch } from '~/utils/petDirt'
-import wasmUrl from '@rive-app/canvas-lite/rive.wasm?url'
-import fallbackWasmUrl from '@rive-app/canvas-lite/rive_fallback.wasm?url'
-import rabbitRigUrl from '~/assets/bunny-status.riv?url'
-import catRigUrl from '~/assets/duonest-cat.riv?url'
-import dogRigUrl from '~/assets/duonest-dog.riv?url'
 import { PET_STATUSES } from '~/functions/src/petCare'
 import { isPetFurTone, PET_FUR_PALETTES, wardrobeArtForSpecies } from '~/functions/src/petWardrobe'
 import { DEFAULT_PET_SPECIES, PET_SPECIES, type PetSpecies } from '~/functions/src/petSpecies'
 import type { PetWardrobeArt, PetWardrobeItem, PetWardrobeOutfit, PetWardrobeSlot } from '~/functions/src/petWardrobe'
 import { preparePetWardrobeTexture, rasterizePetWardrobeArt, usePetWardrobeAssetUrl } from '~/utils/petWardrobeArt'
 import { loadPetWardrobeGif, petWardrobeGifFrame, petWardrobeGifSource, type WardrobeGif } from '~/utils/petWardrobeGif'
+import { loadPetRig, loadPetRiveRuntime, petPreviewUrls } from '~/utils/petRive'
 
 type Status = 'loading' | 'ready' | 'error'
 
@@ -33,12 +29,11 @@ const props = withDefaults(defineProps<{
 const emit = defineEmits<{ status: [status: Status] }>()
 const assetUrl = usePetWardrobeAssetUrl()
 const definition = PET_SPECIES[props.species]
-const rigUrl = { rabbit: rabbitRigUrl, cat: catRigUrl, dog: dogRigUrl }[props.species]
 const canvas = ref<HTMLCanvasElement | null>(null)
 const stainMarks: (SVGGElement | null)[] = []
 const visibleStains = computed(() => props.dirt?.flatMap((patch, id) => patch.opacity > 0 ? [{ id, patch }] : []) ?? [])
 const status = ref<Status>('loading')
-const introReady = ref(false)
+const modelReady = ref(false)
 const hasRenderedOutfit = ref(false)
 let player: Rive | undefined
 let decodeImage: typeof import('@rive-app/canvas-lite')['decodeImage'] | undefined
@@ -214,7 +209,7 @@ function initializeWardrobe() {
   return true
 }
 
-watch([introReady, () => props.outfitReady, () => props.active, wardrobeKey], async ([intro, ready, active, key], _, onCleanup) => {
+watch([modelReady, () => props.outfitReady, () => props.active, wardrobeKey], async ([loaded, ready, active, key], _, onCleanup) => {
   nextPaint = undefined
   if (!ready) {
     hasRenderedOutfit.value = false
@@ -222,7 +217,7 @@ watch([introReady, () => props.outfitReady, () => props.active, wardrobeKey], as
   }
   const model = player?.viewModelInstance
   const decode = decodeImage
-  if (!intro || !ready || !active || !model || !decode) return
+  if (!loaded || !ready || !active || !model || !decode) return
   if (paintedKey === key && hasRenderedOutfit.value && status.value === 'ready') return
 
   setStatus('loading')
@@ -232,7 +227,7 @@ watch([introReady, () => props.outfitReady, () => props.active, wardrobeKey], as
   const changes = choices.filter(choice => applied.get(choice.slot) !== choice.key)
   const prepared = await Promise.allSettled(changes.map(async ({ slot, key, art }) => ({
     slot, key, art,
-    texture: art ? await decode(await preparePetWardrobeTexture(rigUrl + key, art, assetUrl)) : null
+    texture: art ? await decode(await preparePetWardrobeTexture(props.species + key, art, assetUrl)) : null
   })))
   const textures = prepared.flatMap(result => result.status === 'fulfilled' ? [result.value] : [])
   try {
@@ -268,8 +263,8 @@ watch([introReady, () => props.outfitReady, () => props.active, wardrobeKey], as
   }
 }, { flush: 'post' })
 
-watch([introReady, () => props.sleeping, () => props.bathReaction, () => props.mood], ([intro, sleeping, bathReaction, statusMood]) => {
-  if (!intro) return
+watch([modelReady, () => props.sleeping, () => props.bathReaction, () => props.mood], ([loaded, sleeping, bathReaction, statusMood]) => {
+  if (!loaded) return
   const mood = player?.viewModelInstance?.number('mood')
   if (!mood) return
   const target = sleeping ? sleepingMood : bathReaction ? bathMoods[bathReaction] : statusMood ?? idleMood
@@ -293,7 +288,7 @@ const dirtBindings: {
 const foamBindings: { opacity: { value: number }; angle?: { value: number }; x?: { value: number }; y?: { value: number } }[] = []
 
 watchEffect(() => {
-  if (!introReady.value) return
+  if (!modelReady.value) return
   dirtBindings.forEach((binding, id) => {
     const patch = props.dirt?.[id]
     if (patch) {
@@ -399,22 +394,21 @@ watch([canvas, () => props.active], async ([surface, active]) => {
   if (!surface || !active) return
 
   try {
-    const { Alignment, Fit, Layout, Rive, RuntimeLoader, decodeImage: decode } = await import('@rive-app/canvas-lite')
+    const [{ Alignment, Fit, Layout, Rive, decodeImage: decode }, riveFile] =
+      await Promise.all([loadPetRiveRuntime(), loadPetRig(props.species)])
     if (disposed || player || !props.active || canvas.value !== surface) return
 
     decodeImage = decode
     reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
     setStatus('loading')
-    RuntimeLoader.setWasmUrl(wasmUrl)
-    RuntimeLoader.setWasmFallbackUrl(fallbackWasmUrl)
-    let nextFrameCheck = 0
-    let previousFrameHadBunny = false
     const probe = document.createElement('canvas')
-    probe.width = 3
-    probe.height = 1
-    const probeContext = probe.getContext('2d', { willReadFrequently: true })
+    probe.width = probe.height = 8
+    const pixels = probe.getContext('2d', { willReadFrequently: true })
+    if (!pixels) { setStatus('error'); return }
+    let hasModelFrame = false
+    let nextProbe = 0
     player = new Rive({
-      src: rigUrl,
+      riveFile,
       canvas: surface,
       artboard: definition.artboard,
       stateMachines: definition.stateMachine,
@@ -466,6 +460,8 @@ watch([canvas, () => props.active], async ([surface, active]) => {
         }
         resizeObserver = new ResizeObserver(resize)
         resizeObserver.observe(surface)
+        resize()
+        modelReady.value = true
         if (!props.active) player.stopRendering()
       },
       onAdvance: ({ data }) => {
@@ -482,35 +478,26 @@ watch([canvas, () => props.active], async ([surface, active]) => {
           if (progress === 1) moodBlend = undefined
         }
         if (mood && hasCustomExpression) updateExpressionOpacity(mood.value)
-        if (introReady.value) {
-          advanceWardrobeGifs()
-          placeStains()
-          if (props.active && props.outfitReady && nextPaint?.key === wardrobeKey.value && ++nextPaint.frames >= 2) {
-            paintedKey = nextPaint.key
-            nextPaint = undefined
-            hasRenderedOutfit.value = true
-            setStatus('ready')
-            if (props.still) player?.stopRendering()
-          }
-          return
+        if (!modelReady.value) return
+        advanceWardrobeGifs()
+        placeStains()
+        if (!hasModelFrame && surface.width && surface.height && performance.now() >= nextProbe) {
+          nextProbe = performance.now() + 50
+          pixels.clearRect(0, 0, 8, 8)
+          pixels.drawImage(surface, 0, 0, 8, 8)
+          const sample = pixels.getImageData(0, 0, 8, 8).data
+          // Rive can start with an opaque splash. The pet is drawn on a transparent surface.
+          hasModelFrame = [3, 31, 227, 255].every(index => sample[index]! < 10) &&
+            sample.some((alpha, index) => index % 4 === 3 && alpha > 180)
         }
-        if (status.value !== 'loading' || !surface.width || !surface.height) return
-        const now = performance.now()
-        if (now < nextFrameCheck) return
-        nextFrameCheck = now + 50
-
-        // The Rive intro can have color in the center, but the bunny has clear space on both sides.
-        const { width, height } = surface
-        if (!probeContext) return
-        probeContext.clearRect(0, 0, 3, 1)
-        for (const [index, fraction] of [0.15, 0.5, 0.85].entries()) {
-          probeContext.drawImage(surface, Math.floor(width * fraction), Math.floor(height * 0.6), 1, 1, index, 0, 1, 1)
+        if (hasModelFrame && props.active && props.outfitReady &&
+            nextPaint?.key === wardrobeKey.value && ++nextPaint.frames >= 2) {
+          paintedKey = nextPaint.key
+          nextPaint = undefined
+          hasRenderedOutfit.value = true
+          setStatus('ready')
+          if (props.still) player?.stopRendering()
         }
-        const row = probeContext.getImageData(0, 0, 3, 1).data
-        const frameHasBunny = row[3] === 0 && row[11] === 0 && row[7] === 255 &&
-          row[4] + row[5] + row[6] > 0
-        if (frameHasBunny && previousFrameHadBunny) introReady.value = true
-        previousFrameHadBunny = frameHasBunny
       },
       onLoadError: () => { if (!disposed) setStatus('error') }
     })
@@ -530,6 +517,7 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="pet-character" :class="{ 'is-ready': hasRenderedOutfit && outfitReady }" aria-hidden="true">
+    <img v-if="!hasRenderedOutfit || !outfitReady" :src="petPreviewUrls[species]" class="pet-placeholder" alt="" draggable="false" />
     <canvas ref="canvas" />
     <svg v-if="visibleStains.length" class="pet-stains" viewBox="0 0 512 512" aria-hidden="true">
       <g v-for="{ patch, id } in visibleStains" :key="id" :ref="el => { stainMarks[id] = el as SVGGElement | null }"
@@ -545,12 +533,10 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.pet-character { position: relative; width: 100%; aspect-ratio: 1; opacity: 0; pointer-events: none; transition: opacity 180ms ease-out; }
-.pet-character.is-ready { opacity: 1; }
-.pet-character canvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
+.pet-character { position: relative; width: 100%; aspect-ratio: 1; pointer-events: none; }
+.pet-placeholder, .pet-character canvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
+.pet-placeholder { object-fit: contain; }
+.pet-character:not(.is-ready) canvas, .pet-character:not(.is-ready) .pet-stains { opacity: 0; visibility: hidden; }
 .pet-stains { position: absolute; z-index: 1; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .pet-stains > g:not([transform]) { visibility: hidden; }
-@media (prefers-reduced-motion: reduce) {
-  .pet-character { transition: none; }
-}
 </style>

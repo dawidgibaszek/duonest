@@ -27,12 +27,14 @@
 
 <script setup lang="ts">
 import { Capacitor } from '@capacitor/core'
-import { onMounted, onScopeDispose, ref, watch } from 'vue'
-import { needsPairingOnboarding } from '~/composables/useDuoPersonalization'
+import { onMounted, onScopeDispose, ref, watch, watchEffect } from 'vue'
+import { needsPairingOnboarding, useDuoPersonalization } from '~/composables/useDuoPersonalization'
+import { resolvePetSpecies } from '~/functions/src/petSpecies'
 
 const showDownload = !import.meta.dev && !Capacitor.isNativePlatform()
-const { isAuthenticated, needsEmailVerification, isPaired, isAuthLoading, authRestoreFailed, isLoggingOut,
+const { isAuthenticated, needsEmailVerification, isPaired, partnership, isAuthLoading, authRestoreFailed, isLoggingOut,
   initializeClientState, retrySessionRestore, signOutUser } = useDuoState()
+const { isFeatureEnabled } = useDuoPersonalization()
 const router = useRouter()
 const canNavigate = ref(false)
 let timer: ReturnType<typeof setTimeout> | undefined
@@ -43,6 +45,13 @@ onMounted(() => {
   timer = setTimeout(() => { canNavigate.value = true }, 600)
 })
 onScopeDispose(() => clearTimeout(timer))
+
+watchEffect(() => {
+  if (!import.meta.client || showDownload || !isAuthenticated.value || needsEmailVerification.value ||
+      !isPaired.value || isLoggingOut.value || needsPairingOnboarding.value || !isFeatureEnabled('pet')) return
+  const species = resolvePetSpecies(partnership.value?.pet_care?.species)
+  void import('~/utils/petRive').then(({ preloadPetRigs }) => preloadPetRigs(species)).catch(() => {})
+})
 
 watch([canNavigate, isAuthLoading], ([visible, loading]) => {
   if (!visible || loading || router.currentRoute.value.path !== '/') return

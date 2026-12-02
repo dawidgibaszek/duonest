@@ -15,6 +15,16 @@ export const MinigameState = schema({
   seats: t.uint8()
 }, 'MinigameState')
 
+export function getDuoLobby(room, viewer) {
+  if (!room || room.state.phase === 'finished' || room.state.phase === 'abandoned') return { state: 'idle' }
+  const [host] = room.clients
+  if (room.state.phase === 'waiting' && !room.locked && room.state.players.size === 1 &&
+      host?.auth?.uid && host.auth.uid !== viewer && room.state.players.get(host.sessionId)?.connected) {
+    return { state: 'join', roomId: room.roomId }
+  }
+  return { state: 'busy' }
+}
+
 export class MinigameRoom extends Room {
   state = new MinigameState()
   maxMessagesPerSecond = 20

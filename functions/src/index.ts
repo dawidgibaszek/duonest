@@ -20,6 +20,7 @@ import { handlePushAction, notifyDailyDoodleWidgets, notifySavedDoodle, notifyLo
 import { handleMusicAction, isMusicAction } from './musicCore'
 import { handleMoviesTrending, handleMoviesSearch, handleMoviesRandom } from './moviesCore'
 import { handleMealsCategories, handleMealsSearch, handleMealsLookup, handleMealsImport } from './mealsCore'
+import { recipeImportFailure } from './recipeImportMessages'
 import { requireDuoClient } from './clientAccess'
 import { rateLimit } from './rateLimit'
 import { readWidgetDoodle, readWidgetLocation, readWidgetPet, updateWidgetAccess } from './widgetAccess'
@@ -209,14 +210,14 @@ async function requireAuth(req: any, res: any, next: any) {
   const authHeader = req.headers.authorization || ''
   const match = authHeader.match(/^Bearer\s+(.+)$/i)
   if (!match) {
-    return res.status(401).json({ error: 'Authentication required' })
+    return res.status(401).json({ error: 'Zaloguj się ponownie i spróbuj jeszcze raz.' })
   }
   try {
     const decoded = await auth.verifyIdToken(match[1], true)
     req.user = decoded
     next()
   } catch {
-    return res.status(401).json({ error: 'Invalid authentication token' })
+    return res.status(401).json({ error: 'Zaloguj się ponownie i spróbuj jeszcze raz.' })
   }
 }
 
@@ -236,7 +237,8 @@ app.get('/api/movies/trending', limit('movie_trending', 40, 'Zbyt wiele zapytań
     const result = await handleMoviesTrending(req.query)
     res.json(result)
   } catch (err: any) {
-    res.status(500).json({ success: false, error: err.message, results: [] })
+    console.error('[movies/trending]', err)
+    res.status(500).json({ success: false, error: 'Nie udało się wczytać filmów.', results: [] })
   }
 })
 
@@ -245,7 +247,8 @@ app.get('/api/movies/search', limit('movie_search', 40, 'Zbyt wiele zapytań o f
     const result = await handleMoviesSearch(req.query)
     res.json(result)
   } catch (err: any) {
-    res.status(500).json({ success: false, error: err.message, results: [] })
+    console.error('[movies/search]', err)
+    res.status(500).json({ success: false, error: 'Nie udało się wyszukać filmów.', results: [] })
   }
 })
 
@@ -254,7 +257,8 @@ app.get('/api/movies/random', limit('movie_random', 30, 'Zbyt wiele prób losowa
     const result = await handleMoviesRandom(req.query)
     res.json(result)
   } catch (err: any) {
-    res.status(500).json({ success: false, error: err.message })
+    console.error('[movies/random]', err)
+    res.status(500).json({ success: false, error: 'Nie udało się wylosować filmu.' })
   }
 })
 
@@ -266,7 +270,8 @@ app.get('/api/meals/categories', async (_req, res) => {
     const result = await handleMealsCategories()
     res.json(result)
   } catch (err: any) {
-    res.status(500).json({ categories: [], areas: [], error: err.message })
+    console.error('[meals/categories]', err)
+    res.status(500).json({ categories: [], areas: [], error: 'Nie udało się wczytać kategorii przepisów.' })
   }
 })
 
@@ -275,7 +280,8 @@ app.get('/api/meals/search', limit('meals_search', 60, 'Zbyt wiele zapytań o pr
     const result = await handleMealsSearch(req.query)
     res.json(result)
   } catch (err: any) {
-    res.status(500).json({ success: false, meals: [], error: err.message })
+    console.error('[meals/search]', err)
+    res.status(500).json({ success: false, meals: [], error: 'Nie udało się wyszukać przepisów.' })
   }
 })
 
@@ -284,7 +290,8 @@ app.get('/api/meals/lookup', limit('meals_lookup', 60, 'Zbyt wiele zapytań o pr
     const result = await handleMealsLookup(req.query)
     res.json(result)
   } catch (err: any) {
-    res.status(500).json({ success: false, meal: null, error: err.message })
+    console.error('[meals/lookup]', err)
+    res.status(500).json({ success: false, meal: null, error: 'Nie udało się wczytać przepisu.' })
   }
 })
 
@@ -293,7 +300,8 @@ app.post('/api/meals/import', requireAuth, limit('recipe_import', 20, 'Zbyt wiel
     const result = await handleMealsImport(req.body)
     res.json(result)
   } catch (err: any) {
-    res.status(500).json({ success: false, error: err.message })
+    console.error('[meals/import]', err)
+    res.status(500).json(recipeImportFailure('failed'))
   }
 })
 
@@ -302,7 +310,7 @@ app.post('/api/meals/import', requireAuth, limit('recipe_import', 20, 'Zbyt wiel
 // -----------------------------------------------------------------------------
 function respondToDataError(res: express.Response, error: unknown) {
   if (error instanceof DuoDataError) {
-    res.status(error.status).json({ error: error.message })
+    res.status(error.status).json({ error: error.message, userMessage: error.message })
     return
   }
   console.error('[duo-data]', (error as any)?.code)
@@ -429,7 +437,7 @@ for (const action of PUSH_ACTIONS) {
       res.status(result.status).json(result.body)
     } catch (err: any) {
       console.error(`[push/${action}]`, err)
-      res.status(500).json({ success: false, error: err.message })
+      res.status(500).json({ success: false, error: 'Nie udało się wysłać powiadomienia.' })
     }
   })
 }
@@ -484,7 +492,7 @@ app.post('/api/account/sync', requireAuth, async (req: any, res) => {
   try {
     res.json(await syncAccount(db, getRtdb(), decodedUser(req)))
   } catch (err: any) {
-    res.status(500).json({ error: err.message })
+    respondToDataError(res, err)
   }
 })
 
@@ -503,7 +511,7 @@ app.post('/api/pairing/pair', requireAuth, async (req: any, res) => {
     const { pairing_input, display_name } = req.body || {}
     res.json(await pairWithCode(db, getRtdb(), decodedUser(req), String(pairing_input || ''), typeof display_name === 'string' ? display_name : null))
   } catch (err: any) {
-    res.status(500).json({ error: err.message })
+    respondToDataError(res, err)
   }
 })
 
@@ -539,7 +547,7 @@ app.all('/api/:group(lastfm|music|spotify)/:action', async (req: any, res: any, 
     res.status(result.status).json(result.body)
   } catch (err: any) {
     console.error('[music]', err)
-    res.status(500).json({ success: false, error: err.message || 'Music error' })
+    res.status(500).json({ success: false, error: 'Nie udało się połączyć z usługą muzyczną.' })
   }
 })
 

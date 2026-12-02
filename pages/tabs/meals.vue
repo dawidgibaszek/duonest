@@ -1593,7 +1593,7 @@
           </div>
 
           <!-- Error message if any -->
-          <div v-if="importErrorMessage" class="import-error-banner">
+          <div v-if="importErrorMessage" class="import-error-banner" role="alert">
             <ion-icon :icon="ioniconsAlertCircleOutline" />
             <span>{{ importErrorMessage }}</span>
           </div>
@@ -1771,6 +1771,8 @@
 </template>
 
 <script setup lang="ts">
+import { recipeImportErrorMessage } from '~/functions/src/recipeImportMessages'
+import { translateAppError } from '~/utils/errorTranslator'
 import { getFirebaseBridge } from '~/composables/useFirebaseBridge'
 import { ref, computed, onMounted, reactive } from 'vue'
 import {
@@ -2999,7 +3001,7 @@ const handleFetchRecipeFromUrl = async () => {
   isFetchingImport.value = true
   importErrorMessage.value = ''
   try {
-    const res = await getFirebaseBridge().callApi<{ success: boolean; recipe?: any; error?: string }>(
+    const res = await getFirebaseBridge().callApi<{ success: boolean; recipe?: any; error?: string; errorCode?: string }>(
       '/api/meals/import', { url: cleanUrl }, 25_000
     )
 
@@ -3019,12 +3021,10 @@ const handleFetchRecipeFromUrl = async () => {
       }
       importTargetDate.value = ''
     } else {
-      importErrorMessage.value = res?.error || 'Nie udało się pobrać danych z tego linku.'
+      importErrorMessage.value = recipeImportErrorMessage(res?.errorCode, res?.error)
     }
-  } catch (err: any) {
-    importErrorMessage.value = err?.name === 'TimeoutError'
-      ? 'Pobieranie przepisu trwało zbyt długo. Spróbuj ponownie.'
-      : err?.data?.statusMessage || err?.message || 'Wystąpił błąd podczas pobierania przepisu.'
+  } catch (err) {
+    importErrorMessage.value = translateAppError(err, recipeImportErrorMessage('failed'))
   } finally {
     isFetchingImport.value = false
   }

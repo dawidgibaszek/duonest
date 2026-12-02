@@ -758,7 +758,7 @@ export const usePushNotifications = () => {
         timeout: 12000
       })
       if (!result?.success || !result.sentCount) {
-        triggerToast(result?.message || 'Nie wysłano powiadomienia testowego.', { type: 'warning' })
+        triggerToast(result?.totalDevices === 0 ? 'Włącz powiadomienia na swoim urządzeniu.' : 'Nie wysłano powiadomienia testowego.', { type: 'warning' })
         return
       }
       triggerToast('Wysłano powiadomienie testowe.', { type: 'success' })

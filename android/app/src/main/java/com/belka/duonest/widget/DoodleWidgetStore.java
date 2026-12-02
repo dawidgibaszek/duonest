@@ -218,13 +218,19 @@ final class DoodleWidgetStore {
         if (previous != null) {
             try {
                 if (!pet.has("room") && previous.has("room")) pet.put("room", previous.optString("room"));
+                if (!pet.has("species") && previous.has("species")) pet.put("species", previous.optString("species"));
+                if (!pet.has("revision") && previous.has("revision")) pet.put("revision", previous.optLong("revision"));
                 if (previous.optString("room").equals(pet.optString("room")) &&
                     previous.optInt("animation", -1) == pet.optInt("animation") &&
                     previous.optBoolean("sleeping") == pet.optBoolean("sleeping") &&
+                    previous.optString("species").equals(pet.optString("species")) &&
+                    previous.optLong("revision", -1) == pet.optLong("revision", -1) &&
                     previous.optString("mood").equals(pet.optString("mood")) &&
                     previous.optString("name").equals(pet.optString("name"))) return false;
                 if (previous.has("frames")) copyPetFrames(previous, pet);
-                if (previous.optBoolean("sleeping") == pet.optBoolean("sleeping") && previous.has("remotePortrait")) {
+                if (previous.optBoolean("sleeping") == pet.optBoolean("sleeping") && previous.has("remotePortrait") &&
+                    previous.optString("remoteSpecies").equals(pet.optString("species")) &&
+                    previous.optLong("remoteRevision", -1) == pet.optLong("revision", -2)) {
                     copyRemotePetPortrait(previous, pet);
                 }
             } catch (JSONException ignored) { }

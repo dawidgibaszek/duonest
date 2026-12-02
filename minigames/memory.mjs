@@ -2,26 +2,20 @@ import { randomInt } from 'node:crypto'
 import { CloseCode, ErrorCode, ServerError } from '@colyseus/core'
 import { schema, t } from '@colyseus/schema'
 import { getFirestore } from 'firebase-admin/firestore'
-import { requirePartnership } from '../functions/src/partnershipAccess.ts'
-import { calculatePetCare, createPetCareState, markPetInteraction, PET_LIMITS } from '../functions/src/petCare.ts'
+import { markPetInteraction, PET_LIMITS } from '../functions/src/petCare.ts'
 import { resolvePetSpecies } from '../functions/src/petSpecies.ts'
 import { readPetWallet } from '../functions/src/petWallet.ts'
 import { isPetFurTone, PET_WARDROBE_CATALOG_COLLECTION, PET_WARDROBE_SLOTS } from '../functions/src/petWardrobe.ts'
-import { MinigameRoom, MinigameState } from './room.mjs'
+import { chargeGameEntry, currentPetCare, refundEntryEnergy, requireEntryEnergy } from './gameEntry.mjs'
+import { getDuoLobby, MinigameRoom, MinigameState } from './room.mjs'
 import { MEMORY_FALLBACK_CLOTHES } from './memoryWardrobe.ts'
-import { MEMORY_COINS_PER_PAIR, MEMORY_ENTRY_ENERGY, MEMORY_INSUFFICIENT_ENERGY } from './memoryRules.ts'
+import { MEMORY_COINS_PER_PAIR, MEMORY_INSUFFICIENT_ENERGY } from './memoryRules.ts'
 
 const pairsPerRound = 8
 const roundSeconds = 120
 const mismatchDelayMs = 900
 const hidden = -1
 const activeRooms = new Map()
-const receiptTtlMs = 7 * 24 * 60 * 60_000
-
-function currentPetCare(stored, now) {
-  const initial = createPetCareState(now)
-  return calculatePetCare({ ...initial, ...stored, stats: { ...initial.stats, ...stored?.stats } }, now)
-}
 
 const MemoryCard = schema({
   portrait: t.int8().default(hidden),
@@ -124,14 +118,7 @@ export class MemoryRoom extends MinigameRoom {
   #progress = Promise.resolve()
 
   static lobby(matchKey, viewer) {
-    const room = activeRooms.get(matchKey)
-    if (!room || room.state.phase === 'finished' || room.state.phase === 'abandoned') return { state: 'idle' }
-    const [host] = room.clients
-    if (room.state.phase === 'waiting' && !room.locked && room.state.players.size === 1 &&
-        host?.auth?.uid && host.auth.uid !== viewer && room.state.players.get(host.sessionId)?.connected) {
-      return { state: 'join', roomId: room.roomId }
-    }
-    return { state: 'busy' }
+    return getDuoLobby(activeRooms.get(matchKey), viewer)
   }
 
   static onAuth(token, options) {
@@ -164,9 +151,7 @@ export class MemoryRoom extends MinigameRoom {
     if (!pair.exists || !outfits.length) {
       throw new ServerError(ErrorCode.APPLICATION_ERROR, 'Wardrobe unavailable')
     }
-    if (currentPetCare(pair.get('pet_care'), Date.now()).stats.energy < MEMORY_ENTRY_ENERGY) {
-      throw new ServerError(MEMORY_INSUFFICIENT_ENERGY, 'Not enough pet energy')
-    }
+    requireEntryEnergy(currentPetCare(pair.get('pet_care'), Date.now()))
 
     this.state.species = resolvePetSpecies(pair.get('pet_care')?.species)
     const fur = catalog.docs.find(item => item.id === pair.get('pet_fur') && item.get('slot') === 'pet_fur')
@@ -179,30 +164,6 @@ export class MemoryRoom extends MinigameRoom {
   #canStart() {
     return this.state.phase === 'waiting' && this.state.players.size === this.state.seats &&
       [...this.state.players.values()].every(player => player.ready && player.connected)
-  }
-
-  async #chargeEntry(uid) {
-    const db = getFirestore()
-    const pairRef = db.collection('partnerships').doc(this.#partnershipId)
-    const receiptRef = pairRef.collection('pet_care_requests').doc(`memory_${this.roomId}`)
-    return db.runTransaction(async tx => {
-      const access = await requirePartnership(tx, db, uid)
-      if (access.partnershipId !== this.#partnershipId || !access.partnership.partner1_id || !access.partnership.partner2_id) {
-        throw new ServerError(ErrorCode.AUTH_FAILED, 'Partnership unavailable')
-      }
-      if ((await tx.get(receiptRef)).exists) return true
-      if (!this.#canStart()) return false
-      const now = Date.now()
-      const state = currentPetCare(access.partnership.pet_care, now)
-      if (state.stats.energy < MEMORY_ENTRY_ENERGY) {
-        throw new ServerError(MEMORY_INSUFFICIENT_ENERGY, 'Not enough pet energy')
-      }
-      state.stats.energy -= MEMORY_ENTRY_ENERGY
-      state.revision++
-      tx.update(pairRef, { pet_care: state })
-      tx.create(receiptRef, { profileId: access.profileId, expires_at: new Date(now + receiptTtlMs) })
-      return true
-    })
   }
 
   async #saveProgress({ pairs = 0, happiness, diamonds = 0, refund = false }) {
@@ -231,8 +192,7 @@ export class MemoryRoom extends MinigameRoom {
       if (completed) {
         const state = currentPetCare(pair.get('pet_care'), Date.now())
         if (refund) {
-          state.stats.energy = Math.min(PET_LIMITS.full, state.stats.energy + MEMORY_ENTRY_ENERGY)
-          state.revision++
+          refundEntryEnergy(state)
         } else {
           state.stats.happiness = Math.min(PET_LIMITS.full, state.stats.happiness + happiness)
           markPetInteraction(state, 'play', receipt.profileId)
@@ -263,7 +223,9 @@ export class MemoryRoom extends MinigameRoom {
 
   async #startWhenReady(uid) {
     try {
-      if (!await this.#chargeEntry(uid)) return
+      if (!await chargeGameEntry({
+        uid, partnershipId: this.#partnershipId, receiptId: `memory_${this.roomId}`, canStart: () => this.#canStart()
+      })) return
       if (!this.#canStart()) {
         await this.#saveProgress({ refund: true })
         this.#closeWaitingRoom(CloseCode.CONSENTED)

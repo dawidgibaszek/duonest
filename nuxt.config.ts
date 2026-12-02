@@ -136,9 +136,9 @@ export default defineNuxtConfig({
       ],
       link: [
         { rel: 'canonical', href: 'https://duonestapp.pl' },
-        { rel: 'icon', type: 'image/svg+xml', href: '/logo.svg?v=3' },
-        { rel: 'icon', type: 'image/png', sizes: '512x512', href: '/favicon.png?v=3' },
-        { rel: 'apple-touch-icon', sizes: '180x180', href: '/apple-touch-icon.png?v=3' },
+        { rel: 'icon', type: 'image/svg+xml', href: '/logo.svg?v=4' },
+        { rel: 'icon', type: 'image/png', sizes: '512x512', href: '/favicon.png?v=4' },
+        { rel: 'apple-touch-icon', sizes: '180x180', href: '/apple-touch-icon.png?v=4' },
         { rel: 'preload', href: '/fonts/nunito-latin.woff2', as: 'font', type: 'font/woff2', crossorigin: '' }
       ]
     }

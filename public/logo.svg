@@ -1,26 +1,24 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 480">
-  <defs>
-    <g id="bird">
-      <g fill="none" stroke="#232c38" stroke-width="12" stroke-linecap="round" stroke-linejoin="round">
-        <path d="M218 124 C212 106 197 100 183 101 C164 103 150 118 152 138 C154 160 168 175 165 200 C162 224 132 236 90 232"/>
-        <path d="M157 160 C108 160 76 192 78 228 C80 262 115 287 155 287 C190 287 214 255 212 222 C210 197 193 189 194 178 C196 166 208 160 220 154"/>
-        <path d="M44 196 C54 217 67 231 84 240"/>
-      </g>
-      <path d="M215 121 L241 142 L217 158 Z" fill="#232c38" stroke="#232c38" stroke-width="4" stroke-linejoin="round"/>
-    </g>
-  </defs>
-  <use href="#bird"/>
-  <use href="#bird" transform="translate(480 0) scale(-1 1)"/>
-  <g fill="none" stroke="#232c38" stroke-width="11" stroke-linecap="round">
-    <path d="M42 272 C120 300 260 312 340 305 C380 300 410 282 436 254"/>
-    <path d="M438 272 C360 300 220 312 140 305 C100 300 70 282 44 254"/>
-    <path d="M40 312 C62 300 84 306 122 322 C200 344 330 344 440 306"/>
-    <path d="M62 258 C108 296 142 330 168 350"/>
-    <path d="M418 258 C372 296 338 330 312 350"/>
-    <path d="M150 356 C204 330 250 306 296 290"/>
-    <path d="M330 356 C276 330 230 306 184 290"/>
-    <path d="M118 342 C196 370 262 384 330 390"/>
-    <path d="M362 342 C284 370 218 384 150 390"/>
-    <path d="M122 372 C200 376 286 376 362 368"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 480" role="img" aria-labelledby="title">
+  <title id="title">DuoNest</title>
+  <g>
+    <path d="M218 127 C211 110 198 102 182 103 C162 105 149 121 152 141 C155 161 168 180 165 200 C162 223 134 235 91 232" fill="none" stroke="#382b30" stroke-width="11.5" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M155 158 C112 160 79 187 79 224 C79 259 112 287 150 288 C186 289 212 264 212 233 C212 203 194 192 194 179 C194 168 207 161 218 155" fill="none" stroke="#382b30" stroke-width="11.5" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M47 198 C55 216 68 230 84 239" fill="none" stroke="#382b30" stroke-width="11.5" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M217 125 Q227 132 239 140 Q242 142 239 144 L217 157Z" fill="#382b30"/>
+  </g>
+  <g transform="translate(480 0) scale(-1 1)">
+    <path d="M218 127 C211 110 198 102 182 103 C162 105 149 121 152 141 C155 161 168 180 165 200 C162 223 134 235 91 232" fill="none" stroke="#382b30" stroke-width="11.5" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M155 158 C112 160 79 187 79 224 C79 259 112 287 150 288 C186 289 212 264 212 233 C212 203 194 192 194 179 C194 168 207 161 218 155" fill="none" stroke="#382b30" stroke-width="11.5" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M47 198 C55 216 68 230 84 239" fill="none" stroke="#382b30" stroke-width="11.5" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M217 125 Q227 132 239 140 Q242 142 239 144 L217 157Z" fill="#382b30"/>
+  </g>
+  <g>
+    <path d="M67 264 C106 300 139 335 190 360" fill="none" stroke="#382b30" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M413 264 C374 300 341 335 290 360" fill="none" stroke="#382b30" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M47 278 C97 299 173 314 240 314 C307 314 383 299 433 278" fill="none" stroke="#382b30" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M65 316 C125 343 184 352 240 352 C296 352 355 343 415 316" fill="none" stroke="#382b30" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M132 361 C176 372 207 378 240 378 C273 378 304 372 348 361" fill="none" stroke="#382b30" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M112 288 C165 312 226 342 315 376" fill="none" stroke="#382b30" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M368 288 C315 312 254 342 165 376" fill="none" stroke="#382b30" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
   </g>
 </svg>

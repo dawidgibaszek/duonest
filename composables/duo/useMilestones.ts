@@ -1,3 +1,4 @@
+import { translateAppError } from '~/utils/errorTranslator'
 import { getFirebaseBridge } from '../useFirebaseBridge'
 import { milestonesList, currentUser, partnership } from './state'
 import { newDocumentId, saveToStorage } from './utils'
@@ -104,7 +105,7 @@ export function useMilestones(options: {
       options.triggerToast(completed ? 'Odebrano nagrodę' : 'Wznowiono cel')
       return true
     } catch (error) {
-      options.triggerToast(error instanceof Error ? error.message : 'Nie udało się zapisać celu.', { type: 'warning' })
+      options.triggerToast(translateAppError(error, 'Nie udało się zapisać celu. Spróbuj ponownie.'), { type: 'warning' })
       return false
     }
   }

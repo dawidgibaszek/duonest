@@ -4,24 +4,28 @@
  * na czytelne, bezpieczne i zrozumiałe dla użytkownika komunikaty w języku polskim.
  */
 
-const GENERIC_FALLBACK = 'Wystąpił problem podczas przetwarzania żądania. Spróbuj ponownie lub odśwież aplikację.'
+const GENERIC_FALLBACK = 'Coś poszło nie tak. Spróbuj ponownie.'
 
-export function translateAppError(err: any): string {
-  if (!err) return 'Wystąpił nieoczekiwany problem. Spróbuj ponownie za chwilę.'
+export function appErrorWithMessage(message: string) {
+  return Object.assign(new Error(message), { userMessage: message })
+}
 
-  // Jeśli błąd jest już czytelnym ciągiem po polsku (nie zawiera kodów technicznych)
-  if (typeof err === 'string') {
-    // Technical codes returned as plain strings (e.g. 'partner_unavailable') go
-    // through the same rules as Error objects; free text keeps the old handling.
-    const viaCodes = translateAppError({ message: err })
-    return viaCodes === GENERIC_FALLBACK ? translateErrorMessage(err) : viaCodes
+export function translateAppError(err: unknown, fallback = GENERIC_FALLBACK): string {
+  const details = (typeof err === 'string' ? { message: err } : err) as {
+    code?: unknown; message?: unknown; error_description?: unknown; userMessage?: unknown
+    status?: number; statusCode?: number; name?: string; cause?: { name?: string }
+  } | null | undefined
+  const code = String(details?.code ?? '').toLowerCase()
+  const msg = String(details?.message ?? details?.error_description ?? '').toLowerCase()
+  if (typeof details?.userMessage === 'string' && details.userMessage.trim()) return details.userMessage
+  const status = details?.status ?? details?.statusCode
+  if (details?.name === 'TimeoutError' || details?.cause?.name === 'TimeoutError' || status === 408 || status === 504) {
+    return 'Oczekiwanie trwało zbyt długo. Spróbuj ponownie.'
   }
 
-  const code: string = (err?.code || '').toLowerCase()
-  const msg: string = (err?.message || err?.error_description || String(err)).toLowerCase()
-
   // 1. Firebase Authentication kody
-  if (code.includes('auth/invalid-credential') || code.includes('invalid-login-credentials') || msg.includes('invalid login credentials')) {
+  if (code.includes('auth/invalid-credential') || code.includes('invalid-login-credentials') ||
+      msg.includes('invalid login credentials') || msg.includes('nieprawidłowy login lub hasło')) {
     return 'Nieprawidłowy adres e-mail lub hasło. Upewnij się, że wpisujesz poprawne dane lub skorzystaj z opcji „Nie pamiętasz hasła?”.'
   }
 
@@ -77,8 +81,9 @@ export function translateAppError(err: any): string {
     return 'Ta operacja wymaga ponownego zalogowania się do konta. Zaloguj się ponownie.'
   }
 
-  if (code.includes('auth/network-request-failed') || msg.includes('network error') || msg.includes('failed to fetch')) {
-    return 'Problem z połączeniem sieciowym. Sprawdź swoje połączenie z internetem i spróbuj ponownie.'
+  if (code.includes('auth/network-request-failed') || msg.includes('network error') || msg.includes('failed to fetch') ||
+      msg.includes('load failed') || msg.includes('networkerror')) {
+    return 'Sprawdź połączenie z internetem i spróbuj ponownie.'
   }
 
   // 2. Cloud Firestore & Realtime Database kody
@@ -87,7 +92,7 @@ export function translateAppError(err: any): string {
   }
 
   if (code.includes('unavailable') || msg.includes('service unavailable')) {
-    return 'Usługa synchronizacji danych jest chwilowo niedostępna. Twoje zmiany zostaną zapisane, gdy połączenie powróci.'
+    return 'Usługa jest chwilowo niedostępna. Spróbuj ponownie za chwilę.'
   }
 
   if (code.includes('resource-exhausted') || msg.includes('quota exceeded')) {
@@ -99,8 +104,8 @@ export function translateAppError(err: any): string {
   }
 
   // 2b. Firebase Storage i walidacja avataru
-  if (code.startsWith('avatar/') && typeof err?.message === 'string' && err.message) {
-    return err.message
+  if (code.startsWith('avatar/') && typeof details?.message === 'string' && details.message) {
+    return details.message
   }
 
   if (code.includes('storage/unauthorized') || code.includes('storage/unauthenticated')) {
@@ -169,27 +174,11 @@ export function translateAppError(err: any): string {
   if (msg.includes('email_service_unavailable')) {
     return 'Wysyłka wiadomości jest chwilowo niedostępna. Spróbuj ponownie później.'
   }
+  if (msg.includes('native_app_required')) {
+    return 'Otwórz aplikację DuoNest na telefonie i spróbuj ponownie.'
+  }
 
-  // 4. Bezpieczny fallback – nigdy nie pokazuj surowego JSON-a ani stack trace'a
-  return GENERIC_FALLBACK
-}
-
-function translateErrorMessage(msg: string): string {
-  const lower = msg.toLowerCase()
-  if (lower.includes('network') || lower.includes('fetch')) {
-    return 'Brak połączenia z siecią. Sprawdź połączenie internetowe.'
-  }
-  if (lower.includes('invalid') && (lower.includes('email') || lower.includes('hasło') || lower.includes('password'))) {
-    return 'Nieprawidłowy adres e-mail lub hasło.'
-  }
-  if (lower.includes('nie znaleziono')) {
-    return msg
-  }
-  if (lower.includes('zbyt wiele')) {
-    return msg
-  }
-  if (lower.includes('firebase') || lower.includes('error') || lower.includes('exception') || lower.includes('[object')) {
-    return 'Wystąpił nieoczekiwany problem techniczny. Spróbuj ponownie za chwilę.'
-  }
-  return msg
+  if (status === 401) return 'Zaloguj się ponownie i spróbuj jeszcze raz.'
+  if (status === 429) return 'Za dużo prób. Odczekaj chwilę i spróbuj ponownie.'
+  return fallback
 }

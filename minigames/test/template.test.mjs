@@ -9,21 +9,42 @@ import { deleteApp, initializeApp } from 'firebase-admin/app'
 import { getAuth } from 'firebase-admin/auth'
 import { getFirestore } from 'firebase-admin/firestore'
 import { calculatePetCare, createPetCareState } from '../../functions/src/petCare.ts'
-import { PET_WARDROBE_SLOTS } from '../../functions/src/petWardrobe.ts'
+import { isPetWardrobePurchasable, isPetWardrobeVisibleInShop, PET_WARDROBE_SLOTS } from '../../functions/src/petWardrobe.ts'
 import { MEMORY_INSUFFICIENT_ENERGY } from '../memoryRules.ts'
 import { MemoryRoom } from '../memory.mjs'
+import { sudokuDiamondReward, SudokuRoom } from '../sudoku.mjs'
 
-async function until(predicate) {
-  for (let retries = 0; retries < 120; retries++) {
+async function until(predicate, timeoutMs = 6000) {
+  const deadline = performance.now() + timeoutMs
+  while (performance.now() < deadline) {
     if (await predicate()) return
     await sleep(50)
   }
   assert.fail('Timed out waiting for the server or state patch')
 }
 
-test('Firebase-authenticated template and memory rooms', { timeout: 55_000 }, async t => {
-  const projectId = process.env.GOOGLE_CLOUD_PROJECT || 'demo-duonest'
-  assert.match(projectId, /^demo-/)
+function solveSudoku(board) {
+  const index = board.indexOf(0)
+  if (index < 0) return true
+  const row = Math.floor(index / 9)
+  const col = index % 9
+  const used = new Set(board.filter((_, other) => {
+    const otherRow = Math.floor(other / 9)
+    const otherCol = other % 9
+    return row === otherRow || col === otherCol ||
+      (Math.floor(row / 3) === Math.floor(otherRow / 3) && Math.floor(col / 3) === Math.floor(otherCol / 3))
+  }))
+  for (let digit = 1; digit <= 9; digit++) {
+    if (used.has(digit)) continue
+    board[index] = digit
+    if (solveSudoku(board)) return true
+  }
+  board[index] = 0
+  return false
+}
+
+test('Firebase-authenticated template, sudoku and memory rooms', { timeout: 65_000 }, async t => {
+  const projectId = `demo-duo-games-${Date.now().toString(36)}-${process.pid}`
   for (const host of [process.env.FIREBASE_AUTH_EMULATOR_HOST, process.env.FIRESTORE_EMULATOR_HOST]) {
     assert.match(host ?? '', /^(127\.0\.0\.1|localhost):\d+$/)
   }
@@ -44,11 +65,12 @@ test('Firebase-authenticated template and memory rooms', { timeout: 55_000 }, as
     const host = process.env.FIREBASE_AUTH_EMULATOR_HOST
     const response = await fetch(`http://${host}/identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=demo`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, password, returnSecureToken: true })
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer owner' },
+      body: JSON.stringify({ email, password, returnSecureToken: true, targetProjectId: projectId })
     })
-    assert.equal(response.status, 200)
-    return { uid, token: (await response.json()).idToken }
+    const body = await response.json()
+    assert.equal(response.status, 200, body.error?.message)
+    return { uid, token: body.idToken }
   }
   const [first, second, outsider, otherPartner, unverified] =
     await Promise.all(['first', 'second', 'outsider', 'other'].map(name => account(name)).concat(account('unverified', false)))
@@ -82,7 +104,10 @@ test('Firebase-authenticated template and memory rooms', { timeout: 55_000 }, as
     server.kill()
     await exited
   })
-  await until(() => fetch(endpoint).then(() => true, () => false))
+  await until(() => {
+    assert.equal(server.exitCode, null, 'Minigame server stopped before listening')
+    return fetch(endpoint).then(() => true, () => false)
+  }, 20_000)
 
   function client(account) {
     const connection = new Client(endpoint)
@@ -153,6 +178,120 @@ test('Firebase-authenticated template and memory rooms', { timeout: 55_000 }, as
   await until(() => newA.state.phase === 'abandoned')
   await newA.leave()
 
+  const pairRef = db.collection('partnerships').doc(pair)
+  await t.test('Sudoku validates turns and rewards each completed block once', async () => {
+    const care = createPetCareState(Date.now())
+    care.stats.energy = 9
+    await pairRef.update({ pet_care: care, pet_wallet: { coins: 25, diamonds: 7 } })
+    const sudokuLobby = async (account, status = 200) => {
+      const response = await fetch(`${endpoint}/sudoku/lobby/${pair}`, {
+        headers: { Authorization: `Bearer ${account.token}` }
+      })
+      assert.equal(response.status, status)
+      if (response.ok) return response.json()
+    }
+
+    await assert.rejects(client(first).joinOrCreate('sudoku', solo))
+    await sudokuLobby(outsider, 401)
+    assert.deepEqual(await sudokuLobby(first), { state: 'idle' })
+    await assert.rejects(client(first).joinOrCreate('sudoku', duo), { code: MEMORY_INSUFFICIENT_ENERGY })
+    assert.deepEqual(await sudokuLobby(first), { state: 'idle' })
+    await pairRef.update({ 'pet_care.stats.energy': 20 })
+    const host = await join(first, 'sudoku', duo)
+    await assert.rejects(client(first).joinOrCreate('sudoku', duo))
+    const invitation = await sudokuLobby(second)
+    assert.deepEqual(invitation, { state: 'join', roomId: host.roomId })
+    await assert.rejects(client(outsider).joinById(invitation.roomId, duo))
+    const guest = await client(second).joinById(invitation.roomId, duo)
+    joinedRooms.push(guest)
+    assert.deepEqual(await sudokuLobby(first), { state: 'busy' })
+    assert.equal((await pairRef.get()).get('pet_care.stats.energy'), 20)
+    host.send('ready')
+    guest.send('ready')
+    await until(() => host.state.phase === 'playing' && guest.state.phase === 'playing')
+    assert(host.state.elapsedSeconds <= 1)
+    assert.equal(host.state.penaltySeconds, 0)
+    assert.equal((await pairRef.get()).get('pet_care.stats.energy'), 10)
+
+    const board = [...host.state.cells]
+    const solution = [...board]
+    assert.match(host.state.givens, /^\d{81}$/)
+    assert.equal(host.state.givens, board.join(''))
+    assert(solveSudoku(solution))
+    const blanks = board.flatMap((digit, index) => digit ? [] : [index])
+    const firstIndex = blanks[0]
+    const players = [host, guest]
+    const openingPlayer = players.find(room => room.sessionId === host.state.activeSession)
+    const waitingPlayer = players.find(room => room !== openingPlayer)
+    assert.deepEqual(host.state.toJSON().selections, {})
+    openingPlayer.send('select', 0)
+    waitingPlayer.send('select', 80)
+    await until(() => host.state.selections.get(waitingPlayer.sessionId) === 80 &&
+      guest.state.selections.get(openingPlayer.sessionId) === 0)
+    waitingPlayer.send('select', 0)
+    await until(() => players.every(player => player.state.selections.get(waitingPlayer.sessionId) === 0))
+    for (const index of [-1, 81, 3.5, '7']) openingPlayer.send('select', index)
+
+    const invalidMove = new Promise(resolve => openingPlayer.onMessage('invalid-move', resolve))
+    const rejectedMove = new Promise(resolve => waitingPlayer.onMessage('place-rejected', resolve))
+    const wrongDigit = solution[firstIndex] % 9 + 1
+    waitingPlayer.send('place', { index: firstIndex, value: solution[firstIndex], turn: 0, requestId: 1 })
+    openingPlayer.send('place', { index: firstIndex, value: wrongDigit, turn: 0, requestId: 2 })
+    assert.deepEqual(await Promise.race([rejectedMove, sleep(3000)]), { index: firstIndex, turn: 0, requestId: 1 })
+    assert.deepEqual(await Promise.race([invalidMove, sleep(3000)]), { index: firstIndex, turn: 0, requestId: 2 })
+    assert.equal(host.state.turn, 0)
+    await until(() => players.every(player => player.state.penaltySeconds === 5 && player.state.elapsedSeconds >= 5))
+    openingPlayer.send('place', { index: firstIndex, value: wrongDigit, turn: 0 })
+    await until(() => players.every(player => player.state.penaltySeconds === 10 && player.state.elapsedSeconds >= 10))
+    assert.equal(host.state.cells[firstIndex], 0)
+
+    guest.reconnection.minUptime = 0
+    guest.reconnection.delay = 500
+    const resumed = new Promise(resolve => guest.onReconnect.once(resolve))
+    void guest.leave(false)
+    await until(() => host.state.players.get(guest.sessionId)?.connected === false)
+    await resumed
+    await until(() => host.state.players.get(guest.sessionId)?.connected === true)
+    assert.equal(host.state.turn, 0)
+    assert.equal(host.state.penaltySeconds, 10)
+    assert(players.every(player => player.state.selections.get(openingPlayer.sessionId) === 0))
+    guest.send('select', 7)
+    await until(() => host.state.selections.get(guest.sessionId) === 7)
+    assert.equal(host.state.turn, 0)
+    assert.equal(host.state.activeSession, openingPlayer.sessionId)
+
+    for (const [turn, index] of blanks.entries()) {
+      const player = turn % 2 === 0 ? openingPlayer : waitingPlayer
+      assert.equal(player.state.activeSession, player.sessionId)
+      if (turn > 0) player.send('place', { index, value: solution[index], turn: turn - 1 })
+      player.send('place', { index, value: solution[index], turn })
+      await until(() => host.state.turn === turn + 1 && guest.state.turn === turn + 1)
+      assert.equal(host.state.cells[index], solution[index])
+    }
+    await until(() => host.state.phase === 'finished' && guest.state.phase === 'finished')
+    assert.equal(host.state.remaining, 0)
+    assert.equal(host.state.coinsEarned, 9)
+    const diamonds = host.state.diamondsReward
+    assert.equal(diamonds, sudokuDiamondReward(host.state.elapsedSeconds))
+    assert.equal(diamonds, 50)
+    assert.deepEqual((await pairRef.get()).get('pet_wallet'), { coins: 34, diamonds: 7 + diamonds })
+    assert.equal((await pairRef.get()).get('pet_care.stats.energy'), 10)
+    assert.deepEqual(await sudokuLobby(first), { state: 'idle' })
+    await Promise.all([host.leave(), guest.leave()])
+
+    const [nextHost, nextGuest] = await Promise.all([join(first, 'sudoku', duo), join(second, 'sudoku', duo)])
+    await until(() => nextHost.state.players?.size === 2)
+    await pairRef.update({ 'pet_care.stats.energy': 9 })
+    const closeCodes = []
+    for (const player of [nextHost, nextGuest]) {
+      player.onLeave(code => closeCodes.push(code))
+      player.send('ready')
+    }
+    await until(() => closeCodes.length === 2)
+    assert.deepEqual(closeCodes, [MEMORY_INSUFFICIENT_ENERGY, MEMORY_INSUFFICIENT_ENERGY])
+    assert.equal((await pairRef.get()).get('pet_care.stats.energy'), 9)
+  })
+
   const wardrobe = db.batch()
   const catalog = db.collection('pet_wardrobe_catalog')
   const slots = Object.keys(PET_WARDROBE_SLOTS).filter(slot => slot !== 'pet_fur')
@@ -169,7 +308,6 @@ test('Firebase-authenticated template and memory rooms', { timeout: 55_000 }, as
   const fur = `fur-${suffix}`
   const furRef = catalog.doc(fur)
   wardrobe.set(furRef, { slot: 'pet_fur', active: true, furTone: 'white' })
-  const pairRef = db.collection('partnerships').doc(pair)
   const initialCare = createPetCareState(Date.now())
   const initialWallet = { coins: 25, diamonds: 7 }
   initialCare.stats.energy = 9
@@ -395,6 +533,15 @@ test('Firebase-authenticated template and memory rooms', { timeout: 55_000 }, as
   assert.deepEqual(await lobby(first), { state: 'idle' })
 })
 
+test('unfinished catalog records cannot become paid shop offers', () => {
+  const fixture = { active: true, slot: 'pet_headwear', art: { x: .3, y: .2, width: .3 } }
+  assert.equal(isPetWardrobeVisibleInShop(fixture), false)
+  assert.equal(isPetWardrobePurchasable({ ...fixture, label: 'Pusta czapka' }), false)
+  const realItem = { ...fixture, label: 'Czapka', rarity: 'ordinary', previewPath: 'pet-wardrobe/previews/hat.png' }
+  assert.equal(isPetWardrobePurchasable(realItem), true)
+  assert.equal(isPetWardrobePurchasable({ ...realItem, rarity: 'beta' }), false)
+})
+
 test('memory finishes at the 120 second deadline', t => {
   const room = new MemoryRoom()
   const now = performance.now()
@@ -413,4 +560,42 @@ test('memory finishes at the 120 second deadline', t => {
   assert.equal(room.state.result, 'timeout')
   assert.equal(room.state.phase, 'finished')
   assert.equal(room.state.diamondsEarned, 0)
+})
+
+test('sudoku keeps counting past twenty minutes', t => {
+  const room = new SudokuRoom()
+  const now = performance.now()
+  const clock = t.mock.method(performance, 'now', () => now)
+  const clear = t.mock.fn()
+  const timer = t.mock.method(room.clock, 'setInterval', () => ({ clear }))
+  t.mock.method(room, 'lock', async () => {})
+  room.state.players.set('first', room.createPlayer())
+  room.state.players.set('second', room.createPlayer())
+  room.startGame()
+  assert.equal(room.state.elapsedSeconds, 0)
+
+  const tick = timer.mock.calls[0].arguments[0]
+  clock.mock.mockImplementation(() => now + 180_000)
+  tick()
+  assert.equal(room.state.phase, 'playing')
+  assert.equal(room.state.elapsedSeconds, 180)
+
+  clock.mock.mockImplementation(() => now + 1_200_000)
+  tick()
+  assert.equal(room.state.phase, 'playing')
+  assert.equal(room.state.elapsedSeconds, 1200)
+  assert.equal(room.state.diamondsReward, 0)
+  assert.equal(clear.mock.callCount(), 0)
+})
+
+test('sudoku diamond reward scales from 50 to 1', () => {
+  for (const [seconds, diamonds] of [
+    [0, 50], [179, 50], [180, 49], [240, 30], [270, 25], [480, 20],
+    [600, 5], [601, 5], [900, 3], [1199, 2], [1200, 1], [3600, 1]
+  ]) {
+    assert.equal(sudokuDiamondReward(seconds), diamonds, `Time ${seconds}s`)
+  }
+  for (let seconds = 1; seconds <= 1200; seconds++) {
+    assert(sudokuDiamondReward(seconds) <= sudokuDiamondReward(seconds - 1))
+  }
 })

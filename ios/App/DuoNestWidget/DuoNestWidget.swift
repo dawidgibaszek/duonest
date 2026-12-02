@@ -96,11 +96,24 @@ enum DuoWidgetPalette {
     static let line = Color(uiColor: UIColor(hex: "#E9D4DF"))
     static let canvas = Color(uiColor: UIColor(hex: "#FFF1F7"))
     static let cream = Color(uiColor: UIColor(hex: "#FCE1EE"))
-    static let accent = Color(uiColor: UIColor(hex: "#783B60"))
+    static let accentUIColor = UIColor(hex: "#783B60")
+    static let accent = Color(uiColor: accentUIColor)
+}
+
+extension Image {
+    @ViewBuilder
+    func duoWidgetFullColor() -> some View {
+        if #available(iOSApplicationExtension 18.0, *) {
+            widgetAccentedRenderingMode(.fullColor)
+        } else {
+            self
+        }
+    }
 }
 
 struct DoodleWidgetView: View {
     let entry: DoodleEntry
+    @Environment(\.widgetRenderingMode) private var renderingMode
 
     private var emptyLabel: String {
         entry.connected ? "Tu pojawi się rysunek od drugiej osoby" : "Otwórz DuoNest, aby zobaczyć rysunek"
@@ -112,6 +125,7 @@ struct DoodleWidgetView: View {
                 GeometryReader { tile in
                     Image(uiImage: image)
                         .resizable()
+                        .duoWidgetFullColor()
                         .scaledToFill()
                         .frame(width: tile.size.width, height: tile.size.height)
                         .clipped()
@@ -135,7 +149,11 @@ struct DoodleWidgetView: View {
                     }
                     .padding(8)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(DuoWidgetPalette.cream, in: RoundedRectangle(cornerRadius: 14))
+                    .background {
+                        if renderingMode == .fullColor {
+                            RoundedRectangle(cornerRadius: 14).fill(DuoWidgetPalette.cream)
+                        }
+                    }
                 }
                 .padding(12)
             }

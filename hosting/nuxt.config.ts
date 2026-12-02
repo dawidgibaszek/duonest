@@ -23,9 +23,13 @@ export default defineNuxtConfig({
       title: 'DuoNest',
       meta: [
         { name: 'description', content: 'DuoNest - aplikacja dla par na iOS i Androida.' },
-        { name: 'theme-color', content: '#fce1ee' }
+        { name: 'theme-color', content: '#fce1ee' },
+        { property: 'og:image', content: 'https://duonestapp.pl/icon.png' }
       ],
-      link: [{ rel: 'icon', href: '/logo.svg', type: 'image/svg+xml' }]
+      link: [
+        { rel: 'icon', href: '/logo.svg?v=4', type: 'image/svg+xml' },
+        { rel: 'apple-touch-icon', sizes: '180x180', href: '/apple-touch-icon.png?v=4' }
+      ]
     }
   },
   nitro: {

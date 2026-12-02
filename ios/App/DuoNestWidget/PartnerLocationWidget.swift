@@ -96,6 +96,7 @@ struct PartnerLocationProvider: TimelineProvider {
 
 struct PartnerLocationWidgetView: View {
     let entry: PartnerLocationEntry
+    @Environment(\.widgetRenderingMode) private var renderingMode
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -142,21 +143,36 @@ struct PartnerLocationWidgetView: View {
 
     private var map: some View {
         ZStack {
-            DuoWidgetPalette.canvas
+            if renderingMode == .fullColor {
+                DuoWidgetPalette.canvas
+            }
             if let image = entry.map {
                 GeometryReader { geometry in
-                    Image(uiImage: image).resizable().scaledToFill()
+                    Image(uiImage: image).resizable().duoWidgetFullColor().scaledToFill()
                         .frame(width: geometry.size.width, height: geometry.size.height).clipped()
                 }
             }
-            Image(systemName: "mappin.circle.fill")
-                .font(.system(size: 26))
-                .symbolRenderingMode(.palette).foregroundStyle(.white, DuoWidgetPalette.accent)
+            mapPin
                 .shadow(color: .black.opacity(0.15), radius: 3, y: 2)
         }
         .clipShape(RoundedRectangle(cornerRadius: 12))
         .overlay {
-            RoundedRectangle(cornerRadius: 12).strokeBorder(DuoWidgetPalette.line)
+            if renderingMode == .fullColor {
+                RoundedRectangle(cornerRadius: 12).strokeBorder(DuoWidgetPalette.line)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var mapPin: some View {
+        if renderingMode == .accented, entry.map != nil,
+           let pin = UIImage(systemName: "mappin.circle.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 26)) {
+            Image(uiImage: pin.withTintColor(DuoWidgetPalette.accentUIColor, renderingMode: .alwaysOriginal))
+                .duoWidgetFullColor()
+        } else {
+            Image(systemName: "mappin.circle.fill")
+                .font(.system(size: 26))
+                .symbolRenderingMode(.palette).foregroundStyle(.white, DuoWidgetPalette.accent)
         }
     }
 }

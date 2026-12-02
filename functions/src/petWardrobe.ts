@@ -113,8 +113,12 @@ export function wardrobeArtForSpecies(item: PetWardrobeItem, species: PetSpecies
   return item.slot === 'pet_fur' && species !== 'rabbit' ? item.furArt?.[species] : item.art
 }
 
+export function hasPetWardrobeArt(art?: PetWardrobeArt) {
+  return !!(art?.strokes?.length || art?.drawingPath || art?.image || art?.imagePath)
+}
+
 export function fitsPetSpecies(item: PetWardrobeItem, species: PetSpecies) {
-  return item.slot !== 'pet_fur' || !!item.furTone || !!wardrobeArtForSpecies(item, species)
+  return item.slot !== 'pet_fur' || isPetFurTone(item.furTone) || hasPetWardrobeArt(wardrobeArtForSpecies(item, species))
 }
 
 export function petWardrobePrice(value: unknown): number {
@@ -122,7 +126,11 @@ export function petWardrobePrice(value: unknown): number {
 }
 
 export function isPetWardrobeVisibleInShop(item: PetWardrobeItem): boolean {
-  return item.active && (item.shopVisible ?? (item.rarity !== 'beta'))
+  if (item.active !== true || !(item.shopVisible ?? (item.rarity !== 'beta')) ||
+      typeof item.label !== 'string' || !item.label.trim() || !Object.hasOwn(PET_WARDROBE_SLOTS, item.slot)) return false
+
+  return (typeof item.previewPath === 'string' && !!item.previewPath.trim()) || hasPetWardrobeArt(item.art) ||
+    (item.slot === 'pet_fur' && (isPetFurTone(item.furTone) || Object.values(item.furArt ?? {}).some(hasPetWardrobeArt)))
 }
 
 export function isPetWardrobePurchasable(item: PetWardrobeItem): boolean {

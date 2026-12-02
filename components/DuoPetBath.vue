@@ -23,7 +23,7 @@ const tools = [
   { id: 'shower', label: 'Słuchawka prysznicowa' }
 ] as const
 const scrubRadius = .09
-const scrubDistance = .29
+const scrubDistance = .38
 const bath = ref<HTMLElement | null>(null)
 const water = ref<HTMLCanvasElement | null>(null)
 const positions = reactive<Record<BathTool, Point>>({ ...home })
@@ -46,8 +46,11 @@ const dirtiness = computed(() => petDirtiness(props.hygiene))
 const stains = computed(() => spots.value.slice(0, visibleDirtCount(dirtiness.value)))
 const bathHint = computed(() => {
   if (rinsed.size && held.value === 'shower') return 'Odłóż słuchawkę, aby zapisać umyte plamy.'
-  if (!held.value && lather.size) return 'Skieruj wodę na pianę, aby ją spłukać.'
-  if (!held.value && props.ready && !props.disabled) return 'Przesuń mydłem po króliku, a potem spłucz pianę.'
+  if (!held.value && lather.size) {
+    const needsScrubbing = stains.value.length > 0 && !stains.value.some(spot => (rubbed.value[spot.id] ?? 0) >= scrubDistance)
+    return needsScrubbing ? 'Przejedź mydłem jeszcze kilka razy po plamach.' : 'Skieruj wodę na pianę, aby ją spłukać.'
+  }
+  if (!held.value && props.ready && !props.disabled) return 'Przesuń mydłem po zwierzaku, a potem spłucz pianę.'
   return ''
 })
 
@@ -74,7 +77,7 @@ function foamTargets() {
 function addLather(id: number, distance: number) {
   const patch = lather.get(id)
   lather.set(id, {
-    amount: Math.min(1, (patch?.amount ?? .42) + distance * 18),
+    amount: Math.min(1, (patch?.amount ?? .12) + distance * 3.2),
     angle: patch?.angle ?? (Math.random() - .5) * 2.6
   })
 }
@@ -147,7 +150,7 @@ function rubSoap(previous: Point, next: Point, room: DOMRect) {
       for (const { id, position } of surface) {
         if (id === closest) continue
         const spread = 1 - Math.hypot(x - position.x, y - position.y) / .2
-        if (spread > 0 && Math.random() < 1 - Math.exp(-stepDistance * 45 * spread)) {
+        if (spread > 0 && Math.random() < 1 - Math.exp(-stepDistance * 20 * spread)) {
           addLather(id, stepDistance * spread)
         }
       }

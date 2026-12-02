@@ -16,11 +16,11 @@ const position = ref(home)
 const held = ref(false)
 const submitting = ref(false)
 let pointerId: number | undefined
-let atMouth = false
+let inFeedingZone = false
 let offset = { x: 0, y: 0 }
 
 function putDown() {
-  atMouth = false
+  inFeedingZone = false
   emit('aim', null)
   held.value = false
   const id = pointerId
@@ -48,16 +48,20 @@ function move(x: number, y: number) {
 
   const body = props.character.getBoundingClientRect()
   if (!body.width || !body.height) return putDown()
-  const dx = ((x - body.left) / body.width - .5) / .09
-  const dy = ((y - body.top) / body.height - .62) / .09
-  const distance = Math.hypot(dx, dy)
-  atMouth = distance <= 1
-  const open = Math.min(1, Math.max(0, 2 - distance))
-  emit('aim', open ? { x: dx / Math.max(1, distance), y: dy / Math.max(1, distance), open } : null)
+  const faceX = (x - body.left) / body.width - .5
+  const faceY = (y - body.top) / body.height
+  const faceDistance = Math.hypot(faceX / .28, (faceY - .545) / .195)
+  inFeedingZone = faceDistance <= 1
+
+  const mouthX = faceX / .09
+  const mouthY = (faceY - .62) / .09
+  const aimScale = Math.max(1, Math.hypot(mouthX, mouthY))
+  const open = Math.min(1, Math.max(0, 3 - 2 * faceDistance))
+  emit('aim', open ? { x: mouthX / aimScale, y: mouthY / aimScale, open } : null)
 }
 
 async function release() {
-  const feed = atMouth && held.value && !props.disabled && !submitting.value
+  const feed = inFeedingZone && held.value && !props.disabled && !submitting.value
   putDown()
   if (!feed) {
     emit('putBack')
@@ -113,7 +117,7 @@ onBeforeUnmount(putDown)
 
 <template>
   <div ref="scene" class="food-floor">
-    <span id="pet-food-drag-help" hidden>Puść porcję przy pyszczku. Na klawiaturze naciśnij Enter, aby ją podnieść, przesuń strzałkami i ponownie naciśnij Enter, aby ją puścić.</span>
+    <span id="pet-food-drag-help" hidden>Puść porcję na mordce zwierzaka. Na klawiaturze naciśnij Enter, aby ją podnieść, przesuń strzałkami i ponownie naciśnij Enter, aby ją puścić.</span>
     <button ref="button" type="button" class="food-portion dn-button-preview"
       :class="{ 'is-held': held }" :style="{ left: `${position.x * 100}%`, top: `${position.y * 100}%` }"
       :aria-label="item.label" aria-describedby="pet-food-drag-help" :aria-pressed="held"

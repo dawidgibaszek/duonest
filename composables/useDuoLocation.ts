@@ -1,3 +1,4 @@
+import { translateAppError } from '~/utils/errorTranslator'
 import { App } from '@capacitor/app'
 import { Capacitor, registerPlugin } from '@capacitor/core'
 import { FirebaseMessaging } from '@capacitor-firebase/messaging'
@@ -361,7 +362,7 @@ async function startSharing(action: 'start' | 'resume', newPushToken?: string, e
   } catch (err) {
     if (revision === sequence) {
       if (action === 'start' && issued) await stopDuoLocation(true, true).catch(() => {})
-      sharingError.value = err instanceof Error ? err.message : 'Nie udało się włączyć udostępniania.'
+      sharingError.value = translateAppError(err, 'Nie udało się włączyć udostępniania. Spróbuj ponownie.')
     }
   } finally {
     updatingSharing.value = false

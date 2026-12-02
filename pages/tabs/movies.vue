@@ -523,7 +523,7 @@
               </div>
               <h4 class="no-results-title">Brak wyników dla "{{ tmdbSearchQuery }}"</h4>
               <p class="no-results-desc">
-                Nie znaleziono takiego tytułu w bazie TMDB. Możesz wpisać inną frazę lub dodać go ręcznie do Waszej listy.
+                Nie znaleziono takiego tytułu w bazie filmów i seriali. Możesz wpisać inną frazę lub dodać go ręcznie do Waszej listy.
               </p>
               <button
                 type="button"
@@ -688,27 +688,29 @@
 
           <!-- Modal Scrollable Content -->
           <div class="ion-content-scroll-host modal-scrollable-content random-picker-scroll">
-            <!-- 1. Source Choice Segmented Control (Z Waszej listy vs Odkrywaj z TMDB) -->
+            <!-- 1. Source Choice Segmented Control -->
             <div class="random-source-tabs" data-no-swipe="true">
               <button
                 type="button"
                 class="source-tab-pill"
-                :class="{ active: randomSource === 'list' }"
-                @click="randomSource = 'list'; selectedRandomMovie = null; randomError = ''"
+                :class="{ active: randomSource === 'tmdb' }"
+                :aria-pressed="randomSource === 'tmdb'"
+                @click="randomSource = 'tmdb'; selectedRandomMovie = null; randomError = ''"
               >
-                <ion-icon :icon="ioniconsBookmarkOutline" />
-                <span>Z Waszej listy</span>
-                <span class="source-count-tag">{{ plannedCandidatesAll.length }}</span>
+                <ion-icon :icon="ioniconsGlobeOutline" />
+                <span>Losuj z bazy</span>
               </button>
 
               <button
                 type="button"
                 class="source-tab-pill"
-                :class="{ active: randomSource === 'tmdb' }"
-                @click="randomSource = 'tmdb'; selectedRandomMovie = null; randomError = ''"
+                :class="{ active: randomSource === 'list' }"
+                :aria-pressed="randomSource === 'list'"
+                @click="randomSource = 'list'; selectedRandomMovie = null; randomError = ''"
               >
-                <ion-icon :icon="ioniconsGlobeOutline" />
-                <span>Baza TMDB</span>
+                <ion-icon :icon="ioniconsBookmarkOutline" />
+                <span>Z Waszej listy</span>
+                <span class="source-count-tag">{{ plannedCandidatesAll.length }}</span>
               </button>
             </div>
 
@@ -872,7 +874,7 @@
                   Kliknij przycisk poniżej, a DuoNest wylosuje idealną propozycję z Waszej listy planowanych seansów!
                 </p>
                 <p v-else>
-                  Kliknij przycisk poniżej, a DuoNest wylosuje niespodziankę z bazy TMDB z wybranego gatunku!
+                  Kliknij przycisk poniżej, a DuoNest wylosuje niespodziankę z bazy filmów i seriali z wybranego gatunku!
                 </p>
               </div>
             </div>
@@ -945,7 +947,7 @@
                   class="switch-to-tmdb-btn"
                   @click="randomSource = 'tmdb'"
                 >
-                  Wylosuj z całej bazy TMDB &rarr;
+                  Wylosuj z bazy &rarr;
                 </button>
               </div>
             </div>
@@ -1131,7 +1133,7 @@
                 <ion-icon :icon="ioniconsCheckmarkOutline" aria-hidden="true" /> {{ getStatusLabel(savedMovieInList.status) }}
               </span>
               <span class="details-top-badge badge-tmdb" v-else>
-                Katalog TMDB
+                Baza filmów i seriali
               </span>
               <h3 class="details-header-title">{{ selectedMovieForDetails.title }}</h3>
             </div>
@@ -1187,7 +1189,7 @@
                       {{ selectedMovieForDetails.release_year }}
                     </span>
                     <span v-if="selectedMovieForDetails.vote_average" class="tmdb-score-tag">
-                      <ion-icon :icon="ioniconsStar" class="mv-inline-icon" aria-hidden="true" /> {{ selectedMovieForDetails.vote_average }} (TMDB)
+                      <ion-icon :icon="ioniconsStar" class="mv-inline-icon" aria-hidden="true" /> {{ selectedMovieForDetails.vote_average }}
                     </span>
                   </div>
                 </div>
@@ -1786,7 +1788,7 @@ const getTrendingSubheading = (): string => {
       return 'Hity japońskiej animacji i uwielbiane serie'
     case 'all':
     default:
-      return 'Hity i nowości według bazy The Movie Database'
+      return 'Popularne filmy i seriale z tego tygodnia'
   }
 }
 
@@ -2037,7 +2039,7 @@ const submitReview = async () => {
 // --- MODAL 3: RANDOM MOVIE PICKER ---
 const isRandomModalOpen = ref(false)
 const randomMovieTransition = useSheetTransition(isRandomModalOpen)
-const randomSource = ref<'list' | 'tmdb'>('list')
+const randomSource = ref<'list' | 'tmdb'>('tmdb')
 const randomFilterType = ref<'all' | 'movie' | 'tv' | 'anime'>('all')
 const randomGenre = ref<string>('all')
 const randomMinRating = ref<number>(0)
@@ -2090,6 +2092,7 @@ const plannedCandidates = computed(() => {
 })
 
 const openRandomPickerModal = () => {
+  randomSource.value = 'tmdb'
   selectedRandomMovie.value = null
   randomError.value = ''
   isSpinning.value = false
@@ -2132,10 +2135,10 @@ const spinRandomMovie = async () => {
   } else {
     // TMDB Random Discover with filters
     isSpinning.value = true
-    currentShuffleTitle.value = 'Przeszukuję bazę TMDB...'
+    currentShuffleTitle.value = 'Szukam filmu lub serialu...'
 
     const tempTitles = [
-      'Przeszukuję bazę TMDB...',
+      'Szukam filmu lub serialu...',
       'Filtruję gatunki...',
       'Wybieram najwyżej oceniane...',
       'Sprawdzam recenzje...',
@@ -2159,7 +2162,7 @@ const spinRandomMovie = async () => {
 
       if (!res || !res.success || !res.winner) {
         isSpinning.value = false
-        randomError.value = res?.message || 'Nie udało się wylosować seansu z bazy TMDB.'
+        randomError.value = res?.message || 'Nie udało się wylosować filmu lub serialu.'
         return
       }
 
@@ -2181,7 +2184,7 @@ const spinRandomMovie = async () => {
     } catch (err: any) {
       clearInterval(fetchInterval)
       isSpinning.value = false
-      randomError.value = 'Wystąpił błąd podczas losowania z bazy TMDB.'
+      randomError.value = 'Nie udało się wylosować filmu lub serialu. Spróbuj ponownie.'
     }
   }
 }
@@ -3325,7 +3328,7 @@ onMounted(() => {
 }
 
 .manual-fallback-btn {
-  background: none;
+  --dn-button-surface: transparent;
   border: none;
   color: #737373;
   font-size: 12px;
@@ -5056,17 +5059,14 @@ html.plt-android .cinema-search-sheet .search-modal-layout {
 }
 
 .switch-to-tmdb-btn {
-  background: none;
+  --dn-button-surface: transparent;
   border: none;
-  color: #1c1b19;
   font-size: 12px;
   font-weight: 700;
   cursor: pointer;
   padding: 2px 4px;
-}
-
-.switch-to-tmdb-btn:hover {
   text-decoration: underline;
+  text-underline-offset: 2px;
 }
 
 /* MANUAL ADD FORM SPECIFICS */

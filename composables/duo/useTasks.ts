@@ -1,3 +1,4 @@
+import { translateAppError } from '~/utils/errorTranslator'
 import { trackDuoEvent } from '~/composables/useDuoAnalytics'
 import { taskRewardPoints } from '~/functions/src/taskPoints'
 import { getFirebaseBridge } from '../useFirebaseBridge'
@@ -78,7 +79,7 @@ export function useTasks(options: {
       if (result.task.is_completed) options.triggerToast(`Zadanie ukończone! +${result.task.points_awarded} pkt`, { type: 'points' })
       return true
     } catch (error) {
-      options.triggerToast(error instanceof Error ? error.message : 'Nie zapisano zadania.', { type: 'warning' })
+      options.triggerToast(translateAppError(error, 'Nie zapisano zadania. Spróbuj ponownie.'), { type: 'warning' })
       return false
     }
   }

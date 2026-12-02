@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { translateAppError } from '~/utils/errorTranslator'
 import { closeOutline, restaurantOutline } from 'ionicons/icons'
 import { getFirebaseBridge } from '~/composables/useFirebaseBridge'
 import { newDocumentId } from '~/composables/duo/utils'
@@ -40,7 +41,7 @@ async function select(item: Food, quantity: number) {
     const status = (cause as { status?: number })?.status
     if (status && status < 500 && status !== 429) pending = undefined
     if (open.value && props.partnershipId === id && catalog.value === shown) {
-      selectionError.value = status === 409 && cause instanceof Error ? cause.message : 'Nie udało się wyjąć jedzenia. Spróbuj ponownie.'
+      selectionError.value = translateAppError(cause, 'Nie udało się wyjąć jedzenia. Spróbuj ponownie.')
     }
   } finally {
     taking.value = false

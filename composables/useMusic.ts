@@ -1,3 +1,4 @@
+import { translateAppError } from '~/utils/errorTranslator'
 import { ref, computed } from 'vue'
 import { Capacitor } from '@capacitor/core'
 import { NATIVE_API_ORIGIN } from '~/utils/duoApiClient'
@@ -144,7 +145,7 @@ export const refreshMusicStatus = async (showLoading = false) => {
     return connection.value
   } catch (error: any) {
     if (error?.statusCode !== 401) {
-      errorMessage.value = error?.data?.error || error?.message || 'Nie udało się pobrać aktywności muzycznej'
+      errorMessage.value = translateAppError(error, 'Nie udało się pobrać aktywności muzycznej. Spróbuj ponownie.')
     }
   } finally {
     refreshInFlight = false
@@ -235,7 +236,7 @@ export const connectMusic = async ({ target = 'settings', service }: { target?: 
     )
     return true
   } catch (error: any) {
-    errorMessage.value = error?.data?.error || error?.message || 'Nie udało się połączyć konta muzycznego'
+    errorMessage.value = translateAppError(error, 'Nie udało się połączyć konta muzycznego. Spróbuj ponownie.')
     return false
   } finally {
     isLoading.value = false
@@ -260,7 +261,7 @@ export const connectMusicUsername = async (username: string) => {
     await refreshMusicStatus(true)
     return true
   } catch (error: any) {
-    errorMessage.value = error?.data?.error || error?.message || 'Nie udało się połączyć konta muzycznego'
+    errorMessage.value = translateAppError(error, 'Nie udało się połączyć konta muzycznego. Spróbuj ponownie.')
     return false
   } finally {
     isLoading.value = false
@@ -284,7 +285,7 @@ export const disconnectMusic = async () => {
     myPlayback.value = null
     partnerPlayback.value = null
   } catch (error: any) {
-    errorMessage.value = error?.data?.error || error?.message || 'Nie udało się odłączyć konta muzycznego'
+    errorMessage.value = translateAppError(error, 'Nie udało się odłączyć konta muzycznego. Spróbuj ponownie.')
   } finally {
     isLoading.value = false
   }
@@ -306,7 +307,7 @@ export const setMusicVisibility = async (visible: boolean) => {
     if (!visible) partnerPlayback.value = null
     await refreshMusicStatus()
   } catch (error: any) {
-    errorMessage.value = error?.data?.error || error?.message || 'Nie udało się zapisać ustawienia prywatności'
+    errorMessage.value = translateAppError(error, 'Nie udało się zapisać ustawienia prywatności. Spróbuj ponownie.')
   }
 }
 

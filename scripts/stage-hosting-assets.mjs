@@ -14,6 +14,9 @@ await rm(new URL('200.html', output), { force: true })
 
 const assets = [
   'logo.svg',
+  'favicon.ico',
+  'apple-touch-icon.png',
+  'icon.png',
   'connectivity.txt',
   'sw.js',
   'fonts/nunito-latin.woff2',

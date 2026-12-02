@@ -22,7 +22,10 @@ public class DuoWidgetPlugin extends Plugin {
         DoodleWidgetProvider.requestRender(getContext());
         PartnerLocationWidgetProvider.render(getContext());
         PetWidgetProvider.render(getContext());
-        if (session != null) PartnerLocationRefreshWorker.enqueue(getContext());
+        if (session != null) {
+            PartnerLocationRefreshWorker.enqueue(getContext());
+            if (!session.credential.isEmpty()) PetWidgetRefreshWorker.enqueue(getContext());
+        }
         call.resolve();
     }
 
@@ -88,6 +91,7 @@ public class DuoWidgetPlugin extends Plugin {
         DoodleWidgetProvider.restore(getContext());
         PartnerLocationWidgetProvider.restore(getContext());
         PartnerLocationRefreshWorker.enqueue(getContext());
+        PetWidgetRefreshWorker.enqueue(getContext());
         DoodleWidgetSync.refreshAsync(getContext(), call::resolve);
     }
 }

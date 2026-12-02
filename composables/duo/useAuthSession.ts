@@ -38,7 +38,7 @@ import {
   createInitialProfile
 } from './utils'
 import { revokeWidgetAccess } from '~/utils/iosWidgetAccess'
-import { translateAppError } from '~/utils/errorTranslator'
+import { appErrorWithMessage, translateAppError } from '~/utils/errorTranslator'
 
 let hasAttachedAuthListener = false
 // One profile sync per user at a time (getSession + onAuthStateChange both fire on start)
@@ -313,7 +313,7 @@ export function useAuthSession(options: {
       })
 
       if (error) {
-        return { data: null, error: new Error(translateAppError(error)) }
+        return { data: null, error: appErrorWithMessage(translateAppError(error)) }
       }
 
       if (data?.user) trackDuoSignup(data.user.id, 'email')
@@ -331,7 +331,7 @@ export function useAuthSession(options: {
         error: null
       }
     } catch (err: any) {
-      return { data: null, error: new Error(translateAppError(err)) }
+      return { data: null, error: appErrorWithMessage(translateAppError(err)) }
     }
   }
 
@@ -400,11 +400,11 @@ export function useAuthSession(options: {
     try {
       const { error } = await bridge.auth.resetPasswordForEmail(cleanEmail)
       if (error) {
-        return { data: null, error: new Error(translateAppError(error)) }
+        return { data: null, error: appErrorWithMessage(translateAppError(error)) }
       }
       return { data: { success: true }, error: null }
     } catch (err) {
-      return { data: null, error: new Error(translateAppError(err)) }
+      return { data: null, error: appErrorWithMessage(translateAppError(err)) }
     }
   }
 
@@ -421,7 +421,7 @@ export function useAuthSession(options: {
       if (oobCode) {
         const { error: resetError } = await bridge.auth.confirmPasswordReset(oobCode, password)
         if (resetError) {
-          return { data: null, error: new Error(translateAppError(resetError)) }
+          return { data: null, error: appErrorWithMessage(translateAppError(resetError)) }
         }
         const cleanEmail = sanitizeEmail(email || '')
         if (cleanEmail) {
@@ -434,11 +434,11 @@ export function useAuthSession(options: {
 
       const { error } = await bridge.auth.updateUser({ password })
       if (error) {
-        return { data: null, error: new Error(translateAppError(error)) }
+        return { data: null, error: appErrorWithMessage(translateAppError(error)) }
       }
       return { data: { success: true }, error: null }
     } catch (err) {
-      return { data: null, error: new Error(translateAppError(err)) }
+      return { data: null, error: appErrorWithMessage(translateAppError(err)) }
     }
   }
 
@@ -475,7 +475,7 @@ export function useAuthSession(options: {
     const bridge = getDb()
     if (!bridge) return { data: null, error: new Error('Brak połączenia z systemem') }
     const { data, error } = await bridge.auth.applyEmailVerificationCode(oobCode)
-    if (error) return { data: null, error: new Error(translateAppError(error)) }
+    if (error) return { data: null, error: appErrorWithMessage(translateAppError(error)) }
     // Same browser as the session → refresh it so the gate opens immediately
     try { await bridge.auth.authStateReady?.() } catch (_) {}
     if (bridge.auth.currentUser) await refreshEmailVerification().catch(() => false)
@@ -487,10 +487,10 @@ export function useAuthSession(options: {
     if (!bridge) return { data: null, error: new Error('Brak połączenia z systemem') }
     try {
       const { error } = await bridge.auth.sendEmailVerification()
-      if (error) return { data: null, error: new Error(translateAppError(error)) }
+      if (error) return { data: null, error: appErrorWithMessage(translateAppError(error)) }
       return { data: { success: true }, error: null }
     } catch (err) {
-      return { data: null, error: new Error(translateAppError(err)) }
+      return { data: null, error: appErrorWithMessage(translateAppError(err)) }
     }
   }
 

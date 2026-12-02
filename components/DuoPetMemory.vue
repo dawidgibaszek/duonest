@@ -1,7 +1,7 @@
 <template>
-  <div class="pet-memory" :style="{ '--memory-coin-duration': `${coinAnimationMs}ms` }">
-    <section v-if="outcome" class="pet-memory-result" aria-labelledby="pet-memory-result-title">
-      <div class="pet-memory-result-icon" :class="{ 'is-win': outcome.won }" aria-hidden="true">
+  <div class="pet-game" :style="{ '--memory-coin-duration': `${coinAnimationMs}ms` }">
+    <section v-if="outcome" class="pet-game-result" aria-labelledby="pet-memory-result-title">
+      <div class="pet-game-result-icon" :class="{ 'is-win': outcome.won }" aria-hidden="true">
         <ion-icon :icon="outcome.won ? trophyOutline : timeOutline" />
       </div>
       <h2 id="pet-memory-result-title">{{ outcome.won ? 'Wygrana!' : 'Przegrana' }}</h2>
@@ -23,11 +23,11 @@
       <button ref="closeResult" type="button" class="dn-button-primary" @click="emit('exit')">Zamknij</button>
     </section>
     <template v-else-if="portraitsReady && (state?.phase === 'playing' || state?.phase === 'finishing' || state?.phase === 'finished')">
-      <div class="pet-memory-stats">
+      <div class="pet-game-stats">
         <div><ion-icon :icon="timeOutline" aria-hidden="true" /> <span aria-label="Pozostały czas">{{ time }}</span></div>
         <div><ion-icon :icon="copyOutline" aria-hidden="true" /> <span>{{ state.matchedPairs }} z {{ state.outfits.length }} par</span></div>
       </div>
-      <p class="pet-memory-status" role="status">{{ status }}</p>
+      <p class="pet-game-status" role="status">{{ status }}</p>
       <div class="pet-memory-grid" aria-label="Plansza pamięciówki">
         <button
           v-for="(card, index) in state.cards" :key="index" type="button" class="pet-memory-card dn-button-preview"
@@ -52,15 +52,15 @@
         </button>
       </div>
     </template>
-    <section v-else class="pet-memory-lobby" aria-labelledby="pet-memory-lobby-title">
-      <div class="pet-memory-lobby-art" aria-hidden="true" />
-      <div class="pet-memory-lobby-heading" role="status">
+    <section v-else class="pet-game-lobby" aria-labelledby="pet-memory-lobby-title">
+      <div class="pet-game-lobby-art" aria-hidden="true" />
+      <div class="pet-game-lobby-heading" role="status">
         <h2 id="pet-memory-lobby-title">{{ lobbyTitle }}</h2>
         <p>{{ lobbyDetail }}</p>
       </div>
-      <ul class="pet-memory-players" aria-label="Gotowość graczy">
+      <ul class="pet-game-players" aria-label="Gotowość graczy">
         <li v-for="({ label, player, remote }) in players" :key="label" :class="{ 'is-ready': player?.ready && player.connected }">
-          <div class="pet-memory-player-icon" aria-hidden="true">
+          <div class="pet-game-player-icon" aria-hidden="true">
             <ion-icon :icon="player?.ready && player.connected ? checkmarkOutline : personOutline" />
           </div>
           <strong>{{ label }}</strong>
@@ -69,7 +69,7 @@
           </span>
         </li>
       </ul>
-      <div v-if="error || wardrobeMissing || localClothesError || portraitError" class="pet-memory-actions">
+      <div v-if="error || wardrobeMissing || localClothesError || portraitError" class="pet-game-actions">
         <button v-if="error" type="button" class="dn-button-primary" :disabled="joining" @click="joinMemory">
           Połącz ponownie
         </button>
@@ -343,38 +343,10 @@ function cardLabel(card: Card, index: number) {
 
 </script>
 
+<style scoped src="~/assets/css/pet-minigame.css"></style>
+
 <style scoped>
-.pet-memory {
-  display: grid;
-  gap: 12px;
-  max-width: 470px;
-  margin-inline: auto;
-  padding: 14px 16px max(16px, env(safe-area-inset-bottom));
-}
-.pet-memory-lobby { display: grid; gap: 18px; margin-block-start: clamp(14px, 5vh, 36px); }
-.pet-memory-lobby-art {
-  aspect-ratio: 2.45;
-  border: 1px solid var(--dn-line);
-  border-radius: 26px;
-  background: #fdedf4 url('~/assets/pet-memory-cover.webp') 90% center / cover no-repeat;
-}
-.pet-memory-lobby-heading { display: grid; gap: 6px; padding-inline: 8px; text-align: center; }
-.pet-memory-lobby-heading h2 { margin: 0; font-size: clamp(1.35rem, 5.2vw, 1.65rem); font-weight: 850; }
-.pet-memory-lobby-heading p { margin: 0; color: var(--dn-ink-soft); }
-.pet-memory-result {
-  display: grid;
-  justify-items: center;
-  gap: 8px;
-  padding: 4px 2px 0;
-  text-align: center;
-}
-.pet-memory-result h2 { margin: 0; font-size: 1.4rem; font-weight: 850; }
-.pet-memory-result p { margin: 0; color: var(--dn-ink-soft); }
-.pet-memory-result-icon {
-  display: grid; place-items: center; width: 48px; height: 48px;
-  border-radius: 16px; background: var(--dn-soft); color: var(--dn-ink); font-size: 25px;
-}
-.pet-memory-result-icon.is-win { background: color-mix(in srgb, var(--dn-icon-mint) 25%, var(--dn-bg)); }
+.pet-game-lobby-art { background: #fdedf4 url('~/assets/pet-memory-cover.webp') 90% center / cover no-repeat; }
 .pet-memory-scores {
   display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px;
   width: 100%; margin: 6px 0;
@@ -434,29 +406,6 @@ function cardLabel(card: Card, index: number) {
   66% { opacity: 1; transform: translateY(-12px) scale(1); }
   100% { opacity: 0; transform: translateY(-30px) scale(.92); }
 }
-.pet-memory-players {
-  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px;
-  margin: 0; padding: 0; list-style: none;
-}
-.pet-memory-players li {
-  display: grid; align-content: start; justify-items: center; gap: 4px; padding: 13px 8px;
-  border: 1px solid var(--dn-line); border-radius: 18px; background: var(--dn-bg); text-align: center;
-}
-.pet-memory-players li > span { color: var(--dn-ink-soft); font-size: .79rem; }
-.pet-memory-player-icon {
-  display: grid; place-items: center; width: 36px; height: 36px; margin-bottom: 3px;
-  border-radius: 100%; background: var(--dn-soft); color: var(--dn-ink-soft); font-size: 18px;
-}
-.pet-memory-players .is-ready .pet-memory-player-icon {
-  background: color-mix(in srgb, var(--dn-icon-mint) 26%, var(--dn-bg));
-}
-.pet-memory-status { margin: 0; }
-.pet-memory-status { text-align: center; color: var(--dn-ink-soft); }
-.pet-memory-stats { display: flex; justify-content: space-between; gap: 8px; font-variant-numeric: tabular-nums; }
-.pet-memory-stats > div {
-  display: flex; align-items: center; gap: 7px; padding: 7px 12px;
-  border: 1px solid var(--dn-line); border-radius: 999px; background: var(--dn-bg); font-weight: 800;
-}
 .pet-memory-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: clamp(5px, 1.8vw, 9px); }
 .pet-memory-card {
   position: relative; aspect-ratio: 1; padding: 0;
@@ -503,6 +452,5 @@ function cardLabel(card: Card, index: number) {
   0%, 100% { opacity: 0; }
   22%, 78% { opacity: 1; }
 }
-.pet-memory-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
 .pet-memory-capture { position: fixed; inset: 0 auto auto -1000px; width: 208px; visibility: hidden; pointer-events: none; }
 </style>

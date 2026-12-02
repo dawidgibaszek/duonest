@@ -88,7 +88,9 @@ export default defineNuxtPlugin(() => {
         name: nest.pet_name?.trim() || PET_SPECIES[resolvePetSpecies(state.species)].label,
         mood: status.label,
         animation: status.mood,
-        sleeping: Boolean(state.sleeping)
+        sleeping: Boolean(state.sleeping),
+        species: resolvePetSpecies(state.species),
+        revision: nest.pet_wardrobe_revision ?? 0
       } : null
     }).catch(ignore)
   }
@@ -170,7 +172,7 @@ export default defineNuxtPlugin(() => {
   }).then(() => App.getLaunchUrl()).then(result => {
     if (!receivedLiveUrl) openWidget(result?.url)
   }).catch(ignore)
-  watch(() => [partnership.value?.pet_care, partnership.value?.pet_name, isFeatureEnabled('pet')], () => {
+  watch(() => [partnership.value?.pet_care, partnership.value?.pet_name, partnership.value?.pet_wardrobe_revision, isFeatureEnabled('pet')], () => {
     sessionQueue = sessionQueue.catch(ignore).then(pushPet)
   })
   void App.addListener('appStateChange', ({ isActive }) => {

@@ -1,3 +1,4 @@
+import { translateAppError } from '~/utils/errorTranslator'
 import { computed, onScopeDispose, ref, shallowRef, watch, type Ref } from 'vue'
 import { authUser, partnership } from '~/composables/duo/state'
 import { getFirebaseBridge } from '~/composables/useFirebaseBridge'
@@ -98,8 +99,7 @@ export function useDuoPetWardrobe(active: Readonly<Ref<boolean>>, open: Readonly
       return true
     } catch (error) {
       if (session === sessionVersion) {
-        const status = (error as { status?: number })?.status
-        purchaseError.value = status === 409 && error instanceof Error ? error.message : 'Nie udało się kupić dodatku. Spróbuj ponownie.'
+        purchaseError.value = translateAppError(error, 'Nie udało się kupić dodatku. Spróbuj ponownie.')
       }
       return false
     } finally {

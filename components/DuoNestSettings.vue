@@ -1377,7 +1377,7 @@ const handleChangePassword = async () => {
   try {
     const res = await changeUserPassword(currentPasswordInput.value, newPasswordInput.value)
     if (!res.success) {
-      changePasswordError.value = res.error || 'Nie udało się zmienić hasła.'
+      changePasswordError.value = translateAppError(res.error, 'Nie udało się zmienić hasła. Spróbuj ponownie.')
       return
     }
 
@@ -1390,7 +1390,7 @@ const handleChangePassword = async () => {
       changePasswordSuccess.value = ''
     }, 2500)
   } catch (err: any) {
-    changePasswordError.value = err?.message || 'Błąd podczas zmiany hasła.'
+    changePasswordError.value = translateAppError(err, 'Nie udało się zmienić hasła. Spróbuj ponownie.')
   } finally {
     isChangingPassword.value = false
   }

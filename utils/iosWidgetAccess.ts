@@ -1,6 +1,7 @@
 import { Capacitor, registerPlugin } from '@capacitor/core'
 import { getFirebaseBridge } from '~/composables/useFirebaseBridge'
 import type { DuoDoodle } from '~/types/duo'
+import type { PetSpecies } from '~/functions/src/petSpecies'
 
 export interface DuoWidgetSession {
   uid?: string
@@ -13,7 +14,7 @@ export interface DuoWidgetSession {
 interface DuoWidgetPlugin {
   setSession(session: DuoWidgetSession): Promise<void>
   setPet(options: Required<Pick<DuoWidgetSession, 'uid' | 'profileId' | 'partnershipId'>> & {
-    pet: { name: string; mood: string; animation: number; sleeping: boolean; room?: string } | null
+    pet: { name: string; mood: string; animation: number; sleeping: boolean; room?: string; species: PetSpecies; revision: number } | null
   }): Promise<void>
   hasPetWidget(): Promise<{ installed: boolean; motionKey?: string; sleepMotionKey?: string }>
   setPetPortrait(options: Required<Pick<DuoWidgetSession, 'uid' | 'profileId' | 'partnershipId'>> & {

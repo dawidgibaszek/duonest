@@ -1,3 +1,4 @@
+import { translateAppError } from '~/utils/errorTranslator'
 import { trackDuoEvent } from '~/composables/useDuoAnalytics'
 import { getFirebaseBridge } from '../useFirebaseBridge'
 import { mealsList, shoppingItems, currentUser, partnership } from './state'
@@ -74,8 +75,7 @@ export function useMeals(options: {
       trackDuoEvent(date ? 'duo_meal_planned' : 'duo_recipe_saved')
       return meal
     } catch (error) {
-      if (error instanceof Error) options.triggerToast(error.message, { type: 'warning' })
-      else notifyFailure()
+      options.triggerToast(translateAppError(error, 'Nie zapisano przepisu. Spróbuj ponownie.'), { type: 'warning' })
       return null
     }
   }

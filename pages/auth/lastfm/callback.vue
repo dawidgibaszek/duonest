@@ -58,6 +58,7 @@
 </template>
 
 <script setup lang="ts">
+import { appErrorWithMessage, translateAppError } from '~/utils/errorTranslator'
 import { Capacitor } from '@capacitor/core'
 import { ref, onMounted } from 'vue'
 import DuoMusicLogo from '~/components/DuoMusicLogo.vue'
@@ -96,7 +97,7 @@ async function executeExchange() {
     const { data } = await client.auth.getSession()
     const session = data?.session
     if (!session || session.user?.id !== pending.uid || !session.access_token) {
-      throw new Error('Zaloguj się w DuoNest na konto, z którego rozpoczęto połączenie.')
+      throw appErrorWithMessage('Zaloguj się na konto, z którego rozpoczęto łączenie z Last.fm.')
     }
 
     const res = await $fetch<{ success: boolean; username?: string }>('/api/lastfm/callback', {
@@ -119,7 +120,7 @@ async function executeExchange() {
     if (status.value === 'success') await returnToFlow(true)
   } catch (err: any) {
     status.value = 'error'
-    errorMessage.value = err?.data?.error || err?.message || 'Wystąpił błąd podczas autoryzacji z Last.fm.'
+    errorMessage.value = translateAppError(err, 'Nie udało się połączyć z Last.fm. Spróbuj ponownie.')
   }
 }
 

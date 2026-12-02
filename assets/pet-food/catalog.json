@@ -16,5 +16,9 @@
   { "id": "dog_kibble", "label": "Sucha karma dla psa", "priceCoins": 2, "effects": { "rabbit": { "health": -18 }, "cat": { "health": -6 }, "dog": { "hunger": 40 } } },
   { "id": "pumpkin_puree", "label": "Purée z dyni bez dodatków", "priceCoins": 1, "effects": { "rabbit": { "health": -4 }, "cat": { "hunger": 3, "hydration": 2 }, "dog": { "hunger": 8, "hydration": 6 } } },
   { "id": "boiled_chicken", "label": "Gotowany kurczak bez kości i przypraw", "priceCoins": 2, "effects": { "rabbit": { "health": -15 }, "cat": { "hunger": 16, "hydration": 5 }, "dog": { "hunger": 18, "hydration": 5 } } },
-  { "id": "plain_green_beans", "label": "Fasolka szparagowa bez przypraw", "priceCoins": 1, "effects": { "rabbit": { "hunger": 4, "hydration": 3 }, "cat": { "health": -3 }, "dog": { "hunger": 8, "hydration": 5 } } }
+  { "id": "plain_green_beans", "label": "Fasolka szparagowa bez przypraw", "priceCoins": 1, "effects": { "rabbit": { "hunger": 4, "hydration": 3 }, "cat": { "health": -3 }, "dog": { "hunger": 8, "hydration": 5 } } },
+  { "id": "potion_energy", "label": "Potka energii", "priceCoins": 50, "effects": { "rabbit": { "energy": 50 }, "cat": { "energy": 50 }, "dog": { "energy": 50 } } },
+  { "id": "potion_hygiene", "label": "Potka higieny", "priceCoins": 50, "effects": { "rabbit": { "hygiene": 50 }, "cat": { "hygiene": 50 }, "dog": { "hygiene": 50 } } },
+  { "id": "potion_happiness", "label": "Potka szczęścia", "priceCoins": 50, "effects": { "rabbit": { "happiness": 50 }, "cat": { "happiness": 50 }, "dog": { "happiness": 50 } } },
+  { "id": "potion_health", "label": "Potka zdrowia", "priceCoins": 50, "effects": { "rabbit": { "health": 50 }, "cat": { "health": 50 }, "dog": { "health": 50 } } }
 ]

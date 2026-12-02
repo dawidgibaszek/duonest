@@ -4,7 +4,6 @@ import {
   handLeftOutline, handRightOutline, pawOutline, shirtOutline
 } from 'ionicons/icons'
 import { comparePetWardrobeRarity, fitsPetSpecies, PET_WARDROBE_SLOTS, type PetWardrobeItem, type PetWardrobeOutfit, type PetWardrobeSlot } from '~/functions/src/petWardrobe'
-import { usePetWardrobeAssetUrl } from '~/utils/petWardrobeArt'
 import type { PetSpecies } from '~/functions/src/petSpecies'
 
 const open = defineModel<boolean>('open', { required: true })
@@ -23,7 +22,6 @@ const props = defineProps<{
   saveFailed: boolean
 }>()
 const emit = defineEmits<{ equip: [slot: PetWardrobeSlot, itemId: string | null]; refresh: [] }>()
-const assetUrl = usePetWardrobeAssetUrl()
 
 function outlineIcon(path: string) {
   return `data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="${path}" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/></svg>`
@@ -210,11 +208,9 @@ function retryPreview() {
                 @click="item.active && emit('equip', category, item.id)"
               >
                 <span class="wardrobe-tile-art" aria-hidden="true">
-                  <DuoPetCharacter v-if="item.slot === 'pet_fur' && open" :key="species" still :active="active"
-                    :species="species" :items="[item]" :outfit="{ pet_fur: item.id }" />
-                  <DuoPetItemArt v-else-if="item.art" :art="item.art" />
-                  <img v-else-if="item.previewPath" :src="assetUrl(item.previewPath)" alt="" loading="lazy" />
-                  <ion-icon v-else :icon="categoryIcons[category]" />
+                  <DuoPetItemThumbnail :item="item" :species="species" :active="active && open">
+                    <ion-icon :icon="categoryIcons[category]" />
+                  </DuoPetItemThumbnail>
                 </span>
                 <span class="wardrobe-tile-label">{{ item.label }}</span>
                 <DuoPetRarityBadge v-if="item.active" :rarity="item.rarity" />

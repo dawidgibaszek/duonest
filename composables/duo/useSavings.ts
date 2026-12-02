@@ -1,3 +1,4 @@
+import { translateAppError } from '~/utils/errorTranslator'
 import { trackDuoEvent } from '~/composables/useDuoAnalytics'
 import { getFirebaseBridge } from '../useFirebaseBridge'
 import { savingsGoals, savingsContributions, currentUser, partnership } from './state'
@@ -34,7 +35,7 @@ export function useSavings(options: {
       syncSavingsToStorage()
       return result
     } catch (error) {
-      options.triggerToast(error instanceof Error ? error.message : 'Nie udało się zapisać skarbonki.', { type: 'warning' })
+      options.triggerToast(translateAppError(error, 'Nie udało się zapisać skarbonki. Spróbuj ponownie.'), { type: 'warning' })
       return null
     }
   }
