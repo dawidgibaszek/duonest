@@ -6,7 +6,7 @@ import { requirePartnership } from '../functions/src/partnershipAccess.ts'
 import { calculatePetCare, createPetCareState, markPetInteraction, PET_LIMITS } from '../functions/src/petCare.ts'
 import { resolvePetSpecies } from '../functions/src/petSpecies.ts'
 import { readPetWallet } from '../functions/src/petWallet.ts'
-import { PET_WARDROBE_CATALOG_COLLECTION, PET_WARDROBE_SLOTS } from '../functions/src/petWardrobe.ts'
+import { isPetFurTone, PET_WARDROBE_CATALOG_COLLECTION, PET_WARDROBE_SLOTS } from '../functions/src/petWardrobe.ts'
 import { MinigameRoom, MinigameState } from './room.mjs'
 import { MEMORY_FALLBACK_CLOTHES } from './memoryWardrobe.ts'
 import { MEMORY_COINS_PER_PAIR, MEMORY_ENTRY_ENERGY, MEMORY_INSUFFICIENT_ENERGY } from './memoryRules.ts'
@@ -29,7 +29,7 @@ const MemoryCard = schema({
   matchNumber: t.uint8().default(0)
 }, 'MemoryCard')
 
-const MemoryOutfit = schema({ accessoryIds: t.array('string') }, 'MemoryOutfit')
+const MemoryOutfit = schema({ accessoryIds: t.array('string'), furId: t.string().default('') }, 'MemoryOutfit')
 
 const MemoryState = MinigameState.extend({
   species: t.string(),
@@ -89,8 +89,19 @@ function drawOutfits(catalog) {
     const candidate = randomInt(index + 1)
     selected.add(selected.has(candidate) ? index : candidate)
   }
+  const furByTone = new Map()
+  for (const item of catalog) {
+    if (item.get('slot') !== 'pet_fur') continue
+    const tone = item.get('furTone')
+    if (isPetFurTone(tone) && !furByTone.has(tone)) furByTone.set(tone, item.id)
+  }
+  const furIds = ['', ...furByTone.values()]
+  // Keep the accessory combinations distinct for clients that still render one coat per round.
+  let coats = []
   return [...selected].map(index => {
     const outfit = new MemoryOutfit()
+    if (!coats.length) coats = shuffle([...furIds])
+    outfit.furId = coats.pop()
     for (const items of slots) {
       outfit.accessoryIds.push(items[index % items.length])
       index = Math.floor(index / items.length)

@@ -97,7 +97,7 @@ type Card = { portrait: number; matched: boolean; matchNumber: number }
 type MemoryState = MinigameState & {
   species: PetSpecies
   furId: string
-  outfits: { accessoryIds: string[] }[]
+  outfits: { accessoryIds: string[]; furId?: string }[]
   cards: Card[]
   matchedPairs: number
   coinsEarned: number
@@ -181,21 +181,24 @@ watchEffect(() => {
   const game = state.value
   if (plan.value || !game?.species || !game.outfits?.length) return
   const byId = new Map([...props.items, ...localClothes.value].map(item => [item.id, item]))
-  const accessories = new Set(game.outfits.flatMap(outfit => outfit.accessoryIds))
-  const fur = game.furId ? byId.get(game.furId) : undefined
-  const items = [...accessories].flatMap(id => {
-    const item = byId.get(id)
-    return item?.art ? [item] : []
+  const lookIds = game.outfits.map(({ accessoryIds, furId }) => {
+    const coat = furId ?? game.furId
+    return coat ? [coat, ...accessoryIds] : accessoryIds
   })
-  if (items.length !== accessories.size || (game.furId && !fur)) return
+  const itemIds = new Set(lookIds.flat())
+  const items = [...itemIds].flatMap(id => {
+    const item = byId.get(id)
+    return item && (item.art || item.slot === 'pet_fur') ? [item] : []
+  })
+  if (items.length !== itemIds.size) return
 
   plan.value = {
     species: game.species,
-    items: fur ? [fur, ...items] : items,
-    looks: game.outfits.map(({ accessoryIds }, index) => {
-      const outfit: Partial<PetWardrobeOutfit> = fur ? { pet_fur: fur.id } : {}
+    items,
+    looks: lookIds.map((ids, index) => {
+      const outfit: Partial<PetWardrobeOutfit> = {}
       const labels = []
-      for (const id of accessoryIds) {
+      for (const id of ids) {
         const item = byId.get(id)
         if (!item) continue
         outfit[item.slot] = item.id
