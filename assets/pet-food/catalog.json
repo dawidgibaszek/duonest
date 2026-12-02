@@ -1,0 +1,20 @@
+[
+  { "id": "spring_water", "label": "Szklanka wody", "priceCoins": 1, "effects": { "rabbit": { "hydration": 35 }, "cat": { "hydration": 35 }, "dog": { "hydration": 35 } } },
+  { "id": "meadow_salad", "label": "Sałatka z zieleniny", "priceCoins": 1, "effects": { "rabbit": { "hunger": 20, "hydration": 10 }, "cat": { "health": -4 }, "dog": { "hunger": 4, "hydration": 5 } } },
+  { "id": "carrot_soup", "label": "Marchewka bez dodatków", "priceCoins": 1, "effects": { "rabbit": { "hunger": 8, "hydration": 3 }, "cat": { "health": -3 }, "dog": { "hunger": 7, "hydration": 3 } } },
+  { "id": "cucumber_rolls", "label": "Plasterki ogórka", "priceCoins": 1, "effects": { "rabbit": { "hunger": 5, "hydration": 13 }, "cat": { "hunger": 1, "hydration": 4 }, "dog": { "hunger": 4, "hydration": 10 } } },
+  { "id": "orchard_cup", "label": "Jabłko bez pestek i borówki", "priceCoins": 1, "effects": { "rabbit": { "hunger": 7, "hydration": 4 }, "cat": { "health": -3 }, "dog": { "hunger": 8, "hydration": 4 } } },
+  { "id": "hay_biscuits", "label": "Przysmak z siana", "priceCoins": 1, "effects": { "rabbit": { "hunger": 12 }, "cat": { "health": -8 }, "dog": { "health": -7 } } },
+  { "id": "timothy_hay", "label": "Siano tymotkowe", "priceCoins": 2, "effects": { "rabbit": { "hunger": 45 }, "cat": { "health": -10 }, "dog": { "health": -8 } } },
+  { "id": "rabbit_pellets", "label": "Granulat dla królika", "priceCoins": 2, "effects": { "rabbit": { "hunger": 28 }, "cat": { "health": -10 }, "dog": { "health": -8 } } },
+  { "id": "herb_mix", "label": "Pietruszka, mięta i bazylia", "priceCoins": 1, "effects": { "rabbit": { "hunger": 12, "hydration": 6 }, "cat": { "health": -5 }, "dog": { "health": -4 } } },
+  { "id": "romaine_leaves", "label": "Sałata rzymska", "priceCoins": 1, "effects": { "rabbit": { "hunger": 16, "hydration": 12 }, "cat": { "hunger": 1, "hydration": 3 }, "dog": { "hunger": 4, "hydration": 4 } } },
+  { "id": "cat_wet_food", "label": "Mokra karma dla kota", "priceCoins": 3, "effects": { "rabbit": { "health": -18 }, "cat": { "hunger": 45, "hydration": 25 }, "dog": { "health": -5 } } },
+  { "id": "cat_kibble", "label": "Sucha karma dla kota", "priceCoins": 2, "effects": { "rabbit": { "health": -18 }, "cat": { "hunger": 40 }, "dog": { "health": -5 } } },
+  { "id": "salmon_bites", "label": "Gotowany łosoś bez ości", "priceCoins": 2, "effects": { "rabbit": { "health": -15 }, "cat": { "hunger": 18, "hydration": 5 }, "dog": { "hunger": 16, "hydration": 5 } } },
+  { "id": "dog_wet_food", "label": "Mokra karma dla psa", "priceCoins": 3, "effects": { "rabbit": { "health": -18 }, "cat": { "health": -6 }, "dog": { "hunger": 45, "hydration": 22 } } },
+  { "id": "dog_kibble", "label": "Sucha karma dla psa", "priceCoins": 2, "effects": { "rabbit": { "health": -18 }, "cat": { "health": -6 }, "dog": { "hunger": 40 } } },
+  { "id": "pumpkin_puree", "label": "Purée z dyni bez dodatków", "priceCoins": 1, "effects": { "rabbit": { "health": -4 }, "cat": { "hunger": 3, "hydration": 2 }, "dog": { "hunger": 8, "hydration": 6 } } },
+  { "id": "boiled_chicken", "label": "Gotowany kurczak bez kości i przypraw", "priceCoins": 2, "effects": { "rabbit": { "health": -15 }, "cat": { "hunger": 16, "hydration": 5 }, "dog": { "hunger": 18, "hydration": 5 } } },
+  { "id": "plain_green_beans", "label": "Fasolka szparagowa bez przypraw", "priceCoins": 1, "effects": { "rabbit": { "hunger": 4, "hydration": 3 }, "cat": { "health": -3 }, "dog": { "hunger": 8, "hydration": 5 } } }
+]

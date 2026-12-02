@@ -1,7 +1,6 @@
 import { createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
-import { basename } from 'node:path'
 import { DUONEST_PROJECT_ID } from '../functions/src/firebaseProject'
 import { furPreviewPath, isPetFurTone, PET_FUR_PALETTES, PET_RARITIES, PET_WARDROBE_BASE_FUR_ID, PET_WARDROBE_BUILT_INS, PET_WARDROBE_LIMITS, PET_WARDROBE_RIG_PATH, type PetWardrobeArt, type PetWardrobeItem } from '../functions/src/petWardrobe'
 import { removePetWardrobeArt, storePetWardrobeArt, type PetWardrobeBucket } from '../functions/src/petWardrobeAssets'
@@ -118,8 +117,8 @@ async function main() {
     console.log(`Sprawdzono ${expressions.length} minek i plików PNG.`)
     return
   }
-  const rigs = Object.values(PET_SPECIES).map(({ rigPath }) => ({
-    file: basename(rigPath), path: rigPath, contentType: 'application/octet-stream'
+  const rigs = Object.values(PET_SPECIES).map(({ assetFile, rigPath }) => ({
+    file: assetFile, path: rigPath, contentType: 'application/octet-stream'
   }))
   const emulated = !!process.env.FIRESTORE_EMULATOR_HOST || !!process.env.FIREBASE_STORAGE_EMULATOR_HOST
   if (emulated && (!process.env.FIRESTORE_EMULATOR_HOST || !process.env.FIREBASE_STORAGE_EMULATOR_HOST)) {
@@ -173,6 +172,7 @@ async function main() {
       { file: 'bunny-v5.riv', path: 'pet-wardrobe/rig/bunny-v5.riv', contentType: 'application/octet-stream' },
       { file: 'bunny-v6.riv', path: 'pet-wardrobe/rig/bunny-v6.riv', contentType: 'application/octet-stream' },
       { file: 'bunny-v7.riv', path: 'pet-wardrobe/rig/bunny-v7.riv', contentType: 'application/octet-stream' },
+      { file: 'bunny-v12.riv', path: 'pet-wardrobe/rig/bunny-v12.riv', contentType: 'application/octet-stream' },
       ...rigs,
       ...coats.map(item => ({ file: `wardrobe/${item.id}.png`, path: item.previewPath, contentType: 'image/png' })),
       ...PET_WARDROBE_BUILT_INS.map(item => ({

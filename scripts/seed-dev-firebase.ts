@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
-import { basename } from 'node:path'
 import { deleteApp, initializeApp } from 'firebase-admin/app'
 import { getAuth } from 'firebase-admin/auth'
 import { getDatabase } from 'firebase-admin/database'
@@ -12,8 +11,7 @@ import { savePetFood, validatePetFood } from '../functions/src/petFoodCatalog'
 import { DUONEST_EMULATOR_PROJECT_ID } from '../utils/firebaseEmulatorProject'
 import { importDevPetCatalogs } from './import-dev-pet-catalogs'
 
-async function seedLocalFood(db: ReturnType<typeof getFirestore>) {
-  const folder = new URL('../.local-pet-food/', import.meta.url)
+async function seedLocalFood(db: ReturnType<typeof getFirestore>, folder: URL) {
   const manifest = await readFile(new URL('catalog.json', folder), 'utf8').catch((error: NodeJS.ErrnoException) => {
     if (error.code !== 'ENOENT') throw error
   })
@@ -67,13 +65,16 @@ export async function seedDevFirebase() {
     assert.ok(partnership?.id, `Nie udało się sparować kont testowych (${error}).`)
 
     await Promise.all([
-      importDevPetCatalogs(bucket).then(() => seedLocalFood(db)),
+      importDevPetCatalogs(bucket).then(async () => {
+        await seedLocalFood(db, new URL('../assets/pet-food/', import.meta.url))
+        await seedLocalFood(db, new URL('../.local-pet-food/', import.meta.url))
+      }),
       auth.setCustomUserClaims(first.user.uid, { duoAdmin: true }),
       ...accounts.map(({ profile }) => profile.update({
         onboarding_stage: 'complete',
         onboarding_partnership_id: partnership.id
       })),
-      ...Object.values(PET_SPECIES).map(({ rigPath }) => bucket.upload(`assets/${basename(rigPath)}`, {
+      ...Object.values(PET_SPECIES).map(({ assetFile, rigPath }) => bucket.upload(`assets/${assetFile}`, {
         destination: rigPath,
         metadata: { contentType: 'application/octet-stream' }
       }))

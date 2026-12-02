@@ -3,7 +3,7 @@ const assert = require('node:assert/strict')
 const { randomUUID } = require('node:crypto')
 const { initializeApp, deleteApp } = require('firebase-admin/app')
 const { getFirestore } = require('firebase-admin/firestore')
-const { createPetCareState } = require('../lib/petCare')
+const { calculatePetCare, createPetCareState } = require('../lib/petCare')
 const { petDirtiness, petDirtSpots, visibleDirtCount } = require('../lib/petDirt')
 const { mutateDuoData } = require('../lib/duoMutations')
 const { savePetFood, deletePetFood } = require('../lib/petFoodCatalog')
@@ -101,17 +101,17 @@ test('Firestore pet care authorizes both partners and serializes and deduplicate
     assert.equal((await read(first)).state.sleeping, false)
 
     const effects = { rabbit: { health: -10, happiness: -5, hunger: -8 } }
-    const food = { label: 'Kurczak', image: null, priceCoins: 4, effects }
-    await assert.rejects(savePetFood(db, foodId, { ...food, effects: { ...effects, dog: { hunger: 12 } } }),
+    const food = { label: 'Produkt testowy', image: null, priceCoins: 4, effects }
+    await assert.rejects(savePetFood(db, foodId, { ...food, effects: { ...effects, fox: { hunger: 12 } } }),
       error => error.status === 400)
     await assert.rejects(savePetFood(db, foodId, { ...food, priceCoins: -1 }), { status: 400 })
     await assert.rejects(savePetFood(db, foodId, { ...food, priceCoins: 1.5 }), { status: 400 })
     const foodRef = db.collection('pet_food').doc(foodId)
-    await foodRef.set({ ...food, id: foodId, effects: { dog: { hunger: 12 } } })
+    await foodRef.set({ ...food, id: foodId, effects: { fox: { hunger: 12 } } })
     await savePetFood(db, foodId, food)
     assert.equal((await savePetFood(db, foodId, { ...food, priceCoins: undefined })).priceCoins, 4)
-    assert.deepEqual((await foodRef.get()).get('effects.dog'), { hunger: 12 })
-    await pairRef.update({ 'pet_care.species': 'dog' })
+    assert.deepEqual((await foodRef.get()).get('effects.fox'), { hunger: 12 })
+    await pairRef.update({ 'pet_care.species': 'fox' })
     const fridge = uid => mutateDuoData(db, uid, { action: 'pet/fridge', id: pair })
     const serve = (uid, requestId) => mutateDuoData(db, uid, { action: 'pet/care', id: pair, kind: 'food', requestId, foodId })
     const take = (uid, priceCoins, requestId = newRequest()) =>
@@ -132,10 +132,12 @@ test('Firestore pet care authorizes both partners and serializes and deduplicate
     await take(second, null)
     assert.deepEqual((await pairRef.get()).get('pet_wallet'), { coins: 121, diamonds: 8 })
     const portion = newRequest()
+    const beforePortion = (await pairRef.get()).get('pet_care')
     const [ate, retried] = await Promise.all([serve(first, portion), serve(first, portion)])
     assert.equal(ate.state.revision, 6)
     assert.equal(retried.state.revision, 6)
-    assert.equal(Math.round(ate.state.stats.health), 35)
+    const afterPortion = (await pairRef.get()).get('pet_care')
+    assert.equal(afterPortion.stats.health, calculatePetCare(beforePortion, afterPortion.lastCalculatedAt).stats.health - 10)
     assert.ok(ate.state.stats.hunger > 91 && ate.state.stats.hunger <= 92)
     assert.equal((await read(second)).state.revision, 6)
     assert.deepEqual((await pairRef.get()).get('pet_food_stock'), {})
@@ -154,7 +156,7 @@ test('Firestore pet care authorizes both partners and serializes and deduplicate
 
     const updatePet = (uid, settings) => mutateDuoData(db, uid, { action: 'pet/update', id: pair, ...settings })
     const beforeEdit = (await pairRef.get()).get('pet_care')
-    await assert.rejects(updatePet(first, { name: 'Inne imię', species: 'cat' }), error => error.status === 400)
+    await assert.rejects(updatePet(first, { name: 'Inne imię', species: 'fox' }), error => error.status === 400)
     await assert.rejects(updatePet(`outsider-${unique}`, { species: 'rabbit' }), error => error.status === 403)
     assert.equal((await pairRef.get()).get('pet_name'), 'Puszek')
     await Promise.all([
@@ -165,8 +167,23 @@ test('Firestore pet care authorizes both partners and serializes and deduplicate
     assert.equal(edited.get('pet_name'), 'Tuptuś')
     assert.deepEqual(edited.get('pet_care'), { ...beforeEdit, species: 'rabbit', revision: beforeEdit.revision + 1 })
     assert.equal((await read(second)).state.species, 'rabbit')
+    const speciesEffects = { ...effects, cat: { hunger: 18 }, dog: { health: -8 } }
+    await savePetFood(db, foodId, { ...food, effects: speciesEffects })
+    for (const species of ['dog', 'cat']) {
+      await updatePet(first, { species })
+      assert.equal((await read(second)).state.species, species)
+      const currentFridge = await fridge(second)
+      assert.equal(currentFridge.species, species)
+      const visibleFood = currentFridge.items.find(item => item.id === foodId)
+      assert.deepEqual(visibleFood?.effects, speciesEffects[species])
+    }
     await updatePet(first, { name: null })
     assert.equal((await pairRef.get()).get('pet_name'), null)
+    await updatePet(first, { species: 'dog' })
+    await act(first, 'wake', newRequest())
+    const beforeDogFood = (await pairRef.get()).get('pet_care')
+    const dogFood = await serve(first, newRequest())
+    assert.equal(dogFood.state.stats.health, calculatePetCare(beforeDogFood, dogFood.state.lastCalculatedAt).stats.health - 8)
 
     const dirty = createPetCareState(Date.now())
     dirty.stats.hygiene = 55
