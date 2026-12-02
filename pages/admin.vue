@@ -117,35 +117,42 @@
             </section>
 
             <form v-show="section === 'releases'" class="admin-card admin-settings" @submit.prevent="saveSettings">
-              <h2>Aktualizacje iOS</h2>
+              <h2>Aktualizacje aplikacji</h2>
+              <div class="admin-nav admin-platforms" role="group" aria-label="Platforma aktualizacji">
+                <button v-for="(label, platform) in releaseLabels" :key="platform" type="button" :disabled="saving"
+                  :aria-pressed="releasePlatform === platform" @click="releasePlatform = platform">{{ label }}</button>
+              </div>
               <p class="admin-note">Pusta minimalna wersja wyłącza blokadę. Podnoś próg, gdy nowy build jest już dostępny dla użytkowników.</p>
               <p v-if="settingsError" class="admin-error" role="alert">{{ settingsError }}</p>
               <template v-if="settings">
                 <p v-if="!mayPublish" class="admin-note">Masz dostęp do odczytu ustawień.</p>
-                <fieldset class="admin-fields" :disabled="!mayPublish || saving">
+                <fieldset class="admin-fields" :disabled="!mayPublish || saving || settingsLoading">
                 <label for="admin-version">Minimalna wersja</label>
                 <input id="admin-version" v-model.trim="settings.version" placeholder="np. 1.0" maxlength="32">
                 <label for="admin-build">Minimalny build w tej wersji</label>
                 <input id="admin-build" v-model.trim="settings.build" placeholder="np. 5" maxlength="32">
                 <label for="admin-update-url">Link do aktualizacji</label>
                 <input id="admin-update-url" v-model.trim="settings.url" type="url" placeholder="https://…" maxlength="500" aria-describedby="admin-update-url-help">
-                <p id="admin-update-url-help" class="admin-note">App Store, TestFlight lub https://duonestapp.pl. Puste pole otwiera stronę TestFlight w App Store.</p>
+                <p id="admin-update-url-help" class="admin-note">
+                  {{ releasePlatform === 'android' ? 'Google Play lub https://duonestapp.pl. Puste pole otwiera Google Play.' : 'App Store, TestFlight lub https://duonestapp.pl. Puste pole otwiera stronę TestFlight w App Store.' }}
+                </p>
                 <button v-if="mayPublish" class="dn-button-primary" type="submit" :disabled="saving">{{ saving ? 'Publikowanie…' : 'Opublikuj zmiany' }}</button>
                 </fieldset>
                 <p v-if="settingsSaved" class="admin-note" role="status">Ustawienia opublikowane w Firebase.</p>
               </template>
-              <button v-else class="dn-button-secondary" type="button" @click="loadSettings">Spróbuj ponownie</button>
+              <p v-else-if="settingsLoading" class="admin-note" role="status">Wczytywanie ustawień…</p>
+              <button v-else class="dn-button-secondary" type="button" @click="loadSettings()">Spróbuj ponownie</button>
             </form>
 
           <section v-show="section === 'history'" class="admin-card admin-history">
-            <h2>Historia ustawień aktualizacji iOS</h2>
+            <h2>Historia ustawień aktualizacji</h2>
             <p class="admin-note">Ostatnie zmiany wprowadzone przez panel.</p>
             <p v-if="historyError" class="admin-error" role="alert">{{ historyError }}</p>
             <p v-else-if="history === null" class="admin-note" role="status">Wczytywanie historii…</p>
             <p v-else-if="!history.length" class="admin-empty">Brak zmian w historii.</p>
             <div v-else class="admin-report-list">
               <details v-for="entry in history" :key="entry.id">
-                <summary><strong>{{ auditDate.format(entry.date) }}</strong><span>{{ auditStatus[entry.status] ?? entry.status }}</span></summary>
+                <summary><strong>{{ releaseLabels[entry.platform ?? 'ios'] }} · {{ auditDate.format(entry.date) }}</strong><span>{{ auditStatus[entry.status] ?? entry.status }}</span></summary>
                 <dl>
                   <dt>Administrator (UID)</dt><dd>{{ entry.actor }}</dd>
                   <dt>Minimalna wersja</dt><dd>{{ auditChange(entry.previous?.version, entry.version) }}</dd>
@@ -171,15 +178,16 @@ import { computed, onMounted, onBeforeUnmount, ref } from 'vue'
 import { useFirebase } from '~/composables/useFirebase'
 import { createFirebaseOAuthProvider } from '~/utils/firebaseOAuth'
 import { translateAppError } from '~/utils/errorTranslator'
-import { compareAppVersions, normalizeIosUpdateUrl } from '~/functions/src/appVersion'
+import { compareAppVersions, normalizeAndroidUpdateUrl, normalizeIosUpdateUrl } from '~/functions/src/appVersion'
 
 type DiagnosticsPlatform = 'ios' | 'android'
 type Report = { id?: string; platform?: DiagnosticsPlatform; day: string; version: string; build: string; kind: string; values: Record<string, number> }
 type Dashboard = { totals: Record<string, number>; reports: Report[]; reportsTruncated?: Record<DiagnosticsPlatform, boolean>; expiresAt: number; canPublish?: boolean }
-type IosSettings = { version: string; build: string; url: string; revision: string }
-type AuditEntry = Pick<IosSettings, 'version' | 'build'> & {
+type ReleaseSettings = { version: string; build: string; url: string; revision: string }
+type AuditEntry = Pick<ReleaseSettings, 'version' | 'build'> & {
   id: string; actor: string; date: number; status: string; url?: string
-  previous?: Omit<IosSettings, 'revision'>
+  platform?: DiagnosticsPlatform
+  previous?: Omit<ReleaseSettings, 'revision'>
 }
 type SignInMethod = 'password' | 'google' | 'apple'
 
@@ -194,9 +202,13 @@ const loginError = ref('')
 const dashboardError = ref('')
 const settingsError = ref('')
 const settingsSaved = ref(false)
+const settingsLoading = ref(false)
 const dashboard = ref<Dashboard | null>(null)
-const settings = ref<IosSettings | null>(null)
-const publishedSettings = ref<IosSettings | null>(null)
+const releaseLabels = { ios: 'iOS', android: 'Android' } as const
+const releasePlatform = ref<DiagnosticsPlatform>('ios')
+const settings = ref<ReleaseSettings | null>(null)
+const publishedSettings = ref<ReleaseSettings | null>(null)
+let settingsLoad = 0
 const mayPublish = computed(() => dashboard.value?.canPublish !== false)
 const history = ref<AuditEntry[] | null>(null)
 const historyError = ref('')
@@ -259,12 +271,15 @@ const formatNumber = (value: number) => numberFormat.format(value)
 function resetDashboard() {
   window.clearTimeout(expiryTimer)
   dashboard.value = null
+  ++settingsLoad
   settings.value = null
+  settingsLoading.value = false
   publishedSettings.value = null
   history.value = null
   historyError.value = ''
   section.value = 'overview'
   settingsSaved.value = false
+  releasePlatform.value = 'ios'
 }
 
 async function adminRequest<T>(path: string, options: RequestInit = {}) {
@@ -289,16 +304,27 @@ function handleExpired(error: unknown) {
 }
 
 async function loadSettings() {
+  const platform = releasePlatform.value
+  const load = ++settingsLoad
   settingsError.value = ''
+  settingsSaved.value = false
+  settingsLoading.value = true
   try {
-    const data = await adminRequest<IosSettings>('/ios-settings')
-    if (!dashboard.value) return
+    const data = await adminRequest<ReleaseSettings>(`/${platform}-settings`)
+    if (!dashboard.value || load !== settingsLoad) return
     settings.value = { ...data }
-    publishedSettings.value = data
+    if (platform === 'ios') publishedSettings.value = data
   } catch (error) {
-    if (!handleExpired(error)) settingsError.value = 'Nie udało się pobrać ustawień Firebase.'
+    if (load === settingsLoad && !handleExpired(error)) settingsError.value = 'Nie udało się pobrać ustawień Firebase.'
+  } finally {
+    if (load === settingsLoad) settingsLoading.value = false
   }
 }
+
+watch(releasePlatform, () => {
+  settings.value = null
+  if (dashboard.value) void loadSettings()
+})
 
 async function loadHistory() {
   historyError.value = ''
@@ -394,32 +420,36 @@ async function signIn(...args: [method: 'password', credentials: { email: string
 }
 
 async function saveSettings() {
-  if (!settings.value || saving.value || !mayPublish.value) return
+  if (!settings.value || saving.value || settingsLoading.value || !mayPublish.value) return
   settingsError.value = ''
   settingsSaved.value = false
+  const platform = releasePlatform.value
   const { version, build, url } = settings.value
   if (version && compareAppVersions(version, '0') === null) {
     settingsError.value = 'Wpisz poprawną wersję, np. 1.0.'
     return
   }
-  if (version && build && compareAppVersions(build, '0') === null) {
+  if (version && build && (compareAppVersions(build, '0') === null || (platform === 'android' && !/^\d+$/.test(build)))) {
     settingsError.value = 'Wpisz poprawny numer buildu, np. 6.'
     return
   }
-  if (url && !normalizeIosUpdateUrl(url)) {
-    settingsError.value = 'Podaj link HTTPS do App Store, TestFlight lub https://duonestapp.pl.'
+  const normalizeUrl = platform === 'android' ? normalizeAndroidUpdateUrl : normalizeIosUpdateUrl
+  if (url && !normalizeUrl(url)) {
+    settingsError.value = platform === 'android'
+      ? 'Podaj link HTTPS do Google Play lub https://duonestapp.pl.'
+      : 'Podaj link HTTPS do App Store, TestFlight lub https://duonestapp.pl.'
     return
   }
   saving.value = true
   try {
-    const data = await adminRequest<IosSettings>('/ios-settings', {
+    const data = await adminRequest<ReleaseSettings>(`/${platform}-settings`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ ...settings.value, build: version ? build : '' })
     })
     if (!dashboard.value) return
     settings.value = { ...data }
-    publishedSettings.value = data
+    if (platform === 'ios') publishedSettings.value = data
     settingsSaved.value = true
     await loadHistory()
   } catch (error) {

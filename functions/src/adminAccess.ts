@@ -1,7 +1,7 @@
 import { Router, type Request, type RequestHandler, type Response } from 'express'
 import { getAuth, type DecodedIdToken } from 'firebase-admin/auth'
 import type { Firestore } from 'firebase-admin/firestore'
-import { publishIosSettings, readAdminDashboard, readAdminHistory, readIosSettings, validateIosSettings } from './adminDashboard'
+import { publishReleaseSettings, readAdminDashboard, readAdminHistory, readReleaseSettings, validateReleaseSettings } from './adminDashboard'
 import { analyticsConfigured, parseAnalyticsFilters, readAnalytics, readRealtimeAnalytics } from './adminAnalytics'
 import { changeAllPetWardrobeGrants, changePetWardrobeGrant, deletePetWardrobeItem, listPetWardrobe, readPetWardrobeGrants, savePetWardrobeItem } from './petWardrobeMutations'
 import { listPetWardrobeAccounts, listPetWardrobePairs } from './petWardrobeAccounts'
@@ -280,29 +280,32 @@ export function createAdminRouter(db: Firestore) {
     }
   })
 
-  admin.get('/ios-settings', async (_req, res) => {
-    try {
-      return res.json(await readIosSettings())
-    } catch {
-      return res.status(503).json({ error: 'admin_settings_unavailable' })
-    }
-  })
-
-  admin.put('/ios-settings', async (req, res) => {
-    if (res.locals.adminRole !== 'admin') return res.status(403).json({ error: 'admin_write_forbidden' })
-    const settings = validateIosSettings(req.body)
-    if (!settings) return res.status(400).json({ error: 'invalid_ios_settings' })
-    try {
-      const updated = await publishIosSettings(settings, { db, actor: res.locals.adminUid })
-      if (!updated) return res.status(409).json({ error: 'ios_settings_changed' })
-      return res.json(updated)
-    } catch (error) {
-      if ((error as { httpErrorCode?: { status?: number } })?.httpErrorCode?.status === 409) {
-        return res.status(409).json({ error: 'ios_settings_changed' })
+  for (const platform of ['ios', 'android'] as const) {
+    const route = `/${platform}-settings`
+    admin.get(route, async (_req, res) => {
+      try {
+        return res.json(await readReleaseSettings(platform))
+      } catch {
+        return res.status(503).json({ error: 'admin_settings_unavailable' })
       }
-      return res.status(503).json({ error: 'admin_settings_unavailable' })
-    }
-  })
+    })
+
+    admin.put(route, async (req, res) => {
+      if (res.locals.adminRole !== 'admin') return res.status(403).json({ error: 'admin_write_forbidden' })
+      const settings = validateReleaseSettings(platform, req.body)
+      if (!settings) return res.status(400).json({ error: `invalid_${platform}_settings` })
+      try {
+        const updated = await publishReleaseSettings(platform, settings, { db, actor: res.locals.adminUid })
+        if (!updated) return res.status(409).json({ error: `${platform}_settings_changed` })
+        return res.json(updated)
+      } catch (error) {
+        if ((error as { httpErrorCode?: { status?: number } })?.httpErrorCode?.status === 409) {
+          return res.status(409).json({ error: `${platform}_settings_changed` })
+        }
+        return res.status(503).json({ error: 'admin_settings_unavailable' })
+      }
+    })
+  }
 
   return admin
 }

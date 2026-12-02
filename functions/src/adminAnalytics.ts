@@ -1,7 +1,7 @@
 import { GoogleAuth } from 'google-auth-library'
 import { featureEvents } from './analyticsEvents'
 import { compareAppVersions } from './appVersion'
-import { readIosSettings } from './adminDashboard'
+import { readReleaseSettings } from './adminDashboard'
 
 const auth = new GoogleAuth({ scopes: ['https://www.googleapis.com/auth/analytics.readonly'] })
 const featureNames = Object.keys(featureEvents)
@@ -99,7 +99,7 @@ export function readAnalytics({ days, platform, version, mode }: Filters) {
         console.warn('[admin] GA4 onboarding report unavailable', error?.response?.status ?? error?.code)
         return null
       }) : null,
-      mode === 'releases' && platform !== 'Android' ? readIosSettings().catch(() => null) : null
+      mode === 'releases' && platform !== 'Android' ? readReleaseSettings('ios').catch(() => null) : null
     ])
     const [totals, daily, events, versions] = main.reports
     const [active = 0, newUsers = 0, sessions = 0] = values(totals.rows?.[0])

@@ -1,13 +1,10 @@
 import { getRemoteConfig, type RemoteConfigTemplate } from 'firebase-admin/remote-config'
 import { Timestamp, type Firestore } from 'firebase-admin/firestore'
-import { compareAppVersions, normalizeIosUpdateUrl } from './appVersion'
+import { compareAppVersions, normalizeAndroidUpdateUrl, normalizeIosUpdateUrl } from './appVersion'
 import { diagnosticsCollections } from './nativeDiagnostics'
 
-const VERSION_FIELDS = {
-  version: 'ios_minimum_version',
-  build: 'ios_minimum_build',
-  url: 'ios_update_url'
-} as const
+type ReleasePlatform = 'ios' | 'android'
+const VERSION_FIELDS = { version: 'minimum_version', build: 'minimum_build', url: 'update_url' } as const
 
 function locateParameter(template: RemoteConfigTemplate, key: string) {
   for (const group of Object.values(template.parameterGroups ?? {})) {
@@ -16,9 +13,10 @@ function locateParameter(template: RemoteConfigTemplate, key: string) {
   return template.parameters
 }
 
-function versionSettings(template: RemoteConfigTemplate) {
+function versionSettings(template: RemoteConfigTemplate, platform: ReleasePlatform) {
   function get(key: string) {
-    const value = locateParameter(template, key)[key]?.defaultValue
+    const parameter = `${platform}_${key}`
+    const value = locateParameter(template, parameter)[parameter]?.defaultValue
     return value && 'value' in value ? value.value : ''
   }
   return {
@@ -29,11 +27,11 @@ function versionSettings(template: RemoteConfigTemplate) {
   }
 }
 
-export async function readIosSettings() {
-  return versionSettings(await getRemoteConfig().getTemplate())
+export async function readReleaseSettings(platform: ReleasePlatform) {
+  return versionSettings(await getRemoteConfig().getTemplate(), platform)
 }
 
-export function validateIosSettings(input: unknown) {
+export function validateReleaseSettings(platform: ReleasePlatform, input: unknown) {
   if (!input || typeof input !== 'object') return null
   const { version, build, url, revision } = input as Record<string, unknown>
   if (typeof version !== 'string' || typeof build !== 'string' ||
@@ -42,23 +40,26 @@ export function validateIosSettings(input: unknown) {
   const trimmedVersion = version.trim()
   const trimmedBuild = build.trim()
   const trimmedUrl = url.trim()
-  const normalizedUrl = trimmedUrl ? normalizeIosUpdateUrl(trimmedUrl) : ''
+  const normalizeUrl = platform === 'android' ? normalizeAndroidUpdateUrl : normalizeIosUpdateUrl
+  const normalizedUrl = trimmedUrl ? normalizeUrl(trimmedUrl) : ''
   if ((trimmedVersion && compareAppVersions(trimmedVersion, '0') === null) ||
-    (trimmedBuild && (!trimmedVersion || compareAppVersions(trimmedBuild, '0') === null)) ||
+    (trimmedBuild && (!trimmedVersion || compareAppVersions(trimmedBuild, '0') === null ||
+      (platform === 'android' && !/^\d+$/.test(trimmedBuild)))) ||
     normalizedUrl === null) return null
   return { version: trimmedVersion, build: trimmedBuild, url: normalizedUrl, revision }
 }
 
-export async function publishIosSettings(
-  settings: NonNullable<ReturnType<typeof validateIosSettings>>,
+export async function publishReleaseSettings(
+  platform: ReleasePlatform,
+  settings: NonNullable<ReturnType<typeof validateReleaseSettings>>,
   audit: { db: Firestore; actor: string }
 ) {
   const remote = getRemoteConfig()
   const template = await remote.getTemplate()
   if (template.etag !== settings.revision) return null
-  const previous = versionSettings(template)
+  const previous = versionSettings(template, platform)
   for (const field of ['version', 'build', 'url'] as const) {
-    const key = VERSION_FIELDS[field]
+    const key = `${platform}_${VERSION_FIELDS[field]}`
     const container = locateParameter(template, key)
     container[key] = { ...container[key], defaultValue: { value: settings[field] }, valueType: 'STRING' }
   }
@@ -66,7 +67,7 @@ export async function publishIosSettings(
   const entry = audit.db.collection('admin_audit').doc()
   const { version, build, url } = settings
   await entry.create({
-    actor: audit.actor, action: 'publish_ios_settings', date: Timestamp.now(),
+    actor: audit.actor, action: `publish_${platform}_settings`, platform, date: Timestamp.now(),
     version, build, url, previous: { version: previous.version, build: previous.build, url: previous.url },
     status: 'pending'
   })
@@ -82,9 +83,9 @@ export async function publishIosSettings(
     throw error
   }
   await entry.update({ status: 'published', revision: published.etag }).catch(() => {
-    console.warn('[admin] Failed to finalize iOS settings audit entry', entry.id)
+    console.warn('[admin] Failed to finalize release settings audit entry', entry.id)
   })
-  return versionSettings(published)
+  return versionSettings(published, platform)
 }
 
 export async function readAdminHistory(db: Firestore) {
@@ -95,9 +96,10 @@ export async function readAdminHistory(db: Firestore) {
   ])
   const published = new Set(versions?.versions?.map(version => version.description) ?? [])
   return snapshot.docs.map(document => {
-    const { actor, date, version, build, url, previous, status } = document.data()
+    const { actor, date, version, build, url, previous, status, platform } = document.data()
     return {
       id: document.id, actor, date: date.toMillis(), version, build, url, previous,
+      platform: platform === 'android' ? 'android' : 'ios',
       status: status === 'pending' && published.has('DuoNest admin audit ' + document.id) ? 'published' : (status ?? 'published')
     }
   })
