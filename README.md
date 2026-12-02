@@ -86,7 +86,11 @@ bun run preview
 
 Check out the [deployment documentation](https://nuxt.com/docs/getting-started/deployment) for more information.
 
-## Minimalna wersja na iOS
+## Google Maps na Androidzie
+
+Przed zbudowaniem paczki ustaw `MAPS_API_KEY` w lokalnym pliku `android/local.properties` albo jako zmienną środowiskową. Użyj klucza Maps SDK for Android przypisanego do `com.belka.duonest` i odcisku SHA-1 certyfikatu podpisującego paczkę.
+
+## Minimalna wersja na iOS i Androidzie
 
 W projekcie Firebase DuoNest otwórz [Remote Config](https://console.firebase.google.com/project/duonest-38dc2/config) i opublikuj parametry typu **String** z domyślną wartością dla wszystkich klientów.
 
@@ -95,6 +99,9 @@ W projekcie Firebase DuoNest otwórz [Remote Config](https://console.firebase.go
 | `ios_minimum_version` | Najstarsza obsługiwana wersja, np. `1.0`. Pusta wartość wyłącza blokadę. |
 | `ios_minimum_build` | Opcjonalny numer najstarszego buildu dla tej wersji, np. `5`. Buildy nowszych wersji przechodzą bez tego porównania. |
 | `ios_update_url` | Opcjonalny link HTTPS do App Store, TestFlight lub `https://duonestapp.pl`. Bez linku przycisk prowadzi do TestFlight w App Store. |
+| `android_minimum_version` | Najstarsza obsługiwana wersja Androida z `versionName`. Pusta wartość wyłącza blokadę. |
+| `android_minimum_build` | Opcjonalny minimalny `versionCode` dla tej wersji Androida. |
+| `android_update_url` | Opcjonalny link HTTPS do Google Play lub `https://duonestapp.pl`. Bez linku przycisk otwiera Google Play. |
 
 Przykładowo wersja `1.0` i build `5` blokują instalację `1.0 (4)` oraz starsze wersje. Podnieś próg dopiero, gdy wskazany build będzie dostępny dla wszystkich objętych nim użytkowników. Zmiana progu działa przy uruchomieniu lub po powrocie aplikacji na ekran, przy ponownym pobraniu konfiguracji.
 
