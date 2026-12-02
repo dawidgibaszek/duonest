@@ -3,7 +3,7 @@ rules_version = '2';
 service firebase.storage {
   match /b/{bucket}/o {
     match /releases/android/{file} {
-      allow get: if file == 'DuoNest-1.0.1-2.apk';
+      allow get: if file == 'DuoNest-1.0.2-3.apk';
     }
     match /pet-wardrobe/rig/{object} {
       allow get: if object in ['bunny-v1.riv', 'bunny-v2.riv', 'bunny-v3.riv', 'bunny-v4.riv', 'bunny-v5.riv', 'bunny-v6.riv', 'bunny-v7.riv', 'bunny-v8.riv', 'bunny-v9.riv', 'bunny-v10.riv', 'bunny-v11.riv', 'bunny-v12.riv', 'bunny-v13.riv', 'duonest-cat.riv', 'duonest-dog.riv'];
