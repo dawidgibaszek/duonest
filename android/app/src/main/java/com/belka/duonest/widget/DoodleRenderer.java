@@ -5,29 +5,49 @@ import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.Path;
+import android.graphics.RectF;
 import android.graphics.PorterDuff;
 import android.graphics.PorterDuffXfermode;
 import java.util.List;
 
 final class DoodleRenderer {
 
-    // Matches utils/duoDoodle.ts. At RGB_565 this stays below the RemoteViews payload limit.
+    // Logical coordinates of the shared drawing board.
     private static final int WIDTH = 768;
     private static final int HEIGHT = 384;
 
     private DoodleRenderer() {}
 
-    static Bitmap render(List<DoodleStroke> strokes) {
-        Bitmap layer = Bitmap.createBitmap(WIDTH, HEIGHT, Bitmap.Config.ARGB_8888);
-        Canvas layerCanvas = new Canvas(layer);
-        for (DoodleStroke stroke : strokes) drawStroke(layerCanvas, stroke);
-
-        Bitmap output = Bitmap.createBitmap(WIDTH, HEIGHT, Bitmap.Config.RGB_565);
+    static Bitmap render(List<DoodleStroke> strokes, int widthDp, int heightDp, float density) {
+        // Bound the RemoteViews bitmap payload even on high-density launchers.
+        float pixelsPerDp = Math.min(density, 768f / Math.max(widthDp, heightDp));
+        int width = Math.max(1, Math.round(widthDp * pixelsPerDp));
+        int height = Math.max(1, Math.round(heightDp * pixelsPerDp));
+        Bitmap output = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
+        RectF ink = new RectF();
+        for (DoodleStroke stroke : strokes) {
+            if (stroke.isEraser) continue;
+            float radius = lineWidth(stroke) / 2;
+            for (int i = 0; i < stroke.points.length; i += 2) {
+                float x = stroke.points[i] * WIDTH;
+                float y = stroke.points[i + 1] * HEIGHT;
+                ink.union(Math.max(0, x - radius), Math.max(0, y - radius),
+                    Math.min(WIDTH, x + radius), Math.min(HEIGHT, y + radius));
+            }
+        }
+        if (ink.isEmpty()) return output;
+        float fill = Math.max((float) width / WIDTH, (float) height / HEIGHT);
+        float scale = Math.min(2 * fill, Math.min(width / ink.width(), height / ink.height()));
         Canvas canvas = new Canvas(output);
-        canvas.drawColor(Color.WHITE);
-        canvas.drawBitmap(layer, 0, 0, new Paint(Paint.FILTER_BITMAP_FLAG));
-        layer.recycle();
+        canvas.translate(width / 2f - ink.centerX() * scale, height / 2f - ink.centerY() * scale);
+        canvas.scale(scale, scale);
+        canvas.clipRect(0, 0, WIDTH, HEIGHT);
+        for (DoodleStroke stroke : strokes) drawStroke(canvas, stroke);
         return output;
+    }
+
+    private static float lineWidth(DoodleStroke stroke) {
+        return Math.max(1.5f, stroke.width * HEIGHT / 400f);
     }
 
     private static void drawStroke(Canvas canvas, DoodleStroke stroke) {
@@ -41,7 +61,7 @@ final class DoodleRenderer {
         } else {
             paint.setColor(stroke.paintColor());
         }
-        float lineWidth = Math.max(1.5f, stroke.width * HEIGHT / 400f);
+        float lineWidth = lineWidth(stroke);
         paint.setStrokeWidth(lineWidth);
         paint.setStrokeCap(Paint.Cap.ROUND);
         paint.setStrokeJoin(Paint.Join.ROUND);

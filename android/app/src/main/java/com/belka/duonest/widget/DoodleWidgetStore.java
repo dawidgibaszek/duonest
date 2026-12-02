@@ -94,6 +94,7 @@ final class DoodleWidgetStore {
     private final SharedPreferences prefs;
     @Nullable
     private Session session;
+    private long locationReadAt;
     @Nullable private PartnerLocation partnerLocation;
     @Nullable private Bitmap partnerLocationMap;
     private String doodleKey = "";
@@ -103,7 +104,7 @@ final class DoodleWidgetStore {
     private record PendingPetMotion(Session owner, String key, int animation, int total, JSONArray frames) {}
     private PendingPetMotion pendingPetMotion;
 
-    private DoodleWidgetStore(Context context) {
+    DoodleWidgetStore(Context context) {
         this.context = context;
         this.prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         new AtomicFile(new File(context.getFilesDir(), "doodle_widget.json")).delete();
@@ -353,6 +354,11 @@ final class DoodleWidgetStore {
             return;
         }
         JSONObject rawLocation = response == null ? null : response.optJSONObject("location");
+        long readAt = response == null ? 0 : response.optLong("readAt");
+        if (response != null) {
+            if (readAt < locationReadAt) return;
+            locationReadAt = readAt;
+        }
         if (response != null && response.has("partnerName")) setPartnerName(response.optString("partnerName"));
         PartnerLocation nextLocation = PartnerLocation.fromJson(rawLocation);
         if (nextLocation == null) {

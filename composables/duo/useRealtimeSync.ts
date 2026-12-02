@@ -37,7 +37,7 @@ import type { DuoDailyDoodle, DuoDoodle, DuoDoodleStroke, SavingsContribution, S
 import { normalizeEventRecord } from '~/functions/src/eventRecord'
 import { combineWishlist, readWishlist, wishlistFilters } from './useWishlist'
 import { getPartnerNoun, conjugateVerbPast3rd, resolveGrammaticalGender } from './useGrammar'
-import { doodleDayBounds, doodleDayKey } from '~/utils/duoDoodle'
+import { doodleDayKey } from '~/utils/duoDoodle'
 
 let activePartnershipChannel: any = null
 let activePartnershipId: string | null = null
@@ -199,35 +199,37 @@ export function useRealtimeSync(options?: {
     return doodle
   }
 
-  const readDoodlesForDay = async (pid: string, day: Date) => {
-    const nest = partnership.value
+  const readDoodleMonth = async (pid: string, month: Date) => {
+    const start = new Date(month.getFullYear(), month.getMonth(), 1)
+    const end = new Date(month.getFullYear(), month.getMonth() + 1, 1)
     const ownId = currentUser.value.id
-    const partnerId = nest?.id === pid
-      ? (nest.partner1_id === ownId ? nest.partner2_id : nest.partner1_id)
-      : null
-    const rows = await getDb().from('daily_doodles', true)
-      .eq('partnership_id', pid).eq('day_key', doodleDayKey(day))
-    if (rows.error) throw rows.error
-
-    const drawings: DuoDailyDoodle[] = rows.data ?? []
-    const own = drawings.find(row => row.author_id === ownId)
-    const partner = drawings.find(row => row.author_id === partnerId)
-    if (own || partner) {
-      return {
-        own: own ? normalizeDoodle(own) : null,
-        partner: partner ? normalizeDoodle(partner) : null,
-        legacy: null
+    const nest = partnership.value
+    const partnerId = nest?.partner1_id === ownId ? nest.partner2_id : nest?.partner1_id
+    const byDay = new Map<string, { own?: DuoDailyDoodle; partner?: DuoDailyDoodle; legacy?: DuoDoodle }>()
+    const readAuthor = async (authorId: string, role: 'own' | 'partner') => {
+      const { data, error } = await getDb().from('daily_doodles', true)
+        .eq('partnership_id', pid).eq('author_id', authorId)
+        .gte('day_key', doodleDayKey(start)).lt('day_key', doodleDayKey(end)).order('day_key', { ascending: false }).executeFetch()
+      if (error) throw error
+      for (const row of data ?? []) {
+        const entry = byDay.get(row.day_key) ?? {}
+        entry[role] = normalizeDoodle<DuoDailyDoodle>(row)
+        byDay.set(row.day_key, entry)
       }
     }
-
-    const { start, end } = doodleDayBounds(day)
-    const { data, error } = await getDb().from('partnership_doodles', true)
-      .eq('partnership_id', pid)
-      .gte('updated_at', start.toISOString()).lt('updated_at', end.toISOString())
-      .order('updated_at', { ascending: false }).limit(1).maybeSingle()
-    if (error) throw error
-    const legacy = data ? normalizeDoodle<DuoDoodle>(data) : null
-    return { own: null, partner: null, legacy: legacy?.strokes.length ? legacy : null }
+    const [legacy] = await Promise.all([
+      getDb().from('partnership_doodles', true).eq('partnership_id', pid)
+        .gte('updated_at', start.toISOString()).lt('updated_at', end.toISOString()).order('updated_at', { ascending: false }).executeFetch(),
+      readAuthor(ownId, 'own'),
+      partnerId ? readAuthor(partnerId, 'partner') : undefined
+    ])
+    if (legacy.error) throw legacy.error
+    for (const row of legacy.data ?? []) {
+      const key = doodleDayKey(new Date(row.updated_at))
+      // Personal boards take precedence. For older boards the last save includes clears.
+      if (!byDay.has(key)) byDay.set(key, { legacy: normalizeDoodle<DuoDoodle>(row) })
+    }
+    return byDay
   }
 
   const readOwnDoodleForDay = async (pid: string, day: Date) => {
@@ -625,7 +627,7 @@ export function useRealtimeSync(options?: {
     dismissToast,
     broadcastToPartner,
     saveDoodle,
-    readDoodlesForDay,
+    readDoodleMonth,
     readOwnDoodleForDay,
     subscribeToPartnershipRealtime,
     setNativeRealtimeActive,

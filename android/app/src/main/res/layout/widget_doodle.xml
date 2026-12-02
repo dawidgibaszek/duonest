@@ -6,45 +6,26 @@
     android:layout_height="match_parent">
 <LinearLayout
     android:id="@+id/widget_root"
-    android:layout_width="@dimen/widget_square_min_size"
-    android:layout_height="@dimen/widget_square_min_size"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
     android:layout_gravity="center"
     android:background="@drawable/widget_card_bg"
+    android:clipToOutline="true"
     android:orientation="vertical"
     android:padding="12dp">
 
-    <LinearLayout
+    <TextView
         android:id="@+id/widget_header"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:gravity="center_vertical"
-        android:orientation="horizontal">
-
-        <TextView
-            android:id="@+id/widget_title"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:ellipsize="end"
-            android:fontFamily="sans-serif"
-            android:letterSpacing="-0.02"
-            android:maxLines="1"
-            android:text="@string/widget_doodle_title"
-            android:textColor="@color/widget_ink"
-            android:textSize="16sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:id="@+id/widget_meta"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="12dp"
-            android:ellipsize="end"
-            android:maxLines="1"
-            android:textColor="@color/widget_muted"
-            android:textSize="11sp"
-            android:visibility="gone" />
-    </LinearLayout>
+        android:ellipsize="end"
+        android:fontFamily="sans-serif"
+        android:letterSpacing="-0.02"
+        android:maxLines="1"
+        android:text="@string/widget_doodle_title"
+        android:textColor="@color/widget_ink"
+        android:textSize="16sp"
+        android:textStyle="bold" />
 
     <TextView
         android:id="@+id/widget_board_gap"

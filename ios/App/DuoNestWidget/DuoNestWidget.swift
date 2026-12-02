@@ -63,10 +63,10 @@ struct DoodleProvider: TimelineProvider {
             let points = [0.50, 0.70, 0.31, 0.51, 0.26, 0.39, 0.33, 0.30, 0.41, 0.30, 0.50, 0.39,
                           0.58, 0.30, 0.67, 0.30, 0.74, 0.39, 0.70, 0.50, 0.50, 0.70]
             let example = DoodleStroke(json: ["points": points, "color": "#D26387", "width": 9])
-            let image = example.map { DoodleRenderer.image(strokes: [$0]) }
+            let image = example.flatMap { DoodleRenderer.image(strokes: [$0], size: context.displaySize) }
             completion(DoodleEntry(date: Date(), connected: true, authorName: "", image: image))
         } else {
-            completion(entry(at: Date()))
+            completion(entry(at: Date(), size: context.displaySize))
         }
     }
 
@@ -74,18 +74,18 @@ struct DoodleProvider: TimelineProvider {
         Task {
             _ = await DoodleWidgetSync.refresh()
             let now = Date()
-            completion(Timeline(entries: [entry(at: now)], policy: .after(now.addingTimeInterval(Self.refreshInterval))))
+            completion(Timeline(entries: [entry(at: now, size: context.displaySize)], policy: .after(now.addingTimeInterval(Self.refreshInterval))))
         }
     }
 
-    private func entry(at date: Date) -> DoodleEntry {
+    private func entry(at date: Date, size: CGSize) -> DoodleEntry {
         let (connected, doodle) = DoodleWidgetStore.shared.doodleSnapshot()
         let strokes = doodle?.strokes ?? []
         return DoodleEntry(
             date: date,
             connected: connected,
             authorName: doodle?.authorName ?? "",
-            image: strokes.isEmpty ? nil : DoodleRenderer.image(strokes: strokes)
+            image: strokes.isEmpty ? nil : DoodleRenderer.image(strokes: strokes, size: size)
         )
     }
 }
@@ -107,23 +107,25 @@ struct DoodleWidgetView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 7) {
-            Text("Rysunek dla Ciebie")
-                .font(.system(size: 15, weight: .bold))
-                .foregroundStyle(DuoWidgetPalette.ink)
-                .lineLimit(1)
-                .minimumScaleFactor(0.75)
-            Group {
-                if let image = entry.image {
+        Group {
+            if let image = entry.image {
+                GeometryReader { tile in
                     Image(uiImage: image)
                         .resizable()
-                        .scaledToFit()
-                        .padding(4)
-                        .accessibilityLabel(entry.authorName.isEmpty ? "Zapisany rysunek" : "Rysunek · \(entry.authorName)")
-                } else {
-                    HStack(alignment: .center, spacing: 7) {
+                        .scaledToFill()
+                        .frame(width: tile.size.width, height: tile.size.height)
+                        .clipped()
+                }
+                    .accessibilityLabel(entry.authorName.isEmpty ? "Zapisany rysunek" : "Rysunek · \(entry.authorName)")
+            } else {
+                VStack(alignment: .leading, spacing: 7) {
+                    Text("Rysunek dla Ciebie")
+                        .font(.system(size: 15, weight: .bold))
+                        .foregroundStyle(DuoWidgetPalette.ink)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
+                    HStack(spacing: 7) {
                         Image(systemName: "paintbrush.pointed")
-                            .font(.system(size: 18, weight: .medium))
                             .foregroundStyle(DuoWidgetPalette.accent)
                             .accessibilityHidden(true)
                         Text(emptyLabel)
@@ -132,16 +134,12 @@ struct DoodleWidgetView: View {
                             .lineLimit(3)
                     }
                     .padding(8)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(DuoWidgetPalette.cream, in: RoundedRectangle(cornerRadius: 14))
                 }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(entry.image == nil ? DuoWidgetPalette.cream : DuoWidgetPalette.canvas,
-                        in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .overlay {
-                RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(DuoWidgetPalette.line)
+                .padding(12)
             }
         }
-        .padding(12)
         .containerBackground(for: .widget) { Color.white }
         .privacySensitive()
         .widgetURL(URL(string: "com.belka.duonest://doodle/open"))

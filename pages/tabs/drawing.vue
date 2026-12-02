@@ -16,7 +16,7 @@
             <button type="button" class="dn-header-btn dn-header-btn--icon" aria-label="Poprzedni miesiąc" @click="changeMonth(-1)">
               <ion-icon :icon="chevronBackOutline" aria-hidden="true" />
             </button>
-            <h2 aria-live="polite">{{ monthFormat.format(selectedDay) }}</h2>
+            <h2 aria-live="polite">{{ monthFormat.format(displayMonth) }}</h2>
             <button type="button" class="dn-header-btn dn-header-btn--icon" aria-label="Następny miesiąc" :disabled="isCurrentMonth" @click="changeMonth(1)">
               <ion-icon :icon="chevronForwardOutline" aria-hidden="true" />
             </button>
@@ -28,16 +28,21 @@
               :aria-label="dateFormat.format(day)"
               :aria-pressed="day.getTime() === selectedDay.getTime()"
               :aria-current="day.getTime() === today.getTime() ? 'date' : undefined"
-              :disabled="day > today"
-              @click="selectedDay = day"
+              @click="preferredDay = doodleDayKey(day)"
             >
               <span aria-hidden="true">{{ weekdayFormat.format(day) }}</span>
               <span class="drawing-day-number" aria-hidden="true">{{ day.getDate() }}</span>
             </button>
           </div>
+          <p v-if="partnership && loading" role="status">Wczytywanie archiwum…</p>
+          <div v-else-if="loadFailed" class="drawing-empty" role="status">
+            <p>Nie udało się wczytać archiwum.</p>
+            <button type="button" class="dn-header-btn dn-header-btn--soft" @click="retryCount++">Spróbuj ponownie</button>
+          </div>
+          <p v-else-if="partnership && !days.length" role="status">W tym miesiącu nie ma zapisanych rysunków.</p>
         </section>
 
-        <section class="dn-card drawing-card" aria-labelledby="drawing-date">
+        <section v-if="days.length || !partnership" class="dn-card drawing-card" aria-labelledby="drawing-date">
           <div class="drawing-card-heading">
             <DuoNestIcon name="doodle" tile />
             <div>
@@ -49,7 +54,6 @@
           <div v-if="statusMessage" class="drawing-preview drawing-preview--empty">
             <div class="drawing-empty">
               <p role="status">{{ statusMessage }}</p>
-              <button v-if="loadFailed" type="button" class="dn-header-btn dn-header-btn--soft" @click="retryCount++">Spróbuj ponownie</button>
             </div>
           </div>
           <div v-else class="drawing-entries">
@@ -143,19 +147,20 @@ import type { DuoDoodle, DuoDoodleStroke } from '~/types/duo'
 import DuoNestIcon from '~/components/DuoNestIcon.vue'
 import { DOODLE_HEIGHT, DOODLE_WIDTH, doodleDayKey, doodleForDay, redrawDoodle } from '~/utils/duoDoodle'
 
-const { partnership, currentUser, partnerUser, ownDoodle, partnerDoodle, ownDoodleLoaded, partnerDoodleLoaded, readDoodlesForDay } = useDuoState()
+const { partnership, currentUser, partnerUser, ownDoodle, partnerDoodle, ownDoodleLoaded, partnerDoodleLoaded, readDoodleMonth } = useDuoState()
 const router = useRouter()
 const route = router.currentRoute
 const active = computed(() => route.value.name === 'tabs-drawing')
 const today = useDoodleToday()
-const selectedDay = ref(today.value)
+const displayMonth = ref(new Date(today.value.getFullYear(), today.value.getMonth(), 1))
+const preferredDay = ref(doodleDayKey(today.value))
 const editorOpen = ref(false)
 const viewerOpen = ref(false)
 const zoom = ref(1)
 const dayStrip = ref<HTMLDivElement | null>(null)
 const zoomStage = ref<HTMLDivElement | null>(null)
 const zoomCanvas = ref<HTMLCanvasElement | null>(null)
-const archivedDrawings = shallowRef<Awaited<ReturnType<typeof readDoodlesForDay>> | null>(null)
+const archive = shallowRef<Awaited<ReturnType<typeof readDoodleMonth>> | null>(null)
 const viewedDrawing = shallowRef<{ title: string; day: Date; doodle: DuoDoodle } | null>(null)
 const loading = ref(false)
 const loadFailed = ref(false)
@@ -164,26 +169,31 @@ const retryCount = ref(0)
 const monthFormat = new Intl.DateTimeFormat('pl-PL', { month: 'long', year: 'numeric' })
 const weekdayFormat = new Intl.DateTimeFormat('pl-PL', { weekday: 'short' })
 const dateFormat = new Intl.DateTimeFormat('pl-PL', { day: 'numeric', month: 'long', year: 'numeric' })
-const isToday = computed(() => selectedDay.value.getTime() === today.value.getTime())
-const dayKey = computed(() => doodleDayKey(selectedDay.value))
-const needsDayQuery = computed(() => !isToday.value || [ownDoodle.value, partnerDoodle.value].some(
-  doodle => doodle && doodle.day_key > dayKey.value
-))
-const year = computed(() => selectedDay.value.getFullYear())
-const month = computed(() => selectedDay.value.getMonth())
-const isCurrentMonth = computed(() => year.value === today.value.getFullYear() && month.value === today.value.getMonth())
+const isCurrentMonth = computed(() => displayMonth.value.getFullYear() === today.value.getFullYear() &&
+  displayMonth.value.getMonth() === today.value.getMonth())
 const days = computed(() => {
-  const count = new Date(year.value, month.value + 1, 0).getDate()
-  return Array.from({ length: count }, (_, index) => new Date(year.value, month.value, index + 1))
+  const year = displayMonth.value.getFullYear()
+  const month = displayMonth.value.getMonth()
+  const lastDay = isCurrentMonth.value ? today.value.getDate() : new Date(year, month + 1, 0).getDate()
+  const available: Date[] = []
+  for (let n = 1; n <= lastDay; n++) {
+    const day = new Date(year, month, n)
+    const entry = archive.value?.get(doodleDayKey(day))
+    if (day.getTime() === today.value.getTime() || entry?.own?.strokes.length ||
+        entry?.partner?.strokes.length || entry?.legacy?.strokes.length) available.push(day)
+  }
+  return available
 })
-
+const selectedDay = computed(() => days.value.find(day => doodleDayKey(day) === preferredDay.value) ??
+  days.value.at(-1) ?? displayMonth.value)
+const isToday = computed(() => selectedDay.value.getTime() === today.value.getTime())
 const drawings = computed(() => {
-  if (!isToday.value) return archivedDrawings.value
+  const archived = archive.value?.get(doodleDayKey(selectedDay.value))
+  if (!isToday.value) return archived
   const pid = partnership.value?.id
-
   return {
-    own: doodleForDay(ownDoodle.value, today.value, pid, currentUser.value.id) ?? archivedDrawings.value?.own,
-    partner: doodleForDay(partnerDoodle.value, today.value, pid, partnerUser.value?.id) ?? archivedDrawings.value?.partner,
+    own: doodleForDay(ownDoodle.value, today.value, pid, currentUser.value.id) ?? archived?.own,
+    partner: doodleForDay(partnerDoodle.value, today.value, pid, partnerUser.value?.id) ?? archived?.partner,
     legacy: null
   }
 })
@@ -203,20 +213,17 @@ const drawingEntries = computed(() => {
 
 const statusMessage = computed(() => {
   if (!partnership.value) return 'Połączcie się w parę, aby wysyłać sobie rysunki.'
-  if (loading.value) return 'Wczytywanie rysunków…'
-  if (loadFailed.value) return 'Nie udało się wczytać rysunków.'
   return ''
 })
 
 function selectToday() {
-  selectedDay.value = today.value
+  if (!isCurrentMonth.value) displayMonth.value = new Date(today.value.getFullYear(), today.value.getMonth(), 1)
+  preferredDay.value = doodleDayKey(today.value)
 }
 
 function changeMonth(offset: number) {
-  const target = new Date(year.value, month.value + offset, 1)
-  const lastDay = new Date(target.getFullYear(), target.getMonth() + 1, 0).getDate()
-  target.setDate(Math.min(selectedDay.value.getDate(), lastDay))
-  selectedDay.value = target > today.value ? today.value : target
+  displayMonth.value = new Date(displayMonth.value.getFullYear(), displayMonth.value.getMonth() + offset, 1)
+  preferredDay.value = ''
 }
 
 const vDoodlePreview: Directive<HTMLCanvasElement, readonly DuoDoodleStroke[]> = {
@@ -283,7 +290,7 @@ watch(() => partnership.value?.id, () => {
   editorOpen.value = false
 })
 watch(today, (_next, previous) => {
-  if (selectedDay.value.getTime() === previous.getTime()) selectToday()
+  if (preferredDay.value === doodleDayKey(previous)) selectToday()
 })
 watch([active, selectedDay, dayStrip], centerSelectedDay, { flush: 'post' })
 watch(dayStrip, (strip, _, onCleanup) => {
@@ -293,18 +300,19 @@ watch(dayStrip, (strip, _, onCleanup) => {
   onCleanup(() => observer.disconnect())
 }, { flush: 'post' })
 
-watch([active, selectedDay, needsDayQuery, () => partnership.value?.id, () => partnerUser.value?.id, retryCount], async ([visible, day, needsRead, pid], _, onCleanup) => {
-  archivedDrawings.value = null
+watch([active, displayMonth, () => partnership.value?.id, () => currentUser.value.id, () => partnership.value?.partner1_id,
+  () => partnership.value?.partner2_id, today, retryCount], async ([visible, month, pid, ownId], _, onCleanup) => {
+  archive.value = null
   loading.value = false
   loadFailed.value = false
-  if (!visible || !pid || !needsRead) return
+  if (!visible || !pid || !ownId) return
 
   let stale = false
   onCleanup(() => { stale = true })
   loading.value = true
   try {
-    const archived = await readDoodlesForDay(pid, day)
-    if (!stale) archivedDrawings.value = archived
+    const archived = await readDoodleMonth(pid, month)
+    if (!stale) archive.value = archived
   } catch {
     if (!stale) loadFailed.value = true
   } finally {

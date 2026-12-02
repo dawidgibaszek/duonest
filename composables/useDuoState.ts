@@ -359,7 +359,7 @@ export const useDuoState = () => {
     ownDoodleLoaded,
     partnerDoodleLoaded,
     saveDoodle: realtime.saveDoodle,
-    readDoodlesForDay: realtime.readDoodlesForDay,
+    readDoodleMonth: realtime.readDoodleMonth,
     readOwnDoodleForDay: realtime.readOwnDoodleForDay,
     broadcastToPartner: realtime.broadcastToPartner,
 

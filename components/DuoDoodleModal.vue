@@ -28,24 +28,29 @@
         </button>
       </header>
 
-      <div ref="containerRef" class="doodle-canvas-container">
+      <div
+        ref="containerRef"
+        class="doodle-canvas-container"
+        data-no-swipe
+        @pointerdown="handlePointerDown"
+        @pointermove="handlePointerMove"
+        @pointerup="handlePointerUp"
+        @pointercancel="handlePointerUp"
+        @lostpointercapture.self="handlePointerUp"
+      >
         <div class="doodle-board" :style="{ width: boardWidth + 'px' }">
           <canvas
             ref="canvasRef"
             class="doodle-touch-canvas"
-            :width="DOODLE_WIDTH"
-            :height="DOODLE_HEIGHT"
+            :width="canvasWidth"
+            :height="canvasHeight"
             aria-label="Płótno Twojego rysunku"
-            @pointerdown="handlePointerDown"
-            @pointermove="handlePointerMove"
-            @pointerup="handlePointerUp"
-            @pointercancel="handlePointerUp"
             @contextrestored="redrawFullCanvas"
           ></canvas>
 
           <div v-if="!editorReady || strokes.length === 0" class="doodle-canvas-hint">
             <ion-icon :icon="ioniconsBrushOutline" aria-hidden="true" />
-            <p role="status">{{ editorReady ? 'Dotknij płótna, aby zacząć rysować' : editorLoadFailed ? 'Nie udało się wczytać rysunku' : 'Wczytywanie rysunku…' }}</p>
+            <p role="status">{{ editorReady ? 'Rysuj jednym palcem. Dwoma powiększaj i przesuwaj płótno.' : editorLoadFailed ? 'Nie udało się wczytać rysunku' : 'Wczytywanie rysunku…' }}</p>
           </div>
         </div>
       </div>
@@ -133,7 +138,7 @@ import { newDocumentId } from '~/composables/duo/utils'
 import { trackDuoEvent } from '~/composables/useDuoAnalytics'
 import DuoIcon from '~/components/DuoIcon.vue'
 import { hslToHex } from '~/utils/duoColors'
-import { DOODLE_HEIGHT, DOODLE_WIDTH, doodleDayKey, redrawDoodle } from '~/utils/duoDoodle'
+import { DOODLE_HEIGHT, DOODLE_WIDTH, doodleDayKey, drawDoodleStroke } from '~/utils/duoDoodle'
 
 const props = defineProps<{
   isOpen: boolean
@@ -165,6 +170,21 @@ const colorId = useId()
 const containerRef = ref<HTMLDivElement | null>(null)
 const canvasRef = ref<HTMLCanvasElement | null>(null)
 const boardWidth = ref(0)
+const pixelRatio = ref(1)
+const canvasWidth = computed(() => Math.max(2, 2 * Math.round(boardWidth.value * pixelRatio.value / 2)))
+const canvasHeight = computed(() => canvasWidth.value / 2)
+// The viewport uses fractions of the unzoomed board. Saved strokes always use board coordinates.
+let scale = 1
+let offsetX = 0
+let offsetY = 0
+type Contact = { x: number; y: number }
+const contacts = new Map<number, Contact>()
+let drawingPointer: number | null = null
+let touchStroke = false
+let strokeStartTime = 0
+let strokeEstablished = false
+let pinch: { distance: number; scale: number; anchor: Contact } | null = null
+let renderFrame = 0
 
 // Drawing State
 const currentTool = ref<'brush' | 'eraser'>('brush')
@@ -315,6 +335,9 @@ const handleModalWillPresent = () => { void nextTick(redrawFullCanvas) }
 const handleModalPresented = () => { redrawFullCanvas() }
 
 watch(() => props.isOpen, (open) => {
+  resetContacts()
+  scale = 1
+  offsetX = offsetY = 0
   if (open) {
     editorDay = today.value
     editorPartnershipId = partnership.value?.id
@@ -329,8 +352,6 @@ watch(() => props.isOpen, (open) => {
   } else {
     loadGeneration++
     cancelAutoSave()
-    isDrawingActive = false
-    currentActiveStroke = null
   }
 })
 
@@ -344,6 +365,8 @@ const setupResizeObserver = (el: HTMLElement) => {
   resizeObserver = new ResizeObserver(([entry]) => {
     const { width, height } = entry.contentRect
     boardWidth.value = Math.min(width, height * DOODLE_WIDTH / DOODLE_HEIGHT)
+    pixelRatio.value = Math.min(window.devicePixelRatio || 1, 3)
+    void nextTick(redrawFullCanvas)
   })
   resizeObserver.observe(el)
 }
@@ -372,78 +395,133 @@ const setSize = (size: number) => {
   bumpDrawingIdleTimer()
 }
 
-const redrawFullCanvas = () => {
-  redrawDoodle(canvasRef.value, strokes.value)
+function redrawFullCanvas() {
+  const canvas = canvasRef.value
+  const ctx = canvas?.getContext('2d')
+  if (!canvas || !ctx) return
+  ctx.resetTransform()
+  ctx.clearRect(0, 0, canvas.width, canvas.height)
+  ctx.setTransform(scale * canvas.width / DOODLE_WIDTH, 0, 0, scale * canvas.height / DOODLE_HEIGHT,
+    offsetX * canvas.width, offsetY * canvas.height)
+  for (const stroke of strokes.value) drawDoodleStroke(ctx, stroke)
 }
 
-const handlePointerDown = (e: PointerEvent) => {
-  if (!editorReady.value || !editorAccountMatches() || isClosing.value || isDrawingActive || editorDay !== today.value) return
-  const canvas = canvasRef.value
-  if (!canvas) return
+function scheduleRedraw() {
+  if (renderFrame) return
+  renderFrame = requestAnimationFrame(() => { renderFrame = 0; redrawFullCanvas() })
+}
 
+function resetContacts() {
+  contacts.clear()
+  pinch = null
+  drawingPointer = null
+  currentActiveStroke = null
+  isDrawingActive = false
+}
+
+function pinchGeometry() {
+  const [a, b] = contacts.values()
+  if (!a || !b) return null
+  return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2,
+    distance: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)) }
+}
+
+function startPinch(rect: DOMRect) {
+  const pair = pinchGeometry()
+  pinch = pair && {
+    distance: pair.distance, scale,
+    anchor: { x: ((pair.x - rect.left) / rect.width - offsetX) / scale,
+      y: ((pair.y - rect.top) / rect.height - offsetY) / scale }
+  }
+}
+
+function boardPoint(e: PointerEvent, rect: DOMRect) {
+  const clamp = (n: number) => Math.max(0, Math.min(1, n))
+  return [clamp(((e.clientX - rect.left) / rect.width - offsetX) / scale),
+    clamp(((e.clientY - rect.top) / rect.height - offsetY) / scale)] as const
+}
+
+function handlePointerDown(e: PointerEvent) {
+  if (!editorReady.value || !editorAccountMatches() || isClosing.value || editorDay !== today.value || e.button !== 0) return
+  const rect = canvasRef.value?.getBoundingClientRect()
+  if (!rect?.width || !rect.height) return
+  if (contacts.size && (e.pointerType !== 'touch' || drawingPointer !== null && !touchStroke)) return
+  contacts.set(e.pointerId, { x: e.clientX, y: e.clientY })
+  const surface = e.currentTarget as HTMLElement
+  surface.setPointerCapture(e.pointerId)
+  if (contacts.size > 1) {
+    if (contacts.size === 2) {
+      // Discard the first touch of a pinch, but keep a line already drawn before the gesture.
+      if (currentActiveStroke && !strokeEstablished && strokes.value.at(-1)?.id === currentActiveStroke.id) {
+        strokes.value.pop()
+      }
+      currentActiveStroke = null
+      drawingPointer = null
+      isDrawingActive = false
+      hasLocalChanges.value = JSON.stringify(strokes.value) !== lastSavedStrokesJson
+      bumpDrawingIdleTimer()
+      startPinch(rect)
+      scheduleRedraw()
+    }
+    return
+  }
+  if (e.target !== canvasRef.value) return
+  drawingPointer = e.pointerId
+  touchStroke = e.pointerType === 'touch'
+  strokeStartTime = e.timeStamp
+  strokeEstablished = false
   hasLocalChanges.value = true
-
-  try {
-    canvas.setPointerCapture(e.pointerId)
-  } catch (_) {}
-
   isDrawingActive = true
   cancelAutoSave()
-
-  const rect = canvas.getBoundingClientRect()
-  const normX = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width))
-  const normY = Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height))
-
-  const isEraserMode = currentTool.value === 'eraser'
-
   currentActiveStroke = {
-    id: newDocumentId('stroke-'),
-    color: currentColor.value,
-    width: currentSize.value,
-    points: [normX, normY],
-    isEraser: isEraserMode
+    id: newDocumentId('stroke-'), color: currentColor.value, width: currentSize.value,
+    points: [...boardPoint(e, rect)], isEraser: currentTool.value === 'eraser'
   }
-
   strokes.value.push(currentActiveStroke)
-  redrawFullCanvas()
+  scheduleRedraw()
 }
 
-const handlePointerMove = (e: PointerEvent) => {
-  if (!isDrawingActive || !currentActiveStroke) return
-  const canvas = canvasRef.value
-  if (!canvas) return
-
-  const rect = canvas.getBoundingClientRect()
-  const normX = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width))
-  const normY = Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height))
-
-  const pts = currentActiveStroke.points
-  const lastX = pts[pts.length - 2]
-  const lastY = pts[pts.length - 1]
-
-  const dist = Math.hypot(normX - lastX, normY - lastY)
-  if (dist < 0.002) return
-
-  pts.push(normX, normY)
-  redrawFullCanvas()
-}
-const handlePointerUp = (e: PointerEvent) => {
-  if (!isDrawingActive) return
-  isDrawingActive = false
-
-  const canvas = canvasRef.value
-  if (canvas) {
-    try {
-      canvas.releasePointerCapture(e.pointerId)
-    } catch (_) {}
+function handlePointerMove(e: PointerEvent) {
+  if (!contacts.has(e.pointerId)) return
+  const rect = canvasRef.value?.getBoundingClientRect()
+  if (!rect?.width || !rect.height) return
+  contacts.set(e.pointerId, { x: e.clientX, y: e.clientY })
+  if (pinch) {
+    const pair = pinchGeometry()
+    if (!pair) return
+    scale = Math.max(1, Math.min(5, pinch.scale * pair.distance / pinch.distance))
+    const clampOffset = (n: number) => Math.max(1 - scale, Math.min(0, n))
+    offsetX = clampOffset((pair.x - rect.left) / rect.width - pinch.anchor.x * scale)
+    offsetY = clampOffset((pair.y - rect.top) / rect.height - pinch.anchor.y * scale)
+    scheduleRedraw()
+    return
   }
+  if (drawingPointer !== e.pointerId || !currentActiveStroke) return
+  const [x, y] = boardPoint(e, rect)
+  const pts = currentActiveStroke.points
+  if (Math.hypot(x - pts[pts.length - 2]!, y - pts[pts.length - 1]!) < 0.002 / scale) return
+  if (!strokeEstablished && e.timeStamp - strokeStartTime >= 120) {
+    strokeEstablished = Math.hypot((x - pts[0]!) * rect.width, (y - pts[1]!) * rect.height) * scale >= 8
+  }
+  pts.push(x, y)
+  scheduleRedraw()
+}
 
-  currentActiveStroke = null
-  scheduleAutoSave()
+function handlePointerUp(e: PointerEvent) {
+  if (!contacts.delete(e.pointerId)) return
+  if (drawingPointer === e.pointerId) {
+    drawingPointer = null
+    isDrawingActive = false
+    currentActiveStroke = null
+    scheduleAutoSave()
+  }
+  const rect = canvasRef.value?.getBoundingClientRect()
+  if (rect && contacts.size >= 2) startPinch(rect)
+  else pinch = null
 }
 
 const handleUndo = () => {
-  if (strokes.value.length === 0) return
+  if (isDrawingActive || strokes.value.length === 0) return
   strokes.value.pop()
   hasLocalChanges.value = JSON.stringify(strokes.value) !== lastSavedStrokesJson
   redrawFullCanvas()
@@ -451,6 +529,7 @@ const handleUndo = () => {
 }
 
 const handleClear = () => {
+  resetContacts()
   strokes.value = []
   hasLocalChanges.value = lastSavedStrokesJson !== '[]'
   redrawFullCanvas()
@@ -463,8 +542,7 @@ const flushBeforeClosing = async () => {
   isClosing.value = true
   try {
     cancelAutoSave()
-    isDrawingActive = false
-    currentActiveStroke = null
+    resetContacts()
     await activeSavePromise?.catch(() => false)
     if (!hasLocalChanges.value || !editorAccountMatches()) return true
 
@@ -507,8 +585,7 @@ const handleSave = async () => {
 const handleDocumentVisibilityChange = () => {
   if (!props.isOpen || isClosing.value || document.visibilityState !== 'hidden') return
   cancelAutoSave()
-  isDrawingActive = false
-  currentActiveStroke = null
+  resetContacts()
   void performAutoSave()
 }
 
@@ -519,6 +596,8 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
+  cancelAnimationFrame(renderFrame)
+  resetContacts()
   cancelAutoSave()
   if (typeof document !== 'undefined') {
     document.removeEventListener('visibilitychange', handleDocumentVisibilityChange)
@@ -610,6 +689,8 @@ onUnmounted(() => {
 }
 
 .doodle-canvas-container {
+  touch-action: none;
+  user-select: none;
   display: grid;
   grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   place-items: center;

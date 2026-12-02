@@ -87,6 +87,8 @@ struct DoodleWidgetState: Codable {
     var partnerDoodle: DoodleWidgetDoodle?
     var partnerDoodleRevision: UUID?
     var location: PartnerLocation?
+    var locationReadAt: Int64?
+    var locationPreparedAt: Date?
     var locationStatus: String?
     var partnerName = ""
 }
@@ -108,13 +110,49 @@ final class DoodleWidgetStore {
         self.directory = directory
     }
 
+    private var locationMapURL: URL? { directory?.appendingPathComponent("partner_location_map.json") }
+    private struct MapImage: Codable {
+        let latitude: Double
+        let longitude: Double
+        let size: CGSize
+        let png: Data
+    }
+
+    func cachedMap(for location: PartnerLocation, size: CGSize) -> UIImage? {
+        withSharedLock {
+            guard location.expires > Date(), let cached = read(MapImage.self, from: locationMapURL),
+                  location.sameMapArea(latitude: cached.latitude, longitude: cached.longitude),
+                  cached.size == size else { return nil }
+            return UIImage(data: cached.png, scale: 2)
+        }
+    }
+
+    func saveMap(_ image: UIImage, for location: PartnerLocation, size: CGSize) {
+        guard let data = image.pngData() else { return }
+        withSharedLock {
+            guard location.expires > Date(), let current = read(DoodleWidgetState.self, from: stateURL)?.location,
+                  current.captured_at == location.captured_at, current.latitude == location.latitude,
+                  current.longitude == location.longitude else { return }
+            _ = write(MapImage(latitude: location.latitude, longitude: location.longitude, size: size, png: data), to: locationMapURL)
+        }
+    }
+
     private var stateURL: URL? { directory?.appendingPathComponent("doodle_widget_state.json") }
     private var sessionURL: URL? { directory?.appendingPathComponent("doodle_widget_session.json") }
     private var pushTokenURL: URL? { directory?.appendingPathComponent("doodle_widget_push.json") }
     private var petURL: URL? { directory?.appendingPathComponent("pet_widget_state.json") }
 
     func state() -> DoodleWidgetState {
-        queue.sync { read(DoodleWidgetState.self, from: stateURL) ?? DoodleWidgetState() }
+        withSharedLock {
+            var state = read(DoodleWidgetState.self, from: stateURL) ?? DoodleWidgetState()
+            if let location = state.location, location.expires <= Date() {
+                state.location = nil
+                state.locationStatus = "unavailable"
+                remove(locationMapURL)
+                write(state, to: stateURL)
+            }
+            return state
+        }
     }
 
     func doodleSnapshot() -> (connected: Bool, doodle: DoodleWidgetDoodle?) {
@@ -152,6 +190,7 @@ final class DoodleWidgetStore {
             guard var next else {
                 remove(sessionURL)
                 remove(stateURL)
+                remove(locationMapURL)
                 remove(petURL)
                 return
             }
@@ -159,6 +198,7 @@ final class DoodleWidgetStore {
                 next.credential = next.credential ?? current?.credential
             } else {
                 remove(stateURL)
+                remove(locationMapURL)
                 remove(petURL)
             }
             write(next, to: sessionURL)
@@ -280,15 +320,35 @@ final class DoodleWidgetStore {
         }
     }
 
-    func applyLocation(_ location: PartnerLocation?, name: String, session: DoodleWidgetSession, previousCapturedAt: Double?) -> DoodleWidgetState? {
+    func applyLocation(_ location: PartnerLocation?, name: String, session: DoodleWidgetSession, previousCapturedAt: Double?, readAt: Int64?, prepareTimeline: Bool) -> DoodleWidgetState? {
         withSharedLock {
             guard read(DoodleWidgetSession.self, from: sessionURL) == session else { return nil }
             var state = read(DoodleWidgetState.self, from: stateURL) ?? DoodleWidgetState()
             // A newer request in either process may have already applied a fix or a revocation.
-            guard state.location?.captured_at == previousCapturedAt else { return state }
+            if let readAt {
+                guard readAt >= (state.locationReadAt ?? 0) else { return state }
+                state.locationReadAt = readAt
+            } else if location != nil && (state.locationReadAt != nil || state.location?.captured_at != previousCapturedAt) {
+                return state
+            }
+            state.locationPreparedAt = prepareTimeline ? Date() : nil
+            if let previous = state.location, location?.sameMapArea(latitude: previous.latitude, longitude: previous.longitude) != true {
+                remove(locationMapURL)
+            }
             state.location = location
             state.locationStatus = location == nil ? "unavailable" : "available"
             state.partnerName = name
+            write(state, to: stateURL)
+            return state
+        }
+    }
+
+    func takePreparedLocation() -> DoodleWidgetState? {
+        withSharedLock {
+            guard read(DoodleWidgetSession.self, from: sessionURL) != nil,
+                  var state = read(DoodleWidgetState.self, from: stateURL),
+                  let date = state.locationPreparedAt, (0..<10).contains(Date().timeIntervalSince(date)) else { return nil }
+            state.locationPreparedAt = nil
             write(state, to: stateURL)
             return state
         }
@@ -308,6 +368,7 @@ final class DoodleWidgetStore {
             guard read(DoodleWidgetSession.self, from: sessionURL) == session else { return false }
             remove(sessionURL)
             remove(stateURL)
+            remove(locationMapURL)
             remove(petURL)
             return true
         }
@@ -352,16 +413,41 @@ enum DoodleRenderer {
     // Matches the board in utils/duoDoodle.ts.
     private static let boardSize = CGSize(width: 768, height: 384)
 
-    static func image(strokes: [DoodleStroke]) -> UIImage {
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = 1
+    static func image(strokes: [DoodleStroke], size: CGSize) -> UIImage? {
+        guard size.width > 0, size.height > 0 else { return nil }
+        let board = CGRect(origin: .zero, size: boardSize)
+        // Fill the widget while retaining edge marks on the original 2:1 board.
+        var ink = CGRect.null
+        for stroke in strokes where !stroke.isEraser {
+            var bounds = CGRect.null
+            for i in stride(from: 0, to: stroke.points.count - 1, by: 2) {
+                let point = CGPoint(x: stroke.points[i] * board.width, y: stroke.points[i + 1] * board.height)
+                bounds = bounds.union(CGRect(origin: point, size: .zero))
+            }
+            let radius = lineWidth(stroke) / 2
+            ink = ink.union(bounds.insetBy(dx: -radius, dy: -radius).intersection(board))
+        }
+        if ink.isNull { ink = board }
+        let fill = max(size.width / board.width, size.height / board.height)
+        // Center the marks in the tile. Limit magnification for dots and very short strokes.
+        let scale = min(2 * fill, size.width / ink.width, size.height / ink.height)
+        let x = size.width / 2 - ink.midX * scale
+        let y = size.height / 2 - ink.midY * scale
+        let format = UIGraphicsImageRendererFormat.default()
         format.opaque = false
-        return UIGraphicsImageRenderer(size: boardSize, format: format).image { context in
+        return UIGraphicsImageRenderer(size: size, format: format).image { context in
             let cg = context.cgContext
+            cg.translateBy(x: x, y: y)
+            cg.scaleBy(x: scale, y: scale)
+            cg.clip(to: board)
             for stroke in strokes {
                 draw(stroke, in: cg)
             }
         }
+    }
+
+    private static func lineWidth(_ stroke: DoodleStroke) -> CGFloat {
+        max(1.5, stroke.width * boardSize.height / 400)
     }
 
     private static func draw(_ stroke: DoodleStroke, in cg: CGContext) {
@@ -375,7 +461,7 @@ enum DoodleRenderer {
         cg.setBlendMode(stroke.isEraser ? .clear : .normal)
         cg.setStrokeColor(color.cgColor)
         cg.setFillColor(color.cgColor)
-        let lineWidth = max(1.5, CGFloat(stroke.width) * boardSize.height / 400)
+        let lineWidth = Self.lineWidth(stroke)
         cg.setLineWidth(lineWidth)
         cg.setLineCap(.round)
         cg.setLineJoin(.round)

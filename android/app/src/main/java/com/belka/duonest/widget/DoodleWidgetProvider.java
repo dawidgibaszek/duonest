@@ -4,6 +4,7 @@ import android.appwidget.AppWidgetManager;
 import android.appwidget.AppWidgetProvider;
 import android.content.ComponentName;
 import android.content.Context;
+import android.content.res.Configuration;
 import android.graphics.Bitmap;
 import android.os.Bundle;
 import android.os.Handler;
@@ -22,7 +23,6 @@ public class DoodleWidgetProvider extends AppWidgetProvider {
     private static final long MIN_RENDER_INTERVAL_MS = 120;
     private static final int PADDING_DP = 12;
     private static final int COMPACT_PADDING_DP = 3;
-    private static final int BOARD_PADDING_DP = 8;
 
     private static final Object LOCK = new Object();
     private static Handler renderHandler;
@@ -126,17 +126,21 @@ public class DoodleWidgetProvider extends AppWidgetProvider {
         int[] ids = manager.getAppWidgetIds(new ComponentName(context, DoodleWidgetProvider.class));
         if (ids.length == 0) return;
         DoodleWidgetStore.Snapshot snapshot = DoodleWidgetStore.get(context).snapshot();
-        Bitmap updatedBitmap = null;
         for (int id : ids) {
             try {
                 Bundle options = manager.getAppWidgetOptions(id);
-                int widthDp = WidgetSquare.side(options);
-                int heightDp = widthDp;
-                boolean compact = widthDp < 130;
-                boolean headerVisible = !compact;
-                String authorLabel = (widthDp >= 205 && snapshot.connected && !snapshot.strokes.isEmpty())
-                    ? snapshot.authorName
-                    : "";
+                boolean landscape = context.getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE;
+                int fallback = WidgetSquare.side(options);
+                int widthDp = options.getInt(landscape ? AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH
+                    : AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH);
+                int heightDp = options.getInt(landscape ? AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT
+                    : AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT);
+                if (widthDp <= 0) widthDp = fallback;
+                if (heightDp <= 0) heightDp = fallback;
+                boolean compact = Math.min(widthDp, heightDp) < 130;
+                boolean hasContent = snapshot.connected && !snapshot.strokes.isEmpty();
+                boolean headerVisible = !hasContent && !compact;
+                String authorLabel = hasContent ? snapshot.authorName : "";
 
                 DisplayedState previous = displayed.get(id);
                 boolean sameBoard = previous != null &&
@@ -150,14 +154,13 @@ public class DoodleWidgetProvider extends AppWidgetProvider {
 
                 if (sameBoard && sameHeader) continue;
 
-                boolean hasContent = snapshot.connected && !snapshot.strokes.isEmpty();
                 Bitmap bitmap = null;
                 if (hasContent) {
                     if (sameBoard && previous.bitmap != null) {
                         bitmap = previous.bitmap;
                     } else {
-                        if (updatedBitmap == null) updatedBitmap = DoodleRenderer.render(snapshot.strokes);
-                        bitmap = updatedBitmap;
+                        bitmap = DoodleRenderer.render(snapshot.strokes, widthDp, heightDp,
+                            context.getResources().getDisplayMetrics().density);
                     }
                 }
 
@@ -165,7 +168,6 @@ public class DoodleWidgetProvider extends AppWidgetProvider {
                     context, snapshot, compact, authorLabel, bitmap,
                     previous == null, !sameBoard, paddingDp(widthDp, heightDp)
                 );
-                WidgetSquare.apply(views, R.id.widget_root, widthDp);
                 if (previous == null) manager.updateAppWidget(id, views);
                 else manager.partiallyUpdateAppWidget(id, views);
                 displayed.put(id, new DisplayedState(
@@ -193,22 +195,19 @@ public class DoodleWidgetProvider extends AppWidgetProvider {
             WidgetTap.bind(context, views, "doodle");
         }
 
-        boolean showAuthor = !authorLabel.isEmpty();
-        views.setViewVisibility(R.id.widget_meta, showAuthor ? View.VISIBLE : View.GONE);
-        if (showAuthor) views.setTextViewText(R.id.widget_meta, authorLabel);
-
-        views.setViewVisibility(R.id.widget_header, compact ? View.GONE : View.VISIBLE);
-        views.setViewVisibility(R.id.widget_board_gap, compact ? View.GONE : View.VISIBLE);
-        int padding = Math.round(paddingDp * context.getResources().getDisplayMetrics().density);
+        views.setContentDescription(R.id.widget_doodle, authorLabel.isEmpty()
+            ? context.getString(R.string.widget_doodle_title) : context.getString(R.string.widget_doodle_title) + " · " + authorLabel);
+        int header = bitmap == null && !compact ? View.VISIBLE : View.GONE;
+        views.setViewVisibility(R.id.widget_header, header);
+        views.setViewVisibility(R.id.widget_board_gap, header);
+        views.setInt(R.id.widget_root, "setBackgroundResource", bitmap == null ? R.drawable.widget_card_bg : R.drawable.widget_doodle_bg);
+        int padding = bitmap == null ? Math.round(paddingDp * context.getResources().getDisplayMetrics().density) : 0;
         views.setViewPadding(R.id.widget_root, padding, padding, padding, padding);
 
         if (!boardChanged) return views;
         views.setInt(R.id.widget_empty, "setBackgroundResource", compact ? android.R.color.transparent : R.drawable.widget_empty_bg);
         views.setViewVisibility(R.id.widget_empty_text, compact ? View.GONE : View.VISIBLE);
         if (bitmap != null) {
-            int boardPadding = compact ? 0 : Math.round(BOARD_PADDING_DP * context.getResources().getDisplayMetrics().density);
-            views.setInt(R.id.widget_doodle, "setBackgroundResource", compact ? android.R.color.transparent : R.drawable.widget_doodle_bg);
-            views.setViewPadding(R.id.widget_doodle, boardPadding, boardPadding, boardPadding, boardPadding);
             views.setImageViewBitmap(R.id.widget_doodle, bitmap);
             views.setViewVisibility(R.id.widget_doodle, View.VISIBLE);
             views.setViewVisibility(R.id.widget_empty, View.GONE);
