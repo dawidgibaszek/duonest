@@ -12,12 +12,12 @@
             <ion-icon :icon="logoApple" aria-hidden="true" />
             <span><small>Download on the</small><strong>App Store</strong></span>
           </button>
-          <a class="download-badge dn-button-preview" href="/downloads/DuoNest-1.0.2-3.apk" download>
+          <a class="download-badge dn-button-preview" href="/downloads/DuoNest-1.0.3-4.apk" download>
             <ion-icon :icon="logoAndroid" aria-hidden="true" />
             <span><small>Pobierz APK</small><strong>Android</strong></span>
           </a>
         </div>
-        <p class="download-availability">Android · wersja 1.0.2 (build 3)</p>
+        <p class="download-availability">Android · wersja 1.0.3 (build 4)</p>
       </div>
     </main>
   </ion-content>

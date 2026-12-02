@@ -179,7 +179,7 @@ test('Firebase-authenticated template, sudoku and memory rooms', { timeout: 65_0
   await newA.leave()
 
   const pairRef = db.collection('partnerships').doc(pair)
-  await t.test('Sudoku validates turns and rewards each completed block once', async () => {
+  await t.test('Sudoku accepts concurrent moves and rewards each completed block once', async () => {
     const care = createPetCareState(Date.now())
     care.stats.energy = 9
     await pairRef.update({ pet_care: care, pet_wallet: { coins: 25, diamonds: 7 } })
@@ -219,7 +219,7 @@ test('Firebase-authenticated template, sudoku and memory rooms', { timeout: 65_0
     assert.equal(host.state.givens, board.join(''))
     assert(solveSudoku(solution))
     const blanks = board.flatMap((digit, index) => digit ? [] : [index])
-    const firstIndex = blanks[0]
+    const [firstIndex, secondIndex, conflictIndex, mistakeIndex] = blanks
     const players = [host, guest]
     const openingPlayer = players.find(room => room.sessionId === host.state.activeSession)
     const waitingPlayer = players.find(room => room !== openingPlayer)
@@ -232,18 +232,31 @@ test('Firebase-authenticated template, sudoku and memory rooms', { timeout: 65_0
     await until(() => players.every(player => player.state.selections.get(waitingPlayer.sessionId) === 0))
     for (const index of [-1, 81, 3.5, '7']) openingPlayer.send('select', index)
 
-    const invalidMove = new Promise(resolve => openingPlayer.onMessage('invalid-move', resolve))
-    const rejectedMove = new Promise(resolve => waitingPlayer.onMessage('place-rejected', resolve))
-    const wrongDigit = solution[firstIndex] % 9 + 1
-    waitingPlayer.send('place', { index: firstIndex, value: solution[firstIndex], turn: 0, requestId: 1 })
-    openingPlayer.send('place', { index: firstIndex, value: wrongDigit, turn: 0, requestId: 2 })
-    assert.deepEqual(await Promise.race([rejectedMove, sleep(3000)]), { index: firstIndex, turn: 0, requestId: 1 })
-    assert.deepEqual(await Promise.race([invalidMove, sleep(3000)]), { index: firstIndex, turn: 0, requestId: 2 })
-    assert.equal(host.state.turn, 0)
+    const initialTurn = host.state.turn
+    openingPlayer.send('place', { index: firstIndex, value: solution[firstIndex], turn: initialTurn, requestId: 1 })
+    waitingPlayer.send('place', { index: secondIndex, value: solution[secondIndex], turn: initialTurn, requestId: 2 })
+    await until(() => host.state.turn === initialTurn + 2 && guest.state.turn === initialTurn + 2)
+    assert.equal(host.state.cells[firstIndex], solution[firstIndex])
+    assert.equal(host.state.cells[secondIndex], solution[secondIndex])
+
+    const hostConflict = new Promise(resolve => openingPlayer.onMessage('place-rejected', resolve))
+    const guestConflict = new Promise(resolve => waitingPlayer.onMessage('place-rejected', resolve))
+    openingPlayer.send('place', { index: conflictIndex, value: solution[conflictIndex], turn: initialTurn, requestId: 3 })
+    waitingPlayer.send('place', { index: conflictIndex, value: solution[conflictIndex], turn: initialTurn, requestId: 4 })
+    const rejectedConflict = await Promise.race([hostConflict, guestConflict, sleep(3000)])
+    assert([3, 4].includes(rejectedConflict?.requestId))
+    await until(() => host.state.turn === initialTurn + 3 && guest.state.turn === initialTurn + 3)
+    assert.equal(host.state.cells[conflictIndex], solution[conflictIndex])
+
+    const invalidMove = new Promise(resolve => waitingPlayer.onMessage('invalid-move', resolve))
+    const wrongDigit = solution[mistakeIndex] % 9 + 1
+    waitingPlayer.send('place', { index: mistakeIndex, value: wrongDigit, turn: initialTurn, requestId: 5 })
+    assert.deepEqual(await Promise.race([invalidMove, sleep(3000)]), { index: mistakeIndex, turn: initialTurn, requestId: 5 })
+    assert.equal(host.state.turn, initialTurn + 3)
     await until(() => players.every(player => player.state.penaltySeconds === 5 && player.state.elapsedSeconds >= 5))
-    openingPlayer.send('place', { index: firstIndex, value: wrongDigit, turn: 0 })
+    openingPlayer.send('place', { index: mistakeIndex, value: wrongDigit, turn: initialTurn })
     await until(() => players.every(player => player.state.penaltySeconds === 10 && player.state.elapsedSeconds >= 10))
-    assert.equal(host.state.cells[firstIndex], 0)
+    assert.equal(host.state.cells[mistakeIndex], 0)
 
     guest.reconnection.minUptime = 0
     guest.reconnection.delay = 500
@@ -252,20 +265,21 @@ test('Firebase-authenticated template, sudoku and memory rooms', { timeout: 65_0
     await until(() => host.state.players.get(guest.sessionId)?.connected === false)
     await resumed
     await until(() => host.state.players.get(guest.sessionId)?.connected === true)
-    assert.equal(host.state.turn, 0)
+    assert.equal(host.state.turn, initialTurn + 3)
     assert.equal(host.state.penaltySeconds, 10)
     assert(players.every(player => player.state.selections.get(openingPlayer.sessionId) === 0))
     guest.send('select', 7)
     await until(() => host.state.selections.get(guest.sessionId) === 7)
-    assert.equal(host.state.turn, 0)
-    assert.equal(host.state.activeSession, openingPlayer.sessionId)
+    assert.equal(host.state.turn, initialTurn + 3)
 
-    for (const [turn, index] of blanks.entries()) {
-      const player = turn % 2 === 0 ? openingPlayer : waitingPlayer
-      assert.equal(player.state.activeSession, player.sessionId)
-      if (turn > 0) player.send('place', { index, value: solution[index], turn: turn - 1 })
-      player.send('place', { index, value: solution[index], turn })
-      await until(() => host.state.turn === turn + 1 && guest.state.turn === turn + 1)
+    const filledTogether = new Set([firstIndex, secondIndex, conflictIndex])
+    let moveCount = initialTurn + 3
+    for (const [offset, index] of blanks.filter(index => !filledTogether.has(index)).entries()) {
+      const player = offset % 2 === 0 ? openingPlayer : waitingPlayer
+      const requestId = 100 + offset
+      player.send('place', { index, value: solution[index], turn: initialTurn, requestId })
+      moveCount++
+      await until(() => host.state.turn === moveCount && guest.state.turn === moveCount)
       assert.equal(host.state.cells[index], solution[index])
     }
     await until(() => host.state.phase === 'finished' && guest.state.phase === 'finished')

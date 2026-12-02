@@ -210,9 +210,9 @@ export class SudokuRoom extends MinigameRoom {
     const { index, value, turn, requestId } = move ?? {}
     if (!Number.isInteger(index) || !Number.isInteger(turn)) return
     const response = { index, turn, requestId }
-    if (state.phase !== 'playing' || client.sessionId !== state.activeSession ||
-        state.players.size !== state.seats || [...state.players.values()].some(player => !player.connected) ||
-        turn !== state.turn || index < 0 || index >= state.cells.length ||
+    if (state.phase !== 'playing' ||
+      state.players.size !== state.seats || [...state.players.values()].some(player => !player.connected) ||
+      index < 0 || index >= state.cells.length ||
         state.cells[index] !== 0 || !Number.isInteger(value) || value < 1 || value > 9) {
       if (Number.isSafeInteger(requestId)) client.send('place-rejected', response)
       return

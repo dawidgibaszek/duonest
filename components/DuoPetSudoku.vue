@@ -77,7 +77,7 @@
       <div class="pet-game-lobby-art" aria-hidden="true" />
       <div class="pet-game-lobby-heading" role="status">
         <h2 id="pet-sudoku-lobby-title">{{ lobbyTitle }}</h2>
-        <p>{{ error || (endpoint ? 'Na zmianę wpisujcie po jednej cyfrze.' : 'Spróbuj później.') }}</p>
+        <p>{{ error || (endpoint ? 'Wspólnie uzupełniajcie planszę. Oboje możecie wpisywać cyfry.' : 'Spróbuj później.') }}</p>
       </div>
       <ul class="pet-game-players" aria-label="Gotowość graczy">
         <li v-for="{ label, player } in players" :key="label" :class="{ 'is-ready': player?.ready && player.connected }">
@@ -134,7 +134,8 @@ const { endpoint, room, state, joining, reconnecting, error, self, connectedPlay
 const rows = Array.from({ length: 9 }, (_, row) => Array.from({ length: 9 }, (_, column) => row * 9 + column))
 const board = ref<HTMLElement>()
 const selected = ref<number>()
-const pending = ref<Move>()
+const pending = ref<Move[]>([])
+const pendingTimers = new Map<number, ReturnType<typeof setTimeout>>()
 const moveFeedback = ref('')
 let nextRequestId = 0
 const invalidIndex = ref(-1)
@@ -147,6 +148,7 @@ const partnerSelection = computed(() => {
   const id = partnerId.value
   return id && partner.value?.connected ? state.value?.selections?.[id] : undefined
 })
+const pendingCells = computed(() => new Set(pending.value.map(move => move.index)))
 const players = computed(() => [
   { label: 'Ty', player: self.value },
   { label: 'Druga osoba', player: partner.value }
@@ -154,6 +156,18 @@ const players = computed(() => [
 
 async function joinSudoku(roomId?: string) {
   if (await join('duo', roomId) === MEMORY_INSUFFICIENT_ENERGY) emit('insufficientEnergy')
+}
+
+function removePending(requestId: number) {
+  clearTimeout(pendingTimers.get(requestId))
+  pendingTimers.delete(requestId)
+  pending.value = pending.value.filter(move => move.requestId !== requestId)
+}
+
+function clearPending() {
+  for (const timer of pendingTimers.values()) clearTimeout(timer)
+  pendingTimers.clear()
+  pending.value = []
 }
 
 onMounted(() => joinSudoku(props.inviteRoomId))
@@ -165,25 +179,27 @@ watch([room, readyToSend], ([current, ready]) => {
 }, { immediate: true })
 
 watch(room, (current, _, onCleanup) => {
-  pending.value = undefined
+  clearPending()
   moveFeedback.value = ''
   invalidIndex.value = -1
   selected.value = undefined
   if (!current) return
 
   function matchesPending(reply: MoveReply) {
-    const move = pending.value
-    return !!move && move.index === reply.index && move.turn === reply.turn &&
-      (reply.requestId === undefined || move.requestId === reply.requestId)
+    return pending.value.find(move => reply.requestId !== undefined
+      ? move.requestId === reply.requestId
+      : move.index === reply.index && move.turn === reply.turn)
   }
   const stopInvalid = current.onMessage<MoveReply>('invalid-move', reply => {
-    if (!matchesPending(reply)) return
-    pending.value = undefined
+    const move = matchesPending(reply)
+    if (!move) return
+    removePending(move.requestId)
     invalidIndex.value = reply.index
   })
   const stopRejected = current.onMessage<MoveReply>('place-rejected', reply => {
-    if (!matchesPending(reply)) return
-    pending.value = undefined
+    const move = matchesPending(reply)
+    if (!move) return
+    removePending(move.requestId)
     moveFeedback.value = 'Ruch nie został zapisany. Spróbuj ponownie.'
   })
   onCleanup(() => {
@@ -192,40 +208,31 @@ watch(room, (current, _, onCleanup) => {
   })
 }, { flush: 'sync' })
 
-watch(pending, (move, _, onCleanup) => {
-  if (!move) return
-  const timeout = setTimeout(() => {
-    if (pending.value !== move) return
-    pending.value = undefined
-    moveFeedback.value = 'Ruch nie został zapisany. Spróbuj ponownie.'
-  }, 2000)
-  onCleanup(() => clearTimeout(timeout))
-})
-
 watch([selected, () => state.value?.phase, reconnecting], ([index, phase, offline]) => {
   if (index !== undefined && phase === 'playing' && !offline && state.value?.selections) send('select', index)
 })
 
 const paused = computed(() => reconnecting.value || connectedPlayers.value !== state.value?.seats)
-const myTurn = computed(() => Boolean(room.value && state.value?.activeSession === room.value.sessionId))
 const selectedCellOpen = computed(() => {
   const index = selected.value
   return index !== undefined && state.value?.cells[index] === 0 && state.value.givens[index] === '0'
 })
-const canPlace = computed(() => state.value?.phase === 'playing' && !paused.value && myTurn.value &&
-  selectedCellOpen.value && !pending.value)
+const canPlace = computed(() => state.value?.phase === 'playing' && !paused.value && selectedCellOpen.value &&
+  !pendingCells.value.has(selected.value ?? -1))
 
-watch([() => state.value?.turn, paused], () => {
-  pending.value = undefined
+watch(paused, isPaused => {
+  if (isPaused) clearPending()
   invalidIndex.value = -1
   moveFeedback.value = ''
 })
 
-watch([() => state.value?.turn, myTurn, boardReady], () => {
-  const game = state.value
-  if (!myTurn.value || !boardReady.value || game?.phase !== 'playing') return
+watch(() => state.value?.cells, cells => {
+  if (!cells) return
+  for (const move of [...pending.value]) {
+    if (cells[move.index] !== 0) removePending(move.requestId)
+  }
   if (selectedCellOpen.value) return
-  const empty = game.cells.indexOf(0)
+  const empty = cells.indexOf(0)
   if (empty >= 0) selected.value = empty
 })
 
@@ -252,11 +259,10 @@ const status = computed(() => {
   if (state.value?.phase === 'finishing') return 'Kończymy grę…'
   if (reconnecting.value) return 'Przywracamy połączenie…'
   if (paused.value) return 'Czekamy na powrót drugiej osoby'
-  if (pending.value) return 'Sprawdzamy cyfrę…'
+  if (pending.value.length) return 'Sprawdzamy wpisy. Możesz rozwiązywać dalej.'
   if (moveFeedback.value) return moveFeedback.value
   if (invalidIndex.value >= 0) return 'Błędna cyfra. Doliczono 5 sekund.'
-  if (!myTurn.value) return 'Kolej drugiej osoby'
-  return selectedCellOpen.value ? 'Twój ruch' : 'Wybierz puste pole'
+  return selectedCellOpen.value ? 'Wpisz cyfrę' : 'Wybierz puste pole'
 })
 
 function rewardCount(count: number) {
@@ -290,7 +296,12 @@ function place(value: number) {
   const move = { index, turn: state.value.turn, requestId: ++nextRequestId }
   invalidIndex.value = -1
   moveFeedback.value = ''
-  pending.value = move
+  pending.value = [...pending.value, move]
+  pendingTimers.set(move.requestId, setTimeout(() => {
+    if (!pending.value.some(pendingMove => pendingMove.requestId === move.requestId)) return
+    removePending(move.requestId)
+    moveFeedback.value = 'Ruch nie został zapisany. Spróbuj ponownie.'
+  }, 2000))
   send('place', { ...move, value })
 }
 
