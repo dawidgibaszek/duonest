@@ -37,6 +37,7 @@ public final class DuoLocationWorker extends Worker {
     private static final String GRANT = "grantId";
     private static final String EXPIRY = "expiresAt";
     private static final String CREDENTIAL = "credential";
+    private static final String INITIAL = "initial";
 
     public DuoLocationWorker(@NonNull Context context, @NonNull WorkerParameters parameters) {
         super(context, parameters);
@@ -74,10 +75,19 @@ public final class DuoLocationWorker extends Worker {
             return;
         }
         if (expires <= System.currentTimeMillis() || expires <= preferences(context).getLong(EXPIRY, 0)) return;
+        enqueue(context, grant, credential, expires, false);
+    }
+
+    static void enqueueInitial(Context context, String grant, String credential, long expires) {
+        if (expires > System.currentTimeMillis()) enqueue(context, grant, credential, expires, true);
+    }
+
+    private static void enqueue(Context context, String grant, String credential, long expires, boolean initial) {
         String tag = WORK + ":" + grant;
-        WorkManager.getInstance(context).enqueueUniqueWork(tag + ":" + expires, ExistingWorkPolicy.KEEP,
+        String workId = initial ? tag + ":initial" : tag + ":" + expires;
+        WorkManager.getInstance(context).enqueueUniqueWork(workId, ExistingWorkPolicy.KEEP,
             new OneTimeWorkRequest.Builder(DuoLocationWorker.class).setInputData(new Data.Builder()
-                .putString(GRANT, grant).putLong(EXPIRY, expires).putString(CREDENTIAL, credential).build())
+                .putString(GRANT, grant).putLong(EXPIRY, expires).putString(CREDENTIAL, credential).putBoolean(INITIAL, initial).build())
                 .addTag(tag).build());
     }
 
@@ -87,9 +97,12 @@ public final class DuoLocationWorker extends Worker {
         String credential = getInputData().getString(CREDENTIAL);
         try {
             long expires = getInputData().getLong(EXPIRY, 0);
-            if (grant == null || credential == null || !grant.equals(grant(context)) || expires <= System.currentTimeMillis() ||
-                expires <= preferences(context).getLong(EXPIRY, 0)) return Result.success();
-            preferences(context).edit().putLong(EXPIRY, expires).apply();
+            if (grant == null || credential == null || !grant.equals(grant(context)) ||
+                expires <= System.currentTimeMillis()) return Result.success();
+            if (!getInputData().getBoolean(INITIAL, false)) {
+                if (expires <= preferences(context).getLong(EXPIRY, 0)) return Result.success();
+                preferences(context).edit().putLong(EXPIRY, expires).apply();
+            }
 
             LocationManager manager = context.getSystemService(LocationManager.class);
             boolean precise = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION)

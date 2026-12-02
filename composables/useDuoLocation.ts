@@ -17,7 +17,7 @@ export interface DuoPosition {
 }
 
 export const nativeLocation = registerPlugin<{
-  start(options: { grantId: string; requestBackground: boolean }): Promise<void>
+  start(options: { grantId: string; requestBackground: boolean; initialCredential?: string; initialExpiresAt?: number }): Promise<void>
   stop(): Promise<void>
   status(): Promise<{ active: boolean; permission?: DuoLocationPermission }>
   openSettings(): Promise<void>
@@ -69,7 +69,7 @@ const locationModeInfo = computed(() => {
   const backgroundLabel = nativePlatform() === 'ios' ? '„Zawsze”' : '„Zezwalaj cały czas”'
   if (perm === 'always') return {
     title: 'Lokalizacja na żądanie',
-    sub: 'Gdy druga osoba otworzy DuoNest, telefon może udostępnić pojedynczy odczyt, również w tle.'
+    sub: 'Telefon wysyła pierwszy odczyt po włączeniu, a kolejne na prośbę drugiej osoby, także w tle.'
   }
   if (perm === 'denied') return {
     title: 'Brak dostępu do lokalizacji',
@@ -218,7 +218,7 @@ async function startSharing(action: 'start' | 'resume', newPushToken?: string) {
       const { confirm } = useConfirm()
       if (!await confirm({
         title: 'Udostępnianie lokalizacji w tle',
-        message: 'DuoNest pobiera lokalizację na prośbę osoby z Twojej pary, także w tle. Ta osoba zobaczy ostatni odczyt na mapie i w widgecie. Udostępnianie możesz wyłączyć w każdej chwili.',
+        message: 'DuoNest udostępni pierwszy odczyt po włączeniu, a kolejne na prośbę osoby z Twojej pary, także w tle. Ta osoba zobaczy ostatni odczyt na mapie i w widgecie. Udostępnianie możesz wyłączyć w każdej chwili.',
         confirmText: 'Kontynuuj',
         type: 'info'
       })) return false
@@ -227,7 +227,7 @@ async function startSharing(action: 'start' | 'resume', newPushToken?: string) {
     const pushToken = isNative() ? newPushToken ?? (await FirebaseMessaging.getToken()).token : undefined
     if (isNative() && !pushToken) throw new Error('Nie udało się połączyć telefonu z usługą lokalizacji.')
     if (revision !== sequence || key !== deviceKey.value) return
-    const result = await getFirebaseBridge().callApi<{ enabled: boolean; token?: string; grantId?: string }>('/api/location/session', {
+    const result = await getFirebaseBridge().callApi<{ enabled: boolean; token?: string; grantId?: string; initialFixExpiresAt?: number }>('/api/location/session', {
       action, partnershipId: pid, platform, pushToken
     })
     if (revision !== sequence || (deviceKey.value !== undefined && key !== deviceKey.value)) return
@@ -238,7 +238,12 @@ async function startSharing(action: 'start' | 'resume', newPushToken?: string) {
     issued = true
     if (isNative()) {
       if (!result.grantId) throw new Error('Serwer nie udostępnia jeszcze lokalizacji na żądanie.')
-      await nativeLocation.start({ grantId: result.grantId, requestBackground: action === 'start' })
+      await nativeLocation.start({
+        grantId: result.grantId,
+        requestBackground: action === 'start',
+        ...(action === 'start' && result.initialFixExpiresAt
+          ? { initialCredential: result.token, initialExpiresAt: result.initialFixExpiresAt } : {})
+      })
     } else await startBrowser(result.token, revision)
     if (revision !== sequence || (deviceKey.value !== undefined && key !== deviceKey.value)) {
       if (isNative()) await nativeLocation.stop().catch(() => {})
@@ -268,6 +273,8 @@ export function observeDuoLocation(pair: typeof activePair.value) {
     let retry: ReturnType<typeof setTimeout> | undefined
     let unsubscribe: (() => void) | undefined
     const connect = () => {
+      clearTimeout(retry)
+      retry = undefined
       unsubscribe?.()
       unsubscribe = bridge.observeDocument(collection, profileId, data => { target.value = data }, () => {
         target.value = null
@@ -276,11 +283,21 @@ export function observeDuoLocation(pair: typeof activePair.value) {
       })
     }
     connect()
-    return () => { clearTimeout(retry); unsubscribe?.() }
+    return {
+      connect,
+      stop: () => { clearTimeout(retry); unsubscribe?.() }
+    }
   }
   const mine = listen(pair.own, ownShared)
   const theirs = listen(pair.partner, partnerPosition)
-  return () => { mine(); theirs() }
+  let revision: number | undefined
+  const stopRevision = bridge.observeDocument('partnership_locations', pair.pid, data => {
+    if (data?.initial_fix_revision === revision) return
+    revision = data?.initial_fix_revision
+    mine.connect()
+    theirs.connect()
+  })
+  return () => { stopRevision(); mine.stop(); theirs.stop() }
 }
 
 export function useDuoLocation() {

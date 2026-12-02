@@ -58,6 +58,9 @@ final class DuoLocationPlugin: CAPPlugin, CAPBridgedPlugin, CLLocationManagerDel
     private func activate(_ call: CAPPluginCall, grant: String) {
         if UserDefaults.standard.string(forKey: grantKey) != grant { finishRequest(.noData) }
         UserDefaults.standard.set(grant, forKey: grantKey)
+        if let credential = call.getString("initialCredential"), let expiry = call.getDouble("initialExpiresAt") {
+            requestFix(credential: credential, expiry: expiry, background: false) { _ in }
+        }
         if manager.authorizationStatus == .authorizedWhenInUse && call.getBool("requestBackground") == true {
             manager.requestAlwaysAuthorization()
         }
@@ -118,17 +121,22 @@ final class DuoLocationPlugin: CAPPlugin, CAPBridgedPlugin, CLLocationManagerDel
                 completion(.noData)
                 return
             }
-            let remaining = Date(timeIntervalSince1970: expiry / 1000).timeIntervalSinceNow
-            guard remaining > 0 else { completion(.noData); return }
+            guard expiry / 1000 > Date().timeIntervalSince1970 else { completion(.noData); return }
             UserDefaults.standard.set(expiry, forKey: "duonest.location.last-request-expiry")
-            self.pending = (credential, completion)
-            self.manager.allowsBackgroundLocationUpdates = self.manager.authorizationStatus == .authorizedAlways
-            self.manager.requestLocation()
-            DispatchQueue.main.asyncAfter(deadline: .now() + min(24, remaining)) {
-                if self.pending?.credential == credential { self.finishRequest(.noData) }
-            }
+            self.requestFix(credential: credential, expiry: expiry, background: true, completion: completion)
         }
         return true
+    }
+
+    private func requestFix(credential: String, expiry: Double, background: Bool, completion: @escaping (UIBackgroundFetchResult) -> Void) {
+        let remaining = expiry / 1000 - Date().timeIntervalSince1970
+        guard remaining.isFinite, remaining > 0, pending == nil else { completion(.noData); return }
+        pending = (credential, completion)
+        manager.allowsBackgroundLocationUpdates = background && manager.authorizationStatus == .authorizedAlways
+        manager.requestLocation()
+        DispatchQueue.main.asyncAfter(deadline: .now() + min(24, remaining)) {
+            if self.pending?.credential == credential { self.finishRequest(.noData) }
+        }
     }
 
     func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {

@@ -29,7 +29,10 @@ function fixture(platform = 'ios') {
     update: (ref, patch) => {
       const row = records.get(ref.path)
       if (Object.hasOwn(patch, 'request.tokenHash')) delete row.request.tokenHash
-      else Object.assign(row, patch)
+      else if (Object.hasOwn(patch, 'initialFixExpiresAt')) {
+        delete row.initialFixExpiresAt
+        delete row.tokenHash
+      } else Object.assign(row, patch)
     },
     delete: ref => records.delete(ref.path)
   }) }
@@ -52,7 +55,7 @@ test('sends one request to the consenting device and accepts exactly one matchin
   const f = fixture()
   assert.equal((await f.request()).status, 'unavailable')
   await assert.rejects(f.request('different-nest'), { status: 403 })
-  const { grantId, token } = await f.session()
+  const { grantId } = await f.session()
   assert.equal((await f.request()).status, 'requested')
   assert.equal((await f.request()).status, 'cooldown')
   assert.equal(f.sent.length, 1)
@@ -61,13 +64,37 @@ test('sends one request to the consenting device and accepts exactly one matchin
   assert.equal(push.apns.payload.aps.contentAvailable, true)
   assert.equal(push.data.grantId, grantId)
   assert.equal(push.data.latitude, undefined)
-  assert.equal((await f.session('resume')).grantId, grantId)
-  await assert.rejects(f.submit(token), { status: 401 })
+  const resumed = await f.session('resume')
+  assert.equal(resumed.grantId, grantId)
+  await assert.rejects(f.submit(resumed.token), { status: 401 })
   assert.deepEqual(await f.submit(push.data.credential), { success: true })
   await assert.rejects(f.submit(push.data.credential), { status: 401 })
   assert.equal(f.records.get(target).accuracy, 100)
   assert.equal((await f.request()).status, 'recent')
   assert.equal(f.sent.length, 1)
+})
+
+test('publishes the first native fix once without a push request', async () => {
+  for (const platform of ['ios', 'android']) {
+    const f = fixture(platform)
+    const first = await f.session()
+    assert.ok(first.initialFixExpiresAt > Date.now())
+    assert.equal((await f.session('resume')).grantId, first.grantId)
+    assert.deepEqual(await f.submit(first.token), { success: true })
+    assert.equal(f.records.get(target).latitude, 52)
+    assert.ok(f.records.get('partnership_locations/nest').initial_fix_revision)
+    assert.equal((await f.request()).status, 'recent')
+    assert.equal(f.sent.length, 0)
+    await assert.rejects(f.submit(first.token), { status: 401 })
+
+    const expired = await f.session()
+    f.records.get(recipientGrant).initialFixExpiresAt = 0
+    await assert.rejects(f.submit(expired.token), { status: 401 })
+    const stopped = await f.session()
+    await f.session('stop')
+    await assert.rejects(f.submit(stopped.token), { status: 401 })
+    assert.equal(f.records.has(target), false)
+  }
 })
 
 test('expires pending Android requests and rejects a late response after sharing stops', async () => {

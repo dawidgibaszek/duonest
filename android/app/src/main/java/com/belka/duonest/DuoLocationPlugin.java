@@ -126,6 +126,11 @@ public final class DuoLocationPlugin extends Plugin {
             return;
         }
         DuoLocationWorker.setGrant(getContext(), grant);
+        String credential = call.getString("initialCredential");
+        Long expires = call.getLong("initialExpiresAt");
+        if (credential != null && expires != null) {
+            DuoLocationWorker.enqueueInitial(getContext(), grant, credential, expires);
+        }
         call.resolve();
     }
 }

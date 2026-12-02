@@ -156,6 +156,10 @@ service cloud.firestore {
       allow get: if signedIn();
     }
 
+    match /partnership_locations/{pid} {
+      allow get: if inPartnership(pid);
+    }
+
     match /partnership_locations/{pid}/location_fixes/{profileId} {
       allow get: if inPartnership(pid)
         && (resource == null || resource.data.expires_at > request.time);

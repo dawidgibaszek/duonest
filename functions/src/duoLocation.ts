@@ -10,6 +10,7 @@ const onDemandLifetimeMs = 90 * 24 * 60 * 60_000
 const maxAgeMs = 24 * 60 * 60_000
 const requestCooldownMs = 120_000
 const requestLifetimeMs = 45_000
+const initialFixLifetimeMs = 5 * 60_000
 const hash = (token: string) => createHash('sha256').update(token).digest('hex')
 const grantRef = (db: Firestore, uid: string) => db.collection('location_grants').doc(uid)
 const locationRef = (db: Firestore, pid: string, profileId: string) =>
@@ -60,16 +61,22 @@ export async function locationSession(db: Firestore, uid: string, authenticatedA
     if (previous && !samePair) tx.delete(locationRef(db, previous.pid, previous.profileId))
     const sameDevice = action === 'resume' && samePair && pushToken === previous.pushToken && previous.client?.platform === client?.platform
     const grantId = pushToken ? (sameDevice && previous.grantId || randomBytes(16).toString('hex')) : undefined
+    const now = Date.now()
+    const initialFixExpiresAt = grantId && action === 'start' ? now + initialFixLifetimeMs : undefined
+    const pendingInitialFix = sameDevice && previous.initialFixExpiresAt > now && previous.tokenHash
+      ? { tokenHash: previous.tokenHash, initialFixExpiresAt: previous.initialFixExpiresAt } : {}
     tx.set(ref, {
       ...member,
       authenticatedAt,
       ...(client ? { client } : {}),
       ...(grantId ? { grantId, pushToken } : {}),
       ...(sameDevice && previous.request ? { request: previous.request } : {}),
-      tokenHash: hash(token),
-      expires_at: new Date(Date.now() + (grantId ? onDemandLifetimeMs : lifetimeMs))
+      ...pendingInitialFix,
+      ...(!grantId || initialFixExpiresAt ? { tokenHash: hash(token) } : {}),
+      ...(initialFixExpiresAt ? { initialFixExpiresAt } : {}),
+      expires_at: new Date(now + (grantId ? onDemandLifetimeMs : lifetimeMs))
     })
-    return { enabled: true, token, grantId }
+    return { enabled: true, token, grantId, initialFixExpiresAt }
   })
 }
 
@@ -151,11 +158,16 @@ export async function publishDuoLocation(db: Firestore, auth: Auth, header: stri
   const ref = grantRef(db, uid)
   const expectedHash = hash(token)
   const currentGrant = (await ref.get()).data()
-  const permitsUpdate = (grant: DocumentData | undefined) => grant &&
-    grant.expires_at.toMillis() > Date.now() && (grant.grantId
-      ? grant.request?.tokenHash === expectedHash && grant.request.expiresAt > Date.now()
-      : grant.tokenHash === expectedHash)
-  if (!currentGrant || !permitsUpdate(currentGrant)) throw fail()
+  const uploadType = (grant: DocumentData | undefined) => {
+    const now = Date.now()
+    if (!grant || grant.expires_at.toMillis() <= now) return
+    if (grant.tokenHash === expectedHash) {
+      if (!grant.grantId) return 'legacy'
+      if (grant.initialFixExpiresAt > now) return 'initial'
+    }
+    if (grant.grantId && grant.request?.tokenHash === expectedHash && grant.request.expiresAt > now) return 'requested'
+  }
+  if (!currentGrant || !uploadType(currentGrant)) throw fail()
   const client = currentGrant.client
   if (process.env.DUO_APP_CHECK_ENFORCE === 'true' && (
     !['ios', 'android'].includes(client?.platform) ||
@@ -169,17 +181,22 @@ export async function publishDuoLocation(db: Firestore, auth: Auth, header: stri
 
   return db.runTransaction(async tx => {
     const grant = (await tx.get(ref)).data()
-    if (!grant || !permitsUpdate(grant)) throw fail()
+    const type = uploadType(grant)
+    if (!grant || !type) throw fail()
     const member = await membership(db, tx, uid)
     if (member?.pid !== grant.pid || member?.profileId !== grant.profileId) throw fail()
     const target = locationRef(db, grant.pid, grant.profileId)
     const previous = (await tx.get(target)).data()
-    if (grant.grantId) tx.update(ref, { 'request.tokenHash': FieldValue.delete() })
+    if (type === 'initial') tx.update(ref, { tokenHash: FieldValue.delete(), initialFixExpiresAt: FieldValue.delete() })
+    if (type === 'requested') tx.update(ref, { 'request.tokenHash': FieldValue.delete() })
     if (previous && (previous.captured_at >= data.captured_at || Date.now() - previous.updated_at.toMillis() < 12_000)) {
       return { success: true }
     }
     const now = Date.now()
     tx.set(target, { ...data, updated_at: new Date(now), expires_at: new Date(now + maxAgeMs) })
+    if (type === 'initial') {
+      tx.set(db.collection('partnership_locations').doc(grant.pid), { initial_fix_revision: FieldValue.increment(1) }, { merge: true })
+    }
     if (grant.expires_at.toMillis() - now < maxAgeMs) {
       tx.update(ref, { expires_at: new Date(now + (grant.grantId ? onDemandLifetimeMs : lifetimeMs)) })
     }
