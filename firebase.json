@@ -25,23 +25,28 @@
     "trailingSlash": false,
     "redirects": [
       {
+        "source": "/downloads/DuoNest-1.0.4-5.apk",
+        "destination": "https://firebasestorage.googleapis.com/v0/b/duonest-38dc2.firebasestorage.app/o/releases%2Fandroid%2FDuoNest-1.0.4-5.apk?alt=media",
+        "type": 302
+      },
+      {
         "source": "/downloads/DuoNest-1.0.3-4.apk",
-        "destination": "https://firebasestorage.googleapis.com/v0/b/duonest-38dc2.firebasestorage.app/o/releases%2Fandroid%2FDuoNest-1.0.3-4.apk?alt=media",
+        "destination": "/downloads/DuoNest-1.0.4-5.apk",
         "type": 302
       },
       {
         "source": "/downloads/DuoNest-1.0.2-3.apk",
-        "destination": "/downloads/DuoNest-1.0.3-4.apk",
+        "destination": "/downloads/DuoNest-1.0.4-5.apk",
         "type": 302
       },
       {
         "source": "/downloads/DuoNest-1.0.1-2.apk",
-        "destination": "/downloads/DuoNest-1.0.3-4.apk",
+        "destination": "/downloads/DuoNest-1.0.4-5.apk",
         "type": 302
       },
       {
         "source": "/downloads/DuoNest-1.0-1.apk",
-        "destination": "/downloads/DuoNest-1.0.3-4.apk",
+        "destination": "/downloads/DuoNest-1.0.4-5.apk",
         "type": 302
       }
     ],
@@ -136,6 +141,7 @@
     "rules": "database.rules.json"
   },
   "emulators": {
+    "singleProjectMode": false,
     "auth": { "port": 9099 },
     "firestore": { "port": 8080 },
     "database": { "port": 9000 },
