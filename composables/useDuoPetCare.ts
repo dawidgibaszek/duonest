@@ -8,7 +8,8 @@ import { getFirebaseBridge } from '~/composables/useFirebaseBridge'
 import { calculatePetCare, PET_ACTIONS, PET_LIMITS, type PetActionType, type PetBathProgress, type PetCareResult, type PetCareState, type PetCareView, type PetSettingsUpdate } from '~/functions/src/petCare'
 import { resolvePetSpecies } from '~/functions/src/petSpecies'
 
-type CareRequest = { kind: PetActionType; requestId: string; foodId?: string; bath?: PetBathProgress }
+type CareOptions = { foodId?: string; bath?: PetBathProgress; strokes?: number }
+type CareRequest = CareOptions & { kind: PetActionType; requestId: string }
 type CareActionGroup = Exclude<PetActionType, 'rest' | 'wake'> | 'sleep'
 
 export function useDuoPetCare(active: Ref<boolean>) {
@@ -21,6 +22,7 @@ export function useDuoPetCare(active: Ref<boolean>) {
   const lampError = computed(() => failures.value.sleep?.message)
   const cleanError = computed(() => failures.value.clean?.message)
   const foodError = computed(() => failures.value.food?.message)
+  const tickleError = computed(() => failures.value.tickle?.message)
   const stats = computed(() => snapshot.value && calculatePetCare(snapshot.value, now.value).stats)
   const sharedState = computed(() => snapshot.value ?? partnership.value?.pet_care)
   const sleeping = computed(() => Boolean(sharedState.value?.sleeping))
@@ -32,6 +34,7 @@ export function useDuoPetCare(active: Ref<boolean>) {
   let clock: { serverNow: number; at: number } | undefined
   let nativeListener: PluginListenerHandle | undefined
   let disposed = false
+  let tickleQueue = Promise.resolve()
 
   function serverTime(at = performance.now()) {
     return clock ? clock.serverNow + at - clock.at : 0
@@ -79,19 +82,20 @@ export function useDuoPetCare(active: Ref<boolean>) {
     return true
   }
 
-  async function performCare(kind: PetActionType, foodId?: string, bath?: PetBathProgress) {
+  async function performCare(kind: PetActionType, options: CareOptions = {}) {
+    const { foodId, strokes } = options
     const id = partnership.value?.id
     if (!id || !scope.value || !active.value || busyAction.value) return
     const changesSleep = kind === 'rest' || kind === 'wake'
     const group = changesSleep ? 'sleep' : kind
     const pending = failures.value[group]?.retry
-    const retry = pending?.kind === kind && pending.foodId === foodId ? pending : undefined
+    const retry = pending?.kind === kind && pending.foodId === foodId && pending.strokes === strokes ? pending : undefined
     const current = stats.value
-    if (kind === 'food' && (!foodId || sleeping.value)) return
+    if ((kind === 'food' && !foodId) || ((kind === 'food' || kind === 'tickle') && sleeping.value)) return
     if (!retry && (!current || (!changesSleep && kind !== 'food' && current[PET_ACTIONS[kind].need] >= PET_LIMITS.full))) return
 
     const session = generation
-    const request = retry ?? { kind, requestId: newDocumentId('pet_'), ...(foodId ? { foodId } : {}), ...(bath ? { bath } : {}) }
+    const request = retry ?? { kind, requestId: newDocumentId('pet_'), ...options }
     busyAction.value = kind
     delete failures.value[group]
     try {
@@ -110,11 +114,21 @@ export function useDuoPetCare(active: Ref<boolean>) {
           ? 'Nie udało się potwierdzić zmiany światła. Spróbuj ponownie.'
           : kind === 'food'
           ? translateAppError(error, 'Nie udało się podać jedzenia. Spróbuj ponownie.')
+          : kind === 'tickle'
+          ? 'Nie udało się zapisać punktów szczęścia.'
           : 'Nie udało się zapisać mycia. Podnieś i odłóż słuchawkę prysznicową, aby spróbować ponownie.'
       }
     } finally {
       if (session === generation) busyAction.value = undefined
     }
+  }
+
+  function saveTickles(strokes: number) {
+    const session = generation
+    const currentSpecies = species.value
+    tickleQueue = tickleQueue.then(async () => {
+      if (session === generation && currentSpecies === species.value) await performCare('tickle', { strokes })
+    })
   }
 
   watch(scope, () => {
@@ -163,6 +177,6 @@ export function useDuoPetCare(active: Ref<boolean>) {
 
   return {
     stats, sleeping, species, lastCleanAt, cleanedDirt, loading, syncError, busyAction,
-    lampError, cleanError, foodError, refresh, performCare, savePetSettings
+    lampError, cleanError, foodError, tickleError, refresh, performCare, saveTickles, savePetSettings
   }
 }

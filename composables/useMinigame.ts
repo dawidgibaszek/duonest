@@ -1,12 +1,46 @@
 import type { Room } from '@colyseus/sdk'
+import type { GameDifficulty } from '~/minigames/difficulty'
+import { GAME_PARTNER_LEFT_LOBBY, MEMORY_INSUFFICIENT_ENERGY } from '~/minigames/memoryRules'
+import { loadFromStorage, saveToStorage } from '~/composables/duo/utils'
 import { getDuoFirebase } from '~/utils/firebaseInstance'
 
 type Mode = 'solo' | 'duo'
 export type MinigamePlayer = { connected: boolean; ready: boolean }
+export type MinigameSettlement = 'pending' | 'retrying' | 'failed'
+export type MinigameResult = {
+  status: 'finished'
+  kind: 'finished' | 'abandoned'
+  reason?: 'connection' | 'left' | 'server' | ''
+  gameResult?: 'solved' | 'timeout' | ''
+  coins: number
+  diamonds: number
+  ownPairs: number
+  partnerPairs: number
+  seconds?: number
+  penalty?: number
+  energyRefunded: boolean
+}
 export type MinigameState = {
+  difficulty?: GameDifficulty
+  boardVersion?: number
+  hostSession?: string
+  manualStart?: boolean
+  starting?: boolean
+  endedReason?: MinigameResult['reason']
+  settlement?: MinigameSettlement | ''
   phase: 'waiting' | 'playing' | 'finishing' | 'finished' | 'abandoned'
   seats: number
   players: Record<string, MinigamePlayer>
+}
+
+function minigameResultKey(game: string, uid?: string, pair?: string) {
+  return uid && pair ? `duonest:minigame:${game}:${uid}:${pair}` : undefined
+}
+
+export function rememberedMinigameRoom(game: string, uid?: string, pair?: string) {
+  const key = minigameResultKey(game, uid, pair)
+  const saved = key && loadFromStorage<unknown>(key, null)
+  return typeof saved === 'string' && saved ? saved : undefined
 }
 
 export function useMinigame<State extends MinigameState>(
@@ -20,30 +54,98 @@ export function useMinigame<State extends MinigameState>(
   const state = shallowRef<State>()
   const joining = ref(false)
   const reconnecting = ref(false)
+  const roundStarted = ref(false)
   const error = ref('')
+  const partnerLeftLobby = ref(false)
+  const recoveringResult = ref(false)
+  const recoveredResult = shallowRef<MinigameResult>()
+  const resultKey = computed(() => minigameResultKey(roomName, authUser.value?.id, partnership.value?.id))
   let attempt = 0
   let disposed = false
+  let recoveryTimer: ReturnType<typeof setTimeout> | undefined
+  let resultRoomId: string | undefined
 
-  async function join(mode: Mode, roomId?: string) {
-    if (disposed || !endpoint || joining.value || room.value) return
+  function rememberResult(roomId: string) {
+    if (resultRoomId === roomId) return
+    resultRoomId = roomId
+    if (resultKey.value) saveToStorage(resultKey.value, roomId)
+  }
+
+  function acknowledgeResult() {
+    resultRoomId = undefined
+    if (resultKey.value) saveToStorage(resultKey.value, null)
+  }
+
+  async function recoverResult(roomId: string, generation: number, triesIfMissing = 0): Promise<boolean> {
+    const matchKey = partnership.value?.id
+    if (!matchKey || generation !== attempt) return false
+    rememberResult(roomId)
+    recoveringResult.value = true
+    error.value = ''
+    try {
+      const { auth } = await nuxt.runWithContext(getDuoFirebase)
+      const token = await auth.currentUser?.getIdToken()
+      if (!token || generation !== attempt) return false
+      const base = endpoint.replace(/^ws(s?):/, 'http$1:').replace(/\/$/, '')
+      const response = await fetch(`${base}/${roomName}/result/${encodeURIComponent(matchKey)}/${encodeURIComponent(roomId)}`, {
+        headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(8000), cache: 'no-store'
+      })
+      if (generation !== attempt) return false
+      if (!response.ok) throw new Error('Result unavailable')
+      const result = await response.json() as MinigameResult | { status: 'pending' | 'missing' }
+      if (generation !== attempt) return false
+      if (result.status === 'finished') {
+        recoveredResult.value = result
+      } else if (result.status === 'pending' || triesIfMissing > 0) {
+        recoveryTimer = setTimeout(() => {
+          recoveryTimer = undefined
+          void recoverResult(roomId, generation, Math.max(0, triesIfMissing - 1)).then(found => {
+            if (!found && generation === attempt) error.value = 'Pokój został zamknięty. Spróbuj dołączyć ponownie.'
+          })
+        }, 2500)
+        return true
+      } else {
+        acknowledgeResult()
+        return false
+      }
+      return true
+    } catch {
+      if (generation === attempt) error.value = 'Nie udało się odczytać wyniku. Spróbuj ponownie.'
+      return true
+    } finally {
+      if (generation === attempt && !recoveryTimer) recoveringResult.value = false
+    }
+  }
+
+  async function join(mode: Mode, roomId?: string, inviteOnly = false) {
+    if (disposed || !endpoint || joining.value || recoveringResult.value || room.value) return
     const currentAttempt = ++attempt
     joining.value = true
     error.value = ''
+    partnerLeftLobby.value = false
 
     try {
       const { auth } = await nuxt.runWithContext(getDuoFirebase)
       const user = auth.currentUser
       const matchKey = mode === 'duo' ? partnership.value?.id : user?.uid
-      if (!user || !matchKey) throw new Error('Missing game session')
+      if (!user || !matchKey || (inviteOnly && !roomId)) throw new Error('Missing game session')
 
-      const [{ Client, CloseCode }, token] = await Promise.all([import('@colyseus/sdk'), user.getIdToken()])
+      const previousRoom = resultRoomId ?? rememberedMinigameRoom(roomName, authUser.value?.id, matchKey)
+      if (!inviteOnly && previousRoom && await recoverResult(previousRoom, currentAttempt)) return
+      if (attempt !== currentAttempt) return
+      const [{ Client, CloseCode, ErrorCode }, token] = await Promise.all([import('@colyseus/sdk'), user.getIdToken()])
       if (attempt !== currentAttempt) return
       const client = new Client(endpoint)
       client.auth.token = token
-      const options = { mode, matchKey }
+      const options = { mode, matchKey, manualStart: true, ...(inviteOnly ? { inviteGame: roomName } : {}) }
+      const joinCurrent = () => client.joinOrCreate<Snapshot>(roomName, options)
       const joined = roomId
-        ? await client.joinById<Snapshot>(roomId, options)
-        : await client.joinOrCreate<Snapshot>(roomName, options)
+        ? await client.joinById<Snapshot>(roomId, options).catch(error => {
+          if (inviteOnly || attempt !== currentAttempt ||
+              (error?.code !== ErrorCode.MATCHMAKE_INVALID_ROOM_ID && error?.code !== ErrorCode.MATCHMAKE_EXPIRED)) throw error
+          return joinCurrent()
+        })
+        : await joinCurrent()
       if (attempt !== currentAttempt) {
         await joined.leave()
         return
@@ -51,20 +153,42 @@ export function useMinigame<State extends MinigameState>(
 
       room.value = joined
       joined.reconnection.minUptime = 0
-      joined.onStateChange((snapshot: Snapshot) => { if (room.value === joined) state.value = snapshot.toJSON() })
+      function acceptSnapshot(snapshot: State) {
+        if (snapshot.phase === 'playing') roundStarted.value = true
+        if (snapshot.endedReason !== undefined &&
+            (snapshot.starting || snapshot.phase === 'playing' || snapshot.phase === 'finishing')) rememberResult(joined.roomId)
+        state.value = snapshot
+      }
+      joined.onStateChange((snapshot: Snapshot) => { if (room.value === joined) acceptSnapshot(snapshot.toJSON()) })
       const initialState = joined.state?.toJSON()
-      if (initialState?.seats) state.value = initialState
+      if (initialState?.seats) acceptSnapshot(initialState)
       joined.onDrop(() => { if (room.value === joined) reconnecting.value = true })
       joined.onReconnect(() => { if (room.value === joined) reconnecting.value = false })
       joined.onLeave(code => {
         if (room.value !== joined) return
+        const tracked = resultRoomId === joined.roomId
         reset()
+        if (code === GAME_PARTNER_LEFT_LOBBY) {
+          if (tracked) acknowledgeResult()
+          partnerLeftLobby.value = true
+          error.value = 'Druga osoba opuściła poczekalnię.'
+          return
+        }
+        if (code === MEMORY_INSUFFICIENT_ENERGY && tracked) acknowledgeResult()
+        if (tracked && code !== MEMORY_INSUFFICIENT_ENERGY) {
+          const generation = attempt
+          void recoverResult(joined.roomId, generation, 2).then(found => {
+            if (!found && generation === attempt) error.value = 'Połączenie z pokojem zostało zakończone.'
+          })
+          return
+        }
         if (onRoomClosed?.(code, code === CloseCode.CONSENTED)) return
         error.value = 'Połączenie z pokojem zostało zakończone.'
       })
     } catch (cause) {
       if (attempt === currentAttempt) {
-        error.value = 'Nie udało się dołączyć do pokoju. Spróbuj ponownie.'
+        error.value = inviteOnly ? 'Nie udało się dołączyć z zaproszenia. Poczekalnia może być już zamknięta.'
+          : 'Nie udało się dołączyć do pokoju. Spróbuj ponownie.'
         if (typeof cause === 'object' && cause && 'code' in cause && typeof cause.code === 'number') return cause.code
       }
     } finally {
@@ -79,10 +203,16 @@ export function useMinigame<State extends MinigameState>(
 
   function reset() {
     attempt++
+    clearTimeout(recoveryTimer)
+    recoveryTimer = undefined
+    recoveringResult.value = false
+    recoveredResult.value = undefined
+    partnerLeftLobby.value = false
     room.value = undefined
     state.value = undefined
     joining.value = false
     reconnecting.value = false
+    roundStarted.value = false
   }
 
   async function leave() {
@@ -92,7 +222,10 @@ export function useMinigame<State extends MinigameState>(
     if (current) await current.leave().catch(() => {})
   }
 
-  watch([() => authUser.value?.id, () => partnership.value?.id], leave, { flush: 'sync' })
+  watch(resultKey, () => {
+    resultRoomId = undefined
+    void leave()
+  }, { flush: 'sync' })
   onScopeDispose(() => {
     disposed = true
     void leave()
@@ -103,5 +236,31 @@ export function useMinigame<State extends MinigameState>(
     return sessionId ? state.value?.players[sessionId] as State['players'][string] | undefined : undefined
   })
   const connectedPlayers = computed(() => Object.values(state.value?.players ?? {}).filter(player => player.connected).length)
-  return { endpoint, partnership, room, state, joining, reconnecting, error, self, connectedPlayers, join, send, leave }
+  const isHost = computed(() => !!room.value && state.value?.hostSession === room.value.sessionId)
+  const lobbyReady = computed(() => {
+    const game = state.value
+    const players = Object.values(game?.players ?? {})
+    return game?.phase === 'waiting' && players.length === game.seats && players.every(player => player.ready && player.connected)
+  })
+  const canChangeDifficulty = computed(() => {
+    const game = state.value
+    if (game?.phase !== 'waiting' || game.starting || !self.value?.connected || reconnecting.value) return false
+    return game.manualStart ? isHost.value : Object.keys(game.players).length === 1
+  })
+  const canStartGame = computed(() => !!state.value?.manualStart && canChangeDifficulty.value && lobbyReady.value)
+  function startGame() {
+    if (canStartGame.value) send('start-game', state.value?.boardVersion)
+  }
+  return {
+    endpoint, partnership, room, state, joining, reconnecting, roundStarted, error, self, connectedPlayers, isHost, lobbyReady,
+    canChangeDifficulty, canStartGame, startGame, join, send, leave,
+    recoveringResult, recoveredResult, acknowledgeResult, partnerLeftLobby
+  }
+}
+
+export function interruptedGameDetail(reason?: MinigameResult['reason'], energyRefunded = false) {
+  if (energyRefunded) return 'Gra została przerwana. Energia zwierzaka została zwrócona.'
+  if (reason === 'server') return 'Serwer przerwał rundę.'
+  if (reason === 'connection') return 'Nie udało się przywrócić połączenia w trakcie rundy.'
+  return 'Druga osoba opuściła pokój.'
 }

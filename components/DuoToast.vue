@@ -177,6 +177,8 @@
           <line x1="15" y1="9" x2="15.01" y2="9" />
         </svg>
 
+        <ion-icon v-else-if="toast.type === 'minigames'" :icon="gameControllerOutline" class="toast-svg" />
+
         <!-- WARNING -->
         <svg
           v-else-if="toast.type === 'warning'"
@@ -229,6 +231,7 @@
 
 <script setup lang="ts">
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
+import { gameControllerOutline } from 'ionicons/icons'
 import { useDuoState } from '~/composables/useDuoState'
 
 const { activeToastItem, dismissToast } = useDuoState()
@@ -493,7 +496,7 @@ onUnmounted(() => {
 .icon-love,.icon-wishlist { --toast-tone: var(--dn-icon-rose); --toast-glyph: var(--dn-glyph-rose); }
 .icon-shopping,.icon-calendar { --toast-tone: var(--dn-icon-sky); --toast-glyph: var(--dn-glyph-sky); }
 .icon-meals { --toast-tone: var(--dn-icon-peach); --toast-glyph: var(--dn-glyph-peach); }
-.icon-movies,.icon-savings { --toast-tone: var(--dn-icon-lilac); --toast-glyph: var(--dn-glyph-lilac); }
+.icon-movies,.icon-savings,.icon-minigames { --toast-tone: var(--dn-icon-lilac); --toast-glyph: var(--dn-glyph-lilac); }
 .icon-warning { --toast-tone: var(--dn-icon-coral); --toast-glyph: var(--dn-glyph-coral); }
 .toast-message {
   min-width: 0;

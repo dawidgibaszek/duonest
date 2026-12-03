@@ -21,6 +21,7 @@ import { connect } from 'http2'
 import type { Messaging } from 'firebase-admin/messaging'
 import webpush from 'web-push'
 import { formatPartnerAction } from './pushFormatter'
+import { isMinigameRoomId, MINIGAME_INVITE_MAX_AGE_MS, MINIGAME_LABELS, minigameInviteCollection, minigameInviteUrl, type MinigameName } from './minigameInvite'
 
 type Db = any
 
@@ -44,7 +45,7 @@ const fail = (status: number, error: string): PushResult => ({ status, body: { s
 const COLLECTION = 'push_subscriptions'
 const WIDGET_COLLECTION = 'widget_push_tokens'
 const TTL_SECONDS = 60 * 60 * 24
-const SETTING_KEYS = ['nudges', 'mood', 'calendar', 'shopping', 'tasks', 'meals', 'partnerOnline', 'wishlist', 'savings', 'sound', 'vibrate']
+const SETTING_KEYS = ['nudges', 'mood', 'calendar', 'shopping', 'tasks', 'meals', 'partnerOnline', 'wishlist', 'savings', 'minigames', 'sound', 'vibrate']
 
 const sha256 = (value: string) => createHash('sha256').update(value).digest('hex')
 const webDocId = (endpoint: string) => sha256(endpoint)
@@ -176,13 +177,15 @@ async function subscribe(db: Db, caller: PushCaller, body: any): Promise<PushRes
     return fail(400, 'Invalid subscription')
   }
   const ref = db.collection(COLLECTION).doc(webDocId(endpoint))
+  const settings = cleanSettings(body.settings)
   await ref.set({
     ...base,
     id: ref.id,
     type: 'web',
     endpoint,
     p256dh: sub.keys.p256dh.slice(0, 256),
-    auth: sub.keys.auth.slice(0, 256)
+    auth: sub.keys.auth.slice(0, 256),
+    ...(typeof settings?.minigames === 'boolean' ? { settings: { minigames: settings.minigames } } : {})
   }, { merge: true })
   return ok({ success: true, id: ref.id })
 }
@@ -222,6 +225,7 @@ interface OutgoingNotification {
   action?: string
   vibrate?: number[]
   silent?: boolean
+  ttlSeconds?: number
 }
 
 const DEAD_FCM_CODES = new Set([
@@ -243,13 +247,13 @@ function fcmFailureMessage(code: string, platform?: string) {
 
 async function deliverToDevice(messaging: Messaging, doc: any, n: OutgoingNotification, respectSettings: boolean): Promise<{ success: boolean; error?: string }> {
   const sub = doc.data() || {}
+  const settings = sub.settings || {}
 
-  if (sub.enabled === false) return { success: false }
+  if (sub.enabled === false || (respectSettings && settings[n.category] === false)) return { success: false }
+  const ttlSeconds = n.ttlSeconds ?? TTL_SECONDS
 
   if (sub.type === 'fcm' || sub.fcm_token) {
     if (!messaging || typeof sub.fcm_token !== 'string') return { success: false, error: 'Brak FCM Messaging lub tokenu' }
-    const settings = sub.settings || {}
-    if (respectSettings && settings[n.category] === false) return { success: false }
     const silent = n.silent === true || settings.sound === false
 
     try {
@@ -259,7 +263,7 @@ async function deliverToDevice(messaging: Messaging, doc: any, n: OutgoingNotifi
         data: { url: n.url, category: n.category, action: n.action || '', recipientProfileId: sub.user_id },
         android: {
           priority: 'high',
-          ttl: TTL_SECONDS * 1000,
+          ttl: ttlSeconds * 1000,
           notification: {
             channelId: silent ? 'duonest_silent' : 'duonest_default',
             icon: 'ic_stat_duonest',
@@ -271,7 +275,7 @@ async function deliverToDevice(messaging: Messaging, doc: any, n: OutgoingNotifi
           headers: {
             'apns-push-type': 'alert',
             'apns-priority': '10',
-            'apns-expiration': String(Math.floor(Date.now() / 1000) + TTL_SECONDS)
+            'apns-expiration': String(Math.floor(Date.now() / 1000) + ttlSeconds)
           },
           payload: {
             aps: {
@@ -309,7 +313,7 @@ async function deliverToDevice(messaging: Messaging, doc: any, n: OutgoingNotifi
         silent: n.silent === true,
         renotify: true
       }),
-      { TTL: TTL_SECONDS }
+      { TTL: ttlSeconds }
     )
     return { success: true }
   } catch (err: any) {
@@ -335,6 +339,33 @@ async function resolvePartner(db: Db, caller: Pick<PushCaller, 'profileId' | 'pa
   if (d.partner1_id === caller.profileId) return d.partner2_id || null
   if (d.partner2_id === caller.profileId) return d.partner1_id || null
   return null
+}
+
+export async function notifyMinigameInvite(db: Db, messaging: Messaging, pid: string, game: MinigameName, roomId: unknown) {
+  if (!isMinigameRoomId(roomId)) return
+  const ref = db.collection(minigameInviteCollection(pid)).doc(game)
+  const pairRef = db.collection('partnerships').doc(pid)
+  const recipient = await db.runTransaction(async tx => {
+    const [invite, pair] = await tx.getAll(ref, pairRef)
+    if (invite.get('roomId') !== roomId || invite.get('pushClaimed') ||
+        typeof invite.get('createdAt') !== 'number' || Date.now() - invite.get('createdAt') > MINIGAME_INVITE_MAX_AGE_MS) return
+    const host = invite.get('hostId')
+    const first = pair.get('partner1_id')
+    const second = pair.get('partner2_id')
+    const partner = host === first ? second : host === second ? first : undefined
+    if (typeof host !== 'string' || typeof partner !== 'string' || partner === host || partner !== invite.get('recipientId')) return
+    tx.update(ref, { pushClaimed: true })
+    return partner
+  })
+  if (!recipient) return
+  return deliverToProfile(db, messaging, recipient, {
+    title: `${MINIGAME_LABELS[game]} · Zaproszenie do gry`,
+    body: 'Utworzono poczekalnię. Druga osoba czeka na Twoje dołączenie.',
+    url: minigameInviteUrl(game, roomId),
+    category: 'minigames',
+    action: 'MINIGAME_INVITE',
+    ttlSeconds: MINIGAME_INVITE_MAX_AGE_MS / 1000
+  }, true)
 }
 
 /** Notification about the caller's action – sent to their partner ONLY; text is built server-side. */

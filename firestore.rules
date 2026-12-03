@@ -149,6 +149,10 @@ service cloud.firestore {
           (request.resource.data.pet_name is string
             && request.resource.data.pet_name.size() > 0 && request.resource.data.pet_name.size() <= 40)
         );
+      match /minigame_invites/{game} {
+        allow get: if inPartnership(pid);
+      }
+
       // Legacy per-partnership mirrors are private. Clients use top-level collections.
     }
 

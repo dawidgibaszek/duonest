@@ -35,6 +35,7 @@ import {
 } from './utils'
 import type { DuoDailyDoodle, DuoDoodle, DuoDoodleStroke, SavingsContribution, SavingsGoal, WishlistItem, ToastType } from '~/types/duo'
 import { normalizeEventRecord } from '~/functions/src/eventRecord'
+import { isMinigameRoomId, MINIGAME_INVITE_MAX_AGE_MS, MINIGAME_LABELS, minigameInviteCollection, type MinigameName } from '~/functions/src/minigameInvite'
 import { combineWishlist, readWishlist, wishlistFilters } from './useWishlist'
 import { getPartnerNoun, conjugateVerbPast3rd, resolveGrammaticalGender } from './useGrammar'
 import { doodleDayKey } from '~/utils/duoDoodle'
@@ -50,6 +51,8 @@ let activeSecurityPartnershipId: string | null = null
 let activeInitSyncPromise: Promise<void> | null = null
 let heartbeatTimer: any = null
 let lastHeartbeatSentAt = 0
+let minigameToastScope = ''
+const shownMinigameInvites = new Map<MinigameName, string>()
 export function stopPartnershipRealtime() {
   const channel = activePartnershipChannel
   activePartnershipChannel = null
@@ -283,6 +286,20 @@ export function useRealtimeSync(options?: {
     const bridge = getDb()
     setupHeartbeat()
     void sendHeartbeat()
+    const inviteScope = `${uid}/${pid}`
+    if (minigameToastScope !== inviteScope) {
+      minigameToastScope = inviteScope
+      shownMinigameInvites.clear()
+    }
+    for (const game of Object.keys(MINIGAME_LABELS) as MinigameName[]) {
+      partnershipDisposers.push(bridge.observeDocument(minigameInviteCollection(pid), game, invite => {
+        if (!isCurrent() || invite?.recipientId !== profileId || !isMinigameRoomId(invite.roomId) ||
+            typeof invite.createdAt !== 'number' || Date.now() - invite.createdAt > MINIGAME_INVITE_MAX_AGE_MS ||
+            document.visibilityState !== 'visible' || shownMinigameInvites.get(game) === invite.roomId) return
+        shownMinigameInvites.set(game, invite.roomId)
+        triggerToast('Druga osoba czeka na Ciebie w poczekalni.', { title: MINIGAME_LABELS[game], type: 'minigames', duration: 5000 })
+      }))
+    }
     const filters = { partnership_id: pid }
     const observe = (table: string, apply: (rows: any[]) => void, order?: { field: string; limit: number }) => {
       partnershipDisposers.push(bridge.observeCollection(table, filters, rows => {

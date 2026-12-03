@@ -16,7 +16,8 @@ import { processScrape } from './wishlistScraper'
 import { syncAccount, pairWithCode, disconnectPartnership, resolveCallerProfile, mirrorMembership, pairingRetryAfter } from './duoAccount'
 import { refreshPartnerProfile } from './partnerProfile'
 import { MAX_AVATAR_BYTES, readProfileAvatar, writeProfileAvatar } from './profileAvatar'
-import { handlePushAction, notifyDailyDoodleWidgets, notifySavedDoodle, notifyLocationWidgets, notifyPetWidgets, PUSH_ACTIONS, type PushAction } from './pushCore'
+import { handlePushAction, notifyDailyDoodleWidgets, notifySavedDoodle, notifyLocationWidgets, notifyMinigameInvite, notifyPetWidgets, PUSH_ACTIONS, type PushAction } from './pushCore'
+import { isMinigameName } from './minigameInvite'
 import { handleMusicAction, isMusicAction } from './musicCore'
 import { handleMoviesTrending, handleMoviesSearch, handleMoviesRandom } from './moviesCore'
 import { handleMealsCategories, handleMealsSearch, handleMealsLookup, handleMealsImport } from './mealsCore'
@@ -159,6 +160,15 @@ export const refreshPetPortraitWidgets = region('europe-west1')
   .firestore.document('partnerships/{pid}/widget_pet_portraits/{pose}').onWrite(async ({ after }, context) => {
     if (!after.exists || Date.now() - Date.parse(context.timestamp) > 5 * 60_000) return
     await notifyPetWidgets(db, getMessaging(), context.params.pid, context.params.pose)
+  })
+
+export const pushMinigameInvite = region('europe-west1').runWith({ serviceAccount: apiServiceAccount })
+  .firestore.document('partnerships/{pid}/minigame_invites/{game}').onWrite(async ({ before, after }, context) => {
+    const { pid, game } = context.params
+    if (!after.exists || !isMinigameName(game) || process.env.FUNCTIONS_EMULATOR === 'true') return
+    const roomId = after.get('roomId')
+    if (before.get('roomId') === roomId) return
+    await notifyMinigameInvite(db, getMessaging(), pid, game, roomId)
   })
 
 const app = express()

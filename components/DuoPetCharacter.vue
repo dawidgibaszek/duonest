@@ -29,6 +29,7 @@ const props = withDefaults(defineProps<{
 const emit = defineEmits<{ status: [status: Status] }>()
 const assetUrl = usePetWardrobeAssetUrl()
 const definition = PET_SPECIES[props.species]
+const characterRoot = ref<HTMLElement>()
 const canvas = ref<HTMLCanvasElement | null>(null)
 const stainMarks: (SVGGElement | null)[] = []
 const visibleStains = computed(() => props.dirt?.flatMap((patch, id) => patch.opacity > 0 ? [{ id, patch }] : []) ?? [])
@@ -51,13 +52,19 @@ let moodBlend: { from: number; target: number; startedAt: number; duration: numb
 let hasCustomExpression = false
 let customExpressionOpacity: { value: number } | undefined
 let moodProperty: { value: number } | undefined
-type FoodAim = { x: number; y: number; open: number }
+type AimPoint = { x: number; y: number }
+type FoodAim = AimPoint & { open: number }
+type NumberBinding = { value: number }
 let foodTarget: FoodAim | null = null
-let foodBindings: Record<keyof FoodAim, { value: number }> | undefined
+let foodBindings: Record<keyof FoodAim, NumberBinding> | undefined
+let tickleTarget: AimPoint | null = null
+let ballTarget: AimPoint | null = null
+let ballReaction: Animation | undefined
+let tickleBindings: Record<'tilt' | 'heartX' | 'heartY', NumberBinding> | undefined
 let lastAimFrame = 0
-let actionAnimation: { elapsed: number; duration: number; from: number } | undefined
+let actionAnimation: { name: string; elapsed: number; duration: number; from: number } | undefined
 // Clip lengths in frames at 60 fps, shared by the three care rigs.
-const actionFrames: Record<string, number> = { celebrate: 90, feed: 64, drink: 150, wash: 180, play: 180, pet: 90 }
+const actionFrames: Record<string, number> = { celebrate: 90, feed: 64, drink: 150, wash: 180, play: 180, pet: 90, tickle: 56 }
 const expressionReturnSeconds = 0.22
 
 function easeExpression(progress: number) {
@@ -86,15 +93,53 @@ function aimAtFood(target: FoodAim | null) {
   if (!lastAimFrame) lastAimFrame = performance.now()
 }
 
-function advanceFoodAim() {
-  if (!lastAimFrame || !foodBindings) return
+function aimAtTickle(target: AimPoint | null) {
+  if (!target && !tickleTarget) return
+  tickleTarget = target
+  if (!lastAimFrame) lastAimFrame = performance.now()
+}
+
+function aimAtBall(target: AimPoint | null) {
+  if (target && reducedMotion?.matches) return
+  if (!target && !ballTarget) return
+  ballTarget = target
+  if (!lastAimFrame) lastAimFrame = performance.now()
+}
+
+const ballMotion = {
+  rabbit: { hop: 9, tilt: 8, duration: 390 },
+  cat: { hop: 3, tilt: 12, duration: 290 },
+  dog: { hop: 6, tilt: 9, duration: 350 },
+}
+
+function batAtBall({ x, y, strength }: AimPoint & { strength: number }) {
+  if (!props.active || props.sleeping || status.value !== 'ready' || reducedMotion?.matches) return
+  const { hop, tilt, duration } = ballMotion[props.species]
+  const reach = 2 + strength * 3
+  const lift = hop * (.55 + strength * .45) + Math.max(0, -.55 - y) * 6
+  ballReaction?.cancel()
+  ballReaction = characterRoot.value?.animate([
+    { transform: 'none' },
+    { transform: `translate(${x * reach}%, ${-lift}%) rotate(${x * tilt}deg)`, offset: .24 },
+    { transform: 'translateY(1.5%) scaleY(.97)', offset: .74 },
+    { transform: 'none' },
+  ], { duration, easing: 'ease-out' })
+}
+
+function resetBallReaction() {
+  aimAtBall(null)
+  ballReaction?.cancel()
+  ballReaction = undefined
+}
+
+function advanceAim() {
+  if (!lastAimFrame) return
   const now = performance.now()
   const blend = 1 - Math.exp(-(now - lastAimFrame) / 70)
   const open = foodTarget?.open ?? 0
+  const { x, y } = ballTarget ?? tickleTarget ?? { x: 0, y: 0 }
   let settled = true
-  for (const key of ['x', 'y', 'open'] as const) {
-    const target = key === 'open' ? open : (foodTarget?.[key] ?? 0) * open * (key === 'x' ? 9 : 6)
-    const binding = foodBindings[key]
+  function move(binding: NumberBinding, target: number) {
     const delta = target - binding.value
     if (Math.abs(delta) < .005) binding.value = target
     else {
@@ -102,7 +147,20 @@ function advanceFoodAim() {
       settled = false
     }
   }
+  if (foodBindings) {
+    move(foodBindings.open, open)
+    move(foodBindings.x, (foodTarget?.x ?? 0) * open * 9 + x * 14)
+    move(foodBindings.y, (foodTarget?.y ?? 0) * open * 6 + y * 10)
+  }
+  if (tickleBindings) move(tickleBindings.tilt, x * 0.22)
   lastAimFrame = settled ? 0 : now
+}
+
+function positionTickleHeart(target: AimPoint | null) {
+  if (!tickleBindings) return
+  // Offset from the start of the heart's rising path to just above the touch in the 512px artboard.
+  tickleBindings.heartX.value = target ? -145 + target.x * 159 : 0
+  tickleBindings.heartY.value = target ? 40 + target.y * 159 : 0
 }
 
 const imageSlots = {
@@ -335,8 +393,10 @@ function trigger(name: string) {
   if (!model) return
   const animation = model.trigger(name)
   if (!animation) return
+  if (name === 'tickle') positionTickleHeart(tickleTarget)
+  else if (actionAnimation?.name === 'tickle') positionTickleHeart(null)
   if (actionFrames[name]) {
-    actionAnimation = { elapsed: 0, duration: actionFrames[name] / 60 + 0.14, from: animatedExpressionWeight() }
+    actionAnimation = { name, elapsed: 0, duration: actionFrames[name] / 60 + 0.14, from: animatedExpressionWeight() }
   }
   animation.trigger()
 }
@@ -377,10 +437,11 @@ function widgetStepper() {
 }
 
 function hasRenderedWidgetMood(mood: number) {
-  return status.value === 'ready' && !moodBlend && moodProperty?.value === mood
+  return status.value === 'ready' && !moodBlend && !tickleTarget && !lastAimFrame &&
+    actionAnimation?.name !== 'tickle' && moodProperty?.value === mood
 }
 
-defineExpose({ trigger, foamPosition, aimAtFood, widgetStepper, hasRenderedWidgetMood })
+defineExpose({ trigger, foamPosition, aimAtFood, aimAtTickle, aimAtBall, batAtBall, resetBallReaction, widgetStepper, hasRenderedWidgetMood })
 
 watch([canvas, () => props.active], async ([surface, active]) => {
   if (player) {
@@ -433,6 +494,10 @@ watch([canvas, () => props.active], async ([surface, active]) => {
         const y = model.number('foodAimY')
         const open = model.number('foodMouth')
         if (x && y && open) foodBindings = { x, y, open }
+        const tilt = model.number('tickleTilt')
+        const heartX = model.number('tickleHeartX')
+        const heartY = model.number('tickleHeartY')
+        if (tilt && heartX && heartY) tickleBindings = { tilt, heartX, heartY }
         for (let id = 0; id < PET_DIRT_SPOT_COUNT; id++) {
           const opacity = model.number(`dirt${id}`)
           const x = model.number(`dirt${id}X`)
@@ -465,10 +530,13 @@ watch([canvas, () => props.active], async ([surface, active]) => {
         if (!props.active) player.stopRendering()
       },
       onAdvance: ({ data }) => {
-        advanceFoodAim()
+        advanceAim()
         if (actionAnimation && typeof data === 'number') {
           actionAnimation.elapsed += data
-          if (actionAnimation.elapsed >= actionAnimation.duration + expressionReturnSeconds) actionAnimation = undefined
+          if (actionAnimation.elapsed >= actionAnimation.duration + expressionReturnSeconds) {
+            if (actionAnimation.name === 'tickle') positionTickleHeart(null)
+            actionAnimation = undefined
+          }
         }
         const mood = moodProperty
         if (moodBlend) {
@@ -508,6 +576,7 @@ watch([canvas, () => props.active], async ([surface, active]) => {
 
 onBeforeUnmount(() => {
   disposed = true
+  resetBallReaction()
   gifSlots.clear()
   resizeObserver?.disconnect()
   player?.cleanup()
@@ -516,7 +585,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="pet-character" :class="{ 'is-ready': hasRenderedOutfit && outfitReady }" aria-hidden="true">
+  <div ref="characterRoot" class="pet-character" :class="{ 'is-ready': hasRenderedOutfit && outfitReady }" aria-hidden="true">
     <img v-if="!hasRenderedOutfit || !outfitReady" :src="petPreviewUrls[species]" class="pet-placeholder" alt="" draggable="false" />
     <canvas ref="canvas" />
     <svg v-if="visibleStains.length" class="pet-stains" viewBox="0 0 512 512" aria-hidden="true">
@@ -533,7 +602,7 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.pet-character { position: relative; width: 100%; aspect-ratio: 1; pointer-events: none; }
+.pet-character { position: relative; width: 100%; aspect-ratio: 1; transform-origin: 50% 83%; pointer-events: none; }
 .pet-placeholder, .pet-character canvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
 .pet-placeholder { object-fit: contain; }
 .pet-character:not(.is-ready) canvas, .pet-character:not(.is-ready) .pet-stains { opacity: 0; visibility: hidden; }

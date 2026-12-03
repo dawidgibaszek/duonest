@@ -30,6 +30,7 @@ import { Capacitor } from '@capacitor/core'
 import { onMounted, onScopeDispose, ref, watch, watchEffect } from 'vue'
 import { needsPairingOnboarding, useDuoPersonalization } from '~/composables/useDuoPersonalization'
 import { resolvePetSpecies } from '~/functions/src/petSpecies'
+import { isMinigameInviteUrl } from '~/functions/src/minigameInvite'
 
 const showDownload = !import.meta.dev && !Capacitor.isNativePlatform()
 const { isAuthenticated, needsEmailVerification, isPaired, partnership, isAuthLoading, authRestoreFailed, isLoggingOut,
@@ -59,7 +60,9 @@ watch([canNavigate, isAuthLoading], ([visible, loading]) => {
     : needsEmailVerification.value ? '/verify-email'
       : !isPaired.value ? '/pairing'
         : needsPairingOnboarding.value ? '/onboarding' : '/tabs/nest'
-  void navigateTo(next, { replace: true })
+  const invite = router.currentRoute.value.query.gameInvite
+  const destination = next === '/tabs/nest' && typeof invite === 'string' && isMinigameInviteUrl(invite) ? invite : next
+  void navigateTo(destination, { replace: true })
 })
 </script>
 

@@ -1,6 +1,6 @@
 import type { Firestore, Transaction } from 'firebase-admin/firestore'
 import { documentId, DuoDataError, type PartnershipAccess } from './partnershipAccess'
-import { applyPetCare, calculatePetCare, createPetCareState, markPetInteraction, PET_ACTIONS, PET_LIMITS, type PetActionType, type PetBathProgress, type PetCareState } from './petCare'
+import { applyPetCare, calculatePetCare, createPetCareState, markPetInteraction, PET_ACTIONS, PET_LIMITS, PET_TICKLE, type PetActionType, type PetBathProgress, type PetCareState } from './petCare'
 import { PET_DIRT_SPOT_COUNT, petDirtiness, petDirtSpots, visibleDirtCount } from './petDirt'
 import { PET_FOOD_STAT_KEYS, petFoodPrice, petFoodQuantity, petFoodStatValue, type PetFoodItem, type PetFoodStock } from './petFood'
 import { readPetFridge } from './petFoodCatalog'
@@ -78,6 +78,11 @@ export async function managePetCare(
   const foodId = takingFood || kind === 'food' ? documentId(body.foodId) : null
   const bath = kind === 'clean' && body.bath !== undefined ? readBath(body.bath) : undefined
   const bathKey = bath ? JSON.stringify(bath) : null
+  const strokes = kind === 'tickle' ? body.strokes : 0
+  if (typeof strokes !== 'number' || (kind === 'tickle' &&
+      (!Number.isInteger(strokes) || strokes < 1 || strokes > PET_TICKLE.maxStrokes))) {
+    throw new DuoDataError(400, 'Nieprawidłowy postęp gilgotania.')
+  }
   const receiptRef = ref.collection('pet_care_requests').doc(`${access.profileId}_${requestId}`)
   const receipt = (await tx.get(receiptRef)).data()
   const now = Date.now()
@@ -85,7 +90,8 @@ export async function managePetCare(
   const stock = access.partnership.pet_food_stock as PetFoodStock | undefined
   const quantity = foodId ? petFoodQuantity(stock, foodId) : 0
   if (receipt) {
-    if (receipt.kind !== kind || (receipt.foodId ?? null) !== foodId || (receipt.bathKey ?? null) !== bathKey) {
+    if (receipt.kind !== kind || (receipt.foodId ?? null) !== foodId || (receipt.bathKey ?? null) !== bathKey ||
+        (receipt.strokes ?? 0) !== strokes) {
       throw new DuoDataError(409, 'To żądanie dotyczy innej akcji opieki.')
     }
     if (takingFood) {
@@ -142,8 +148,8 @@ export async function managePetCare(
     const points = count ? (PET_LIMITS.full - state.stats.hygiene) * spots.length / count : 0
     progress = { points, spots }
   }
-  const result = applyPetCare(state, kind as Exclude<PetActionType, 'food'>, access.profileId, now, progress)
+  const result = applyPetCare(state, kind as Exclude<PetActionType, 'food'>, access.profileId, now, progress, strokes)
   if (result.state.revision !== initial.revision || !stored) tx.update(ref, { pet_care: result.state })
-  tx.create(receiptRef, { kind, ...(bathKey ? { bathKey } : {}), gained: result.gained, expires_at: new Date(now + RECEIPT_TTL_MS) })
+  tx.create(receiptRef, { kind, ...(bathKey ? { bathKey } : {}), ...(strokes ? { strokes } : {}), gained: result.gained, expires_at: new Date(now + RECEIPT_TTL_MS) })
   return result
 }

@@ -25,7 +25,7 @@ npm test --prefix minigames
 
 Test tworzy konta w projekcie demonstracyjnym i sprawdza synchronizację, autoryzację, ponowne połączenie oraz zachowanie po opuszczeniu pokoju.
 
-Pamięciówka jest dostępna po otwarciu automatu w **Zwierzak → Salon gier**. Do podglądu kart potrzebny jest aktywny katalog garderoby wraz z grafikami w emulatorze Storage. Pokój losuje do ośmiu unikalnych strojów z całego katalogu, po jednym akcesorium na każdy dostępny slot. Gdy katalog nie zawiera aktywnych ubrań, gra losuje ubrania z plików dołączonych do aplikacji. Salon gier pokazuje drugiej osobie przycisk dołączenia do istniejącej poczekalni. Colyseus odlicza 120 sekund od chwili, gdy oba urządzenia przygotują portrety. Wyjście lub utrata połączenia w trakcie rundy kończy grę od razu.
+Pamięciówka i Sudoku są dostępne po otwarciu automatu w **Zwierzak → Salon gier**. Do podglądu kart Pamięciówki potrzebny jest aktywny katalog garderoby wraz z grafikami w emulatorze Storage. W razie braku ubrań serwer korzysta z zasobów dołączonych do aplikacji. Pamięciówka odlicza 120 sekund od startu rundy. Po utracie połączenia w obu grach zegar zatrzymuje się, a rozłączony gracz ma 30 sekund na powrót. Potwierdzone wyjście kończy rundę od razu.
 
 ## Dodanie gry
 
@@ -37,7 +37,7 @@ Szablon utrzymuje rundy w pamięci. Trwałe wyniki można zapisać w Firestore p
 
 ## Cloud Run
 
-Z katalogu repozytorium zbuduj obraz. Użyj istniejącego repozytorium Artifact Registry oraz konta usługi z uprawnieniami odczytu Firebase Auth (`roles/firebaseauth.viewer`) i zapisu danych Firestore. Serwer odczytuje członkostwo i garderobę oraz zapisuje energię i szczęście zwierzaka w transakcjach. Do dotychczasowej roli `roles/datastore.viewer` dodaj rolę niestandardową z `datastore.entities.create` i `datastore.entities.update` albo użyj roli `roles/datastore.user`.
+Z katalogu repozytorium zbuduj obraz. Użyj istniejącego repozytorium Artifact Registry oraz konta usługi z uprawnieniami odczytu Firebase Auth (`roles/firebaseauth.viewer`) i zapisu danych Firestore. Serwer odczytuje członkostwo i garderobę, zapisuje nagrody i statystyki zwierzaka oraz usuwa wpisy z kolejki po rozliczeniu. Do roli `roles/datastore.viewer` dodaj rolę niestandardową z `datastore.entities.create`, `datastore.entities.update` i `datastore.entities.delete` albo użyj roli `roles/datastore.user`.
 
 ```powershell
 $project = 'duonest-38dc2'
@@ -50,6 +50,6 @@ docker push $image
 gcloud run deploy duonest-minigames --image $image --project $project --region $region --service-account $serviceAccount --allow-unauthenticated --port 8080 --timeout 3600 --max 1 --set-env-vars "GOOGLE_CLOUD_PROJECT=$project"
 ```
 
-Cloud Run udostępnia publiczny adres HTTPS. Dostęp do pokojów nadal wymaga tokenu Firebase. Jedna instancja utrzymuje wspólny stan matchmakingu. Restart instancji kończy aktywne rundy. Przed uruchomieniem wielu instancji skonfiguruj współdzielony matchmaking Colyseus i sprawdź kierowanie połączeń do instancji, która utrzymuje dany pokój. [WebSocket w Cloud Run](https://docs.cloud.google.com/run/docs/triggering/websockets)
+Cloud Run udostępnia publiczny adres HTTPS. Dostęp do pokojów nadal wymaga tokenu Firebase. Jedna instancja utrzymuje wspólny stan matchmakingu. Restart instancji kończy aktywne rundy. Oczekujące rozliczenia zapisane w Firestore są wznawiane po uruchomieniu serwera lub odczycie wyniku. Jeśli instancja zniknie w trakcie gry, serwer po wygaśnięciu wpisu zachowuje zapisane nagrody albo zwraca energię za rundę bez zapisanego postępu. Przed uruchomieniem wielu instancji skonfiguruj współdzielony matchmaking Colyseus i sprawdź kierowanie połączeń do instancji, która utrzymuje dany pokój. [WebSocket w Cloud Run](https://docs.cloud.google.com/run/docs/triggering/websockets)
 
 Buildy iOS i Androida domyślnie używają adresu HTTPS usługi `duonest-minigames` z `nuxt.config.ts`. Aby zbudować aplikację z innym serwerem, ustaw `NUXT_PUBLIC_MINIGAME_SERVER_URL` przed buildem. Firebase Hosting korzysta z osobnego buildu strony pobierania i panelu administratora.

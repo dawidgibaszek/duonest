@@ -1,43 +1,17 @@
 import { randomInt } from 'node:crypto'
-import { setTimeout as delay } from 'node:timers/promises'
 import { CloseCode, ErrorCode, ServerError } from '@colyseus/core'
 import { t } from '@colyseus/schema'
-import { getFirestore, GrpcStatus } from 'firebase-admin/firestore'
-import { readPetWallet } from '../functions/src/petWallet.ts'
-import { chargeGameEntry, currentPetCare, refundEntryEnergy, requireEntryEnergy } from './gameEntry.mjs'
-import { MEMORY_INSUFFICIENT_ENERGY } from './memoryRules.ts'
+import { getFirestore } from 'firebase-admin/firestore'
+import { gameDifficultyRewards } from './difficulty.ts'
+import { currentPetCare, requireEntryEnergy, retryGameTransaction } from './gameEntry.mjs'
+import { finishGameResult, saveGameProgress } from './gameResults.mjs'
+import { GAME_PARTNER_LEFT_LOBBY } from './memoryRules.ts'
 import { getDuoLobby, MinigameRoom, MinigameState } from './room.mjs'
 
 const activeRooms = new Map()
 const mistakePenaltySeconds = 5
-const diamondMilestones = [
-  [180, 49],
-  [240, 30],
-  [270, 25],
-  [480, 20],
-  [600, 5],
-  [1200, 1]
-]
-const retryableTransactionErrors = new Set([
-  GrpcStatus.ABORTED,
-  GrpcStatus.DEADLINE_EXCEEDED,
-  GrpcStatus.INTERNAL,
-  GrpcStatus.RESOURCE_EXHAUSTED,
-  GrpcStatus.UNAVAILABLE,
-  GrpcStatus.UNKNOWN,
-  409 // Firestore can report an aborted transaction as HTTP Conflict.
-])
-
-async function retrySudokuTransaction(write) {
-  try {
-    return await write()
-  } catch (error) {
-    // The SDK already retries. A fresh transaction can recover an ambiguous commit using the same receipt.
-    if (!retryableTransactionErrors.has(error?.code)) throw error
-    await delay(750)
-    return write()
-  }
-}
+const fastestRewardSeconds = 180
+const slowestRewardSeconds = 1200
 const puzzleFixtures = [
   '003050000000789000780123000030567800567000000091034000305070910670900045900305008',
   '003056000456780100009020456030067890500001004891030007345000000070902000002000078',
@@ -45,16 +19,11 @@ const puzzleFixtures = [
 ]
 const fixtureSolution = '123456789456789123789123456234567891567891234891234567345678912678912345912345678'
 
-export function sudokuDiamondReward(seconds) {
-  if (seconds < diamondMilestones[0][0]) return 50
-  for (let index = 1; index < diamondMilestones.length; index++) {
-    const [endSeconds, endReward] = diamondMilestones[index]
-    if (seconds > endSeconds) continue
-    const [startSeconds, startReward] = diamondMilestones[index - 1]
-    const progress = (seconds - startSeconds) / (endSeconds - startSeconds)
-    return Math.ceil(startReward + (endReward - startReward) * progress)
-  }
-  return diamondMilestones.at(-1)[1]
+export function sudokuDiamondReward(seconds, difficulty = 'hard') {
+  const { minDiamonds, maxDiamonds } = gameDifficultyRewards[difficulty]
+  const elapsed = Math.max(fastestRewardSeconds, Math.min(slowestRewardSeconds, seconds))
+  const progress = (elapsed - fastestRewardSeconds) / (slowestRewardSeconds - fastestRewardSeconds)
+  return Math.round(maxDiamonds - progress * (maxDiamonds - minDiamonds))
 }
 
 function completedBlock(cells, index) {
@@ -65,7 +34,7 @@ function completedBlock(cells, index) {
   return true
 }
 
-export function createSudokuPuzzle() {
+export function createSudokuPuzzle(difficulty = 'hard') {
   const puzzle = puzzleFixtures[randomInt(puzzleFixtures.length)]
   const digits = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
   for (let digit = 9; digit > 1; digit--) {
@@ -80,7 +49,24 @@ export function createSudokuPuzzle() {
     const source = transpose ? (index % 9) * 9 + Math.floor(index / 9) : index
     return digits[board[source]]
   })
-  return { cells: transform(puzzle), solution: transform(fixtureSolution) }
+  const cells = transform(puzzle)
+  const solution = transform(fixtureSolution)
+  if (difficulty === 'easy') {
+    const emptyByBox = Array.from({ length: 9 }, (_, box) => {
+      const start = Math.floor(box / 3) * 27 + (box % 3) * 3
+      return Array.from({ length: 9 }, (_, i) => start + Math.floor(i / 3) * 9 + i % 3)
+        .filter(index => cells[index] === 0)
+    })
+    let remaining = cells.filter(cell => cell === 0).length
+    // Fill the emptiest boxes first so every box still has a reward to earn.
+    while (remaining > 27) {
+      const emptiest = emptyByBox.reduce((largest, box) => box.length > largest.length ? box : largest)
+      const [index] = emptiest.splice(randomInt(emptiest.length), 1)
+      cells[index] = solution[index]
+      remaining--
+    }
+  }
+  return { cells, solution }
 }
 
 const SudokuState = MinigameState.extend({
@@ -94,7 +80,8 @@ const SudokuState = MinigameState.extend({
   elapsedSeconds: t.uint32().default(0),
   penaltySeconds: t.uint32().default(0),
   coinsEarned: t.uint8().default(0),
-  diamondsReward: t.uint8().default(0)
+  diamondsReward: t.uint8().default(0),
+  endedReason: t.string().default('')
 }, 'SudokuState')
 
 export class SudokuRoom extends MinigameRoom {
@@ -103,6 +90,7 @@ export class SudokuRoom extends MinigameRoom {
   #solution
   #turnOrder
   #startedAt
+  #pausedAt
   #stopwatch
   #starting
   #completedBlocks = 0
@@ -133,11 +121,8 @@ export class SudokuRoom extends MinigameRoom {
       throw error
     }
 
-    const { cells, solution } = createSudokuPuzzle()
-    this.#solution = solution
-    this.state.cells.push(...cells)
-    this.state.givens = cells.join('')
-    this.state.remaining = cells.filter(cell => cell === 0).length
+    this.#prepareBoard(this.state.difficulty)
+    this.configureGameLobby('sudoku', difficulty => this.#prepareBoard(difficulty))
     this.onMessage('select', (client, index) => {
       if (this.state.phase !== 'playing' || !this.state.players.get(client.sessionId)?.connected ||
           !Number.isInteger(index) || index < 0 || index >= this.state.cells.length) return
@@ -146,47 +131,30 @@ export class SudokuRoom extends MinigameRoom {
     this.onMessage('place', (client, move) => this.#place(client, move))
   }
 
-  #canStart() {
-    return this.state.phase === 'waiting' && this.state.players.size === this.state.seats &&
-      [...this.state.players.values()].every(player => player.ready && player.connected)
+  #prepareBoard(difficulty) {
+    const { cells, solution } = createSudokuPuzzle(difficulty)
+    this.#solution = solution
+    this.state.cells = cells
+    this.state.givens = cells.join('')
+    this.state.remaining = cells.filter(cell => cell === 0).length
   }
 
-  get #receiptId() {
-    return `sudoku_${this.roomId}`
+  get #entry() {
+    return { game: 'sudoku', partnershipId: this.#matchKey, receiptId: `sudoku_${this.roomId}` }
   }
 
   start() {
-    if (this.#starting || !this.#canStart()) return
-    this.#starting = this.#startWhenReady(this.clients[0].auth.uid).finally(() => {
+    const host = this.clients.getById(this.state.hostSession)
+    if (!host || this.#starting || !this.canStart()) return
+    const entry = { ...this.#entry, uid: host.auth.uid }
+    this.#starting = this.startWithGameEntry(entry, () => this.startGame(), code => this.#closeWaitingRoom(code)).finally(() => {
       this.#starting = undefined
-      if (this.#canStart()) this.start()
+      if (!this.state.manualStart && this.canStart()) this.start()
     })
-  }
-
-  async #startWhenReady(uid) {
-    try {
-      const charged = await retrySudokuTransaction(() => chargeGameEntry({
-        uid, partnershipId: this.#matchKey, receiptId: this.#receiptId, canStart: () => this.#canStart()
-      }))
-      if (!charged) return
-      if (!this.#canStart()) {
-        await this.#recordProgress({ completed: true, refund: true })
-        this.#closeWaitingRoom(CloseCode.CONSENTED)
-        return
-      }
-      this.startGame()
-    } catch (error) {
-      const insufficient = error?.code === MEMORY_INSUFFICIENT_ENERGY
-      if (!insufficient) console.error('Could not start Sudoku:', error)
-      if (!insufficient) {
-        await this.#recordProgress({ completed: true, refund: true })
-      }
-      this.#closeWaitingRoom(insufficient ? MEMORY_INSUFFICIENT_ENERGY : CloseCode.WITH_ERROR)
-    }
+    return this.#starting
   }
 
   #closeWaitingRoom(code) {
-    if (this.state.phase !== 'waiting') return
     this.state.phase = 'abandoned'
     this.#releaseRoom()
     void this.disconnect(code)
@@ -202,7 +170,7 @@ export class SudokuRoom extends MinigameRoom {
   }
 
   #updateTime() {
-    this.state.elapsedSeconds = Math.floor((performance.now() - this.#startedAt) / 1000) + this.state.penaltySeconds
+    this.state.elapsedSeconds = Math.floor(((this.#pausedAt ?? performance.now()) - this.#startedAt) / 1000) + this.state.penaltySeconds
   }
 
   #place(client, move) {
@@ -240,63 +208,51 @@ export class SudokuRoom extends MinigameRoom {
     }
   }
 
-  async #saveProgress(blocks, diamondsReward, completed, refund) {
-    const db = getFirestore()
-    const pairRef = db.collection('partnerships').doc(this.#matchKey)
-    const receiptRef = pairRef.collection('pet_care_requests').doc(this.#receiptId)
-    const earned = await db.runTransaction(async tx => {
-      const [pair, snapshot] = await tx.getAll(pairRef, receiptRef)
-      const receipt = snapshot.data()
-      const paid = { coinsEarned: receipt?.coinsEarned ?? 0, diamondsReward: receipt?.diamondsReward ?? 0 }
-      if (!receipt || receipt.completed || !pair.get('partner1_id') || !pair.get('partner2_id')) return paid
-
-      const wallet = readPetWallet(pair.get('pet_wallet'))
-      const coins = Math.min(Math.max(0, blocks - (receipt.blocks ?? 0)), Number.MAX_SAFE_INTEGER - wallet.coins)
-      const diamonds = Math.min(diamondsReward, Number.MAX_SAFE_INTEGER - wallet.diamonds)
-      const updates = {}
-      if (coins || diamonds) updates.pet_wallet = { coins: wallet.coins + coins, diamonds: wallet.diamonds + diamonds }
-      if (refund) {
-        const state = currentPetCare(pair.get('pet_care'), Date.now())
-        refundEntryEnergy(state)
-        updates.pet_care = state
-      }
-      if (coins || diamonds || refund) tx.update(pairRef, updates)
-      paid.coinsEarned += coins
-      paid.diamondsReward += diamonds
-      tx.update(receiptRef, { ...paid, blocks: Math.max(blocks, receipt.blocks ?? 0), completed })
-      return paid
-    })
-    Object.assign(this.state, earned)
+  #roundProgress() {
+    const coinsPerUnit = gameDifficultyRewards[this.state.difficulty].coins
+    return { coinsPerUnit, coins: this.#completedBlocks * coinsPerUnit,
+      seconds: this.state.elapsedSeconds, penalty: this.state.penaltySeconds }
   }
 
-  #recordProgress({ diamondsReward = 0, completed = false, refund = false } = {}) {
-    const blocks = this.#completedBlocks
-    this.#progress = this.#progress.then(() => {
-      const save = () => this.#saveProgress(blocks, diamondsReward, completed, refund)
-      return completed ? retrySudokuTransaction(save) : save()
+  #recordProgress() {
+    const progress = this.#roundProgress()
+    this.#progress = this.#progress.then(async () => {
+      this.state.coinsEarned = await retryGameTransaction(() => saveGameProgress(this.#entry, progress))
     }).catch(error => {
-      console.error('Could not save Sudoku progress:', { roomId: this.roomId, completed, blocks, refund }, error)
+      console.error('Could not save Sudoku progress:', { roomId: this.roomId }, error)
     })
     return this.#progress
   }
 
-  #finish(phase) {
+  #finish(kind, reason = '') {
     this.#updateTime()
-    this.state.phase = 'finishing'
     this.state.activeSession = ''
     this.#stopwatch?.clear()
-    if (this.#completedBlocks) {
-      const diamondsReward = phase === 'finished' ? sudokuDiamondReward(this.state.elapsedSeconds) : 0
-      this.#recordProgress({ diamondsReward, completed: true })
-    }
-    this.#progress = this.#progress.then(() => {
-      this.state.phase = phase
+    const summary = { ...this.#roundProgress(), kind, reason,
+      diamonds: kind === 'finished' ? sudokuDiamondReward(this.state.elapsedSeconds, this.state.difficulty) : 0 }
+    this.settleRound(async () => {
+      const saved = await finishGameResult(this.#entry, summary)
+      await this.#progress
+      this.state.coinsEarned = saved.coins
+      this.state.diamondsReward = saved.diamonds
+      this.state.endedReason = saved.reason
+    }, () => {
+      this.state.phase = this.state.endedReason ? 'abandoned' : 'finished'
       this.#releaseRoom()
     })
   }
 
-  onDrop(client) {
-    if (this.state.phase === 'waiting' || this.state.phase === 'playing') super.onDrop(client)
+  onDrop(client, code) {
+    if (this.state.phase === 'playing') this.#pausedAt ??= performance.now()
+    super.onDrop(client, code)
+  }
+
+  async onReconnect(client) {
+    await super.onReconnect(client)
+    if (this.state.phase !== 'playing' || this.#pausedAt === undefined ||
+        [...this.state.players.values()].some(player => !player.connected)) return
+    this.#startedAt += performance.now() - this.#pausedAt
+    this.#pausedAt = undefined
   }
 
   async onLeave(client, code) {
@@ -304,18 +260,22 @@ export class SudokuRoom extends MinigameRoom {
     this.state.selections.delete(client.sessionId)
     const closeWaitingRoom = hasSeat && code === CloseCode.CONSENTED && this.state.phase === 'waiting'
     if (closeWaitingRoom) this.state.phase = 'abandoned'
-    if (hasSeat && this.state.phase === 'playing') this.#finish('abandoned')
+    if (hasSeat && this.state.phase === 'playing') {
+      this.#finish('abandoned', code === CloseCode.SERVER_SHUTDOWN ? 'server' : code === CloseCode.CONSENTED ? 'left' : 'connection')
+    }
     const leaving = super.onLeave(client)
     if (this.state.phase === 'abandoned') this.#releaseRoom()
-    if (closeWaitingRoom) void this.disconnect()
+    if (closeWaitingRoom) void this.disconnect(GAME_PARTNER_LEFT_LOBBY)
     await leaving
     await this.#starting
     await this.#progress
+    await this.waitForSettlement()
   }
 
   async onDispose() {
     await this.#starting
     await this.#progress
+    await this.waitForSettlement()
     this.#releaseRoom()
   }
 

@@ -182,6 +182,7 @@
                     { key: 'meals', icon: 'meals', title: 'Obiady', desc: 'Menu i nowe propozycje dań' },
                     { key: 'wishlist', icon: 'wishlist', title: 'Lista życzeń', desc: 'Nowe marzenia (niespodzianki zostają tajne)' },
                     { key: 'savings', icon: 'savings', title: 'Skarbonki', desc: 'Wpłaty, wypłaty i nowe cele' },
+                    { key: 'minigames', icon: 'minigames', title: 'Minigry', desc: 'Zaproszenia push do poczekalni' },
                     { key: 'partnerOnline', icon: 'settings-profile', title: `Wejście ${partnerDopelniacz.toLowerCase()}`, desc: `Gdy ${partnerTitle.toLowerCase()} otwiera DuoNest` },
                     { key: 'sound', icon: 'settings-sound', title: 'Dźwięk', desc: 'Sygnał przy powiadomieniu' },
                     { key: 'vibrate', icon: 'settings-vibration', title: 'Wibracja', desc: 'Impuls haptyczny' }

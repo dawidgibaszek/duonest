@@ -2,21 +2,6 @@ import { DEFAULT_PET_SPECIES, type PetSpecies } from './petSpecies'
 
 const HOUR_MS = 3_600_000
 
-export const PET_NEEDS = {
-  hunger: { decay: 17.5, mood: 'Głodny' },
-  hydration: { decay: 18, mood: 'Spragniony' },
-  hygiene: { decay: 16.75, mood: 'Brudny' },
-  happiness: { decay: 17, mood: 'Smutny' },
-  energy: { decay: 0, mood: 'Zmęczony' }
-} as const
-
-export const PET_ACTIONS = {
-  feed: { need: 'hunger', points: 75 },
-  hydrate: { need: 'hydration', points: 75 },
-  clean: { need: 'hygiene', points: 100 },
-  play: { need: 'happiness', points: 65 }
-} as const
-
 export const PET_LIMITS = {
   full: 100,
   healthMin: 5,
@@ -28,6 +13,26 @@ export const PET_LIMITS = {
   happy: 80
 } as const
 
+const decayPerHour = PET_LIMITS.full / 24
+
+export const PET_NEEDS = {
+  hunger: { decay: decayPerHour, mood: 'Głodny' },
+  hydration: { decay: decayPerHour, mood: 'Spragniony' },
+  hygiene: { decay: decayPerHour, mood: 'Brudny' },
+  happiness: { decay: decayPerHour, mood: 'Smutny' },
+  energy: { decay: decayPerHour, mood: 'Zmęczony' }
+} as const
+
+export const PET_ACTIONS = {
+  feed: { need: 'hunger', points: 75 },
+  hydrate: { need: 'hydration', points: 75 },
+  clean: { need: 'hygiene', points: 100 },
+  play: { need: 'happiness', points: 65 },
+  tickle: { need: 'happiness', points: 0.1 }
+} as const
+
+export const PET_TICKLE = { maxStrokes: 10, intervalMs: 2000 } as const
+
 type PetNeed = keyof typeof PET_NEEDS
 export type PetActionType = keyof typeof PET_ACTIONS | 'rest' | 'wake' | 'food'
 export type PetStats = Record<PetNeed | 'health', number>
@@ -38,6 +43,7 @@ export interface PetCareState {
   species?: PetSpecies
   lastCleanAt?: number
   cleanedDirt?: number[]
+  tickleBudgetAt?: number
   revision: number
   lastCalculatedAt: number
   lastInteractionAt: number | null
@@ -69,7 +75,7 @@ const healthNeeds = needs.filter(need => need !== 'energy')
 const recoveryNeeds = healthNeeds.filter(need => need !== 'happiness')
 const healthRange = PET_LIMITS.full - PET_LIMITS.healthMin
 const healthLossPerNeedPerHour = healthRange / healthNeeds.length
-const healthRecoveryPerHour = healthRange * 2
+const healthRecoveryPerHour = healthRange * 60 / 15
 const sleepEnergyPerHour = PET_LIMITS.full / 6
 
 export function createPetCareState(now: number, species: PetSpecies = DEFAULT_PET_SPECIES): PetCareState {
@@ -102,7 +108,9 @@ export function calculatePetCare(state: PetCareState, now: number): PetCareState
     neglectedHours += Math.max(0, hours - Math.max(recoveryHours, (value - PET_LIMITS.neglected) / decay))
     stats[need] = Math.max(0, value - hours * decay)
   }
-  stats.energy = Math.min(PET_LIMITS.full, Math.max(0, stats.energy) + (state.sleeping ? hours * sleepEnergyPerHour : 0))
+  const startingEnergy = Math.min(PET_LIMITS.full, Math.max(0, stats.energy))
+  const energyRate = state.sleeping ? sleepEnergyPerHour : -PET_NEEDS.energy.decay
+  stats.energy = Math.min(PET_LIMITS.full, Math.max(0, startingEnergy + hours * energyRate))
 
   const startingHealth = Math.min(PET_LIMITS.full, Math.max(PET_LIMITS.healthMin, stats.health))
   const recoveredHealth = Math.min(PET_LIMITS.full, startingHealth + recoveryHours * healthRecoveryPerHour)
@@ -111,7 +119,7 @@ export function calculatePetCare(state: PetCareState, now: number): PetCareState
 }
 
 export function applyPetCare(state: PetCareState, action: Exclude<PetActionType, 'food'>, actor: string, now: number,
-  bath?: { points: number; spots: readonly number[] }): PetCareResult {
+  bath?: { points: number; spots: readonly number[] }, tickleStrokes = 0): PetCareResult {
   const current = calculatePetCare(state, now)
   let gained = 0
   if (action === 'rest' || action === 'wake') {
@@ -120,7 +128,19 @@ export function applyPetCare(state: PetCareState, action: Exclude<PetActionType,
     current.sleeping = sleeping
   } else {
     const { need, points } = PET_ACTIONS[action]
-    const value = Math.min(PET_LIMITS.full, current.stats[need] + (action === 'clean' && bath ? bath.points : points))
+    let increase = action === 'clean' && bath ? bath.points : points
+    if (action === 'tickle') {
+      if (current.sleeping || current.stats.happiness >= PET_LIMITS.full) return { state: current, serverNow: now, gained }
+      const time = current.lastCalculatedAt
+      const { maxStrokes, intervalMs } = PET_TICKLE
+      const budgetAt = Math.max(current.tickleBudgetAt ?? -Infinity, time - maxStrokes * intervalMs)
+      const available = Math.max(0, Math.floor((time - budgetAt) / intervalMs))
+      const strokes = Math.min(tickleStrokes, available)
+      if (strokes <= 0) return { state: current, serverNow: now, gained }
+      current.tickleBudgetAt = budgetAt + strokes * intervalMs
+      increase = points * strokes
+    }
+    const value = Math.min(PET_LIMITS.full, current.stats[need] + increase)
     gained = value - current.stats[need]
     if (gained <= 0) return { state: current, serverNow: now, gained }
     current.stats[need] = value

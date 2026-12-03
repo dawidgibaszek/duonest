@@ -5,7 +5,7 @@
         <ion-icon :icon="resultCopy[outcome.kind].icon" />
       </div>
       <h2 id="pet-sudoku-result-title">{{ resultCopy[outcome.kind].title }}</h2>
-      <p>{{ resultCopy[outcome.kind].detail }}</p>
+      <p>{{ outcome.detail || resultCopy[outcome.kind].detail }}</p>
       <p v-if="outcome.kind === 'finished'" class="pet-sudoku-result-time">
         Czas rozwiązania <strong>{{ formatTime(outcome.seconds) }}</strong>
         <span v-if="outcome.penalty"> (w tym +{{ outcome.penalty }} s za pomyłki)</span>
@@ -20,10 +20,12 @@
           <dd>{{ rewardCount(outcome.diamonds) }}</dd>
         </div>
       </dl>
-      <button ref="closeResult" type="button" class="dn-button-primary" @click="emit('exit')">Zamknij</button>
+      <button ref="closeResult" type="button" class="dn-button-primary" @click="closeGameResult">Zamknij</button>
     </section>
 
-    <template v-else-if="state && boardReady && (state.phase === 'playing' || state.phase === 'finishing')">
+    <DuoMinigameSettlement v-else-if="recoveringResult || (state?.settlement && !boardVisible)" :status="state?.settlement || 'pending'"
+      :connected="!!self?.connected && !reconnecting" @retry="send('retry-settlement')" />
+    <template v-else-if="boardVisible && state">
       <div class="pet-game-stats pet-sudoku-stats">
         <div role="timer" :aria-label="`Czas rozwiązania: ${formatTime(state.elapsedSeconds)}. Doliczone sekundy: ${state.penaltySeconds}.`">
           <ion-icon :icon="timeOutline" aria-hidden="true" /> {{ formatTime(state.elapsedSeconds) }}
@@ -36,7 +38,10 @@
           <img src="/pet-currencies/coin.webp" alt="" width="20" height="20"> {{ rewardCount(state.coinsEarned) }}
         </div>
       </div>
-      <p class="pet-game-status pet-sudoku-status" role="status">{{ status }}</p>
+      <DuoMinigameSettlement v-if="state.settlement === 'failed' || state.settlement === 'retrying'"
+        class="is-inline" :status="state.settlement" :connected="!!self?.connected && !reconnecting"
+        @retry="send('retry-settlement')" />
+      <p v-else class="pet-game-status pet-sudoku-status" role="status">{{ difficulty === 'easy' ? 'Łatwy' : 'Trudny' }} · {{ status }}</p>
       <div ref="board" class="pet-sudoku-board dn-local-button-colors"
         role="grid" aria-label="Plansza sudoku" @keydown="handleBoardKey">
         <div v-for="row in 9" :key="row" class="pet-sudoku-row" role="row">
@@ -74,20 +79,18 @@
     </template>
 
     <section v-else class="pet-game-lobby" aria-labelledby="pet-sudoku-lobby-title">
-      <div class="pet-game-lobby-art" aria-hidden="true" />
       <div class="pet-game-lobby-heading" role="status">
         <h2 id="pet-sudoku-lobby-title">{{ lobbyTitle }}</h2>
-        <p>{{ error || (endpoint ? 'Wspólnie uzupełniajcie planszę. Oboje możecie wpisywać cyfry.' : 'Spróbuj później.') }}</p>
+        <p>{{ error || (endpoint ? 'Oboje możecie wpisywać cyfry na wspólnej planszy.' : 'Spróbuj później.') }}</p>
       </div>
-      <ul class="pet-game-players" aria-label="Gotowość graczy">
-        <li v-for="{ label, player } in players" :key="label" :class="{ 'is-ready': player?.ready && player.connected }">
-          <div class="pet-game-player-icon" aria-hidden="true">
-            <ion-icon :icon="player?.ready && player.connected ? checkmarkOutline : personOutline" />
-          </div>
-          <strong>{{ label }}</strong>
-          <span>{{ player?.connected ? (player.ready ? 'Gotowość' : 'Przygotowanie…') : 'Poza pokojem' }}</span>
-        </li>
-      </ul>
+      <DuoMinigamePlayers :self="self" :partner="partner" preparing-label="Przygotowanie planszy" />
+      <DuoMinigameDifficulty v-if="state?.difficulty" :difficulty="difficulty" :editable="canChangeDifficulty"
+        reward-unit="za kwadrat" @change="send('difficulty', $event)" />
+      <div v-if="state?.manualStart && isHost" class="pet-game-actions">
+        <button type="button" class="dn-button-primary" :disabled="!canStartGame" @click="startGame">
+          {{ state.starting ? 'Rozpoczynamy…' : 'Rozpocznij grę' }}
+        </button>
+      </div>
       <div v-if="error" class="pet-game-actions">
         <button type="button" class="dn-button-primary" :disabled="joining" @click="joinSudoku()">Spróbuj ponownie</button>
       </div>
@@ -96,8 +99,8 @@
 </template>
 
 <script setup lang="ts">
-import { checkmarkOutline, closeCircleOutline, gridOutline, personOutline, timeOutline, trophyOutline } from 'ionicons/icons'
-import type { MinigameState } from '~/composables/useMinigame'
+import { closeCircleOutline, gridOutline, timeOutline, trophyOutline } from 'ionicons/icons'
+import { interruptedGameDetail, type MinigameState } from '~/composables/useMinigame'
 import { MEMORY_INSUFFICIENT_ENERGY } from '~/minigames/memoryRules'
 
 type SudokuState = MinigameState & {
@@ -121,9 +124,10 @@ const resultCopy = {
   abandoned: { icon: closeCircleOutline, title: 'Gra przerwana', detail: 'Druga osoba opuściła pokój.' }
 }
 
-const props = defineProps<{ inviteRoomId?: string }>()
-const emit = defineEmits<{ finished: []; exit: []; insufficientEnergy: [] }>()
-const { endpoint, room, state, joining, reconnecting, error, self, connectedPlayers, join, send } =
+const props = defineProps<{ inviteRoomId?: string; inviteOnly?: boolean }>()
+const emit = defineEmits<{ finished: []; exit: []; inGame: [active: boolean]; insufficientEnergy: [] }>()
+const { endpoint, room, state, joining, reconnecting, roundStarted, error, self, connectedPlayers, isHost, lobbyReady,
+  canChangeDifficulty, canStartGame, startGame, join, send, recoveringResult, recoveredResult, acknowledgeResult, partnerLeftLobby } =
   useMinigame<SudokuState>('sudoku', (code, consented) => {
     if (code === MEMORY_INSUFFICIENT_ENERGY) emit('insufficientEnergy')
     else if (consented && !outcome.value) emit('exit')
@@ -140,8 +144,11 @@ const moveFeedback = ref('')
 let nextRequestId = 0
 const invalidIndex = ref(-1)
 const closeResult = ref<HTMLButtonElement>()
-const outcome = shallowRef<{ kind: keyof typeof resultCopy; coins: number; diamonds: number; seconds: number; penalty: number }>()
+const outcome = shallowRef<{ kind: keyof typeof resultCopy; coins: number; diamonds: number; seconds: number; penalty: number; detail?: string }>()
+const difficulty = computed(() => state.value?.difficulty ?? 'hard')
 const boardReady = computed(() => state.value?.cells?.length === 81 && state.value.givens?.length === 81)
+const boardVisible = computed(() => roundStarted.value && boardReady.value &&
+  (state.value?.phase === 'playing' || state.value?.phase === 'finishing'))
 const partnerId = computed(() => Object.keys(state.value?.players ?? {}).find(id => id !== room.value?.sessionId))
 const partner = computed(() => partnerId.value ? state.value?.players[partnerId.value] : undefined)
 const partnerSelection = computed(() => {
@@ -149,13 +156,9 @@ const partnerSelection = computed(() => {
   return id && partner.value?.connected ? state.value?.selections?.[id] : undefined
 })
 const pendingCells = computed(() => new Set(pending.value.map(move => move.index)))
-const players = computed(() => [
-  { label: 'Ty', player: self.value },
-  { label: 'Druga osoba', player: partner.value }
-])
 
 async function joinSudoku(roomId?: string) {
-  if (await join('duo', roomId) === MEMORY_INSUFFICIENT_ENERGY) emit('insufficientEnergy')
+  if (await join('duo', props.inviteOnly ? props.inviteRoomId : roomId, props.inviteOnly) === MEMORY_INSUFFICIENT_ENERGY) emit('insufficientEnergy')
 }
 
 function removePending(requestId: number) {
@@ -171,11 +174,13 @@ function clearPending() {
 }
 
 onMounted(() => joinSudoku(props.inviteRoomId))
+watch(() => Boolean(state.value?.starting || state.value?.phase === 'playing' || state.value?.phase === 'finishing'),
+  active => emit('inGame', active), { immediate: true })
 
 const readyToSend = computed(() => boardReady.value && state.value?.phase === 'waiting' &&
   self.value?.connected && !self.value.ready && !reconnecting.value)
-watch([room, readyToSend], ([current, ready]) => {
-  if (current && ready) send('ready')
+watch([room, readyToSend, () => state.value?.boardVersion], ([current, ready, version]) => {
+  if (current && ready) send('ready', version)
 }, { immediate: true })
 
 watch(room, (current, _, onCleanup) => {
@@ -236,27 +241,52 @@ watch(() => state.value?.cells, cells => {
   if (empty >= 0) selected.value = empty
 })
 
-watch(state, game => {
-  if (outcome.value || !game || (game.phase !== 'finished' && game.phase !== 'abandoned')) return
-  outcome.value = {
-    kind: game.phase, coins: game.coinsEarned, diamonds: game.diamondsReward,
-    seconds: game.elapsedSeconds, penalty: game.penaltySeconds
-  }
+function presentOutcome(result: NonNullable<typeof outcome.value>) {
+  if (outcome.value) return
+  outcome.value = result
   emit('finished')
+}
+
+function closeGameResult() {
+  acknowledgeResult()
+  emit('exit')
+}
+
+defineExpose({ acknowledgeResult })
+
+watch(recoveredResult, result => {
+  if (!result) return
+  presentOutcome({
+    kind: result.kind, coins: result.coins, diamonds: result.diamonds,
+    seconds: result.seconds ?? 0, penalty: result.penalty ?? 0,
+    detail: result.kind === 'abandoned' ? interruptedGameDetail(result.reason, result.energyRefunded) : undefined
+  })
+})
+
+watch(state, game => {
+  if (!game || (game.phase !== 'finished' && !(game.phase === 'abandoned' && game.endedReason !== ''))) return
+  presentOutcome({
+    kind: game.phase, coins: game.coinsEarned, diamonds: game.diamondsReward,
+    seconds: game.elapsedSeconds, penalty: game.penaltySeconds,
+    detail: game.phase === 'abandoned' ? interruptedGameDetail(game.endedReason) : undefined
+  })
 }, { flush: 'sync' })
 watch(closeResult, button => button?.focus(), { flush: 'post' })
 
 const lobbyTitle = computed(() => {
   if (!endpoint) return 'Sudoku niedostępne'
+  if (partnerLeftLobby.value) return 'Poczekalnia została zamknięta'
   if (error.value) return 'Nie udało się połączyć'
   if (reconnecting.value) return 'Przywracamy połączenie…'
   if (!state.value) return 'Łączymy z pokojem…'
+  if (state.value.starting) return 'Rozpoczynamy grę…'
+  if (state.value.manualStart && lobbyReady.value) return isHost.value ? 'Wszystko gotowe' : 'Czekamy na rozpoczęcie gry'
   if (partner.value && !partner.value.connected) return 'Czekamy na powrót drugiej osoby'
   return partner.value?.connected ? 'Przygotowujemy planszę…' : 'Czekamy na drugą osobę'
 })
 
 const status = computed(() => {
-  if (state.value?.phase === 'finishing') return 'Kończymy grę…'
+  if (state.value?.phase === 'finishing') return state.value.remaining === 0 ? 'Plansza uzupełniona' : 'Runda zakończona'
   if (reconnecting.value) return 'Przywracamy połączenie…'
   if (paused.value) return 'Czekamy na powrót drugiej osoby'
   if (pending.value.length) return 'Sprawdzamy wpisy. Możesz rozwiązywać dalej.'
@@ -354,9 +384,7 @@ function handleBoardKey(event: KeyboardEvent) {
 .pet-sudoku-rewards dt { display: flex; align-items: center; gap: 4px; }
 .pet-sudoku-rewards dd { margin: 0; font-weight: 850; }
 .pet-game-stats img, .pet-sudoku-rewards img { flex: none; object-fit: contain; }
-.pet-game-lobby-art {
-  background: #fdedf4 url('~/assets/pet-sudoku-cover.webp') 90% center / cover no-repeat;
-}
+.pet-game-lobby-heading { --pet-game-cover: url('~/assets/pet-sudoku-cover.webp'); }
 .pet-sudoku {
   --sudoku-self: var(--dn-glyph-lilac);
   --sudoku-peer: var(--dn-glyph-mint);

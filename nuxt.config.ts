@@ -5,8 +5,8 @@ import nuxtAdminProxy from './scripts/nuxtAdminProxy'
 import { DUONEST_EMULATOR_PROJECT_ID } from './utils/firebaseEmulatorProject'
 
 const productionMinigameServerUrl = 'https://duonest-minigames-273218538953.europe-west1.run.app'
-const localMinigameServerUrl = process.env.FIREBASE_USE_EMULATORS === '1' &&
-  existsSync('minigames/node_modules/@colyseus/core/package.json') ? 'http://127.0.0.1:2567' : ''
+const useFirebaseEmulators = process.env.NODE_ENV === 'development' && process.env.FIREBASE_USE_EMULATORS === '1'
+const localMinigameServerUrl = existsSync('minigames/node_modules/@colyseus/core/package.json') ? 'http://127.0.0.1:2567' : ''
 
 export default defineNuxtConfig({
   compatibilityDate: '2025-07-15',
@@ -100,7 +100,7 @@ export default defineNuxtConfig({
   runtimeConfig: {
     public: {
       minigameServerUrl: process.env.NUXT_PUBLIC_MINIGAME_SERVER_URL ||
-        (process.env.NODE_ENV === 'development' ? localMinigameServerUrl : productionMinigameServerUrl),
+        (useFirebaseEmulators ? localMinigameServerUrl : productionMinigameServerUrl),
       appCheckRecaptchaSiteKey: process.env.NUXT_PUBLIC_APP_CHECK_RECAPTCHA_SITE_KEY || '',
       vapidPublicKey: process.env.VAPID_PUBLIC_KEY || process.env.NUXT_PUBLIC_VAPID_PUBLIC_KEY || ''
     }

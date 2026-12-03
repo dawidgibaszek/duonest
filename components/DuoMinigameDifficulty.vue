@@ -1,0 +1,93 @@
+<script setup lang="ts">
+import { gameDifficultyRewards, type GameDifficulty } from '~/minigames/difficulty'
+
+const props = defineProps<{
+  difficulty: GameDifficulty
+  editable?: boolean
+  rewardUnit: string
+  diamondRange?: { minDiamonds: number; maxDiamonds: number }
+}>()
+const emit = defineEmits<{ change: [difficulty: GameDifficulty] }>()
+const options = { easy: 'Łatwy', hard: 'Trudny' } as const
+const diamonds = computed(() => props.diamondRange ?? gameDifficultyRewards[props.difficulty])
+</script>
+
+<template>
+  <div class="game-settings">
+    <fieldset class="game-choice">
+      <legend>Poziom trudności</legend>
+      <div>
+        <button v-for="(label, value) in options" :key="value" type="button" class="dn-button-preview"
+          :aria-pressed="difficulty === value" :disabled="!editable" @click="emit('change', value)">
+          {{ label }}
+        </button>
+      </div>
+    </fieldset>
+    <slot />
+    <div class="game-rewards" aria-live="polite">
+      <div>
+        <img src="/pet-currencies/coin.webp" alt="" width="20" height="20">
+        <span><strong>{{ gameDifficultyRewards[difficulty].coins === 1 ? '1 moneta' : '2 monety' }}</strong><small>{{ rewardUnit }}</small></span>
+      </div>
+      <div>
+        <img src="/pet-currencies/diamond.webp" alt="" width="20" height="20">
+        <span><strong>{{ diamonds.minDiamonds }}–{{ diamonds.maxDiamonds }} diamentów</strong><small>za wygraną</small></span>
+      </div>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.game-settings {
+  display: grid;
+  gap: 12px;
+  padding: 12px;
+  border: 1px solid var(--dn-line);
+  border-radius: 18px;
+  background: var(--dn-bg);
+}
+.game-settings :deep(.game-choice) { min-width: 0; margin: 0; padding: 0; border: 0; }
+.game-settings :deep(.game-choice legend) { margin-bottom: 5px; padding: 0; font-size: .84rem; font-weight: 800; }
+.game-settings :deep(.game-choice > div) {
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  gap: 3px;
+  padding: 3px;
+  border: 1px solid var(--dn-line);
+  border-radius: 13px;
+  background: var(--dn-soft);
+}
+.game-settings :deep(.game-choice button) {
+  min-height: 44px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--dn-ink);
+  font-weight: 750;
+}
+.game-settings :deep(.game-choice button[aria-pressed="true"]) {
+  border-color: var(--dn-ink);
+  background: var(--dn-ink);
+  color: var(--dn-bg);
+}
+.game-settings :deep(.game-choice button:focus-visible) { outline: 2px solid var(--dn-ink); outline-offset: 2px; }
+.game-settings :deep(.game-choice button:disabled:not([aria-pressed="true"])) { opacity: .6; }
+.game-rewards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.game-rewards > div {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 6px;
+  border: 1px solid var(--dn-line);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--dn-cream) 46%, var(--dn-bg));
+  color: var(--dn-ink);
+  line-height: 1.15;
+}
+.game-rewards span { display: grid; min-width: 0; gap: 2px; overflow-wrap: anywhere; }
+.game-rewards strong { font-size: .78rem; }
+.game-rewards small { color: var(--dn-ink-soft); font-size: .72rem; }
+.game-rewards img { flex: none; object-fit: contain; }
+</style>

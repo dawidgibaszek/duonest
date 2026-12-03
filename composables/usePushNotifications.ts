@@ -6,6 +6,7 @@ import { authSession, currentUser, isAuthLoading, isLoggingOut, isPaired } from 
 import { useRealtimeSync } from './duo/useRealtimeSync'
 import { getFirebaseBridge } from '~/composables/useFirebaseBridge'
 import { needsPairingOnboarding } from '~/composables/useDuoPersonalization'
+import { isMinigameInviteUrl } from '~/functions/src/minigameInvite'
 
 export interface PushCategorySettings {
   nudges: boolean        // Puknięcia i gesty miłości
@@ -17,6 +18,7 @@ export interface PushCategorySettings {
   partnerOnline: boolean // Wejście partnera do aplikacji
   wishlist: boolean      // Wishlista i marzenia partnera
   savings: boolean       // Skarbonki i cele finansowe
+  minigames: boolean     // Zaproszenia do poczekalni
   sound: boolean         // Dźwięk powiadomienia
   vibrate: boolean       // Wibracja telefonu
 }
@@ -31,6 +33,7 @@ const DEFAULT_PUSH_SETTINGS: PushCategorySettings = {
   partnerOnline: false, // domyślnie wyłączone, aby nie rozpraszać
   wishlist: true,       // Nowe marzenia i prezenty
   savings: true,        // Skarbonki i cele finansowe
+  minigames: true,
   sound: true,
   vibrate: true
 }
@@ -380,7 +383,7 @@ export const usePushNotifications = () => {
           const response = await $fetch<{ success: boolean }>('/api/push/subscribe', {
             method: 'POST',
             headers: await getFreshAuthHeaders(),
-            body: { subscription: sub.toJSON(), userAgent: navigator.userAgent },
+            body: { subscription: sub.toJSON(), userAgent: navigator.userAgent, settings: { minigames: pushSettings.minigames } },
             timeout: 8000
           })
           if (response?.success) return sub
@@ -577,7 +580,7 @@ export const usePushNotifications = () => {
         const data = notification.data as { url?: unknown; recipientProfileId?: string } | undefined
         if (typeof data?.url !== 'string') return
         const url = data.url === '/tabs/relationship' ? '/tabs/nest' : data.url
-        if (!/^\/tabs\/(nest|calendar|shopping|tasks|meals|movies|wishlist|savings)$/.test(url)) return
+        if (!/^\/tabs\/(nest|calendar|shopping|tasks|meals|movies|wishlist|savings)$/.test(url) && !isMinigameInviteUrl(url)) return
         pendingRoute = { url, recipient: data.recipientProfileId }
         openPendingRoute()
       }).catch(() => console.warn('[Push] Notification tap listener unavailable'))
@@ -710,6 +713,7 @@ export const usePushNotifications = () => {
     if (pushSettings[key] === nextVal) return
     pushSettings[key] = nextVal
     persistSettings()
+    if (key === 'minigames' && !isNativeApp() && isPushEnabled.value) void registerServiceWorkerSubscription()
 
     if (key === 'sound') {
       if (pushSettings.sound) {

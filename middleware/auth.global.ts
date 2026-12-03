@@ -1,6 +1,7 @@
 import { Capacitor } from '@capacitor/core'
 import { DUO_FEATURES, type DuoFeature } from '~/utils/duoPersonalization'
 import { LAST_FM_CALLBACK_PATH, readLastFmReturn } from '~/utils/lastFmLogin'
+import { isMinigameInviteUrl } from '~/functions/src/minigameInvite'
 
 export default defineNuxtRouteMiddleware((to) => {
   if (to.path === LAST_FM_CALLBACK_PATH && (import.meta.dev || Capacitor.isNativePlatform() ||
@@ -30,7 +31,10 @@ export default defineNuxtRouteMiddleware((to) => {
 
   const { isAuthenticated, needsEmailVerification, isPaired, isAuthLoading, initializeClientState } = useDuoState()
   initializeClientState()
-  if (isAuthLoading.value) return navigateTo('/', { replace: true })
+  if (isAuthLoading.value) {
+    const query = isMinigameInviteUrl(to.fullPath) ? { gameInvite: to.fullPath } : undefined
+    return navigateTo({ path: '/', query }, { replace: true })
+  }
 
   // 2. Unauthenticated users -> welcome screen with separate sign-in and registration routes
   if (!isAuthenticated.value) {

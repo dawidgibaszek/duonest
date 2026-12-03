@@ -293,6 +293,7 @@ export type ToastType =
   | 'mood'
   | 'wishlist'
   | 'savings'
+  | 'minigames'
   | 'info'
   | 'warning'
 

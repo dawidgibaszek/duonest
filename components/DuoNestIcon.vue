@@ -8,7 +8,7 @@
 import { computed } from 'vue'
 import {
   apps, brush, cafe, calendar, cart, chatbubble, checkmarkCircle, cloud, colorPalette,
-  flash, flower, gift, handLeft, happy, heart, home, key, listCircle, location, lockClosed, mail, moon, musicalNotes,
+  flash, flower, gameController, gift, handLeft, happy, heart, home, key, listCircle, location, lockClosed, mail, moon, musicalNotes,
   notifications, paw, people, person, phonePortrait, restaurant, shieldCheckmark, sparkles, star,
   sunny, ticket, trophy, volumeMedium, wallet
 } from 'ionicons/icons'
@@ -19,7 +19,7 @@ const symbols: Record<string, [string, string]> = {
   mood: [sunny, 'honey'], music: [musicalNotes, 'lilac'], gestures: [heart, 'rose'],
   today: [calendar, 'sky'], doodle: [brush, 'rose'], shortcuts: [apps, 'lilac'],
   location: [location, 'mint'], shopping: [cart, 'sky'], tasks: [listCircle, 'mint'],
-  meals: [restaurant, 'peach'], savings: [wallet, 'periwinkle'], pet: [paw, 'rose'],
+  meals: [restaurant, 'peach'], savings: [wallet, 'periwinkle'], pet: [paw, 'rose'], minigames: [gameController, 'lilac'],
   calendar: [calendar, 'teal'], movies: [ticket, 'lilac'], wishlist: [gift, 'rose'], drawing: [brush, 'coral'],
   'settings-profile': [person, 'rose'], 'settings-notifications': [notifications, 'honey'],
   'settings-privacy': [shieldCheckmark, 'mint'], 'settings-account': [lockClosed, 'lilac'],
