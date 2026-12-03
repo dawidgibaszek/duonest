@@ -490,6 +490,15 @@ ion-modal::part(backdrop) {
   background: #1c1b19;
 }
 
+/* Apply the full corner shorthand to the animated sheet and clip its slotted page. */
+.dn-native ion-modal.modal-sheet::part(content) {
+  border-radius: var(--border-radius);
+}
+
+.dn-native ion-modal.modal-sheet > .ion-delegate-host {
+  clip-path: inset(0 round var(--border-radius));
+}
+
 ion-modal::part(handle) {
   width: 40px;
   height: 5px;
