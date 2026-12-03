@@ -32,6 +32,15 @@ function assertEntryEnergy(before, after) {
   assert.ok(Math.abs(after.stats.energy - expected) < 1e-8)
 }
 
+function assertHappinessReward(before, after) {
+  const withoutReward = calculatePetCare(before, after.lastCalculatedAt)
+  const gain = after.stats.happiness - withoutReward.stats.happiness
+  assert.ok(gain >= 5 - 1e-8 && gain <= 30 + 1e-8)
+  assert.equal(after.stats.energy, withoutReward.stats.energy)
+  assert.equal(after.lastInteractionType, 'play')
+  assert.equal(after.revision, before.revision + 1)
+}
+
 function solveSudoku(board) {
   const index = board.indexOf(0)
   if (index < 0) return true
@@ -224,7 +233,9 @@ test('Firebase-authenticated template, sudoku, memory and petting rooms', { time
 
   const pairRef = db.collection('partnerships').doc(pair)
   await t.test('Petting scores survival time and saves a personal record for the pair', async () => {
-    await pairRef.update({ pet_care: createPetCareState(Date.now()) })
+    const care = createPetCareState(Date.now())
+    care.stats.happiness = 50
+    await pairRef.update({ pet_care: care })
     const ref = pairRef.collection('minigame_scores').doc('petting')
     await ref.set({ scores: { [second.uid]: 55 } })
     const secondSolo = { mode: 'solo', matchKey: second.uid }
@@ -240,6 +251,7 @@ test('Firebase-authenticated template, sudoku, memory and petting rooms', { time
 
     room.send('ready', 0)
     await until(() => room.state.phase === 'playing' && room.state.targets?.length > 0)
+    const charged = (await pairRef.get()).get('pet_care')
     const pet = room.state.targets.find(entry => entry.kind === 'pet')
     const startingTime = room.state.secondsLeft
     assert.equal(startingTime, 15)
@@ -298,6 +310,7 @@ test('Firebase-authenticated template, sudoku, memory and petting rooms', { time
     assert.equal(room.state.coinsEarned, earned.coins)
     assert.equal(room.state.diamondsEarned, earned.diamonds)
     assert.deepEqual((await pairRef.get()).get('pet_wallet'), earned)
+    assertHappinessReward(charged, (await pairRef.get()).get('pet_care'))
     for (const account of [first, second, outsider]) {
       const response = await fetch(`${endpoint}/petting/scores/${pair}`, {
         headers: { Authorization: `Bearer ${account.token}` }
@@ -311,6 +324,7 @@ test('Firebase-authenticated template, sudoku, memory and petting rooms', { time
   await t.test('Only one simultaneous Petting start can spend the last shared energy', async () => {
     const care = createPetCareState(Date.now())
     care.stats.energy = MEMORY_ENTRY_ENERGY + 1
+    care.stats.happiness = 50
     await pairRef.update({ pet_care: care })
     const rooms = await Promise.all([
       join(first, 'petting', solo),
@@ -325,9 +339,13 @@ test('Firebase-authenticated template, sudoku, memory and petting rooms', { time
     }
     await until(() => rejected.size === 1 && rooms.some(room => room.state.phase === 'playing'))
     assert.deepEqual([...rejected.values()], [MEMORY_INSUFFICIENT_ENERGY])
-    const energy = (await pairRef.get()).get('pet_care.stats.energy')
-    assert.ok(energy > 0 && energy <= 1)
-    await rooms.find(room => !rejected.has(room)).leave()
+    const charged = (await pairRef.get()).get('pet_care')
+    assert.ok(charged.stats.energy > 0 && charged.stats.energy <= 1)
+    const active = rooms.find(room => !rejected.has(room))
+    await active.leave()
+    const result = pairRef.collection('pet_care_requests').doc(`petting-${active.roomId}`)
+    await until(async () => (await result.get()).exists)
+    assert.deepEqual((await pairRef.get()).get('pet_care'), charged)
   })
 
   await t.test('Both games publish invitations and join only the invited lobby', async () => {
@@ -360,6 +378,7 @@ test('Firebase-authenticated template, sudoku, memory and petting rooms', { time
   await t.test('Sudoku accepts concurrent moves and rewards each completed block once', async () => {
     const care = createPetCareState(Date.now())
     care.stats.energy = MEMORY_ENTRY_ENERGY - 1
+    care.stats.happiness = 50
     await pairRef.update({ pet_care: care, pet_wallet: { coins: 25, diamonds: 7 } })
     const sudokuLobby = async (account, status = 200) => {
       const response = await fetch(`${endpoint}/sudoku/lobby/${pair}`, {
@@ -472,7 +491,8 @@ test('Firebase-authenticated template, sudoku, memory and petting rooms', { time
     assert.equal(diamonds, sudokuDiamondReward(host.state.elapsedSeconds))
     assert.equal(diamonds, 10)
     assert.deepEqual((await pairRef.get()).get('pet_wallet'), { coins: 43, diamonds: 7 + diamonds })
-    assert.equal((await pairRef.get()).get('pet_care.stats.energy'), charged.stats.energy)
+    const rewarded = (await pairRef.get()).get('pet_care')
+    assertHappinessReward(charged, rewarded)
     assert.deepEqual(await sudokuLobby(first), { state: 'idle' })
     await Promise.all([host.leave(), guest.leave()])
     const result = await resultFor('sudoku', host.roomId, first)
@@ -480,6 +500,7 @@ test('Firebase-authenticated template, sudoku, memory and petting rooms', { time
     assert.equal(result.coins, 18)
     assert.equal(result.diamonds, diamonds)
     assert.equal(result.penalty, 10)
+    assert.deepEqual((await pairRef.get()).get('pet_care'), rewarded)
 
     await pairRef.update({ 'pet_care.stats.energy': MEMORY_ENTRY_ENERGY + 1 })
     const [nextHost, nextGuest] = await Promise.all([join(first, 'sudoku', duo), join(second, 'sudoku', duo)])
@@ -722,9 +743,7 @@ test('Firebase-authenticated template, sudoku, memory and petting rooms', { time
   assert.deepEqual(memoryB.state.scores.toJSON(), scores)
   await until(async () => (await pairRef.get()).get('pet_care.revision') === charged.revision + 1)
   const rewarded = (await pairRef.get()).get('pet_care')
-  const happinessGain = rewarded.stats.happiness - calculatePetCare(charged, rewarded.lastCalculatedAt).stats.happiness
-  assert(happinessGain >= 5 - 1e-8 && happinessGain <= 20 + 1e-8)
-  assert.equal(rewarded.stats.energy, calculatePetCare(charged, rewarded.lastCalculatedAt).stats.energy)
+  assertHappinessReward(charged, rewarded)
   memoryA.send('ready')
   memoryB.send('ready')
   await sleep(120)

@@ -6,7 +6,7 @@ import { resolvePetSpecies } from '../functions/src/petSpecies.ts'
 import { hasPetWardrobeArt, isPetFurTone, PET_WARDROBE_BASE_FUR_ID, PET_WARDROBE_CATALOG_COLLECTION, PET_WARDROBE_SLOTS } from '../functions/src/petWardrobe.ts'
 import { gameDifficultyRewards } from './difficulty.ts'
 import { currentPetCare, requireEntryEnergy, retryGameTransaction } from './gameEntry.mjs'
-import { finishGameResult, saveGameProgress } from './gameResults.mjs'
+import { finishGameResult, rollHappinessReward, saveGameProgress } from './gameResults.mjs'
 import { DEFAULT_MEMORY_CARD_COUNT, GAME_PARTNER_LEFT_LOBBY, MEMORY_CARD_COUNTS, memoryDiamondRange } from './memoryRules.ts'
 import { getDuoLobby, MinigameRoom, MinigameState } from './room.mjs'
 import { MEMORY_FALLBACK_CLOTHES } from './memoryWardrobe.ts'
@@ -383,7 +383,7 @@ export class MemoryRoom extends MinigameRoom {
       const { minDiamonds, maxDiamonds } = memoryDiamondRange(this.state.difficulty, this.state.cards.length)
       const summary = {
         ...this.#roundProgress(), kind: reason ? 'abandoned' : 'finished', gameResult: result, reason,
-        happiness: reason ? 0 : randomInt(5, 21),
+        happiness: reason ? 0 : rollHappinessReward(),
         diamonds: result === 'solved' ? randomInt(minDiamonds, maxDiamonds + 1) : 0
       }
       this.settleRound(async () => {

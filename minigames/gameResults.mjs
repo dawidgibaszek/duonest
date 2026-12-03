@@ -1,7 +1,19 @@
+import { randomInt } from 'node:crypto'
 import { getFirestore } from 'firebase-admin/firestore'
 import { markPetInteraction, PET_LIMITS } from '../functions/src/petCare.ts'
 import { readPetWallet } from '../functions/src/petWallet.ts'
 import { currentPetCare, gameLeaseMs, pendingGamesCollection, refundEntryEnergy } from './gameEntry.mjs'
+
+export function rollHappinessReward() {
+  return randomInt(5, 31)
+}
+
+export function rewardPetHappiness(storedCare, points, profileId) {
+  const care = currentPetCare(storedCare, Date.now())
+  care.stats.happiness = Math.min(PET_LIMITS.full, care.stats.happiness + points)
+  markPetInteraction(care, 'play', profileId)
+  return care
+}
 
 function gameRefs(db, { partnershipId, receiptId }) {
   const pairRef = db.collection('partnerships').doc(partnershipId)
@@ -89,14 +101,12 @@ export function settleGameResult(entry) {
     const updates = {}
     if (coins || diamonds) updates.pet_wallet = { coins: wallet.coins + coins, diamonds: wallet.diamonds + diamonds }
     const energyRefunded = recovery && !receipt.progress
-    if (energyRefunded || happiness) {
+    if (energyRefunded) {
       const care = currentPetCare(pair.get('pet_care'), Date.now())
-      if (energyRefunded) refundEntryEnergy(care, receipt.entryEnergy)
-      else {
-        care.stats.happiness = Math.min(PET_LIMITS.full, care.stats.happiness + happiness)
-        markPetInteraction(care, 'play', receipt.profileId)
-      }
+      refundEntryEnergy(care, receipt.entryEnergy)
       updates.pet_care = care
+    } else if (happiness) {
+      updates.pet_care = rewardPetHappiness(pair.get('pet_care'), happiness, receipt.profileId)
     }
     if (Object.keys(updates).length) tx.update(pairRef, updates)
     const result = { ...summary, coins: (receipt.coinsEarned ?? 0) + coins, diamonds, energyRefunded }

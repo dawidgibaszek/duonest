@@ -4,7 +4,7 @@ import { t } from '@colyseus/schema'
 import { getFirestore } from 'firebase-admin/firestore'
 import { gameDifficultyRewards } from './difficulty.ts'
 import { currentPetCare, requireEntryEnergy, retryGameTransaction } from './gameEntry.mjs'
-import { finishGameResult, saveGameProgress } from './gameResults.mjs'
+import { finishGameResult, rollHappinessReward, saveGameProgress } from './gameResults.mjs'
 import { GAME_PARTNER_LEFT_LOBBY } from './memoryRules.ts'
 import { getDuoLobby, MinigameRoom, MinigameState } from './room.mjs'
 
@@ -229,6 +229,7 @@ export class SudokuRoom extends MinigameRoom {
     this.state.activeSession = ''
     this.#stopwatch?.clear()
     const summary = { ...this.#roundProgress(), kind, reason,
+      happiness: kind === 'finished' ? rollHappinessReward() : 0,
       diamonds: kind === 'finished' ? sudokuDiamondReward(this.state.elapsedSeconds, this.state.difficulty) : 0 }
     this.settleRound(async () => {
       const saved = await finishGameResult(this.#entry, summary)

@@ -4,6 +4,7 @@ import { schema, t } from '@colyseus/schema'
 import { getFirestore } from 'firebase-admin/firestore'
 import { DuoDataError, requirePartnership } from '../functions/src/partnershipAccess.ts'
 import { readPetWallet } from '../functions/src/petWallet.ts'
+import { rewardPetHappiness, rollHappinessReward } from './gameResults.mjs'
 import { MinigameRoom, MinigameState } from './room.mjs'
 import {
   PETTING_BOMB_LIMIT, PETTING_HOLES, PETTING_PET_SECONDS, PETTING_POOP_SECONDS, PETTING_START_SECONDS,
@@ -190,7 +191,9 @@ export class PettingRoom extends MinigameRoom {
     this.state.reason = reason
     if (reason === 'bombs') this.state.secondsLeft = 0
     const score = this.state.score
-    const rewards = pettingRewards(this.state.stroked, reason !== 'left')
+    const finished = reason !== 'left'
+    const rewards = pettingRewards(this.state.stroked, finished)
+    const happiness = finished ? rollHappinessReward() : 0
     const { uid, profileId, partnershipId } = this.#owner
     this.settleRound(async () => {
       const db = getFirestore()
@@ -211,9 +214,10 @@ export class PettingRoom extends MinigameRoom {
           const wallet = readPetWallet(access.partnership.pet_wallet)
           const coins = Math.min(rewards.coins, Number.MAX_SAFE_INTEGER - wallet.coins)
           const diamonds = Math.min(rewards.diamonds, Number.MAX_SAFE_INTEGER - wallet.diamonds)
-          if (coins || diamonds) tx.update(pair, {
-            pet_wallet: { coins: wallet.coins + coins, diamonds: wallet.diamonds + diamonds }
-          })
+          const updates = {}
+          if (coins || diamonds) updates.pet_wallet = { coins: wallet.coins + coins, diamonds: wallet.diamonds + diamonds }
+          if (happiness) updates.pet_care = rewardPetHappiness(access.partnership.pet_care, happiness, profileId)
+          if (Object.keys(updates).length) tx.update(pair, updates)
           const result = { personalBest: Math.max(previous, score), coins, diamonds }
           tx.create(receipt, { completed: true, profileId, result, expires_at: new Date(Date.now() + 7 * 86400_000) })
           return result
