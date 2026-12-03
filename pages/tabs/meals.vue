@@ -84,9 +84,9 @@
               <button type="button" class="ml-meal" @click="openMealDetailsModal(day.meal)">
                 <span
                   class="ml-thumb"
-                  :style="day.meal.image_url ? { backgroundImage: `url(${day.meal.image_url})` } : {}"
+                  :style="getRecipeImage(day.meal) ? { backgroundImage: `url(${getRecipeImage(day.meal)})` } : {}"
                 >
-                  <DuoNestIcon v-if="!day.meal.image_url" name="meals" />
+                  <DuoNestIcon v-if="!getRecipeImage(day.meal)" name="meals" />
                 </span>
                 <span class="ml-meal-text">
                   <span class="ml-meal-title">{{ formatMealTitlePl(day.meal.titlePl || day.meal.title) }}</span>
@@ -375,8 +375,8 @@
             >
               <div class="recipe-card-media">
                 <img
-                  v-if="recipe.image_url && !failedSavedRecipeImages.has(recipe.key)"
-                  :src="recipe.image_url"
+                  v-if="getRecipeImage(recipe) && !failedSavedRecipeImages.has(recipe.key)"
+                  :src="getRecipeImage(recipe)"
                   :alt="recipe.title"
                   loading="lazy"
                   class="recipe-img"
@@ -477,8 +477,8 @@
             >
               <div class="saved-list-media">
                 <img
-                  v-if="recipe.image_url && !failedSavedRecipeImages.has(recipe.key)"
-                  :src="recipe.image_url"
+                  v-if="getRecipeImage(recipe) && !failedSavedRecipeImages.has(recipe.key)"
+                  :src="getRecipeImage(recipe)"
                   :alt="recipe.title"
                   loading="lazy"
                   class="saved-list-img"
@@ -639,7 +639,7 @@
             <ion-icon :icon="ioniconsRestaurantOutline" />
           </div>
           <h3>Brak dań dla tych kryteriów</h3>
-          <p>Spróbuj zmienić kategorię lub wpisać inne hasło (np. pasta, chicken, pizza).</p>
+          <p>Spróbuj zmienić kategorię lub wpisać inne hasło (np. makaron, kurczak, pizza).</p>
         </div>
 
         <!-- Recipes Grid (Clean, symmetrical, aligned spacious cards) -->
@@ -654,11 +654,16 @@
               <!-- Card Media with Badge Overlay -->
               <div class="recipe-card-media">
                 <img
-                  :src="meal.thumbnail"
+                  v-if="getRecipePreviewImage(meal)"
+                  :src="getRecipePreviewImage(meal)"
                   :alt="meal.title"
                   loading="lazy"
                   class="recipe-img"
+                  @error="markRecipePreviewImageFailed(meal)"
                 />
+                <div v-else class="recipe-img-placeholder" aria-hidden="true">
+                  <ion-icon :icon="ioniconsRestaurantOutline" />
+                </div>
                 <div class="recipe-badges-overlay">
                   <span class="recipe-badge-cuisine" v-if="meal.areaPl || meal.area">
                     {{ meal.areaPl || meal.area }}
@@ -825,7 +830,7 @@
           </div>
 
           <!-- Title -->
-          <h2 class="rp-title">{{ formatMealTitlePl(activeSelectedMeal.titlePl || activeSelectedMeal.title) }}</h2>
+          <h2 class="rp-title">{{ activeSelectedMeal.titlePl || formatMealTitlePl(activeSelectedMeal.title) }}</h2>
           <p
             v-if="(activeSelectedMeal.originalTitle || activeSelectedMeal.title) && formatMealTitlePl(activeSelectedMeal.titlePl || activeSelectedMeal.title) !== (activeSelectedMeal.originalTitle || activeSelectedMeal.title)"
             class="rp-original"
@@ -859,9 +864,9 @@
             </div>
             <ul class="rp-ingredients">
               <li v-for="(ing, idx) in activeSelectedMeal.ingredients" :key="idx" class="rp-ing">
-                <span class="rp-ing-name">{{ translateIngredientName(ing.name) }}</span>
+                <span class="rp-ing-name">{{ recipeApiId(activeSelectedMeal) ? ing.name : translateIngredientName(ing.name) }}</span>
                 <span v-if="ing.measure || ing.amount" class="rp-ing-qty">
-                  {{ ing.measure ? formatMeasurePl(ing.measure) : [ing.amount, ing.unit].filter(Boolean).join(' ') }}
+                  {{ ing.measure ? (recipeApiId(activeSelectedMeal) ? ing.measure : formatMeasurePl(ing.measure)) : [ing.amount, ing.unit].filter(Boolean).join(' ') }}
                 </span>
               </li>
             </ul>
@@ -871,10 +876,6 @@
           <section v-if="activeSelectedMeal.instructions" class="rp-section">
             <div class="rp-section-head">
               <h3 class="rp-section-title">Przygotowanie</h3>
-              <span v-if="isTranslatingRecipe" class="rp-translating">
-                <ion-spinner name="dots" />
-                Tłumaczenie…
-              </span>
             </div>
             <ol
               v-if="activeSelectedMeal.instructionsSteps && activeSelectedMeal.instructionsSteps.length > 1"
@@ -882,7 +883,7 @@
             >
               <li v-for="(step, sIdx) in activeSelectedMeal.instructionsSteps" :key="sIdx" class="rp-step">
                 <span class="rp-step-num">{{ sIdx + 1 }}</span>
-                <p class="rp-step-text">{{ cleanStepDisplay(step) }}</p>
+                <p class="rp-step-text">{{ recipeApiId(activeSelectedMeal) ? step : cleanStepDisplay(step) }}</p>
               </li>
             </ol>
             <p v-else class="rp-paragraph">{{ activeSelectedMeal.instructions }}</p>
@@ -1474,9 +1475,9 @@
             >
               <div
                 class="pick-item-thumb"
-                :style="rec.image_url ? { backgroundImage: `url(${rec.image_url})` } : {}"
+                :style="getRecipeImage(rec) ? { backgroundImage: `url(${getRecipeImage(rec)})` } : {}"
               >
-                <ion-icon v-if="!rec.image_url" :icon="ioniconsRestaurantOutline" />
+                <ion-icon v-if="!getRecipeImage(rec)" :icon="ioniconsRestaurantOutline" />
               </div>
 
               <div class="pick-item-info">
@@ -1830,10 +1831,12 @@ type RecipePreviewImageSource = Pick<MealItem, 'id' | 'title' | 'image_url'> & {
 
 const getRecipePreviewKey = (meal: RecipePreviewImageSource) => meal.id || meal.api_id || meal.title
 
+const getRecipeImage = (meal: { image_url?: string; thumbnail?: string }) => meal.image_url || meal.thumbnail || ''
+
 const getRecipePreviewImage = (meal: RecipePreviewImageSource) => {
   const key = getRecipePreviewKey(meal)
   if (failedRecipePreviewImages.value.has(key)) return ''
-  return meal.image_url || meal.thumbnail || ''
+  return getRecipeImage(meal)
 }
 
 const markRecipePreviewImageFailed = (meal: RecipePreviewImageSource) => {
@@ -2279,8 +2282,9 @@ const handleDeleteMeal = async (id: string, mealTitle?: string) => {
 }
 
 const handleAddMealIngredientsToShopping = async (meal: MealItem) => {
-  if (!meal.ingredients || meal.ingredients.length === 0) return
-  const translated = meal.ingredients.map(ing => ({
+  const recipe = await lookupCatalogRecipe(meal)
+  if (!recipe.ingredients?.length) return
+  const translated = recipeApiId(recipe) ? recipe.ingredients : recipe.ingredients.map(ing => ({
     name: translateIngredientName(ing.name),
     measure: ing.measure ? formatMeasurePl(ing.measure) : ''
   }))
@@ -2341,158 +2345,33 @@ const visiblePageNumbers = computed<(number | string)[]>(() => {
   return [1, '...', current - 1, current, current + 1, '...', total]
 })
 
-const fetchMealApi = async <T = any>(endpoint: string): Promise<T | null> => {
-  // 1. Primary path: API (Firebase Cloud Function / Nuxt dev server)
-  try {
-    const res = await $fetch<T>(endpoint)
-    if (res && typeof res === 'object') return res
-  } catch (_) {}
+const loadMealCatalog = () => import('~/functions/src/meals')
 
-  // 2. Fallback: direct TheMealDB API
-  try {
-    if (endpoint.includes('/api/meals/search')) {
-      const urlObj = new URL(endpoint, 'http://localhost')
-      const isRandom = urlObj.searchParams.get('random') === 'true'
-      const q = urlObj.searchParams.get('q') || ''
-      const category = urlObj.searchParams.get('category') || ''
-
-      let tmdbUrl = 'https://www.themealdb.com/api/json/v1/1/search.php?s='
-      if (isRandom) {
-        tmdbUrl = 'https://www.themealdb.com/api/json/v1/1/random.php'
-      } else if (category && category !== 'all') {
-        tmdbUrl = `https://www.themealdb.com/api/json/v1/1/filter.php?c=${encodeURIComponent(category)}`
-      } else if (q) {
-        tmdbUrl = `https://www.themealdb.com/api/json/v1/1/search.php?s=${encodeURIComponent(q)}`
-      }
-
-      const rawRes = await fetch(tmdbUrl, { headers: { Accept: 'application/json' } })
-      if (rawRes.ok) {
-        const data = await rawRes.json()
-        const rawList = Array.isArray(data?.meals) ? data.meals : []
-        const meals = rawList.map((raw: any) => ({
-          id: String(raw.idMeal || ''),
-          title: formatMealTitlePl(raw.strMeal || ''),
-          titlePl: formatMealTitlePl(raw.strMeal || ''),
-          originalTitle: raw.strMeal,
-          category: raw.strCategory || 'Inne',
-          categoryPl: raw.strCategory || 'Inne',
-          area: raw.strArea || 'Międzynarodowa',
-          areaPl: raw.strArea || 'Międzynarodowa',
-          thumbnail: raw.strMealThumb || '',
-          instructions: raw.strInstructions || '',
-          instructionsSteps: raw.strInstructions ? raw.strInstructions.split(/\r?\n+/).map((s: string) => s.trim()).filter(Boolean) : [],
-          tags: raw.strTags ? raw.strTags.split(',').map((t: string) => t.trim()) : [],
-          youtubeUrl: raw.strYoutube || null,
-          sourceUrl: raw.strSource || null,
-          ingredients: []
-        }))
-        return {
-          success: true,
-          meals,
-          pagination: {
-            page: 1,
-            limit: meals.length,
-            total: meals.length,
-            totalPages: 1,
-            hasNext: false,
-            hasPrev: false
-          }
-        } as T
-      }
-    } else if (endpoint.includes('/api/meals/lookup')) {
-      const urlObj = new URL(endpoint, 'http://localhost')
-      const id = urlObj.searchParams.get('id') || ''
-      if (id) {
-        const rawRes = await fetch(`https://www.themealdb.com/api/json/v1/1/lookup.php?i=${encodeURIComponent(id)}`, { headers: { Accept: 'application/json' } })
-        if (rawRes.ok) {
-          const data = await rawRes.json()
-          const raw = data?.meals?.[0]
-          if (raw) {
-            const ingredients: any[] = []
-            for (let i = 1; i <= 20; i++) {
-              const ing = raw[`strIngredient${i}`]
-              const measure = raw[`strMeasure${i}`]
-              if (ing && ing.trim()) {
-                ingredients.push({
-                  name: translateIngredientName(ing.trim()),
-                  measure: measure ? formatMeasurePl(measure.trim()) : ''
-                })
-              }
-            }
-            return {
-              success: true,
-              meal: {
-                id: String(raw.idMeal || ''),
-                title: formatMealTitlePl(raw.strMeal || ''),
-                titlePl: formatMealTitlePl(raw.strMeal || ''),
-                originalTitle: raw.strMeal,
-                category: raw.strCategory || 'Inne',
-                categoryPl: raw.strCategory || 'Inne',
-                area: raw.strArea || 'Międzynarodowa',
-                areaPl: raw.strArea || 'Międzynarodowa',
-                thumbnail: raw.strMealThumb || '',
-                instructions: raw.strInstructions || '',
-                instructionsSteps: raw.strInstructions ? raw.strInstructions.split(/\r?\n+/).map((s: string) => s.trim()).filter(Boolean) : [],
-                tags: raw.strTags ? raw.strTags.split(',').map((t: string) => t.trim()) : [],
-                youtubeUrl: raw.strYoutube || null,
-                sourceUrl: raw.strSource || null,
-                ingredients
-              }
-            } as T
-          }
-        }
-      }
-    }
-  } catch (_) {}
-
-  return null
+const lookupCatalogRecipe = async (meal: any) => {
+  const id = recipeApiId(meal)
+  if (!id) return meal
+  const { lookupMealById } = await loadMealCatalog()
+  const { meal: recipe } = lookupMealById(id)
+  return recipe ? { ...meal, ...recipe, id: meal.id || id, api_id: id, image_url: recipe.thumbnail } : meal
 }
 
-const fetchApiMeals = async (overrideType?: string, overrideVal?: string, targetPage?: number) => {
+const loadCatalogPage = async () => {
   isLoadingApi.value = true
-  if (targetPage !== undefined) {
-    currentPage.value = targetPage
-  }
   try {
-    const params = new URLSearchParams()
-    params.set('page', String(currentPage.value || 1))
-    params.set('limit', '24')
-
-    if (searchQuery.value.trim()) {
-      params.set('q', searchQuery.value.trim())
-    } else {
-      const currentPill = curatedFilterPills.find(p => p.id === activeFilterId.value)
-      const type = overrideType || currentPill?.type || 'all'
-      const val = overrideVal !== undefined ? overrideVal : (currentPill?.value || '')
-
-      if (type === 'category' && val) {
-        params.set('category', val)
-      } else if (type === 'area' && val) {
-        params.set('area', val)
-      }
-    }
-
-    const res = await fetchMealApi<{ success: boolean; meals: any[]; pagination?: any }>(`/api/meals/search?${params.toString()}`)
-    if (res && res.meals) {
-      apiResults.value = (res.meals || []).filter((m: any) => m && (m.id || m.title))
-      if (res.pagination) {
-        pagination.value = res.pagination
-      } else {
-        pagination.value = {
-          page: 1,
-          limit: 24,
-          total: res.meals.length,
-          totalPages: 1,
-          hasNext: false,
-          hasPrev: false
-        }
-      }
-    } else {
-      apiResults.value = []
-      pagination.value = { page: 1, limit: 24, total: 0, totalPages: 1, hasNext: false, hasPrev: false }
-    }
+    const currentPill = curatedFilterPills.find(pill => pill.id === activeFilterId.value)
+    const query = searchQuery.value.trim()
+    const pageNum = currentPage.value
+    const { searchMealsCatalog } = await loadMealCatalog()
+    const result = searchMealsCatalog({
+      searchQuery: query,
+      category: !query && currentPill?.type === 'category' ? currentPill.value : undefined,
+      area: !query && currentPill?.type === 'area' ? currentPill.value : undefined,
+      pageNum
+    })
+    apiResults.value = result.meals
+    pagination.value = result.pagination
   } catch (e) {
-    console.warn('fetchApiMeals error:', e)
+    console.warn('loadCatalogPage error:', e)
     apiResults.value = []
   } finally {
     isLoadingApi.value = false
@@ -2503,25 +2382,25 @@ const applyCuratedFilter = (pill: any) => {
   activeFilterId.value = pill.id
   searchQuery.value = ''
   currentPage.value = 1
-  fetchApiMeals(pill.type, pill.value, 1)
+  void loadCatalogPage()
 }
 
 const triggerSearch = () => {
   currentPage.value = 1
-  fetchApiMeals(undefined, undefined, 1)
+  void loadCatalogPage()
 }
 
 const clearSearch = () => {
   searchQuery.value = ''
   currentPage.value = 1
-  fetchApiMeals(undefined, undefined, 1)
+  void loadCatalogPage()
 }
 
 const goToPage = (page: number | string) => {
   if (typeof page !== 'number') return
   if (page < 1 || page > pagination.value.totalPages || page === pagination.value.page) return
   currentPage.value = page
-  fetchApiMeals(undefined, undefined, page)
+  void loadCatalogPage()
   if (typeof window !== 'undefined') {
     const el = document.querySelector('.quick-filter-scroll')
     if (el) {
@@ -2536,7 +2415,7 @@ const handleSurpriseMe = async () => {
   const minSuspenseDelay = new Promise(resolve => setTimeout(resolve, 650))
   try {
     const [res] = await Promise.all([
-      fetchMealApi<{ success: boolean; meals: any[] }>('/api/meals/search?random=true'),
+      loadMealCatalog().then(({ searchMealsCatalog }) => searchMealsCatalog({ isRandom: true })),
       minSuspenseDelay
     ])
     if (res && res.meals && res.meals.length > 0) {
@@ -2553,51 +2432,15 @@ const handleSurpriseMe = async () => {
 const showDetailsModal = ref(false)
 const detailsTransition = useSheetTransition(showDetailsModal)
 const activeSelectedMeal = ref<any>(null)
-const isTranslatingRecipe = ref(false)
 
-const isTextInEnglish = (text?: string) => {
-  if (!text) return false
-  const sample = text.toLowerCase().slice(0, 300)
-  return /\b(the|and|with|heat|oven|into|minutes|bowl|place|cook|until|add)\b/i.test(sample)
+const openMealDetailsModal = async (meal: any) => {
+  activeSelectedMeal.value = await lookupCatalogRecipe(meal)
+  showDetailsModal.value = true
 }
 
-const ensureMealInstructionsTranslated = async (meal: any) => {
-  if (!meal) return
-  const needsSteps = !meal.instructionsSteps || meal.instructionsSteps.length === 0
-  const englishDetected = isTextInEnglish(meal.instructions) || (meal.instructionsSteps && isTextInEnglish(meal.instructionsSteps[0]))
-
-  if ((englishDetected || needsSteps) && meal.id) {
-    isTranslatingRecipe.value = true
-    try {
-      const res = await fetchMealApi<{ success: boolean; meal: any }>(`/api/meals/lookup?id=${meal.id}`)
-      if (res && res.meal) {
-        if (activeSelectedMeal.value && String(activeSelectedMeal.value.id) === String(meal.id)) {
-          activeSelectedMeal.value = {
-            ...activeSelectedMeal.value,
-            instructions: res.meal.instructions || activeSelectedMeal.value.instructions,
-            instructionsSteps: res.meal.instructionsSteps || activeSelectedMeal.value.instructionsSteps,
-            ingredients: res.meal.ingredients?.length ? res.meal.ingredients : activeSelectedMeal.value.ingredients
-          }
-        }
-      }
-    } catch (e) {
-      console.warn('lookup error:', e)
-    } finally {
-      isTranslatingRecipe.value = false
-    }
-  }
-}
-
-const openMealDetailsModal = (meal: any) => {
+const openApiMealPreview = (meal: any) => {
   activeSelectedMeal.value = meal
   showDetailsModal.value = true
-  ensureMealInstructionsTranslated(meal)
-}
-
-const openApiMealPreview = async (meal: any) => {
-  activeSelectedMeal.value = meal
-  showDetailsModal.value = true
-  ensureMealInstructionsTranslated(meal)
 }
 
 const openAssignFromDetails = (meal: any) => {
@@ -2605,8 +2448,9 @@ const openAssignFromDetails = (meal: any) => {
 }
 
 const handleAddIngredientsFromDetails = async () => {
-  if (!activeSelectedMeal.value?.ingredients) return
-  const translated = activeSelectedMeal.value.ingredients.map(ing => ({
+  const meal = activeSelectedMeal.value
+  if (!meal?.ingredients) return
+  const translated = recipeApiId(meal) ? meal.ingredients : meal.ingredients.map(ing => ({
     name: translateIngredientName(ing.name),
     measure: ing.measure ? formatMeasurePl(ing.measure) : ''
   }))
@@ -2626,20 +2470,7 @@ const selectedAssignDayLabel = computed(() => {
 })
 
 const openAssignModal = async (meal: any, defaultDate?: string) => {
-  let fullMeal = meal
-  if (meal.source === 'api' && meal.api_id && (!meal.ingredients || meal.ingredients.length === 0)) {
-    try {
-      const res = await fetchMealApi<{ success: boolean; meal: any }>(`/api/meals/lookup?id=${meal.api_id || meal.id}`)
-      if (res?.meal) fullMeal = res.meal
-    } catch (_) {}
-  } else if (!meal.ingredients || meal.ingredients.length === 0) {
-    try {
-      const res = await fetchMealApi<{ success: boolean; meal: any }>(`/api/meals/lookup?id=${meal.id}`)
-      if (res?.meal) fullMeal = res.meal
-    } catch (_) {}
-  }
-
-  assignTargetMeal.value = fullMeal
+  assignTargetMeal.value = await lookupCatalogRecipe(meal)
   assignDate.value = defaultDate || weekDays.value.find(d => !d.meal)?.dateStr || weekDays.value[0]?.dateStr || toIsoDateString(new Date())
   assignCook.value = 'me'
   showAssignModal.value = true
@@ -2664,7 +2495,7 @@ const confirmAssignMeal = async () => {
       area: m.areaPl || m.area || '',
       cook_id: assignCook.value,
       image_url: m.thumbnail || m.image_url || '',
-      source: m.source || (m.api_id ? 'api' : 'custom'),
+      source: m.source || (recipeApiId(m) ? 'api' : 'custom'),
       api_id: recipeApiId(m),
       ingredients: m.ingredients || [],
       instructions: m.instructions || '',
@@ -2684,7 +2515,7 @@ const openExploreForDate = (dateStr: string) => {
   assignDate.value = dateStr
   activeSubView.value = 'explore'
   if (apiResults.value.length === 0) {
-    fetchApiMeals()
+    void loadCatalogPage()
   }
 }
 
@@ -2727,21 +2558,21 @@ const selectSavedRecipeForDay = async (recipe: SavedRecipe) => {
 
   isSubmittingSavedRecipe.value = true
   try {
-
+    const fullRecipe = await lookupCatalogRecipe(recipe)
     const saved = await addMeal({
       date: targetPickDate.value,
       day_name: targetDay?.dayName || '',
-      title: formatMealTitlePl(recipe.titlePl || recipe.title),
-      category: recipe.category || '',
-      area: recipe.area || '',
+      title: fullRecipe.titlePl || formatMealTitlePl(fullRecipe.title),
+      category: fullRecipe.categoryPl || fullRecipe.category || '',
+      area: fullRecipe.areaPl || fullRecipe.area || '',
       cook_id: pickModalCook.value,
-      image_url: recipe.image_url || '',
+      image_url: fullRecipe.image_url || '',
       source: recipe.source,
       api_id: recipe.api_id,
-      ingredients: recipe.ingredients || [],
-      instructions: recipe.instructions || '',
-      youtube_url: recipe.youtube_url || '',
-      recipe_url: recipe.recipe_url || ''
+      ingredients: fullRecipe.ingredients || [],
+      instructions: fullRecipe.instructions || '',
+      youtube_url: fullRecipe.youtubeUrl || fullRecipe.youtube_url || '',
+      recipe_url: fullRecipe.sourceUrl || fullRecipe.recipe_url || ''
     })
 
     if (!saved) return
@@ -2812,17 +2643,8 @@ const handleToggleSaveRecipe = async (meal: any) => {
     return
   }
 
-  let fullMeal = meal
+  const fullMeal = await lookupCatalogRecipe(meal)
   const mealId = recipeApiId(meal)
-  if (mealId) {
-    if (!meal.ingredients || meal.ingredients.length === 0) {
-      try {
-        const res = await fetchMealApi<{ success: boolean; meal: any }>(`/api/meals/lookup?id=${mealId}`)
-        if (res?.meal) fullMeal = res.meal
-      } catch (_) {}
-    }
-  }
-
 
   await addMeal({
     date: '', // Brak wyznaczonego dnia - bezposrednio do ksiazki kucharskiej
@@ -2847,14 +2669,13 @@ const cleanStepDisplay = (step: string): string => {
 }
 
 const openSavedRecipeDetails = (recipe: SavedRecipe) => {
-  activeSelectedMeal.value = {
+  void openMealDetailsModal({
     ...recipe,
     thumbnail: recipe.image_url,
     instructionsSteps: recipe.instructionsSteps?.length
       ? recipe.instructionsSteps
       : (recipe.instructions ? recipe.instructions.split(/\r?\n+/).map(s => s.trim()).filter(Boolean) : [])
-  }
-  showDetailsModal.value = true
+  })
 }
 
 // --- ADD CUSTOM MEAL / COOKBOOK RECIPE MODAL ---
@@ -3067,7 +2888,7 @@ const handleRefresh = async (event: any) => {
   try {
     await refreshMeals()
     if (activeSubView.value === 'explore') {
-      await fetchApiMeals()
+      await loadCatalogPage()
     }
   } finally {
     event.target.complete()
@@ -3076,7 +2897,7 @@ const handleRefresh = async (event: any) => {
 
 onMounted(() => {
   refreshMeals()
-  fetchApiMeals()
+  void loadCatalogPage()
 })
 </script>
 
@@ -6387,19 +6208,6 @@ onMounted(() => {
 
 .rp-link-btn ion-icon {
   font-size: 16px;
-}
-
-.rp-translating {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 12.5px;
-  color: var(--dn-muted);
-}
-
-.rp-translating ion-spinner {
-  width: 18px;
-  height: 18px;
 }
 
 .rp-ingredients,

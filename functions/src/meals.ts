@@ -1,22 +1,4 @@
-import {
-  INGREDIENTS_PL_DICT,
-  translateIngredientName,
-  translateMeasurePl,
-  formatMeasurePl
-} from './mealTranslations'
-import {
-  formatMealTitlePl,
-  translateRecipeTitle
-} from './mealTitlesDict'
-
-export {
-  INGREDIENTS_PL_DICT,
-  translateIngredientName,
-  translateMeasurePl,
-  formatMeasurePl,
-  formatMealTitlePl,
-  translateRecipeTitle
-}
+import catalogData from './mealsCatalogData.json'
 
 export interface MealIngredient {
   name: string
@@ -34,60 +16,13 @@ export interface MealRecipe {
   areaPl: string
   instructions: string
   instructionsPl?: string
-  instructionsSteps?: string[]
+  instructionsSteps: string[]
   instructionsStepsPl?: string[]
   thumbnail: string
   tags: string[]
   youtubeUrl: string | null
   sourceUrl: string | null
   ingredients: MealIngredient[]
-}
-
-export const MEAL_CATEGORY_TRANSLATIONS: Record<string, string> = {
-  Beef: 'Wołowina',
-  Chicken: 'Drób & Kurczak',
-  Dessert: 'Desery',
-  Lamb: 'Jagnięcina',
-  Miscellaneous: 'Różne',
-  Pasta: 'Makarony',
-  Pork: 'Wieprzowina',
-  Seafood: 'Owoce morza & Ryby',
-  Side: 'Dodatki',
-  Starter: 'Przekąski',
-  Vegan: 'Wegańskie',
-  Vegetarian: 'Wegetariańskie',
-  Breakfast: 'Śniadania',
-  Goat: 'Koźlina'
-}
-
-export const MEAL_AREA_TRANSLATIONS: Record<string, string> = {
-  Italian: 'Włoska',
-  Mexican: 'Meksykańska',
-  American: 'Amerykańska',
-  Chinese: 'Chińska',
-  Japanese: 'Japońska',
-  Indian: 'Indyjska',
-  French: 'Francuska',
-  Greek: 'Grecka',
-  Spanish: 'Hiszpańska',
-  Thai: 'Tajska',
-  Polish: 'Polska',
-  British: 'Brytyjska',
-  Turkish: 'Turecka',
-  Vietnamese: 'Wietnamska',
-  Moroccan: 'Marokańska',
-  Portuguese: 'Portugalska',
-  Dutch: 'Holenderska',
-  Croatian: 'Chorwacka',
-  Egyptian: 'Egipska',
-  Filipino: 'Filipińska',
-  Irish: 'Irlandzka',
-  Jamaican: 'Jamajska',
-  Malaysian: 'Malezyjska',
-  Russian: 'Rosyjska',
-  Canadian: 'Kanadyjska',
-  Tunisian: 'Tunezja',
-  Unknown: 'Międzynarodowa'
 }
 
 export const POLISH_TO_ENGLISH_SEARCH: Record<string, string> = {
@@ -128,227 +63,11 @@ export const POLISH_TO_ENGLISH_SEARCH: Record<string, string> = {
   pomidory: 'tomato'
 }
 
-export function translateCategoryToPl(cat: string): string {
-  if (!cat) return 'Inne'
-  return MEAL_CATEGORY_TRANSLATIONS[cat] || cat
-}
-
-export function translateAreaToPl(area: string): string {
-  if (!area) return 'Międzynarodowa'
-  return MEAL_AREA_TRANSLATIONS[area] || area
-}
-
-// Memory cache for translated instructions and recipes (capped at 1000 items)
-const MAX_TRANSLATION_CACHE_SIZE = 1000
-const translationCache = new Map<string, string>()
-
-export async function translateTextToPolish(text: string): Promise<string> {
-  if (!text || !text.trim()) return ''
-  const clean = text.trim().slice(0, 2000)
-
-  if (translationCache.has(clean)) {
-    return translationCache.get(clean)!
-  }
-
-  try {
-    const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=pl&dt=t&q=${encodeURIComponent(clean)}`
-    const res = await fetch(url, { headers: { 'Accept': 'application/json' }, signal: AbortSignal.timeout(6000) })
-    if (res.ok) {
-      const data = await res.json()
-      const translated = Array.isArray(data?.[0]) ? data[0].map((s: any) => s[0]).join('') : ''
-      if (translated && typeof translated === 'string') {
-        if (translationCache.size >= MAX_TRANSLATION_CACHE_SIZE) {
-          const firstKey = translationCache.keys().next().value
-          if (firstKey) translationCache.delete(firstKey)
-        }
-        translationCache.set(clean, translated)
-        return translated
-      }
-    }
-  } catch (_) {
-    // Network or timeout fallback
-  }
-
-  return clean
-}
-
-export function splitInstructionsIntoSteps(rawInstructions: string): string[] {
-  if (!rawInstructions || !rawInstructions.trim()) return []
-
-  // Clean and normalize line endings
-  const clean = rawInstructions.replace(/\r\n/g, '\n').replace(/\r/g, '\n').trim()
-
-  const lines = clean.split('\n').map(l => l.trim()).filter(Boolean)
-  const mergedLines: string[] = []
-  let current = ''
-
-  for (const line of lines) {
-    // If line is just a solitary step header like 'STEP 1' or 'Step 2:' without instructions
-    if (/^(step\s*\d+[:.-]?|\d+[:.-])$/i.test(line)) {
-      if (current) {
-        mergedLines.push(current)
-        current = ''
-      }
-      continue
-    }
-    // If line starts with 'STEP 1:' or '1. '
-    if (/^(step\s*\d+[:.-]?|\d+[\.\)]\s+)/i.test(line)) {
-      if (current) {
-        mergedLines.push(current)
-      }
-      current = line
-    } else {
-      if (current) {
-        current += ' ' + line
-      } else {
-        current = line
-      }
-    }
-  }
-  if (current) {
-    mergedLines.push(current)
-  }
-
-  const cleanedSteps: string[] = []
-  for (const s of mergedLines) {
-    const sClean = s.replace(/^(step\s*\d+[:.-]?\s*|\d+[\.\)]\s*)/i, '').trim()
-    if (sClean.length > 3) {
-      cleanedSteps.push(sClean)
-    }
-  }
-
-  if (cleanedSteps.length >= 2) {
-    return cleanedSteps
-  }
-
-  // Fallback 1: inline numbered steps "1. ... 2. ..."
-  const inlineNumbered = clean
-    .split(/(?:^|\s+)(?:\d+[\.\)]|step\s+\d+[:.-]?)\s+/i)
-    .map(s => s.trim())
-    .filter(s => s.length > 10)
-
-  if (inlineNumbered.length >= 2) {
-    return inlineNumbered
-  }
-
-  // Fallback 2: split by sentences
-  const sentences = clean
-    .split(/(?<=[.!?])\s+(?=[A-Z0-9ĄĆĘŁŃÓŚŹŻ])/)
-    .map(s => s.trim())
-    .filter(s => s.length > 8)
-
-  if (sentences.length >= 2) {
-    return sentences
-  }
-
-  return [clean]
-}
-
-export async function translateRecipeInstructionsAsync(rawInstructions: string): Promise<{ instructionsPl: string; stepsPl: string[] }> {
-  if (!rawInstructions) {
-    return { instructionsPl: '', stepsPl: [] }
-  }
-
-  const rawSteps = splitInstructionsIntoSteps(rawInstructions).slice(0, 35)
-  if (rawSteps.length === 0) {
-    return { instructionsPl: '', stepsPl: [] }
-  }
-
-  const translatedSteps: string[] = []
-
-  // Translate all steps without truncation
-  try {
-    const stepPromises = rawSteps.map(async (step) => {
-      return await translateTextToPolish(step)
-    })
-    const results = await Promise.all(stepPromises)
-    for (let i = 0; i < rawSteps.length; i++) {
-      translatedSteps.push(results[i] || rawSteps[i])
-    }
-  } catch (_) {
-    translatedSteps.length = 0
-    translatedSteps.push(...rawSteps)
-  }
-
-  const instructionsPl = translatedSteps.join('\n\n')
-  return {
-    instructionsPl,
-    stepsPl: translatedSteps
-  }
-}
-
-export function normalizeMealDbItem(raw: any): MealRecipe {
-  const ingredients: MealIngredient[] = []
-
-  for (let i = 1; i <= 20; i++) {
-    const ing = raw[`strIngredient${i}`]
-    const measure = raw[`strMeasure${i}`]
-
-    if (ing && typeof ing === 'string' && ing.trim()) {
-      ingredients.push({
-        name: translateIngredientName(ing.trim()),
-        measure: measure && typeof measure === 'string' ? translateMeasurePl(measure.trim()) : ''
-      })
-    }
-  }
-
-  const rawTags = raw.strTags
-  let tags: string[] = []
-  if (rawTags && typeof rawTags === 'string') {
-    tags = rawTags.split(',').map((t: string) => t.trim()).filter(Boolean)
-  }
-
-  const category = raw.strCategory || 'Inne'
-  const area = raw.strArea || 'Międzynarodowa'
-  const instructions = String(raw.strInstructions || '').replace(/\r\n/g, '\n')
-  const rawTitle = String(raw.strMeal || 'Bez nazwy')
-  const titlePl = formatMealTitlePl(rawTitle)
-
-  return {
-    id: String(raw.idMeal || ''),
-    title: titlePl || rawTitle,
-    titlePl: titlePl || rawTitle,
-    originalTitle: rawTitle,
-    category,
-    categoryPl: translateCategoryToPl(category),
-    area,
-    areaPl: translateAreaToPl(area),
-    instructions,
-    instructionsSteps: splitInstructionsIntoSteps(instructions),
-    thumbnail: String(raw.strMealThumb || ''),
-    tags,
-    youtubeUrl: raw.strYoutube ? String(raw.strYoutube) : null,
-    sourceUrl: raw.strSource ? String(raw.strSource) : null,
-    ingredients
-  }
-}
-
-import STATIC_MEALS_CATALOG from './mealsCatalogData.json'
-
-// ------------------------------------------------------------------
-// FULL MEALS CATALOG (COMPLETE THEMEALDB 793-RECIPE CATALOG)
-// ------------------------------------------------------------------
-let cachedAllMealsCatalog: MealRecipe[] | null = null
-
-export async function getAllMealsCatalog(): Promise<MealRecipe[]> {
-  if (cachedAllMealsCatalog && cachedAllMealsCatalog.length > 0) {
-    return cachedAllMealsCatalog
-  }
-
-  // Pre-compiled complete dataset with all 793 recipes from TheMealDB
-  const catalog = (STATIC_MEALS_CATALOG as MealRecipe[]).map(m => {
-    const titlePl = formatMealTitlePl(m.titlePl || m.title)
-    return {
-      ...m,
-      title: titlePl || m.title,
-      titlePl: titlePl || m.title,
-      originalTitle: m.originalTitle || m.title
-    }
-  })
-
-  cachedAllMealsCatalog = catalog
-  return cachedAllMealsCatalog
-}
+const catalog: MealRecipe[] = catalogData.map(meal => ({
+  ...meal,
+  titlePl: meal.title,
+  instructions: meal.instructionsSteps.join('\n\n')
+}))
 
 export interface SearchMealsOptions {
   searchQuery?: string
@@ -359,60 +78,22 @@ export interface SearchMealsOptions {
   limitNum?: number
 }
 
-export async function searchMealsCatalog(options: SearchMealsOptions) {
+export function searchMealsCatalog(options: SearchMealsOptions) {
   const searchQuery = String(options.searchQuery || '').trim()
   const category = String(options.category || '').trim()
   const area = String(options.area || '').trim()
-  const isRandom = Boolean(options.isRandom)
   const pageNum = Math.max(1, parseInt(String(options.pageNum || 1), 10) || 1)
   const limitNum = Math.max(1, Math.min(100, parseInt(String(options.limitNum || 24), 10) || 24))
 
-  // 1. RANDOM MEAL GENERATOR
-  if (isRandom) {
-    try {
-      const response = await fetch('https://www.themealdb.com/api/json/v1/1/random.php', {
-        headers: { Accept: 'application/json' },
-        signal: AbortSignal.timeout(6000)
-      })
-      if (response.ok) {
-        const data = await response.json()
-        const rawMeals = Array.isArray(data?.meals) ? data.meals : []
-        if (rawMeals.length > 0) {
-          const meals: MealRecipe[] = rawMeals.map(normalizeMealDbItem)
-          if (meals[0]?.instructions) {
-            try {
-              const trans = await translateRecipeInstructionsAsync(meals[0].instructions)
-              if (trans.instructionsPl) {
-                meals[0].instructions = trans.instructionsPl
-                meals[0].instructionsSteps = trans.stepsPl
-              }
-            } catch (_) {}
-          }
-          return {
-            success: true,
-            meals,
-            pagination: { page: 1, limit: 1, total: 1, totalPages: 1, hasNext: false, hasPrev: false }
-          }
-        }
-      }
-    } catch (_) {}
-
-    // Fallback: pick a random meal from our static catalog of 793 recipes
-    const catalog = await getAllMealsCatalog()
-    if (catalog.length > 0) {
-      const randomIndex = Math.floor(Math.random() * catalog.length)
-      const randomMeal = catalog[randomIndex]
-      return {
-        success: true,
-        meals: [randomMeal],
-        pagination: { page: 1, limit: 1, total: 1, totalPages: 1, hasNext: false, hasPrev: false }
-      }
+  if (options.isRandom) {
+    return {
+      success: true,
+      meals: [catalog[Math.floor(Math.random() * catalog.length)]!],
+      pagination: { page: 1, limit: 1, total: 1, totalPages: 1, hasNext: false, hasPrev: false }
     }
   }
 
-  // 2. FULL CATALOG QUERY WITH CATEGORIES, CUISINES, SEARCH & PAGINATION
-  const allCatalog = await getAllMealsCatalog()
-  let filtered = allCatalog
+  let filtered = catalog
 
   // A. Filter by Category
   if (category && category.toLowerCase() !== 'all' && category.toLowerCase() !== 'wszystkie') {
@@ -502,59 +183,11 @@ export async function searchMealsCatalog(options: SearchMealsOptions) {
   }
 }
 
-export async function lookupMealById(id: string) {
-  if (!id) {
-    return { success: false, error: 'MISSING_ID', meal: null }
-  }
+export function lookupMealById(id: string) {
+  if (!id) return { success: false, error: 'MISSING_ID', meal: null }
 
-  // 1. First check our pre-compiled rich catalog
-  const catalog = await getAllMealsCatalog()
-  const foundInCatalog = catalog.find(m => String(m.id) === id)
-  if (foundInCatalog) {
-    const isEn = /\b(the|and|with|heat|oven|into|minutes)\b/i.test(foundInCatalog.instructions || '')
-    if (isEn && !foundInCatalog.instructionsPl) {
-      try {
-        const transResult = await translateRecipeInstructionsAsync(foundInCatalog.instructions)
-        if (transResult.instructionsPl) {
-          foundInCatalog.instructions = transResult.instructionsPl
-          foundInCatalog.instructionsPl = transResult.instructionsPl
-          foundInCatalog.instructionsSteps = transResult.stepsPl
-          foundInCatalog.instructionsStepsPl = transResult.stepsPl
-        }
-      } catch (_) {}
-    }
-    return { success: true, meal: foundInCatalog }
-  }
-
-  // 2. Fallback to live TheMealDB API
-  try {
-    const url = `https://www.themealdb.com/api/json/v1/1/lookup.php?i=${encodeURIComponent(id)}`
-    const response = await fetch(url, { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(6000) })
-    if (!response.ok) {
-      return { success: false, error: `HTTP_${response.status}`, meal: null }
-    }
-
-    const data = await response.json()
-    const rawMeals = Array.isArray(data?.meals) ? data.meals : []
-    if (rawMeals.length === 0) {
-      return { success: false, error: 'NOT_FOUND', meal: null }
-    }
-
-    const meal = normalizeMealDbItem(rawMeals[0])
-
-    try {
-      const transResult = await translateRecipeInstructionsAsync(meal.instructions)
-      if (transResult.instructionsPl) {
-        meal.instructions = transResult.instructionsPl
-        meal.instructionsSteps = transResult.stepsPl
-      }
-    } catch (_) {}
-
-    return { success: true, meal }
-  } catch (err: any) {
-    console.error('[meals/lookup]', err)
-    return { success: false, error: 'Nie udało się wczytać przepisu.', meal: null }
-  }
+  const meal = catalog.find(recipe => recipe.id === id)
+  return meal ? { success: true, meal } : { success: false, error: 'NOT_FOUND', meal: null }
 }
 
 export function getMealCategoriesAndAreas() {
