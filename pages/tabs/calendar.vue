@@ -346,33 +346,7 @@
           </div>
         </TransitionGroup>
 
-        <!-- Empty Day State with Quick Ideas -->
-        <div class="empty-day-state" v-else>
-          <div class="empty-day-icon">
-            <DuoIcon name="empty-calendar" :size="34" />
-          </div>
-          <h4>Brak planów na ten dzień</h4>
-          
-          <!-- QUICK INSPIRATION BUTTONS -->
-          <div class="quick-ideas-box">
-            <span class="ideas-header">
-              <DuoIcon name="idea" :size="13" />
-              <span>Pomysły we dwoje</span>
-            </span>
-            <div class="ideas-grid">
-              <button
-                v-for="idea in coupleIdeas"
-                :key="idea.title"
-                class="idea-chip"
-                @click="openAddModalWithIdea(idea)"
-              >
-                <DuoIcon :name="'cat-' + idea.category" :size="13" />
-                <span>{{ idea.title }}</span>
-              </button>
-            </div>
-          </div>
-
-        </div>
+        <p v-else class="empty-day-state">Brak planów na ten dzień</p>
       </div>
 
       <!-- ============================================== -->
@@ -1402,14 +1376,6 @@ const openAddModalForDate = (dateStr: string) => {
   showEventModal.value = true
 }
 
-const openAddModalWithIdea = (idea: { title: string; category: EventItem['category']; location?: string; desc?: string }) => {
-  openAddModalForDate(selectedDateStr.value)
-  modalForm.title = idea.title
-  modalForm.category = idea.category
-  if (idea.location) modalForm.location = idea.location
-  if (idea.desc) modalForm.description = idea.desc
-}
-
 const applyIdeaToForm = (idea: { title: string; category: EventItem['category']; location?: string; desc?: string }) => {
   modalForm.title = idea.title
   modalForm.category = idea.category
@@ -1618,7 +1584,7 @@ const handleRefresh = async (event: any) => {
   background: color-mix(in srgb, var(--filter-tone) var(--dn-tint-share), var(--dn-bg));
   color: color-mix(in srgb, var(--filter-tone) 58%, var(--dn-ink));
 }
-:is(.cat-select-btn, .idea-chip, .idea-pill-btn, .ideas-header) > .duo-icon,
+:is(.cat-select-btn, .idea-pill-btn) > .duo-icon,
 
 .calendar-card,.week-strip-card,.selected-day-card {
   margin: 0 0 14px;
@@ -1726,7 +1692,7 @@ const handleRefresh = async (event: any) => {
 .day-section-tag { display: block; margin-bottom: 3px; color: var(--dn-muted); font-size: 12px; font-weight: 650; }
 .day-card-header h2 { margin: 0; color: var(--dn-ink); font-size: 17px; font-weight: 750; }
 .day-card-header h2::first-letter { text-transform: uppercase; }
-.day-quick-add-btn,.idea-chip,.idea-pill-btn,.planner-chip,.cat-select-btn,.modal-sync-chip {
+.day-quick-add-btn,.idea-pill-btn,.planner-chip,.cat-select-btn,.modal-sync-chip {
   --dn-button-surface: var(--dn-button-state,var(--dn-bg));
   border: 1px solid var(--dn-line);
   background: var(--dn-bg);
@@ -1798,15 +1764,10 @@ const handleRefresh = async (event: any) => {
   background: var(--dn-bg);
   text-align: center;
 }
-.empty-day-state { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 10px; }
-.empty-day-icon { display: grid; place-items: center; width: 42px; height: 42px; border-radius: 50%; background: var(--dn-accent); color: var(--dn-accent-ink); }
 .empty-agenda-card > .duo-icon { color: var(--dn-accent-ink); }
-.empty-day-state h4,.empty-agenda-card h3 { margin: 0; color: var(--dn-ink); font-size: 15px; font-weight: 750; }
+.empty-day-state,.empty-agenda-card h3 { margin: 0; color: var(--dn-ink); font-size: 15px; font-weight: 750; }
 .empty-agenda-card p { margin: 0; color: var(--dn-muted); font-size: 13px; }
-.quick-ideas-box { grid-column: 1 / -1; padding: 11px; border-radius: 17px; background: var(--dn-canvas); }
-.ideas-header { display: inline-flex; align-items: center; gap: 5px; margin-bottom: 8px; color: var(--dn-ink-soft); font-size: 12px; font-weight: 700; }
-.ideas-grid { display: flex; flex-wrap: wrap; gap: 6px; }
-.idea-chip,.idea-pill-btn { display: inline-flex; align-items: center; gap: 5px; min-height: 36px; padding: 5px 10px; font-size: 12px; font-weight: 650; }
+.idea-pill-btn { display: inline-flex; align-items: center; gap: 5px; min-height: 36px; padding: 5px 10px; font-size: 12px; font-weight: 650; }
 
 .agenda-view-container { display: grid; gap: 14px; }
 .agenda-section { min-width: 0; }
