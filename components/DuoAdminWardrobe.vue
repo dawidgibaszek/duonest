@@ -794,8 +794,8 @@ watch([() => props.active, () => props.refreshId], ([active]) => {
 .wardrobe-admin > .wardrobe-admin-note[role="status"], .wardrobe-admin > .wardrobe-admin-error {
   padding: 10px 12px; border: 1px solid var(--dn-line); border-radius: 10px; background: var(--dn-field);
 }
-.wardrobe-admin-error { color: #942943; }
-.wardrobe-admin-delete { color: #942943; }
+.wardrobe-admin-error { color: var(--dn-danger); }
+.wardrobe-admin-delete { color: var(--dn-danger); }
 .wardrobe-admin-removal {
   display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px;
   padding: 10px 12px; border: 1px solid var(--dn-line); border-radius: 12px; background: var(--dn-field);

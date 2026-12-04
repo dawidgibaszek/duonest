@@ -119,9 +119,9 @@
               class="briar-lamp dn-button-preview"
               aria-label="Światło w sypialni"
               :aria-pressed="!sleeping"
-              :aria-busy="Boolean(busyAction)"
+              :aria-busy="Boolean(busyAction) || bedroomLightingChanging"
               :aria-describedby="lampError ? 'briar-lamp-error' : undefined"
-              :disabled="!stats || !!busyAction"
+              :disabled="lampDisabled"
               @click="switchLamp"
             >
               <svg class="briar-lamp-art" viewBox="0 0 108 126" aria-hidden="true">
@@ -214,14 +214,14 @@
           <p v-if="room.id === 'dining-room' && portion && status === 'ready' && foodError"
             class="briar-action-error" role="alert">{{ foodError }}</p>
 
-          <div class="briar-room-picker" role="group" aria-label="Wybór pokoju">
+          <div class="briar-room-picker" role="group" aria-label="Wybór pokoju" :aria-busy="bedroomLightingChanging">
             <button
               v-for="(option, index) in rooms"
               :key="option.id"
               type="button"
               class="briar-room-option"
               :aria-pressed="roomIndex === index"
-              :disabled="sleeping && (!stats || !!busyAction)"
+              :disabled="roomNavigationDisabled"
               @click="selectRoom(index)"
             >
               <span class="briar-room-thumb" aria-hidden="true">
@@ -704,6 +704,29 @@ watch(sleeping, (asleep) => {
   if (asleep) roomIndex.value = bedroomIndex
 }, { immediate: true })
 
+const bedroomLightingDuration = 1800
+const bedroomLightingChanging = ref(false)
+let bedroomLightingFinished = Promise.resolve()
+const lampDisabled = computed(() => !stats.value || !!busyAction.value || bedroomLightingChanging.value)
+const roomNavigationDisabled = computed(() => bedroomLightingChanging.value ||
+  busyAction.value === 'rest' || busyAction.value === 'wake' || (sleeping.value && (!stats.value || !!busyAction.value)))
+watch(() => room.value.id === 'bedroom' ? sleeping.value : undefined, (asleep, wasAsleep, onCleanup) => {
+  bedroomLightingChanging.value = false
+  if (asleep === undefined || wasAsleep === undefined || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+
+  bedroomLightingChanging.value = true
+  bedroomLightingFinished = new Promise<void>(resolve => {
+    const timer = window.setTimeout(() => {
+      bedroomLightingChanging.value = false
+      resolve()
+    }, bedroomLightingDuration)
+    onCleanup(() => {
+      window.clearTimeout(timer)
+      resolve()
+    })
+  })
+})
+
 const character = ref<InstanceType<typeof DuoPetCharacter> | null>(null)
 const characterArea = ref<HTMLElement | null>(null)
 const petDirt = ref<PetDirtPatch[]>([])
@@ -788,6 +811,9 @@ const hasPetChanges = computed(() => Object.keys(petChanges.value).length > 0)
 const savingPet = ref(false)
 const petSaveFailed = ref(false)
 let roomSwipe: { pointerId: number; x: number; y: number } | undefined
+watch(roomNavigationDisabled, (disabled) => {
+  if (disabled) roomSwipe = undefined
+})
 let swipedRoom = false
 let suppressPetClick = false
 let petTouch: {
@@ -810,10 +836,14 @@ watch([canTickle, species, () => partnership.value?.id, () => room.value.id], ()
 const canDismissEditor = () => !savingPet.value
 
 async function selectRoom(index: number) {
-  if (index === roomIndex.value) return
+  if (index === roomIndex.value || roomNavigationDisabled.value) return
   if (sleeping.value) {
+    const from = roomIndex.value
+    const partnershipId = partnership.value?.id
     const wake = await performCare('wake')
     if (!wake || sleeping.value) return
+    await bedroomLightingFinished
+    if (!props.active || roomIndex.value !== from || partnership.value?.id !== partnershipId || roomNavigationDisabled.value) return
   }
   roomIndex.value = index
 }
@@ -851,6 +881,7 @@ function startRoomSwipe(event: PointerEvent) {
     updateTickleAim(event.target, event)
     return
   }
+  if (roomNavigationDisabled.value) return
   roomSwipe = { pointerId: event.pointerId, x: event.clientX, y: event.clientY }
   event.target.setPointerCapture(event.pointerId)
 }
@@ -924,7 +955,7 @@ function petBunny(event: MouseEvent) {
 }
 
 function switchLamp(event: MouseEvent) {
-  if (swipedRoom && event.detail > 0) return
+  if (lampDisabled.value || (swipedRoom && event.detail > 0)) return
   void performCare(sleeping.value ? 'wake' : 'rest')
 }
 
@@ -967,11 +998,11 @@ async function showGame(game: ArcadeGame, roomId?: string, inviteOnly = false) {
 }
 
 const router = useRouter()
-watch([() => router.currentRoute.value.fullPath, () => props.active, () => partnership.value?.id, activeGame],
-  async ([path, active, pid, gameOpen]) => {
+watch([() => router.currentRoute.value.fullPath, () => props.active, () => partnership.value?.id, activeGame, bedroomLightingChanging],
+  async ([path, active, pid, gameOpen, lightingChanging]) => {
     const route = router.currentRoute.value
     const { game, room: roomId, view, ...query } = route.query
-    if (!active || !pid || gameOpen || route.path !== '/tabs/tasks' || view !== 'pet' ||
+    if (!active || !pid || gameOpen || lightingChanging || route.path !== '/tabs/tasks' || view !== 'pet' ||
         !isMinigameName(game) || !isMinigameRoomId(roomId)) return
     roomIndex.value = rooms.findIndex(option => option.id === 'game-room')
     await nextTick()
@@ -1184,6 +1215,7 @@ async function savePet() {
 .briar-shop-button:focus-visible { outline: 2px solid var(--dn-ink); outline-offset: 2px; }
 
 .briar-stage {
+  --briar-lighting-duration: v-bind('`${bedroomLightingDuration}ms`');
   --briar-prop-outline: drop-shadow(1px 0 0 var(--dn-cream)) drop-shadow(-1px 0 0 var(--dn-cream))
     drop-shadow(0 1px 0 var(--dn-cream)) drop-shadow(0 -1px 0 var(--dn-cream));
   position: relative;
@@ -1286,7 +1318,7 @@ async function savePet() {
   border-radius: 50%;
   background: radial-gradient(circle at 40% 32%, #fff2ce, #f3d9a8 75%, #e8c89b);
   box-shadow: inset 0 0 0 1px #ddbd94, 0 0 10px #fff0bf80;
-  transition: transform 1.25s ease-in-out .55s;
+  transition: transform calc(var(--briar-lighting-duration) - .55s) ease-in-out .55s;
 }
 .briar-window-sun::before {
   position: absolute;
@@ -1300,7 +1332,7 @@ async function savePet() {
 .briar-window-moon {
   transform: translate(-42%, 225%) rotate(-24deg);
   filter: drop-shadow(0 0 5px #dceaffaa);
-  transition: transform 1.25s ease-in-out;
+  transition: transform calc(var(--briar-lighting-duration) - .55s) ease-in-out;
 }
 .briar-window-moon::before {
   position: absolute;
@@ -1333,7 +1365,14 @@ async function savePet() {
   touch-action: manipulation;
 }
 .briar-fridge { right: 0; bottom: 9%; width: clamp(84px, 27%, 150px); }
-.briar-lamp { right: 5%; bottom: 44.5%; width: 15%; min-width: 44px; }
+.briar-lamp {
+  right: 5%;
+  bottom: 44.5%;
+  width: 15%;
+  min-width: 44px;
+  opacity: 1;
+  transform: translateZ(0);
+}
 .briar-arcade { left: 8%; right: auto; bottom: 10%; width: clamp(48px, 22%, 138px); }
 .briar-arcade::before {
   content: '';
@@ -1347,7 +1386,7 @@ async function savePet() {
 }
 .briar-lamp:not(:disabled), .briar-fridge:not(:disabled), .briar-arcade { cursor: pointer; }
 .briar-lamp-art, .briar-fridge svg, .briar-arcade img {
-  --lamp-tone: brightness(1);
+  --lamp-tone: brightness(1) saturate(1);
   position: relative;
   display: block;
   width: 92%;
@@ -1546,9 +1585,9 @@ async function savePet() {
 }
 .briar-stage:has(> .briar-mood) :deep(.briar-room-hint) { top: 40px; }
 .briar-lamp-chain { transform-origin: 77px 55px; transition: transform 160ms ease; }
-.briar-lamp:hover .briar-lamp-chain,
+.briar-lamp:not(:disabled):hover .briar-lamp-chain,
 .briar-lamp:focus-visible .briar-lamp-chain { transform: rotate(-9deg); }
-.briar-lamp:active .briar-lamp-chain { transform: scaleY(1.18); }
+.briar-lamp:not(:disabled):active .briar-lamp-chain { transform: scaleY(1.18); }
 .is-dark .briar-lamp-art { --lamp-tone: brightness(.68) saturate(.65); }
 .briar-lamp:focus-visible, .briar-fridge:focus-visible, .briar-arcade:focus-visible {
   outline: 2px solid var(--dn-cream-ink);

@@ -124,7 +124,7 @@ watch([() => props.active, () => props.refreshId], ([active]) => {
 .wardrobe-users-pages { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .wardrobe-users button { min-height: 40px; }
 .wardrobe-users-note, .wardrobe-users-error { margin: 0; font-size: .88rem; }
-.wardrobe-users-error { color: #942943; }
+.wardrobe-users-error { color: var(--dn-danger); }
 @media (max-width: 600px) {
   .wardrobe-users th, .wardrobe-users td { padding: 8px 6px; }
   .wardrobe-pair-members { grid-template-columns: minmax(0, 1fr); }

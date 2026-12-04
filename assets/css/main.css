@@ -24,14 +24,14 @@
   --ion-color-primary: var(--dn-accent);
   --ion-color-primary-rgb: var(--ion-color-secondary-rgb);
   --ion-color-primary-contrast: var(--dn-ink);
-  --ion-color-primary-contrast-rgb: 56, 43, 48;
+  --ion-color-primary-contrast-rgb: var(--dn-ink-rgb);
   --ion-color-primary-shade: var(--dn-accent-press);
   --ion-color-primary-tint: var(--dn-accent);
 
   --ion-color-secondary: var(--dn-accent);
   --ion-color-secondary-rgb: 252, 225, 238;
   --ion-color-secondary-contrast: var(--dn-ink);
-  --ion-color-secondary-contrast-rgb: 56, 43, 48;
+  --ion-color-secondary-contrast-rgb: var(--dn-ink-rgb);
   --ion-color-secondary-shade: var(--dn-accent-deep);
   --ion-color-secondary-tint: var(--dn-canvas);
 
@@ -51,13 +51,14 @@
   --ion-background-color: var(--dn-canvas);
   --ion-background-color-rgb: 255, 241, 247;
   --ion-text-color: var(--dn-ink);
-  --ion-text-color-rgb: 56, 43, 48;
+  --ion-text-color-rgb: var(--dn-ink-rgb);
 
   --ion-item-background: var(--dn-bg);
   --ion-toolbar-background: var(--dn-canvas);
   --ion-tab-bar-background: var(--dn-bg);
 
-  --dn-ink: #382b30;
+  --dn-ink-rgb: 36, 34, 31;
+  --dn-ink: rgb(var(--dn-ink-rgb));
   --dn-ink-soft: #554650;
   --dn-muted: #6d5e67;
   --dn-faint: #806e78;
@@ -73,7 +74,8 @@
   --dn-accent: #fce1ee;
   --dn-accent-deep: #fbd3e7;
   --dn-accent-press: #f4c4de;
-  --dn-accent-ink: #783b60;
+  --dn-accent-ink-rgb: var(--dn-ink-rgb);
+  --dn-accent-ink: var(--dn-ink);
   --dn-cream: var(--dn-accent);
   --dn-cream-deep: var(--dn-accent-deep);
   --dn-cream-ink: var(--dn-accent-ink);
@@ -186,7 +188,6 @@
   --dn-accent: #f9e1f5;
   --dn-accent-deep: #f3d0ec;
   --dn-accent-press: #ebbde1;
-  --dn-accent-ink-rgb: 125, 57, 106;
 }
 .section-page--drawing {
   --dn-icon-fill: var(--dn-icon-coral);
@@ -194,12 +195,10 @@
   --dn-accent: #fee6e7;
   --dn-accent-deep: #fbd6d8;
   --dn-accent-press: #f5c2c6;
-  --dn-accent-ink-rgb: 124, 72, 77;
 }
 .section-page--pet {
   --dn-icon-fill: var(--dn-icon-rose);
   --dn-icon-glyph: var(--dn-glyph-rose);
-  --dn-accent-ink-rgb: 120, 59, 96;
 }
 
 :is(
@@ -849,9 +848,9 @@ ion-icon.dn-pastel-icon,
 [data-pet-rarity="mythic"] {
   --pet-rarity-card: #fce6ef;
   --pet-rarity-badge: #ffdae9;
-  --pet-rarity-ink: #85234c;
+  --pet-rarity-ink: var(--dn-ink);
   --pet-rarity-border: #e5a0ba;
-  --pet-rarity-accent: #b33766;
+  --pet-rarity-accent: var(--dn-icon-rose);
 }
 [data-pet-rarity="divine"] {
   --pet-rarity-card: #e1f6ef;

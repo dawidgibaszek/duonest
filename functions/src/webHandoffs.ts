@@ -31,14 +31,14 @@ export function returnFromLastFm(req: Request, res: Response) {
 <title>Wróć do DuoNest</title>
 <style>
   :root { color-scheme: light; font-family: system-ui, sans-serif; }
-  body { min-height: 100svh; margin: 0; display: grid; place-items: center; background: #fff1f7; color: #382b30; }
+  body { min-height: 100svh; margin: 0; display: grid; place-items: center; background: #fff1f7; color: #24221f; }
   main { max-width: 24rem; margin: 1rem; padding: 1.5rem; border: 1px solid #e9d4df; border-radius: 24px; background: #ffffff; }
   h1 { margin: 0; font-size: 1.75rem; }
   p { line-height: 1.5; }
   a { display: inline-block; padding: .8rem 1.25rem; border: 1px solid #f4c4de; border-radius: 999px;
-      background: #fbd3e7; color: #783b60; font-weight: 650; text-decoration: none; }
+      background: #fbd3e7; color: #24221f; font-weight: 650; text-decoration: none; }
   a:active { background: #f4c4de; }
-  a:focus-visible { outline: 2px solid #783b60; outline-offset: 3px; }
+  a:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
 </style>
 <main>
   <h1>Wróć do DuoNest</h1>

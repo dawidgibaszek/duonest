@@ -376,7 +376,7 @@ function finishStroke(event: PointerEvent) {
 .pet-drawing-actions .dn-button-secondary { display: inline-flex; align-items: center; gap: 5px; min-height: 40px; }
 .pet-drawing-note { margin: 0; font-size: .85rem; }
 .pet-drawing-usage { font-variant-numeric: tabular-nums; }
-.pet-drawing-error { color: #942943; }
+.pet-drawing-error { color: var(--dn-danger); }
 .pet-drawing-upload {
   display: flex; position: relative; align-items: center; gap: 10px; min-height: 58px; padding: 8px 12px;
   border: 1px dashed var(--dn-line); border-radius: 12px; background: var(--dn-field); color: var(--dn-ink);

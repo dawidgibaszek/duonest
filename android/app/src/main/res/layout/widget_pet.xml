@@ -60,7 +60,7 @@
         android:paddingHorizontal="8dp"
         android:paddingVertical="5dp"
         android:text="@string/widget_pet_empty"
-        android:textColor="#783B60"
+        android:textColor="@color/widget_ink"
         android:textSize="11sp"
         android:textStyle="bold"
         tools:text="Spokojny" />
