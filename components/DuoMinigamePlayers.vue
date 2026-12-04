@@ -3,7 +3,7 @@ import { addOutline, checkmarkOutline, personOutline } from 'ionicons/icons'
 import type { MinigamePlayer } from '~/composables/useMinigame'
 import { useDuoAvatars } from '~/composables/useDuoAvatars'
 
-const props = defineProps<{ self?: MinigamePlayer; partner?: MinigamePlayer; preparingLabel: string }>()
+const props = defineProps<{ self?: MinigamePlayer; partner?: MinigamePlayer; preparingLabel: string; solo?: boolean }>()
 const { currentUser, partnerUser } = useDuoState()
 const { ownAvatarImage, partnerAvatarImage } = useDuoAvatars()
 const failedImages = reactive({ self: false, partner: false })
@@ -14,7 +14,7 @@ const players = computed(() => [
   { slot: 'self' as const, label: 'Ty', player: props.self, image: ownAvatarImage.value, name: currentUser.value?.name },
   { slot: 'partner' as const, label: partnerUser.value?.name?.trim() || 'Druga osoba', player: props.partner,
     image: partnerAvatarImage.value, name: partnerUser.value?.name }
-])
+].filter(player => !props.solo || player.slot === 'self'))
 
 function playerStatus(slot: 'self' | 'partner', player?: MinigamePlayer) {
   if (!player) return slot === 'partner' ? 'Wolne miejsce' : 'Łączenie…'
@@ -24,7 +24,7 @@ function playerStatus(slot: 'self' | 'partner', player?: MinigamePlayer) {
 </script>
 
 <template>
-  <ul class="pet-game-players" aria-label="Gotowość graczy">
+  <ul class="pet-game-players" :class="{ 'is-solo': solo }" aria-label="Gotowość graczy">
     <li v-for="{ slot, label, player, image, name } in players" :key="slot"
       :class="{ 'is-ready': player?.ready && player.connected, 'is-open': slot === 'partner' && !player }">
       <span class="pet-game-player-avatar" aria-hidden="true">
@@ -61,6 +61,7 @@ function playerStatus(slot: 'self' | 'partner', player?: MinigamePlayer) {
   border-radius: 16px;
   background: var(--dn-bg);
 }
+.pet-game-players.is-solo { grid-template-columns: 1fr; }
 .pet-game-player-avatar {
   position: relative;
   display: grid;

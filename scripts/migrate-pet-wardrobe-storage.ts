@@ -2,7 +2,8 @@ import { createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { DUONEST_PROJECT_ID } from '../functions/src/firebaseProject'
-import { furPreviewPath, isPetFurTone, PET_FUR_PALETTES, PET_RARITIES, PET_WARDROBE_BASE_FUR_ID, PET_WARDROBE_BUILT_INS, PET_WARDROBE_LIMITS, PET_WARDROBE_RIG_PATH, type PetWardrobeArt, type PetWardrobeItem } from '../functions/src/petWardrobe'
+import { furPreviewPath, isPetFurTone, PET_RARITIES, PET_WARDROBE_BASE_FUR_ID, PET_WARDROBE_BUILT_INS, PET_WARDROBE_LIMITS, PET_WARDROBE_RIG_PATH, type PetWardrobeArt, type PetWardrobeItem } from '../functions/src/petWardrobe'
+import { PET_FUR_PALETTES } from '../functions/src/petFurLegacy'
 import { removePetWardrobeArt, storePetWardrobeArt, type PetWardrobeBucket } from '../functions/src/petWardrobeAssets'
 import { deletePetWardrobeItem } from '../functions/src/petWardrobeMutations'
 import { PET_SPECIES } from '../functions/src/petSpecies'
@@ -21,7 +22,8 @@ const previews = {
   gold_chain: 'pet-chain.png'
 } as const
 
-const coats = Object.keys(PET_FUR_PALETTES).filter(isPetFurTone).filter(tone => tone !== 'white').map(furTone => ({
+// This migration covers the old PNG catalog. sync-pet-fur-palettes publishes the expanded catalog.
+const coats = ['cinnamon', 'cocoa', 'silver', 'peach', 'lilac'].map(furTone => ({
   id: `fur_${furTone}`, label: `${PET_FUR_PALETTES[furTone].label} sierść`, slot: 'pet_fur',
   active: true, builtIn: false, rarity: 'ordinary', furTone, previewPath: furPreviewPath(furTone)
 }))

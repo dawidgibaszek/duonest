@@ -31,6 +31,10 @@ export const MinigameState = schema({
   settlement: t.string().default('')
 }, 'MinigameState')
 
+export function gameRoomKey(mode, matchKey) {
+  return `${mode}:${matchKey}`
+}
+
 export function getDuoLobby(room, viewer) {
   if (!room || room.state.phase === 'finished' || room.state.phase === 'abandoned') return { state: 'idle' }
   const [host] = room.clients
@@ -50,10 +54,15 @@ export class MinigameRoom extends Room {
   #invitation
   #matchKey
   #mode
+  #partnershipId
   #settlement
   #lease
 
-  static async onAuth(token, options) {
+  static onAuth(token, options) {
+    return MinigameRoom.authenticatePlayer(token, options)
+  }
+
+  static async authenticatePlayer(token, options, requiresPartnership = false) {
     if (!token || !['solo', 'duo'].includes(options?.mode)) return false
 
     let user
@@ -65,20 +74,22 @@ export class MinigameRoom extends Room {
 
     const passwordSignIn = user.firebase.sign_in_provider === 'password'
     if (passwordSignIn && !user.email_verified) return false
-    let matchKey = user.uid
-    if (options.mode === 'duo') {
+    let partnershipId
+    if (options.mode === 'duo' || requiresPartnership) {
       try {
-        matchKey = await activeDuoMatchKey(user.uid)
-        if (!matchKey) return false
+        partnershipId = await activeDuoMatchKey(user.uid)
+        if (!partnershipId) return false
       } catch {
         return false
       }
     }
+    const matchKey = options.mode === 'duo' ? partnershipId : user.uid
     if (options.matchKey !== matchKey) return false
-    return { uid: user.uid, matchKey, mode: options.mode, authenticatedAt: user.auth_time * 1000, passwordSignIn }
+    return { uid: user.uid, matchKey, mode: options.mode, partnershipId, authenticatedAt: user.auth_time * 1000, passwordSignIn }
   }
 
   onCreate({ mode, matchKey }) {
+    if (mode !== 'duo' && mode !== 'solo') throw new ServerError(ErrorCode.AUTH_FAILED, 'Game mode unavailable')
     this.#mode = mode
     this.#matchKey = matchKey
     this.maxClients = this.state.seats = mode === 'duo' ? 2 : 1
@@ -98,16 +109,30 @@ export class MinigameRoom extends Room {
     })
   }
 
+  get gameMode() {
+    return this.#mode
+  }
+
+  async bindGamePartnership() {
+    // Colyseus authenticates the match key before creation but does not pass auth data to onCreate.
+    const partnershipId = this.#mode === 'duo' ? this.#matchKey : await activeDuoMatchKey(this.#matchKey).catch(() => undefined)
+    if (!partnershipId) throw new ServerError(ErrorCode.AUTH_FAILED, 'Partnership unavailable')
+    this.#partnershipId = partnershipId
+    return partnershipId
+  }
+
   configureGameLobby(game, prepareBoard) {
     this.#game = game
-    this.onMessage('difficulty', (client, difficulty) => {
-      if ((difficulty !== 'easy' && difficulty !== 'hard') || difficulty === this.state.difficulty) return
+    if (prepareBoard) {
+      this.onMessage('difficulty', (client, difficulty) => {
+        if ((difficulty !== 'easy' && difficulty !== 'hard') || difficulty === this.state.difficulty) return
 
-      this.updateLobbyBoard(client, () => {
-        prepareBoard(difficulty)
-        this.state.difficulty = difficulty
+        this.updateLobbyBoard(client, () => {
+          prepareBoard(difficulty)
+          this.state.difficulty = difficulty
+        })
       })
-    })
+    }
     this.onMessage('start-game', async (client, boardVersion) => {
       if (!this.state.manualStart || !this.#canEditLobby(client) ||
           boardVersion !== this.state.boardVersion || !this.canStart()) return
@@ -141,6 +166,7 @@ export class MinigameRoom extends Room {
   onJoin(client, options) {
     const user = client.auth
     if (user?.matchKey !== this.#matchKey || user?.mode !== this.#mode || !user?.uid ||
+        (this.#partnershipId && user.partnershipId !== this.#partnershipId) ||
         this.#sessions.has(user.uid) || this.state.phase !== 'waiting') {
       throw new ServerError(ErrorCode.AUTH_FAILED, 'Seat unavailable')
     }
@@ -154,8 +180,10 @@ export class MinigameRoom extends Room {
     if (this.#game) {
       if (options?.manualStart === true) this.#manualStartClients.add(client.sessionId)
       if (!this.state.hostSession) this.#updateHost()
-      if (this.state.players.size === 1 && !this.#invitation) this.#publishInvitation(client)
-      else if (this.state.players.size === this.state.seats) this.#withdrawInvitation()
+      if (this.#mode === 'duo') {
+        if (this.state.players.size === 1 && !this.#invitation) this.#publishInvitation(client)
+        else if (this.state.players.size === this.state.seats) this.#withdrawInvitation()
+      }
     }
   }
 
@@ -242,12 +270,13 @@ export class MinigameRoom extends Room {
     if (!player || !uid || this.#sessions.get(uid) !== client.sessionId) {
       throw new ServerError(ErrorCode.AUTH_FAILED, 'Seat unavailable')
     }
-    const [user, matchKey] = await Promise.all([
+    const expectedPartnership = this.#partnershipId ?? (this.#mode === 'duo' ? this.#matchKey : undefined)
+    const [user, partnershipId] = await Promise.all([
       getAuth().getUser(uid),
-      this.#mode === 'duo' ? activeDuoMatchKey(uid) : uid
+      expectedPartnership ? activeDuoMatchKey(uid).catch(() => undefined) : undefined
     ])
     if (user.disabled || (passwordSignIn && !user.emailVerified) ||
-        Date.parse(user.tokensValidAfterTime ?? '') > authenticatedAt || matchKey !== this.#matchKey ||
+        Date.parse(user.tokensValidAfterTime ?? '') > authenticatedAt || partnershipId !== expectedPartnership ||
         this.state.players.get(client.sessionId) !== player) {
       throw new ServerError(ErrorCode.AUTH_FAILED, 'Seat unavailable')
     }

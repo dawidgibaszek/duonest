@@ -44,7 +44,7 @@ export function refundEntryEnergy(state, entryEnergy = 10) {
   state.revision++
 }
 
-export function chargeGameEntry({ uid, partnershipId, receiptId, canStart, game }) {
+export function chargeGameEntry({ uid, partnershipId, receiptId, canStart, game, mode }) {
   const db = getFirestore()
   const pairRef = db.collection('partnerships').doc(partnershipId)
   const receiptRef = pairRef.collection('pet_care_requests').doc(receiptId)
@@ -64,7 +64,8 @@ export function chargeGameEntry({ uid, partnershipId, receiptId, canStart, game 
     tx.update(pairRef, { pet_care: state })
     tx.create(receiptRef, {
       profileId: access.profileId, entryEnergy: MEMORY_ENTRY_ENERGY, expires_at: new Date(now + receiptTtlMs),
-      ...(game ? { game } : {})
+      ...(game ? { game } : {}),
+      ...(mode === 'solo' ? { soloOwnerUid: uid } : {})
     })
     if (game) tx.create(db.collection(pendingGamesCollection).doc(receiptId), {
       partnershipId, recoverAt: new Date(now + gameLeaseMs)

@@ -30,7 +30,7 @@ const character = ref<InstanceType<typeof DuoPetCharacter>>()
 const state = computed(() => partnership.value?.pet_care)
 const enabled = computed(() => !isAuthLoading.value && !isLoggingOut.value &&
   !!authUser.value?.id && !!currentUser.value.id && !!state.value && isFeatureEnabled('pet'))
-const { outfit, items, ready, revision } = useDuoPetWardrobe(enabled, ref(false))
+const { outfit, items, ready, revision, catalogRevision } = useDuoPetWardrobe(enabled, ref(false))
 const stats = computed(() => state.value && calculatePetCare(state.value, Date.now()).stats)
 const sleeping = computed(() => Boolean(state.value?.sleeping))
 const status = computed(() => stats.value ? getPetStatus(stats.value, sleeping.value) : PET_STATUSES.calm)
@@ -44,7 +44,9 @@ const failedPublication = ref<Record<string, string>>({})
 const appearanceKey = computed(() => {
   const id = partnership.value?.id
   const currentRevision = partnership.value?.pet_wardrobe_revision ?? 0
-  return id && revision.value === currentRevision ? `${id}:${species.value}:${currentRevision}` : ''
+  return id && revision.value === currentRevision
+    ? `${id}:${species.value}:${currentRevision}:${catalogRevision.value ?? ''}`
+    : ''
 })
 
 function needsPublication(pose: string): string {
@@ -121,7 +123,8 @@ async function onStatus(rendererStatus: 'loading' | 'ready' | 'error') {
       const image = portrait?.[0]
       if (image && appearanceKey.value === publication) {
         void getFirebaseBridge().callApi<{ saved: boolean }>('/api/widget/pet/portrait', {
-          partnershipId: nest.id, revision: currentRevision, species: species.value, sleeping: preparingSleep, image
+          partnershipId: nest.id, revision: currentRevision, catalogRevision: catalogRevision.value,
+          species: species.value, sleeping: preparingSleep, image
         }).then(({ saved }) => {
           if (appearanceKey.value !== publication) return
           if (!saved) {

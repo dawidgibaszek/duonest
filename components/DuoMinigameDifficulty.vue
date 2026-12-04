@@ -1,15 +1,25 @@
 <script setup lang="ts">
-import { gameDifficultyRewards, type GameDifficulty } from '~/minigames/difficulty'
+import { gameDifficultyRewards, gameRewardForMode, type GameDifficulty } from '~/minigames/difficulty'
+import type { MinigameMode } from '~/composables/useMinigame'
 
 const props = defineProps<{
   difficulty: GameDifficulty
   editable?: boolean
+  mode: MinigameMode
   rewardUnit: string
+  everySecondUnit: string
   diamondRange?: { minDiamonds: number; maxDiamonds: number }
 }>()
 const emit = defineEmits<{ change: [difficulty: GameDifficulty] }>()
 const options = { easy: 'Łatwy', hard: 'Trudny' } as const
-const diamonds = computed(() => props.diamondRange ?? gameDifficultyRewards[props.difficulty])
+const coins = computed(() => Math.max(1, gameRewardForMode(gameDifficultyRewards[props.difficulty].coins, props.mode)))
+const coinUnit = computed(() => props.mode === 'solo' && props.difficulty === 'easy' ? props.everySecondUnit : props.rewardUnit)
+const diamondLabel = computed(() => {
+  const { minDiamonds, maxDiamonds } = props.diamondRange ?? gameDifficultyRewards[props.difficulty]
+  const minimum = gameRewardForMode(minDiamonds, props.mode)
+  const maximum = gameRewardForMode(maxDiamonds, props.mode)
+  return minimum === maximum ? `${maximum} ${maximum === 1 ? 'diament' : 'diamentów'}` : `${minimum}–${maximum} diamentów`
+})
 </script>
 
 <template>
@@ -27,11 +37,11 @@ const diamonds = computed(() => props.diamondRange ?? gameDifficultyRewards[prop
     <div class="game-rewards" aria-live="polite">
       <div>
         <img src="/pet-currencies/coin.webp" alt="" width="20" height="20">
-        <span><strong>{{ gameDifficultyRewards[difficulty].coins === 1 ? '1 moneta' : '2 monety' }}</strong><small>{{ rewardUnit }}</small></span>
+        <span><strong>{{ coins === 1 ? '1 moneta' : '2 monety' }}</strong><small>{{ coinUnit }}</small></span>
       </div>
       <div>
         <img src="/pet-currencies/diamond.webp" alt="" width="20" height="20">
-        <span><strong>{{ diamonds.minDiamonds }}–{{ diamonds.maxDiamonds }} diamentów</strong><small>za wygraną</small></span>
+        <span><strong>{{ diamondLabel }}</strong><small>za wygraną</small></span>
       </div>
     </div>
   </div>

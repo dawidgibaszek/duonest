@@ -78,12 +78,13 @@ export async function finishGameResult(entry, result) {
   return saved
 }
 
-export function settleGameResult(entry) {
+export function settleGameResult(entry, viewerUid) {
   const db = getFirestore()
   const { pairRef, receiptRef, pendingRef } = gameRefs(db, entry)
   return db.runTransaction(async tx => {
     const [pair, snapshot, pending] = await tx.getAll(pairRef, receiptRef, pendingRef)
     const receipt = snapshot.data()
+    if (viewerUid && receipt?.soloOwnerUid && receipt.soloOwnerUid !== viewerUid) return null
     if (pending.exists && pending.get('partnershipId') !== entry.partnershipId) return null
     if (!receipt || receipt.completed || !pair.get('partner1_id') || !pair.get('partner2_id')) {
       if (pending.exists) tx.delete(pendingRef)
@@ -109,7 +110,10 @@ export function settleGameResult(entry) {
       updates.pet_care = rewardPetHappiness(pair.get('pet_care'), happiness, receipt.profileId)
     }
     if (Object.keys(updates).length) tx.update(pairRef, updates)
-    const result = { ...summary, coins: (receipt.coinsEarned ?? 0) + coins, diamonds, energyRefunded }
+    const result = {
+      ...summary, ...(receipt.soloOwnerUid ? { mode: 'solo' } : {}),
+      coins: (receipt.coinsEarned ?? 0) + coins, diamonds, energyRefunded
+    }
     tx.update(receiptRef, { completed: true, result, pendingResult: null })
     tx.delete(pendingRef)
     return result
@@ -128,11 +132,12 @@ export async function recoverDueGameResults() {
 }
 
 export async function readGameResult(entry, uid) {
-  const saved = await settleGameResult(entry)
+  const saved = await settleGameResult(entry, uid)
   if (!saved) {
     const { receiptRef } = gameRefs(getFirestore(), entry)
     const receipt = (await receiptRef.get()).data()
-    if (!receipt || (receipt.completed && !receipt.result)) return { status: 'missing' }
+    if (!receipt || (receipt.soloOwnerUid && receipt.soloOwnerUid !== uid) ||
+        (receipt.completed && !receipt.result)) return { status: 'missing' }
     if (!receipt.result) return { status: 'pending' }
     return publicResult(receipt.result, uid)
   }

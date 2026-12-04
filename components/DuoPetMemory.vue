@@ -13,7 +13,7 @@
       </header>
       <dl class="pet-game-result-stats" aria-label="Znalezione pary">
         <div><dt>Ty</dt><dd>{{ pairCount(outcome.ownPairs) }}</dd></div>
-        <div><dt>{{ partnerDisplayName }}</dt><dd>{{ pairCount(outcome.partnerPairs) }}</dd></div>
+        <div v-if="outcome.mode === 'duo'"><dt>{{ partnerDisplayName }}</dt><dd>{{ pairCount(outcome.partnerPairs) }}</dd></div>
       </dl>
       <dl class="pet-game-result-rewards" aria-label="Nagrody Gniazdka">
         <div>
@@ -55,7 +55,7 @@
             </span>
           </span>
           <ion-icon v-if="card.matched" class="pet-memory-match" :icon="checkmarkOutline" aria-hidden="true" />
-          <DuoMinigameRewardGain v-if="coinAnimation && card.matchNumber >= coinAnimation.first && card.matchNumber <= coinAnimation.last &&
+          <DuoMinigameRewardGain v-if="coinAnimation && card.matchNumber >= coinAnimation.first && card.matchNumber <= coinAnimation.last && card.matchNumber % coinPairStride === 0 &&
             index === state.cards.findIndex(other => other.matchNumber === card.matchNumber)"
             class="pet-memory-coin-gain" currency="coin" :amount="coinsPerPair" />
         </button>
@@ -66,9 +66,10 @@
         <h2 id="pet-memory-lobby-title">{{ lobbyTitle }}</h2>
         <p v-if="lobbyDetail">{{ lobbyDetail }}</p>
       </div>
-      <DuoMinigamePlayers :self="self" :partner="partner" preparing-label="Przygotowanie kart" />
+      <DuoMinigameMode v-if="!state && !inviteOnly" :disabled="joining || !endpoint" @select="joinMemory" />
+      <DuoMinigamePlayers v-if="state" :self="self" :partner="partner" :solo="mode === 'solo'" preparing-label="Przygotowanie kart" />
       <DuoMinigameDifficulty v-if="state?.difficulty" :difficulty="difficulty" :editable="canChangeDifficulty && !state.refreshingBoard"
-        :diamond-range="diamondRange" reward-unit="za parę" @change="send('difficulty', $event)">
+        :mode="mode" :diamond-range="diamondRange" reward-unit="za parę" every-second-unit="za 2 pary" @change="send('difficulty', $event)">
         <fieldset v-if="state.cardCount" class="game-choice">
           <legend>Liczba kart</legend>
           <div>
@@ -81,15 +82,15 @@
         </fieldset>
       </DuoMinigameDifficulty>
       <div v-if="state?.manualStart && isHost" class="pet-game-actions">
-        <button type="button" class="dn-button-primary" :disabled="!canStartGame || state.refreshingBoard" @click="startGame">
+        <button type="button" class="dn-button-primary" :disabled="!canStartGame || state.refreshingBoard || state.boardUnavailable" @click="startGame">
           {{ state.starting ? 'Rozpoczynamy…' : 'Rozpocznij grę' }}
         </button>
       </div>
-      <div v-if="error || wardrobeMissing || localClothesError || portraitError || boardRefreshFailed" class="pet-game-actions">
-        <button v-if="error" type="button" class="dn-button-primary" :disabled="joining" @click="joinMemory()">
+      <div v-if="error || wardrobeMissing || state?.boardUnavailable || portraitError || boardRefreshFailed" class="pet-game-actions">
+        <button v-if="error && (inviteOnly || state)" type="button" class="dn-button-primary" :disabled="joining" @click="joinMemory()">
           Połącz ponownie
         </button>
-        <button v-else type="button" class="dn-button-secondary" :disabled="state?.refreshingBoard || reconnecting" @click="retry">
+        <button v-else-if="!error" type="button" class="dn-button-secondary" :disabled="state?.refreshingBoard || reconnecting" @click="retry">
           Przygotuj karty ponownie
         </button>
       </div>
@@ -104,14 +105,13 @@
 <script setup lang="ts">
 import { checkmarkOutline, copyOutline, pawOutline, timeOutline, trophyOutline } from 'ionicons/icons'
 import { useDuoGrammar } from '~/composables/duo/useGrammar'
-import { interruptedGameDetail, type MinigameState } from '~/composables/useMinigame'
+import { interruptedGameDetail, type MinigameMode, type MinigameState } from '~/composables/useMinigame'
 import type { PetSpecies } from '~/functions/src/petSpecies'
 import { hasPetWardrobeArt, PET_WARDROBE_BASE_FUR_ID, type PetWardrobeItem, type PetWardrobeOutfit } from '~/functions/src/petWardrobe'
 import { capturePetWidgetMotion } from '~/utils/petWidgetMotion'
 import { formatPetCurrency } from '~/utils/petCurrencyFormat'
 import { preparePetWardrobeTexture, usePetWardrobeAssetUrl } from '~/utils/petWardrobeArt'
-import { gameDifficultyRewards } from '~/minigames/difficulty'
-import { MEMORY_FALLBACK_CLOTHES } from '~/minigames/memoryWardrobe'
+import { gameDifficultyRewards, gameRewardForMode } from '~/minigames/difficulty'
 import { DEFAULT_MEMORY_CARD_COUNT, MEMORY_CARD_COUNTS, MEMORY_INSUFFICIENT_ENERGY, memoryDiamondRange } from '~/minigames/memoryRules'
 
 type Card = { portrait: number; matched: boolean; matchNumber: number }
@@ -122,6 +122,7 @@ type MemoryState = MinigameState & {
   cards: Card[]
   cardCount?: number
   refreshingBoard?: boolean
+  boardUnavailable?: boolean
   matchedPairs: number
   coinsEarned: number
   diamondsEarned: number
@@ -142,8 +143,8 @@ const props = defineProps<{
   inviteOnly?: boolean
 }>()
 const emit = defineEmits<{ refreshWardrobe: []; exit: []; finished: []; inGame: [active: boolean]; insufficientEnergy: [] }>()
-const { room, state, joining, reconnecting, roundStarted, error, self, connectedPlayers, isHost, lobbyReady,
-  canChangeDifficulty, canStartGame, startGame, join, send, recoveringResult, recoveredResult, acknowledgeResult, partnerLeftLobby } =
+const { endpoint, room, state, joining, reconnecting, roundStarted, error, self, connectedPlayers, isHost, lobbyReady,
+  canChangeDifficulty, canStartGame, startGame, join, send, recoveringResult, recoveredResult, recoverPreviousResult, acknowledgeResult, partnerLeftLobby } =
   useMinigame<MemoryState>('memory', (code, consented) => {
     if (code === MEMORY_INSUFFICIENT_ENERGY) emit('insufficientEnergy')
     else if (consented) emit('exit')
@@ -152,14 +153,16 @@ const { room, state, joining, reconnecting, roundStarted, error, self, connected
   })
 const { partnerDisplayName } = useDuoGrammar()
 const assetUrl = usePetWardrobeAssetUrl()
-async function joinMemory(roomId?: string) {
-  if (await join('duo', props.inviteOnly ? props.inviteRoomId : roomId, props.inviteOnly) === MEMORY_INSUFFICIENT_ENERGY) emit('insufficientEnergy')
+const selectedMode = ref<MinigameMode>('duo')
+const mode = computed(() => state.value ? (state.value.seats === 1 ? 'solo' : 'duo') : selectedMode.value)
+
+async function joinMemory(nextMode = selectedMode.value) {
+  selectedMode.value = nextMode
+  if (await join(nextMode, nextMode === 'duo' ? props.inviteRoomId : undefined, props.inviteOnly) === MEMORY_INSUFFICIENT_ENERGY) emit('insufficientEnergy')
 }
-onMounted(() => joinMemory(props.inviteRoomId))
+onMounted(() => props.inviteOnly ? joinMemory('duo') : recoverPreviousResult())
 const plan = shallowRef<{ species: PetSpecies; items: readonly PetWardrobeItem[]; looks: Look[] }>()
 const portraits = ref<string[]>([])
-const localClothes = shallowRef<PetWardrobeItem[]>([])
-const localClothesError = ref(false)
 const surface = ref<HTMLElement>()
 const portraitError = ref(false)
 const boardRefreshFailed = ref(false)
@@ -168,16 +171,8 @@ const difficulty = computed(() => state.value?.difficulty ?? 'hard')
 const diamondRange = computed(() => memoryDiamondRange(difficulty.value, state.value?.cardCount ?? DEFAULT_MEMORY_CARD_COUNT))
 const look = computed(() => difficulty.value === 'hard' ? plan.value?.looks[portraits.value.length] : undefined)
 const portraitsReady = computed(() => Boolean(plan.value && portraits.value.length === plan.value.looks.length))
-const requestedClothes = computed(() => {
-  const ids = new Set(state.value?.outfits?.flatMap(outfit => outfit.accessoryIds))
-  return MEMORY_FALLBACK_CLOTHES.filter(item => ids.has(item.id) && !localClothes.value.some(local => local.id === item.id))
-})
-const wardrobeMissing = computed(() => Boolean(state.value?.outfits?.length && !plan.value && !requestedClothes.value.length &&
+const wardrobeMissing = computed(() => Boolean(state.value?.outfits?.length && !plan.value &&
   (props.wardrobeReady || props.wardrobeLoadFailed)))
-const clothesAssets = import.meta.glob<string>('../assets/wardrobe/{yuletide_knit,fern_cardigan,honey_dungarees,picnic_apron,oat_cable,night_pyjamas,sailor_top,berry_pinafore,patchwork_waistcoat,meadow_cape,cocoa_jacket}.png', {
-  query: '?inline', import: 'default'
-})
-const clothesAttempt = ref(0)
 let capturingAttempt: number | undefined
 
 // Compare the room and board version, even when a new snapshot has the same version.
@@ -196,29 +191,10 @@ watch(room, (current, _, onCleanup) => {
 watch(() => Boolean(state.value?.starting || state.value?.phase === 'playing' || state.value?.phase === 'finishing'),
   active => emit('inGame', active), { immediate: true })
 
-watch([() => requestedClothes.value.map(item => item.id).join(','), clothesAttempt], async ([key], _, onCleanup) => {
-  localClothesError.value = false
-  if (!key) return
-  let current = true
-  onCleanup(() => { current = false })
-  try {
-    const items = await Promise.all(requestedClothes.value.map(async ({ assetId, id, label, x, y, width }): Promise<PetWardrobeItem> => {
-      const load = clothesAssets[`../assets/wardrobe/${assetId}.png`]
-      const dataUrl = await load?.()
-      const image = dataUrl?.split(',')[1]
-      if (!image) throw new Error('Missing bundled clothes')
-      return { id, label, slot: 'clothes', rarity: 'ordinary', active: true, builtIn: true, art: { x, y, width, image, strokes: [] } }
-    }))
-    if (current) localClothes.value = [...localClothes.value, ...items]
-  } catch {
-    if (current) localClothesError.value = true
-  }
-})
-
 watchEffect(() => {
   const game = state.value
   if (plan.value || !game?.species || !game.outfits?.length) return
-  const byId = new Map([...props.items, ...localClothes.value].map(item => [item.id, item]))
+  const byId = new Map(props.items.map(item => [item.id, item]))
   const lookIds = game.outfits.map(({ accessoryIds, furId }) => {
     const coat = difficulty.value === 'hard' ? (furId ?? game.furId) : ''
     return coat && coat !== PET_WARDROBE_BASE_FUR_ID ? [coat, ...accessoryIds] : accessoryIds
@@ -226,7 +202,7 @@ watchEffect(() => {
   const itemIds = new Set(lookIds.flat())
   const items = [...itemIds].flatMap(id => {
     const item = byId.get(id)
-    return item && (difficulty.value === 'easy' ? hasPetWardrobeArt(item.art) : item.art || item.slot === 'pet_fur') ? [item] : []
+    return item && (hasPetWardrobeArt(item.art) || (difficulty.value === 'hard' && item.slot === 'pet_fur')) ? [item] : []
   })
   if (items.length !== itemIds.size) return
 
@@ -246,7 +222,7 @@ watchEffect(() => {
         outfit[item.slot] = item.id
         labels.push(item.label)
       }
-      return { label: `Strój ${index + 1}, ${labels.join(', ')}`, outfit }
+      return { label: [`Strój ${index + 1}`, ...labels].join(', '), outfit }
     })
   }
 })
@@ -312,9 +288,8 @@ watch([portraitsReady, self, reconnecting, () => state.value?.boardVersion], ([r
 })
 
 function retry() {
-  const refreshBoard = wardrobeMissing.value || portraitError.value || boardRefreshFailed.value
+  const refreshBoard = wardrobeMissing.value || state.value?.boardUnavailable || portraitError.value || boardRefreshFailed.value
   boardRefreshFailed.value = false
-  if (localClothesError.value) clothesAttempt.value++
   if (refreshBoard) {
     emit('refreshWardrobe')
     if (state.value?.refreshingBoard !== undefined) send('refresh-board', state.value.boardVersion)
@@ -334,14 +309,15 @@ const status = computed(() => {
     return game.result === 'timeout' ? 'Czas minął.' : 'Runda zakończona'
   }
   if (reconnecting.value) return 'Przywracamy połączenie…'
-  if (connectedPlayers.value !== game.seats) return 'Czekamy na powrót drugiej osoby'
+  if (connectedPlayers.value !== game.seats) return mode.value === 'solo' ? 'Przywracamy połączenie…' : 'Czekamy na powrót drugiej osoby'
   return isMyTurn.value ? 'Twój ruch' : 'Kolej drugiej osoby'
 })
 const coinAnimationMs = 1050
-const coinsPerPair = computed(() => gameDifficultyRewards[difficulty.value].coins)
-const paidPairs = computed(() => Math.floor((state.value?.coinsEarned ?? 0) / coinsPerPair.value))
+const coinPairStride = computed(() => mode.value === 'solo' && difficulty.value === 'easy' ? 2 : 1)
+const coinsPerPair = computed(() => Math.max(1, gameRewardForMode(gameDifficultyRewards[difficulty.value].coins, mode.value)))
+const paidPairs = computed(() => Math.floor((state.value?.coinsEarned ?? 0) / coinsPerPair.value) * coinPairStride.value)
 const outcome = shallowRef<{
-  won: boolean; detail: string; ownPairs: number; partnerPairs: number; coins: number; diamonds: number
+  won: boolean; mode: MinigameMode; detail: string; ownPairs: number; partnerPairs: number; coins: number; diamonds: number
 }>()
 const boardVisible = computed(() => !outcome.value && !recoveringResult.value && roundStarted.value &&
   portraitsReady.value && ['playing', 'finishing', 'finished'].includes(state.value?.phase ?? ''))
@@ -375,8 +351,9 @@ watch(recoveredResult, result => {
   if (!result) return
   presentOutcome({
     won: result.gameResult === 'solved',
+    mode: result.mode ?? 'duo',
     detail: result.gameResult === 'solved' ? 'Wszystkie pary dobrane!' : result.gameResult === 'timeout' ? 'Czas minął.' :
-      interruptedGameDetail(result.reason, result.energyRefunded),
+      interruptedGameDetail(result.reason, result.energyRefunded, result.mode),
     ownPairs: result.ownPairs, partnerPairs: result.partnerPairs, coins: result.coins, diamonds: result.diamonds
   })
 })
@@ -390,8 +367,9 @@ watch([state, coinAnimation], ([game, animation]) => {
   const won = game.result === 'solved'
   presentOutcome({
     won,
+    mode: mode.value,
     detail: won ? 'Wszystkie pary dobrane!' : game.result === 'timeout' ? 'Czas minął.' :
-      interruptedGameDetail(game.endedReason),
+      interruptedGameDetail(game.endedReason, false, mode.value),
     ownPairs: game.scores?.[sessionId] ?? 0,
     partnerPairs: Object.entries(game.scores ?? {}).find(([id]) => id !== sessionId)?.[1] ?? 0,
     coins: game.coinsEarned ?? 0,
@@ -414,21 +392,22 @@ const lobbyTitle = computed(() => {
   if (partnerLeftLobby.value) return 'Poczekalnia została zamknięta'
   if (error.value) return 'Nie udało się połączyć'
   if (reconnecting.value) return 'Przywracamy połączenie'
-  if (!state.value) return 'Łączymy z pokojem'
+  if (!state.value) return joining.value || props.inviteOnly ? 'Łączymy z pokojem' : 'Wybierz tryb gry'
   if (state.value.starting) return 'Rozpoczynamy grę…'
   if (state.value.refreshingBoard) return 'Odświeżamy planszę…'
   if (state.value.manualStart && lobbyReady.value) return isHost.value ? 'Wszystko gotowe' : 'Czekamy na rozpoczęcie gry'
+  if (mode.value === 'solo') return 'Przygotowujemy planszę'
   if (partner.value && !partner.value.connected) return 'Czekamy na powrót drugiej osoby'
   return partner.value?.connected ? 'Przygotowujemy planszę' : 'Czekamy na drugą osobę'
 })
 const lobbyDetail = computed(() => {
   if (error.value) return error.value
   if (boardRefreshFailed.value) return 'Nie udało się odświeżyć planszy.'
-  if (localClothesError.value) return 'Nie udało się wczytać ubranek.'
+  if (state.value?.boardUnavailable) return 'W katalogu jest za mało różnych elementów na tę planszę. Wybierz mniej kart lub inny poziom.'
   if (wardrobeMissing.value) return 'Nie udało się wczytać akcesoriów.'
   if (portraitError.value) return 'Nie udało się przygotować kart.'
-  if (state.value && !partner.value) return 'Druga osoba może dołączyć z Salonu gier na swoim urządzeniu.'
-  if (state.value && !state.value.manualStart) return 'Runda zacznie się, gdy oba urządzenia przygotują karty.'
+  if (state.value && mode.value === 'duo' && !partner.value) return 'Druga osoba może dołączyć z Salonu gier na swoim urządzeniu.'
+  if (state.value && !state.value.manualStart && mode.value === 'duo') return 'Runda zacznie się, gdy oba urządzenia przygotują karty.'
   return ''
 })
 

@@ -32,10 +32,10 @@ function assertEntryEnergy(before, after) {
   assert.ok(Math.abs(after.stats.energy - expected) < 1e-8)
 }
 
-function assertHappinessReward(before, after) {
+function assertHappinessReward(before, after, min = 5, max = 30) {
   const withoutReward = calculatePetCare(before, after.lastCalculatedAt)
   const gain = after.stats.happiness - withoutReward.stats.happiness
-  assert.ok(gain >= 5 - 1e-8 && gain <= 30 + 1e-8)
+  assert.ok(gain >= min - 1e-8 && gain <= max + 1e-8)
   assert.equal(after.stats.energy, withoutReward.stats.energy)
   assert.equal(after.lastInteractionType, 'play')
   assert.equal(after.revision, before.revision + 1)
@@ -61,6 +61,31 @@ function solveSudoku(board) {
   return false
 }
 
+async function solveMemory(players) {
+  const [room] = players
+  async function revealPair(left, right) {
+    const current = players.find(player => player.sessionId === room.state.activeSession)
+    const turn = room.state.turn
+    current.send('flip', { index: left, turn })
+    await until(() => room.state.cards[left].portrait >= 0)
+    current.send('flip', { index: right, turn })
+    await until(() => room.state.cards[right].portrait >= 0)
+    const faces = [room.state.cards[left].portrait, room.state.cards[right].portrait]
+    await until(() => players.every(player => player.state.turn > turn))
+    return faces
+  }
+
+  const cardPositions = Array.from({ length: room.state.cards.length / 2 }, () => [])
+  for (let index = 0; index < room.state.cards.length; index += 2) {
+    const [left, right] = await revealPair(index, index + 1)
+    cardPositions[left].push(index)
+    cardPositions[right].push(index + 1)
+  }
+  for (const [left, right] of cardPositions) {
+    if (!room.state.cards[left].matched) await revealPair(left, right)
+  }
+}
+
 test('Petting grants uncapped rewards and keeps only coins on early exit', () => {
   assert.deepEqual(pettingRewards(14, true), { coins: 0, diamonds: 0 })
   assert.deepEqual(pettingRewards(15, true), { coins: 1, diamonds: 0 })
@@ -68,6 +93,11 @@ test('Petting grants uncapped rewards and keeps only coins on early exit', () =>
   assert.deepEqual(pettingRewards(50, true), { coins: 3, diamonds: 1 })
   assert.deepEqual(pettingRewards(15000, true), { coins: 1000, diamonds: 300 })
   assert.deepEqual(pettingRewards(15000, false), { coins: 1000, diamonds: 0 })
+  assert.deepEqual(pettingRewards(29, true, 'solo'), { coins: 0, diamonds: 0 })
+  assert.deepEqual(pettingRewards(30, true, 'solo'), { coins: 1, diamonds: 0 })
+  assert.deepEqual(pettingRewards(99, true, 'solo'), { coins: 3, diamonds: 0 })
+  assert.deepEqual(pettingRewards(100, true, 'solo'), { coins: 3, diamonds: 1 })
+  assert.deepEqual(pettingRewards(15000, false, 'solo'), { coins: 500, diamonds: 0 })
 })
 
 test('Petting waves gradually accelerate with confirmed strokes', () => {
@@ -136,6 +166,13 @@ test('Firebase-authenticated template, sudoku, memory and petting rooms', { time
     assert.equal(response.status, status)
     if (response.ok) return response.json()
   }
+  async function lobbyFor(game, account) {
+    const response = await fetch(`${endpoint}/${game}/lobby/${pair}`, {
+      headers: { Authorization: `Bearer ${account.token}` }
+    })
+    assert.equal(response.status, 200)
+    return response.json()
+  }
   const joinedRooms = []
   let server
   async function stopServer() {
@@ -175,6 +212,7 @@ test('Firebase-authenticated template, sudoku, memory and petting rooms', { time
 
   const solo = { mode: 'solo', matchKey: first.uid }
   const duo = { mode: 'duo', matchKey: pair }
+  const manualSolo = { ...solo, manualStart: true }
   const manualDuo = { ...duo, manualStart: true }
   await assert.rejects(client().joinOrCreate('template', solo))
   await assert.rejects(client(unverified).joinOrCreate('template', { ...solo, matchKey: unverified.uid }))
@@ -239,7 +277,6 @@ test('Firebase-authenticated template, sudoku, memory and petting rooms', { time
     const ref = pairRef.collection('minigame_scores').doc('petting')
     await ref.set({ scores: { [second.uid]: 55 } })
     const secondSolo = { mode: 'solo', matchKey: second.uid }
-    await assert.rejects(client(first).joinOrCreate('petting', duo))
     await assert.rejects(client(first).joinOrCreate('petting', secondSolo))
     await assert.rejects(client(unverified).joinOrCreate('petting', { ...solo, matchKey: unverified.uid }))
     const [room, otherRoom] = await Promise.all([join(first, 'petting', solo), join(second, 'petting', secondSolo)])
@@ -305,12 +342,13 @@ test('Firebase-authenticated template, sudoku, memory and petting rooms', { time
     const score = room.state.score
     assert.ok(score >= 2)
     assert.equal(room.state.personalBest, score)
-    const earned = pettingRewards(room.state.stroked, true)
-    assert.ok(earned.coins >= 3 && earned.diamonds >= 1)
+    const earned = pettingRewards(room.state.stroked, true, 'solo')
+    const fullReward = pettingRewards(room.state.stroked, true, 'duo')
+    assert.deepEqual(earned, { coins: Math.floor(fullReward.coins / 2), diamonds: Math.floor(fullReward.diamonds / 2) })
     assert.equal(room.state.coinsEarned, earned.coins)
     assert.equal(room.state.diamondsEarned, earned.diamonds)
     assert.deepEqual((await pairRef.get()).get('pet_wallet'), earned)
-    assertHappinessReward(charged, (await pairRef.get()).get('pet_care'))
+    assertHappinessReward(charged, (await pairRef.get()).get('pet_care'), 2, 15)
     for (const account of [first, second, outsider]) {
       const response = await fetch(`${endpoint}/petting/scores/${pair}`, {
         headers: { Authorization: `Bearer ${account.token}` }
@@ -319,6 +357,79 @@ test('Firebase-authenticated template, sudoku, memory and petting rooms', { time
       else assert.deepEqual(await response.json(), { [first.uid]: score, [second.uid]: 55 })
     }
     await room.leave()
+  })
+
+  await t.test('Petting duo starts with two seats and pays once for shared hits', async () => {
+    const care = createPetCareState(Date.now())
+    await pairRef.update({ pet_care: care, pet_wallet: { coins: 0, diamonds: 0 } })
+    const scoreRef = pairRef.collection('minigame_scores').doc('petting')
+    const previousScores = (await scoreRef.get()).data()
+    const invite = pairRef.collection('minigame_invites').doc('petting')
+    const options = { ...manualDuo, pettingLobby: true }
+
+    const single = await join(first, 'petting', { ...manualSolo, pettingLobby: true })
+    await until(() => single.state.players?.size === 1)
+    assert.equal(single.state.seats, 1)
+    assert.deepEqual(await lobbyFor('petting', second), { state: 'idle' })
+    assert.equal((await invite.get()).exists, false)
+    single.send('ready', 0)
+    await until(() => single.state.players.get(single.sessionId).ready)
+    assert.equal(single.state.phase, 'waiting')
+    await single.leave()
+
+    const host = await join(first, 'petting', options)
+    await until(() => host.state.players?.size === 1)
+    assert.equal(host.state.seats, 2)
+    assert.equal(host.state.hostSession, host.sessionId)
+    await until(async () => (await invite.get()).get('roomId') === host.roomId)
+    assert.deepEqual(await lobbyFor('petting', second), { state: 'join', roomId: host.roomId })
+    host.send('ready', 0)
+    host.send('start-game', 0)
+    await until(() => host.state.players.get(host.sessionId).ready)
+    assert.equal(host.state.phase, 'waiting')
+
+    const guest = await client(second).joinById(host.roomId, { ...options, inviteGame: 'petting' })
+    joinedRooms.push(guest)
+    await until(() => host.state.players.size === 2 && guest.state.players?.size === 2)
+    assert.equal(guest.state.seats, 2)
+    await until(async () => !(await invite.get()).exists)
+    await assert.rejects(client(outsider).joinById(host.roomId, options))
+
+    guest.send('ready', 0)
+    guest.send('start-game', 0)
+    await until(() => host.state.players.get(guest.sessionId).ready)
+    await sleep(120)
+    assert.equal(host.state.phase, 'waiting')
+    assert.equal((await pairRef.get()).get('pet_care.revision'), care.revision)
+    host.send('start-game', 0)
+    await until(() => host.state.phase === 'playing' && guest.state.phase === 'playing')
+    const charged = (await pairRef.get()).get('pet_care')
+    assertEntryEnergy(care, charged)
+
+    const firstPet = host.state.targets.find(target => target.kind === 'pet')
+    host.send('petting-hit', firstPet.id)
+    guest.send('petting-hit', firstPet.id)
+    await until(() => host.state.lastHitId === firstPet.id && guest.state.lastHitId === firstPet.id)
+    assert.equal(host.state.stroked, 1)
+    for (let hits = 2; hits <= 15; hits++) {
+      const hitter = hits % 2 === 0 ? guest : host
+      await until(async () => {
+        const target = hitter.state.targets.find(target => target.kind === 'pet')
+        if (!target) return false
+        hitter.send('petting-hit', target.id)
+        await until(() => !hitter.state.targets.some(entry => entry.id === target.id))
+        return hitter.state.stroked === hits
+      })
+    }
+
+    await guest.leave()
+    await until(() => host.state.phase === 'finished')
+    assert.equal(host.state.coinsEarned, 1)
+    assert.equal(host.state.diamondsEarned, 0)
+    assert.deepEqual((await pairRef.get()).get('pet_wallet'), { coins: 1, diamonds: 0 })
+    assert.deepEqual((await scoreRef.get()).data(), previousScores)
+    assert.equal((await pairRef.get()).get('pet_care.revision'), charged.revision)
+    await host.leave()
   })
 
   await t.test('Only one simultaneous Petting start can spend the last shared energy', async () => {
@@ -332,16 +443,19 @@ test('Firebase-authenticated template, sudoku, memory and petting rooms', { time
     ])
     await until(() => rooms.every(room => room.state.players?.size === 1))
     const rejected = new Map()
+    const started = new Set()
     for (const room of rooms) {
       room.onLeave(code => rejected.set(room, code))
+      room.onStateChange(state => { if (state.phase === 'playing') started.add(room) })
       room.send('ready', 0)
       room.send('ready', 0)
     }
-    await until(() => rejected.size === 1 && rooms.some(room => room.state.phase === 'playing'))
+    await until(() => rejected.size === 1 && started.size === 1, 25_000)
     assert.deepEqual([...rejected.values()], [MEMORY_INSUFFICIENT_ENERGY])
     const charged = (await pairRef.get()).get('pet_care')
     assert.ok(charged.stats.energy > 0 && charged.stats.energy <= 1)
-    const active = rooms.find(room => !rejected.has(room))
+    const [active] = started
+    assert.ok(!rejected.has(active))
     await active.leave()
     const result = pairRef.collection('pet_care_requests').doc(`petting-${active.roomId}`)
     await until(async () => (await result.get()).exists)
@@ -388,9 +502,9 @@ test('Firebase-authenticated template, sudoku, memory and petting rooms', { time
       if (response.ok) return response.json()
     }
 
-    await assert.rejects(client(first).joinOrCreate('sudoku', solo))
     await sudokuLobby(outsider, 401)
     assert.deepEqual(await sudokuLobby(first), { state: 'idle' })
+    await assert.rejects(client(first).joinOrCreate('sudoku', solo), { code: MEMORY_INSUFFICIENT_ENERGY })
     await assert.rejects(client(first).joinOrCreate('sudoku', duo), { code: MEMORY_INSUFFICIENT_ENERGY })
     assert.deepEqual(await sudokuLobby(first), { state: 'idle' })
     await pairRef.update({ 'pet_care.stats.energy': 20 })
@@ -560,8 +674,55 @@ test('Firebase-authenticated template, sudoku, memory and petting rooms', { time
     await Promise.all([host.leave(), guest.leave()])
   })
 
-  const wardrobe = db.batch()
   const catalog = db.collection('pet_wardrobe_catalog')
+  await t.test('Memory waits for enough catalog graphics before it can start a board', async test => {
+    const revision = '00000000-0000-4000-8000-000000000001'
+    const artwork = index => ({
+      slot: 'pet_headwear', active: true,
+      art: { x: .3, y: .2, width: .3, drawingPath: `pet-wardrobe/items/memory_sparse_${index}/${revision}/drawing.json` }
+    })
+    const heads = Array.from({ length: 4 }, (_, index) => catalog.doc(`memory_sparse_${index}`))
+    const fur = catalog.doc('memory_sparse_fur')
+    const care = createPetCareState(Date.now())
+    care.stats.energy = 30
+    await pairRef.update({ pet_care: care })
+    await Promise.all([
+      ...heads.slice(0, 3).map((ref, index) => ref.set(artwork(index))),
+      fur.set({ slot: 'pet_fur', active: true, furPalettePath: `pet-wardrobe/items/${fur.id}/${revision}/palette.json` })
+    ])
+    test.after(async () => { await Promise.all([...heads, fur].map(ref => ref.delete())) })
+
+    const room = await join(first, 'memory', manualSolo)
+    test.after(() => room.leave())
+    await until(() => room.state.boardUnavailable)
+    assert.equal(room.state.cards.length, 0)
+    room.send('card-count', 8)
+    await until(() => room.state.boardVersion === 1)
+    assert.equal(room.state.boardUnavailable, false)
+    assert.equal(room.state.cards.length, 8)
+    assert(room.state.outfits.some(outfit => outfit.furId === fur.id))
+    assert.equal(new Set(room.state.outfits.map(outfit => JSON.stringify([outfit.furId, [...outfit.accessoryIds]]))).size, 4)
+
+    room.send('difficulty', 'easy')
+    await until(() => room.state.boardVersion === 2)
+    assert.equal(room.state.boardUnavailable, true)
+    assert.equal(room.state.cards.length, 0)
+    room.send('ready', 2)
+    await until(() => room.state.players.get(room.sessionId)?.ready)
+    room.send('start-game', 2)
+    await sleep(120)
+    assert.equal(room.state.phase, 'waiting')
+    assert.equal((await pairRef.get()).get('pet_care.stats.energy'), 30)
+
+    await heads[3].set(artwork(3))
+    room.send('refresh-board', 2)
+    await until(() => room.state.boardVersion === 3)
+    assert.equal(room.state.boardUnavailable, false)
+    assert.equal(room.state.cards.length, 8)
+    assert.deepEqual(new Set([...room.state.outfits].flatMap(outfit => [...outfit.accessoryIds])), new Set(heads.map(ref => ref.id)))
+  })
+
+  const wardrobe = db.batch()
   const slots = Object.keys(PET_WARDROBE_SLOTS).filter(slot => slot !== 'pet_fur')
   for (const slot of slots) {
     const count = slot === 'pet_headwear' ? 10 : 1
@@ -587,7 +748,7 @@ test('Firebase-authenticated template, sudoku, memory and petting rooms', { time
   await wardrobe.commit()
   testAccessories.push(inactive, furRef)
 
-  await assert.rejects(client(first).joinOrCreate('memory', solo))
+  await assert.rejects(client(first).joinOrCreate('memory', solo), { code: MEMORY_INSUFFICIENT_ENERGY })
   await assert.rejects(client(outsider).joinOrCreate('memory', duo))
   const lobby = async (account, status = 200) => {
     const response = await fetch(`${endpoint}/memory/lobby/${pair}`, {
@@ -599,7 +760,8 @@ test('Firebase-authenticated template, sudoku, memory and petting rooms', { time
   await lobby(outsider, 401)
   assert.deepEqual(await lobby(second), { state: 'idle' })
   await assert.rejects(client(first).joinOrCreate('memory', duo), { code: MEMORY_INSUFFICIENT_ENERGY })
-  assert.equal((await pairRef.get()).get('pet_care.stats.energy'), MEMORY_ENTRY_ENERGY - 1)
+  const insufficientCare = (await pairRef.get()).get('pet_care')
+  assert.equal(insufficientCare.stats.energy, calculatePetCare(initialCare, insufficientCare.lastCalculatedAt).stats.energy)
   assert.deepEqual(await lobby(second), { state: 'idle' })
   await pairRef.update({ 'pet_care.stats.energy': MEMORY_ENTRY_ENERGY + 1 })
   const soloLobby = await join(first, 'memory', duo)
@@ -754,8 +916,7 @@ test('Firebase-authenticated template, sudoku, memory and petting rooms', { time
   await Promise.all([memoryA.leave(), memoryB.leave()])
 
   await catalog.doc(`memory-${suffix}-clothes-0`).delete()
-  const otherClothes = await catalog.where('slot', '==', 'clothes').get()
-  const usesFallback = otherClothes.docs.every(item => !item.get('active') || !item.get('art'))
+  const activeAccessoryIds = new Set((await catalog.where('active', '==', true).get()).docs.map(doc => doc.id))
   await pairRef.update({ 'pet_care.stats.energy': 30 })
   for (const { playing, consented } of [
     { playing: false, consented: true },
@@ -772,9 +933,7 @@ test('Firebase-authenticated template, sudoku, memory and petting rooms', { time
       await until(() => remaining.state.phase === 'playing')
     }
     const beforeExit = (await pairRef.get()).get('pet_care')
-    if (usesFallback) {
-      assert(remaining.state.outfits.every(outfit => outfit.accessoryIds.filter(id => id.startsWith('memory:clothes:')).length === 1))
-    }
+    assert(remaining.state.outfits.every(outfit => outfit.accessoryIds.every(id => activeAccessoryIds.has(id))))
     let remainingCloseCode
     remaining.onLeave(code => { remainingCloseCode = code })
     if (!consented) {
@@ -875,27 +1034,7 @@ test('Firebase-authenticated template, sudoku, memory and petting rooms', { time
     await until(() => host.state.phase === 'playing')
     host.send('card-count', 16)
 
-    async function revealPair(left, right) {
-      const current = host.state.activeSession === host.sessionId ? host : guest
-      const turn = host.state.turn
-      flip(current, left, turn)
-      await until(() => host.state.cards[left].portrait >= 0)
-      flip(current, right, turn)
-      await until(() => host.state.cards[right].portrait >= 0)
-      const faces = [host.state.cards[left].portrait, host.state.cards[right].portrait]
-      await until(() => host.state.turn > turn && guest.state.turn > turn)
-      return faces
-    }
-
-    const cardPositions = Array.from({ length: 4 }, () => [])
-    for (let index = 0; index < 8; index += 2) {
-      const [left, right] = await revealPair(index, index + 1)
-      cardPositions[left].push(index)
-      cardPositions[right].push(index + 1)
-    }
-    for (const [left, right] of cardPositions) {
-      if (!host.state.cards[left].matched) await revealPair(left, right)
-    }
+    await solveMemory([host, guest])
     await until(() => host.state.phase === 'finished')
     assert.equal(host.state.boardVersion, 4)
     assert.equal(host.state.cards.length, 8)
@@ -909,6 +1048,65 @@ test('Firebase-authenticated template, sudoku, memory and petting rooms', { time
     assert.equal(result.ownPairs, host.state.scores.get(guest.sessionId))
     await resultFor('memory', host.roomId, outsider, pair, 401)
   })
+
+  for (const game of ['memory', 'sudoku']) {
+    await t.test(`${game} solo uses one private seat and pays reduced rewards`, async () => {
+      const care = createPetCareState(Date.now())
+      care.stats.happiness = 50
+      await pairRef.update({ pet_care: care, pet_wallet: { coins: 0, diamonds: 0 } })
+      const room = await join(first, game, manualSolo)
+      await until(() => room.state.players?.size === 1)
+      assert.equal(room.state.seats, 1)
+      assert.equal(room.state.hostSession, room.sessionId)
+      assert.deepEqual(await lobbyFor(game, second), { state: 'idle' })
+      assert.equal((await pairRef.collection('minigame_invites').doc(game).get()).exists, false)
+      await assert.rejects(client(second).joinById(room.roomId, manualDuo))
+      await assert.rejects(client(second).joinById(room.roomId, { ...manualSolo, matchKey: second.uid }))
+
+      room.send('difficulty', 'easy')
+      await until(() => room.state.boardVersion === 1)
+      if (game === 'memory') {
+        room.send('card-count', 8)
+        await until(() => room.state.cards.length === 8)
+      }
+      const version = room.state.boardVersion
+      await assert.rejects(client(first).joinById(room.roomId, manualSolo))
+      room.send('ready', version)
+      await until(() => room.state.players.get(room.sessionId).ready)
+      assert.equal(room.state.phase, 'waiting')
+      room.send('start-game', version)
+      await until(() => room.state.phase === 'playing')
+      const charged = (await pairRef.get()).get('pet_care')
+      assertEntryEnergy(care, charged)
+
+      if (game === 'memory') {
+        await solveMemory([room])
+      } else {
+        const solution = [...room.state.cells]
+        assert(solveSudoku(solution))
+        for (const index of [...room.state.cells].flatMap((value, index) => value ? [] : [index])) {
+          const turn = room.state.turn
+          room.send('place', { index, value: solution[index], turn })
+          await until(() => room.state.turn === turn + 1)
+        }
+      }
+      await until(() => room.state.phase === 'finished')
+      const coins = game === 'memory' ? 2 : 4
+      const diamonds = game === 'memory' ? room.state.diamondsEarned : room.state.diamondsReward
+      if (game === 'memory') assert.ok(diamonds >= 0 && diamonds <= 1)
+      else assert.equal(diamonds, 2)
+      assert.equal(room.state.coinsEarned, coins)
+      assert.deepEqual((await pairRef.get()).get('pet_wallet'), { coins, diamonds })
+      assertHappinessReward(charged, (await pairRef.get()).get('pet_care'), 2, 15)
+      const result = await resultFor(game, room.roomId, first)
+      assert.equal(result.mode, 'solo')
+      assert.equal(result.kind, 'finished')
+      assert.equal(result.coins, coins)
+      assert.equal(result.diamonds, diamonds)
+      assert.deepEqual(await resultFor(game, room.roomId, second), { status: 'missing' })
+      await room.leave()
+    })
+  }
 
   await t.test('Both games recover queued results and earned coins after a server restart', async () => {
     const care = createPetCareState(Date.now())

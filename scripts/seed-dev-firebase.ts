@@ -10,6 +10,8 @@ import { PET_SPECIES } from '../functions/src/petSpecies'
 import { savePetFood, validatePetFood } from '../functions/src/petFoodCatalog'
 import { DUONEST_EMULATOR_PROJECT_ID } from '../utils/firebaseEmulatorProject'
 import { importDevPetCatalogs } from './import-dev-pet-catalogs'
+import { syncPetFurPalettes } from './sync-pet-fur-palettes'
+import { syncPetCosmeticRuntime } from './sync-pet-cosmetic-runtime'
 
 async function seedLocalFood(db: ReturnType<typeof getFirestore>, folder: URL) {
   const manifest = await readFile(new URL('catalog.json', folder), 'utf8').catch((error: NodeJS.ErrnoException) => {
@@ -63,8 +65,12 @@ export async function seedDevFirebase() {
     const { partnership, error } = await pairWithCode(db, rtdb, first.user, code)
     assert.ok(partnership?.id, `Nie udało się sparować kont testowych (${error}).`)
 
+    const catalogImport = process.env.DUONEST_DEV_SKIP_CATALOG_IMPORT === '1'
+      ? Promise.resolve()
+      : importDevPetCatalogs(bucket)
     await Promise.all([
-      importDevPetCatalogs(bucket).then(async () => {
+      Promise.all([syncPetCosmeticRuntime(true), catalogImport]).then(async () => {
+        await syncPetFurPalettes(true)
         await seedLocalFood(db, new URL('../assets/pet-food/', import.meta.url))
         await seedLocalFood(db, new URL('../.local-pet-food/', import.meta.url))
       }),

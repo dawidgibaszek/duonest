@@ -43,6 +43,7 @@ const server = defineServer({
   routes: createRouter({
     memoryLobby: duoLobby('/memory/lobby/:matchKey', MemoryRoom),
     sudokuLobby: duoLobby('/sudoku/lobby/:matchKey', SudokuRoom),
+    pettingLobby: duoLobby('/petting/lobby/:matchKey', PettingRoom),
     memoryResult: duoResult('memory', MemoryRoom),
     sudokuResult: duoResult('sudoku', SudokuRoom),
     pettingScores: duoRoute('/petting/scores/:matchKey', MinigameRoom, async (ctx, user) => {

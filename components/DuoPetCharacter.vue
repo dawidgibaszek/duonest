@@ -3,12 +3,12 @@ import type { Rive } from '@rive-app/canvas-lite'
 import type { Artboard, CanvasRenderer } from '@rive-app/canvas-lite/rive_advanced.mjs'
 import { PET_DIRT_SPOT_COUNT, PET_FOAM_SPOT_COUNT, type PetDirtPatch, type PetFoamPatch } from '~/utils/petDirt'
 import { PET_STATUSES } from '~/functions/src/petCare'
-import { isPetFurTone, PET_FUR_PALETTES, wardrobeArtForSpecies } from '~/functions/src/petWardrobe'
+import { wardrobeArtForSpecies, type PetFurColors } from '~/functions/src/petWardrobe'
 import { DEFAULT_PET_SPECIES, PET_SPECIES, type PetSpecies } from '~/functions/src/petSpecies'
 import type { PetWardrobeArt, PetWardrobeItem, PetWardrobeOutfit, PetWardrobeSlot } from '~/functions/src/petWardrobe'
 import { preparePetWardrobeTexture, rasterizePetWardrobeArt, usePetWardrobeAssetUrl } from '~/utils/petWardrobeArt'
 import { loadPetWardrobeGif, petWardrobeGifFrame, petWardrobeGifSource, type WardrobeGif } from '~/utils/petWardrobeGif'
-import { loadPetRig, loadPetRiveRuntime, petPreviewUrls } from '~/utils/petRive'
+import { loadPetRiveRuntime, usePetRive } from '~/utils/petRive'
 
 type Status = 'loading' | 'ready' | 'error'
 
@@ -25,9 +25,11 @@ const props = withDefaults(defineProps<{
   outfitReady?: boolean
   outfit: Partial<PetWardrobeOutfit>
   items?: readonly PetWardrobeItem[]
+  furColors?: PetFurColors | null
 }>(), { outfitReady: true, species: DEFAULT_PET_SPECIES, wardrobeMotion: true })
 const emit = defineEmits<{ status: [status: Status] }>()
 const assetUrl = usePetWardrobeAssetUrl()
+const { loadPetRig, petPreviewUrls, resolveFurColors } = usePetRive()
 const definition = PET_SPECIES[props.species]
 const characterRoot = ref<HTMLElement>()
 const canvas = ref<HTMLCanvasElement | null>(null)
@@ -40,6 +42,7 @@ let player: Rive | undefined
 let decodeImage: typeof import('@rive-app/canvas-lite')['decodeImage'] | undefined
 let resizeObserver: ResizeObserver | undefined
 let disposed = false
+let furBindings: { value: number }[] = []
 const idleMood = PET_STATUSES.calm.mood
 const sleepingMood = PET_STATUSES.sleeping.mood
 // These clips in Briar Care loop after 180 frames at 60 fps. The others run for 240.
@@ -189,11 +192,13 @@ const wardrobe = computed(() => {
   return slots.map(slot => {
     const item = props.items?.find(item => item.slot === slot && item.id === props.outfit[slot])
     const art = item && wardrobeArtForSpecies(item, props.species)
-    const palette = isPetFurTone(item?.furTone) ? PET_FUR_PALETTES[item.furTone].index : 0
-    return { slot, art, palette, key: art ? JSON.stringify(art) : '' }
+    return { slot, art, key: art ? JSON.stringify(art) : '' }
   })
 })
-const wardrobeKey = computed(() => JSON.stringify(wardrobe.value.map(({ key, palette }) => [key, palette])))
+const coat = computed(() => props.items?.find(item => item.slot === 'pet_fur' && item.id === props.outfit.pet_fur))
+const wardrobeKey = computed(() => JSON.stringify([
+  wardrobe.value.map(({ key }) => key), coat.value?.furPalettePath, coat.value?.furTone, props.furColors
+]))
 
 function advanceWardrobeGifs() {
   const model = player?.viewModelInstance
@@ -261,9 +266,9 @@ function initializeWardrobe() {
     if (!property) return false
     if (property.value !== value) property.value = value
   }
-  const palette = viewModel.number('furPalette')
-  if (!palette) return false
-  palette.value = 0
+  const bindings = Array.from({ length: 31 }, (_, index) => viewModel.color(`furColor${index}`))
+  if (bindings.some(binding => !binding)) return false
+  furBindings = bindings.filter(binding => binding !== null)
   return true
 }
 
@@ -283,14 +288,17 @@ watch([modelReady, () => props.outfitReady, () => props.active, wardrobeKey], as
   onCleanup(() => { current = false })
   const choices = wardrobe.value
   const changes = choices.filter(choice => applied.get(choice.slot) !== choice.key)
-  const prepared = await Promise.allSettled(changes.map(async ({ slot, key, art }) => ({
-    slot, key, art,
-    texture: art ? await decode(await preparePetWardrobeTexture(props.species + key, art, assetUrl)) : null
-  })))
+  const [prepared, colors] = await Promise.all([
+    Promise.allSettled(changes.map(async ({ slot, key, art }) => ({
+      slot, key, art,
+      texture: art ? await decode(await preparePetWardrobeTexture(props.species + key, art, assetUrl)) : null
+    }))),
+    resolveFurColors(coat.value?.furPalettePath, coat.value?.furTone, props.furColors).catch(() => undefined)
+  ])
   const textures = prepared.flatMap(result => result.status === 'fulfilled' ? [result.value] : [])
   try {
     if (!current || disposed || !props.active || !props.outfitReady || key !== wardrobeKey.value) return
-    if (prepared.some(result => result.status === 'rejected')) {
+    if (!colors || prepared.some(result => result.status === 'rejected')) {
       setStatus('error')
       return
     }
@@ -311,7 +319,7 @@ watch([modelReady, () => props.outfitReady, () => props.active, wardrobeKey], as
       }
       applied.set(slot, key)
     }
-    model.number('furPalette')!.value = choices.find(choice => choice.slot === 'pet_fur')?.palette ?? 0
+    furBindings.forEach((binding, index) => { binding.value = colors[index]! })
     nextPaint = { key, frames: 0 }
     player?.startRendering()
   } catch {

@@ -35,9 +35,10 @@ export async function readPetWidget(tx: Transaction, nest: DocumentSnapshot, pro
 export function publishPetWidgetPortrait(db: Firestore): RequestHandler {
   return async (req, res) => {
     const user = (req as typeof req & { user: { uid: string } }).user
-    const { partnershipId, species, revision, sleeping, image } = req.body ?? {}
+    const { partnershipId, species, revision, catalogRevision, sleeping, image } = req.body ?? {}
     if (typeof partnershipId !== 'string' || typeof species !== 'string' ||
         !Number.isSafeInteger(revision) || revision < 0 || typeof sleeping !== 'boolean' ||
+        (catalogRevision !== undefined && (!Number.isSafeInteger(catalogRevision) || catalogRevision < 0)) ||
         typeof image !== 'string' || image.length > MAX_PORTRAIT_LENGTH || !/^[A-Za-z0-9+/]+={0,2}$/.test(image)) {
       return res.status(400).json({ error: 'invalid_pet_portrait' })
     }
@@ -55,8 +56,14 @@ export function publishPetWidgetPortrait(db: Firestore): RequestHandler {
             (access.partnership.pet_wardrobe_revision ?? 0) !== revision) return false
         const pose = sleeping ? 'asleep' : 'awake'
         const ref = db.collection('partnerships').doc(partnershipId).collection('widget_pet_portraits').doc(pose)
-        const key = `remote:${species}:${revision}:${pose}`
-        if ((await tx.get(ref)).get('key') === key) return true
+        const [existing, catalog] = await Promise.all([
+          tx.get(ref), catalogRevision === undefined ? undefined : tx.get(db.doc('pet_wardrobe_meta/catalog'))
+        ])
+        if (catalog && (catalog.get('revision') ?? 0) !== catalogRevision) return false
+        const baseKey = `remote:${species}:${revision}:${pose}`
+        const key = catalogRevision === undefined ? baseKey : `${baseKey}:${catalogRevision}`
+        const existingKey = existing.get('key') as string | undefined
+        if (existingKey === key || (catalogRevision === undefined && existingKey?.startsWith(`${baseKey}:`))) return true
         tx.set(ref, { key, species, revision, image })
         return true
       })

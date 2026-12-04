@@ -1,4 +1,4 @@
-export const MINIGAME_LABELS = { memory: 'Pamięciówka', sudoku: 'Sudoku' } as const
+export const MINIGAME_LABELS = { memory: 'Pamięciówka', sudoku: 'Sudoku', petting: 'Głaskanka' } as const
 export type MinigameName = keyof typeof MINIGAME_LABELS
 export const MINIGAME_INVITE_MAX_AGE_MS = 2 * 60_000
 
@@ -15,7 +15,7 @@ export function minigameInviteUrl(game: MinigameName, roomId: string) {
 }
 
 export function isMinigameInviteUrl(value: string) {
-  return /^\/tabs\/tasks\?view=pet&game=(memory|sudoku)&room=[\w-]{1,64}$/.test(value)
+  return /^\/tabs\/tasks\?view=pet&game=(memory|sudoku|petting)&room=[\w-]{1,64}$/.test(value)
 }
 
 export function minigameInviteCollection(partnershipId: string) {

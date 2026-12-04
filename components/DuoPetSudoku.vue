@@ -72,7 +72,7 @@
       </div>
       <div class="pet-sudoku-legend" role="group" aria-label="Zaznaczenia">
         <span data-player="self">Twoje pole</span>
-        <span data-player="partner">Pole drugiej osoby</span>
+        <span v-if="mode === 'duo'" data-player="partner">Pole drugiej osoby</span>
       </div>
       <div class="pet-sudoku-keypad dn-local-button-colors" role="group" aria-label="Cyfry">
         <button
@@ -85,17 +85,18 @@
     <section v-else class="pet-game-lobby" aria-labelledby="pet-sudoku-lobby-title">
       <div class="pet-game-lobby-heading" role="status">
         <h2 id="pet-sudoku-lobby-title">{{ lobbyTitle }}</h2>
-        <p>{{ error || (endpoint ? 'Oboje możecie wpisywać cyfry na wspólnej planszy.' : 'Spróbuj później.') }}</p>
+        <p v-if="error || !endpoint || (state && mode === 'duo')">{{ error || (endpoint ? 'Oboje możecie wpisywać cyfry na wspólnej planszy.' : 'Spróbuj później.') }}</p>
       </div>
-      <DuoMinigamePlayers :self="self" :partner="partner" preparing-label="Przygotowanie planszy" />
+      <DuoMinigameMode v-if="!state && !inviteOnly" :disabled="joining || !endpoint" @select="joinSudoku" />
+      <DuoMinigamePlayers v-if="state" :self="self" :partner="partner" :solo="mode === 'solo'" preparing-label="Przygotowanie planszy" />
       <DuoMinigameDifficulty v-if="state?.difficulty" :difficulty="difficulty" :editable="canChangeDifficulty"
-        reward-unit="za kwadrat" @change="send('difficulty', $event)" />
+        :mode="mode" reward-unit="za kwadrat" every-second-unit="za 2 kwadraty" @change="send('difficulty', $event)" />
       <div v-if="state?.manualStart && isHost" class="pet-game-actions">
         <button type="button" class="dn-button-primary" :disabled="!canStartGame" @click="startGame">
           {{ state.starting ? 'Rozpoczynamy…' : 'Rozpocznij grę' }}
         </button>
       </div>
-      <div v-if="error" class="pet-game-actions">
+      <div v-if="error && (inviteOnly || state)" class="pet-game-actions">
         <button type="button" class="dn-button-primary" :disabled="joining" @click="joinSudoku()">Spróbuj ponownie</button>
       </div>
     </section>
@@ -104,7 +105,7 @@
 
 <script setup lang="ts">
 import { closeCircleOutline, gridOutline, timeOutline, trophyOutline } from 'ionicons/icons'
-import { interruptedGameDetail, type MinigameState } from '~/composables/useMinigame'
+import { interruptedGameDetail, type MinigameMode, type MinigameState } from '~/composables/useMinigame'
 import { MEMORY_INSUFFICIENT_ENERGY } from '~/minigames/memoryRules'
 
 type SudokuState = MinigameState & {
@@ -131,7 +132,7 @@ const resultCopy = {
 const props = defineProps<{ inviteRoomId?: string; inviteOnly?: boolean }>()
 const emit = defineEmits<{ finished: []; exit: []; inGame: [active: boolean]; insufficientEnergy: [] }>()
 const { endpoint, room, state, joining, reconnecting, roundStarted, error, self, connectedPlayers, isHost, lobbyReady,
-  canChangeDifficulty, canStartGame, startGame, join, send, recoveringResult, recoveredResult, acknowledgeResult, partnerLeftLobby } =
+  canChangeDifficulty, canStartGame, startGame, join, send, recoveringResult, recoveredResult, recoverPreviousResult, acknowledgeResult, partnerLeftLobby } =
   useMinigame<SudokuState>('sudoku', (code, consented) => {
     if (code === MEMORY_INSUFFICIENT_ENERGY) emit('insufficientEnergy')
     else if (consented && !outcome.value) emit('exit')
@@ -161,8 +162,12 @@ const partnerSelection = computed(() => {
 })
 const pendingCells = computed(() => new Set(pending.value.map(move => move.index)))
 
-async function joinSudoku(roomId?: string) {
-  if (await join('duo', props.inviteOnly ? props.inviteRoomId : roomId, props.inviteOnly) === MEMORY_INSUFFICIENT_ENERGY) emit('insufficientEnergy')
+const selectedMode = ref<MinigameMode>('duo')
+const mode = computed(() => state.value ? (state.value.seats === 1 ? 'solo' : 'duo') : selectedMode.value)
+
+async function joinSudoku(nextMode = selectedMode.value) {
+  selectedMode.value = nextMode
+  if (await join(nextMode, nextMode === 'duo' ? props.inviteRoomId : undefined, props.inviteOnly) === MEMORY_INSUFFICIENT_ENERGY) emit('insufficientEnergy')
 }
 
 function removePending(requestId: number) {
@@ -177,7 +182,7 @@ function clearPending() {
   pending.value = []
 }
 
-onMounted(() => joinSudoku(props.inviteRoomId))
+onMounted(() => props.inviteOnly ? joinSudoku('duo') : recoverPreviousResult())
 watch(() => Boolean(state.value?.starting || state.value?.phase === 'playing' || state.value?.phase === 'finishing'),
   active => emit('inGame', active), { immediate: true })
 
@@ -263,7 +268,7 @@ watch(recoveredResult, result => {
   presentOutcome({
     kind: result.kind, coins: result.coins, diamonds: result.diamonds,
     seconds: result.seconds ?? 0, penalty: result.penalty ?? 0,
-    detail: result.kind === 'abandoned' ? interruptedGameDetail(result.reason, result.energyRefunded) : undefined
+    detail: result.kind === 'abandoned' ? interruptedGameDetail(result.reason, result.energyRefunded, result.mode) : undefined
   })
 })
 
@@ -272,7 +277,7 @@ watch(state, game => {
   presentOutcome({
     kind: game.phase, coins: game.coinsEarned, diamonds: game.diamondsReward,
     seconds: game.elapsedSeconds, penalty: game.penaltySeconds,
-    detail: game.phase === 'abandoned' ? interruptedGameDetail(game.endedReason) : undefined
+    detail: game.phase === 'abandoned' ? interruptedGameDetail(game.endedReason, false, mode.value) : undefined
   })
 }, { flush: 'sync' })
 watch(closeResult, button => button?.focus(), { flush: 'post' })
@@ -282,9 +287,10 @@ const lobbyTitle = computed(() => {
   if (partnerLeftLobby.value) return 'Poczekalnia została zamknięta'
   if (error.value) return 'Nie udało się połączyć'
   if (reconnecting.value) return 'Przywracamy połączenie…'
-  if (!state.value) return 'Łączymy z pokojem…'
+  if (!state.value) return joining.value || props.inviteOnly ? 'Łączymy z pokojem…' : 'Wybierz tryb gry'
   if (state.value.starting) return 'Rozpoczynamy grę…'
   if (state.value.manualStart && lobbyReady.value) return isHost.value ? 'Wszystko gotowe' : 'Czekamy na rozpoczęcie gry'
+  if (mode.value === 'solo') return 'Przygotowujemy planszę…'
   if (partner.value && !partner.value.connected) return 'Czekamy na powrót drugiej osoby'
   return partner.value?.connected ? 'Przygotowujemy planszę…' : 'Czekamy na drugą osobę'
 })
@@ -292,7 +298,7 @@ const lobbyTitle = computed(() => {
 const status = computed(() => {
   if (state.value?.phase === 'finishing') return state.value.remaining === 0 ? 'Plansza uzupełniona' : 'Runda zakończona'
   if (reconnecting.value) return 'Przywracamy połączenie…'
-  if (paused.value) return 'Czekamy na powrót drugiej osoby'
+  if (paused.value) return mode.value === 'solo' ? 'Przywracamy połączenie…' : 'Czekamy na powrót drugiej osoby'
   if (pending.value.length) return 'Sprawdzamy wpisy. Możesz rozwiązywać dalej.'
   if (moveFeedback.value) return moveFeedback.value
   if (invalidIndex.value >= 0) return 'Błędna cyfra. Doliczono 5 sekund.'

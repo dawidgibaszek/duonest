@@ -27,7 +27,7 @@ test('Minigame push targets the current partner, respects device settings and is
     })
   }
   const messaging = { send: async payload => { sent.push(payload) } }
-  const notify = room => notifyMinigameInvite(db, messaging, 'nest', 'memory', room)
+  const notify = room => notifyMinigameInvite(db, messaging, 'nest', 'petting', room)
 
   await notify('old-room')
   pair.partner2_id = 'new-guest'
@@ -40,7 +40,7 @@ test('Minigame push targets the current partner, respects device settings and is
   for (const message of sent) {
     assert.equal(message.data.category, 'minigames')
     assert.equal(message.data.recipientProfileId, 'guest')
-    assert.equal(message.data.url, '/tabs/tasks?view=pet&game=memory&room=live-room')
+    assert.equal(message.data.url, '/tabs/tasks?view=pet&game=petting&room=live-room')
     assert.ok(isMinigameInviteUrl(message.data.url))
     assert.equal(message.android.ttl, 120_000)
   }

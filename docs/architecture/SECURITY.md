@@ -19,6 +19,7 @@ tags:
 ## Granice dostępu
 
 - Dla klienta Firebase obowiązują reguły Firestore, RTDB i Storage. Przy zmianie zapisu sprawdź walidację pól, powiązanie z właścicielem i to, czy klient może zmienić członkostwo lub dane pochodne. [Firestore](../../firestore.rules), [RTDB](../../database.rules.json), [Storage](../../storage.rules).
+- Firebase Storage zezwala na pobranie manifestu garderoby oraz plików o dozwolonych ścieżkach. Panel zapisuje zmiany przez API wymagające aktywnej roli administratora. [Reguły Storage](../../storage.rules), [router admin](../../functions/src/adminAccess.ts).
 - Funkcje serwerowe korzystają z Admin SDK, więc muszą egzekwować autoryzację samodzielnie. Mutacje pary używają `requirePartnership` do walidacji konta, mapowania profilu i członkostwa. Dostęp do konkretnego dokumentu jest sprawdzany w mutacji. [Członkostwo](../../functions/src/partnershipAccess.ts), [mutacje](../../functions/src/duoMutations.ts).
 - Minigry weryfikują token i dopasowują gracza do pary w `MinigameRoom.onAuth`. Sprawdź autoryzację zarówno żądań lobby i wyników, jak i dołączenia do pokoju. [Pokój](../../minigames/room.mjs), [trasy](../../minigames/server.mjs).
 - Import receptur i podgląd odnośników wykonują żądania wychodzące. Zmiany w tym obszarze prześledź od limitów trasy przez parser do ograniczeń sieciowych. [Trasy](../../functions/src/index.ts), [bezpieczne pobieranie](../../functions/src/safeExternalFetch.ts), [przepisy](../../functions/src/recipeScraper.ts), [lista życzeń](../../functions/src/wishlistScraper.ts).

@@ -11,7 +11,7 @@ export function iosPetWidgetPoseKey(
   const artwork = equipped.map(([slot, id]) => {
     const item = items.find(item => item.slot === slot && item.id === id)
     const art = item && wardrobeArtForSpecies(item, species)
-    return [item?.furTone, art?.drawingPath, art?.imagePath]
+    return [item?.furTone, item?.furPalettePath, art?.drawingPath, art?.imagePath]
   })
   return JSON.stringify(['rive-ios-v6', cycle, species, revision, equipped, mood, Math.round((100 - hygiene) / 5) / 20, artwork])
 }

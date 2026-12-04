@@ -4,3 +4,9 @@ export const gameDifficultyRewards = {
 } as const
 
 export type GameDifficulty = keyof typeof gameDifficultyRewards
+export type GameMode = 'solo' | 'duo'
+export const GAME_SOLO_REWARD_DIVISOR = 2
+
+export function gameRewardForMode(amount: number, mode: GameMode) {
+  return mode === 'solo' ? Math.floor(amount / GAME_SOLO_REWARD_DIVISOR) : amount
+}

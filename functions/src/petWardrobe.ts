@@ -1,4 +1,3 @@
-import furPalettes from './petFurPalettes.json'
 import { DEFAULT_PET_SPECIES, PET_SPECIES, type PetSpecies } from './petSpecies'
 
 export const PET_RARITIES = {
@@ -61,14 +60,27 @@ export function comparePetWardrobeRarity(a: Pick<PetWardrobeItem, 'rarity'>, b: 
 }
 
 export type PetWardrobeSlot = keyof typeof PET_WARDROBE_SLOTS
-export const PET_FUR_PALETTES = furPalettes
-export type PetWardrobeFurTone = keyof typeof furPalettes
+export type PetWardrobeFurTone = string
 export function isPetFurTone(value: unknown): value is PetWardrobeFurTone {
-  return typeof value === 'string' && Object.hasOwn(furPalettes, value)
+  return typeof value === 'string' && /^[a-z][a-z0-9_]{0,47}$/.test(value) && value !== PET_WARDROBE_BASE_FUR_ID
 }
 
 export function furPreviewPath(tone: PetWardrobeFurTone) {
   return `pet-wardrobe/previews/${tone}-v1.png`
+}
+
+export type PetFurColors = [string, string, string, string]
+
+export function readPetFurColors(value: unknown): PetFurColors | undefined {
+  if (!Array.isArray(value) || value.length !== 4) return
+  const colors: unknown[] = Array.from(value)
+  if (!colors.every((color): color is string => typeof color === 'string' && /^#[\da-f]{6}$/i.test(color))) return
+  return colors.map(color => color.toUpperCase()) as PetFurColors
+}
+
+export function isPetFurPalettePath(value: unknown, itemId: string): value is string {
+  const prefix = `pet-wardrobe/items/${itemId}/`
+  return typeof value === 'string' && value.startsWith(prefix) && /^[a-f0-9-]{36}\/palette\.json$/.test(value.slice(prefix.length))
 }
 
 export interface PetWardrobeStroke {
@@ -105,6 +117,7 @@ export interface PetWardrobeItem {
   shopPurchasable?: boolean
   previewPath?: string
   furTone?: PetWardrobeFurTone
+  furPalettePath?: string
   furArt?: Partial<Record<Exclude<PetSpecies, 'rabbit'>, PetWardrobeArt>>
   art?: PetWardrobeArt
 }
@@ -118,7 +131,8 @@ export function hasPetWardrobeArt(art?: PetWardrobeArt) {
 }
 
 export function fitsPetSpecies(item: PetWardrobeItem, species: PetSpecies) {
-  return item.slot !== 'pet_fur' || isPetFurTone(item.furTone) || hasPetWardrobeArt(wardrobeArtForSpecies(item, species))
+  return item.slot !== 'pet_fur' || isPetFurTone(item.furTone) || isPetFurPalettePath(item.furPalettePath, item.id) ||
+    hasPetWardrobeArt(wardrobeArtForSpecies(item, species))
 }
 
 export function petWardrobePrice(value: unknown): number {
@@ -130,7 +144,8 @@ export function isPetWardrobeVisibleInShop(item: PetWardrobeItem): boolean {
       typeof item.label !== 'string' || !item.label.trim() || !Object.hasOwn(PET_WARDROBE_SLOTS, item.slot)) return false
 
   return (typeof item.previewPath === 'string' && !!item.previewPath.trim()) || hasPetWardrobeArt(item.art) ||
-    (item.slot === 'pet_fur' && (isPetFurTone(item.furTone) || Object.values(item.furArt ?? {}).some(hasPetWardrobeArt)))
+    (item.slot === 'pet_fur' && (isPetFurTone(item.furTone) || isPetFurPalettePath(item.furPalettePath, item.id) ||
+      Object.values(item.furArt ?? {}).some(hasPetWardrobeArt)))
 }
 
 export function isPetWardrobePurchasable(item: PetWardrobeItem): boolean {
@@ -140,6 +155,7 @@ export function isPetWardrobePurchasable(item: PetWardrobeItem): boolean {
 export type PetWardrobeOutfit = Record<PetWardrobeSlot, string | null>
 
 export interface PetWardrobeSnapshot {
+  catalogRevision?: number
   items: PetWardrobeItem[]
   ownedIds: string[]
   outfit: PetWardrobeOutfit

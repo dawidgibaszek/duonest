@@ -31,8 +31,10 @@ import { onMounted, onScopeDispose, ref, watch, watchEffect } from 'vue'
 import { needsPairingOnboarding, useDuoPersonalization } from '~/composables/useDuoPersonalization'
 import { resolvePetSpecies } from '~/functions/src/petSpecies'
 import { isMinigameInviteUrl } from '~/functions/src/minigameInvite'
+import { usePetRive } from '~/utils/petRive'
 
 const showDownload = !import.meta.dev && !Capacitor.isNativePlatform()
+const petRive = showDownload ? undefined : usePetRive()
 const { isAuthenticated, needsEmailVerification, isPaired, partnership, isAuthLoading, authRestoreFailed, isLoggingOut,
   initializeClientState, retrySessionRestore, signOutUser } = useDuoState()
 const { isFeatureEnabled } = useDuoPersonalization()
@@ -51,7 +53,7 @@ watchEffect(() => {
   if (!import.meta.client || showDownload || !isAuthenticated.value || needsEmailVerification.value ||
       !isPaired.value || isLoggingOut.value || needsPairingOnboarding.value || !isFeatureEnabled('pet')) return
   const species = resolvePetSpecies(partnership.value?.pet_care?.species)
-  void import('~/utils/petRive').then(({ preloadPetRigs }) => preloadPetRigs(species)).catch(() => {})
+  void petRive?.preloadPetRigs(species)
 })
 
 watch([canNavigate, isAuthLoading], ([visible, loading]) => {

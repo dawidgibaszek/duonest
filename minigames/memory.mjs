@@ -3,13 +3,12 @@ import { CloseCode, ErrorCode, ServerError } from '@colyseus/core'
 import { schema, t } from '@colyseus/schema'
 import { getFirestore } from 'firebase-admin/firestore'
 import { resolvePetSpecies } from '../functions/src/petSpecies.ts'
-import { hasPetWardrobeArt, isPetFurTone, PET_WARDROBE_BASE_FUR_ID, PET_WARDROBE_CATALOG_COLLECTION, PET_WARDROBE_SLOTS } from '../functions/src/petWardrobe.ts'
-import { gameDifficultyRewards } from './difficulty.ts'
+import { hasPetWardrobeArt, isPetFurPalettePath, isPetFurTone, PET_WARDROBE_BASE_FUR_ID, PET_WARDROBE_CATALOG_COLLECTION, PET_WARDROBE_SLOTS } from '../functions/src/petWardrobe.ts'
+import { gameDifficultyRewards, gameRewardForMode } from './difficulty.ts'
 import { currentPetCare, requireEntryEnergy, retryGameTransaction } from './gameEntry.mjs'
 import { finishGameResult, rollHappinessReward, saveGameProgress } from './gameResults.mjs'
 import { DEFAULT_MEMORY_CARD_COUNT, GAME_PARTNER_LEFT_LOBBY, MEMORY_CARD_COUNTS, memoryDiamondRange } from './memoryRules.ts'
-import { getDuoLobby, MinigameRoom, MinigameState } from './room.mjs'
-import { MEMORY_FALLBACK_CLOTHES } from './memoryWardrobe.ts'
+import { gameRoomKey, getDuoLobby, MinigameRoom, MinigameState } from './room.mjs'
 
 const roundSeconds = 120
 const mismatchDelayMs = 900
@@ -40,7 +39,8 @@ const MemoryState = MinigameState.extend({
   result: t.string().default(''),
   cardCount: t.uint8().default(DEFAULT_MEMORY_CARD_COUNT),
   refreshingBoard: t.boolean().default(false),
-  endedReason: t.string().default('')
+  endedReason: t.string().default(''),
+  boardUnavailable: t.boolean().default(false)
 }, 'MemoryState')
 
 function shuffle(items) {
@@ -70,31 +70,35 @@ function uniqueAccessories(catalog, slot) {
 function drawOutfits(catalog, pairCount) {
   const slots = Object.keys(PET_WARDROBE_SLOTS).filter(slot => slot !== 'pet_fur')
   const pools = slots.map(slot => uniqueAccessories(catalog, slot))
-  const clothes = slots.indexOf('clothes')
-  const countCombinations = () => pools.reduce((total, items) => total * Math.max(1, items.length), 1)
-  if (!pools[clothes].length || countCombinations() < pairCount) {
-    pools[clothes] = MEMORY_FALLBACK_CLOTHES.map(item => item.id)
+  const accessoryCombinations = pools.reduce((total, items) => total * Math.max(1, items.length), 1)
+  const distinctCoats = new Map()
+  for (const item of catalog) {
+    if (item.get('slot') !== 'pet_fur') continue
+    const path = item.get('furPalettePath')
+    const tone = item.get('furTone')
+    const palette = isPetFurPalettePath(path, item.id) ? path : isPetFurTone(tone) ? tone : undefined
+    if (palette && !distinctCoats.has(palette)) distinctCoats.set(palette, item.id)
   }
-  const combinations = countCombinations()
+  const furIds = ['', ...distinctCoats.values()]
+  const needsCoatVariety = accessoryCombinations < pairCount
+  const combinations = needsCoatVariety ? accessoryCombinations * furIds.length : accessoryCombinations
+  if (combinations < pairCount) return []
   const selected = new Set()
   // Sample combination indices without replacement, even when every combination is used.
   for (let index = combinations - pairCount; index < combinations; index++) {
     const candidate = randomInt(index + 1)
     selected.add(selected.has(candidate) ? index : candidate)
   }
-  const furByTone = new Map()
-  for (const item of catalog) {
-    if (item.get('slot') !== 'pet_fur') continue
-    const tone = item.get('furTone')
-    if (isPetFurTone(tone) && !furByTone.has(tone)) furByTone.set(tone, item.id)
-  }
-  const furIds = ['', ...furByTone.values()]
-  // Keep the accessory combinations distinct for clients that still render one coat per round.
   let coats = []
   return [...selected].map(index => {
     const outfit = new MemoryOutfit()
-    if (!coats.length) coats = shuffle([...furIds])
-    outfit.furId = coats.pop()
+    if (needsCoatVariety) {
+      outfit.furId = furIds[Math.floor(index / accessoryCombinations)]
+      index %= accessoryCombinations
+    } else {
+      if (!coats.length) coats = shuffle([...furIds])
+      outfit.furId = coats.pop()
+    }
     for (const items of pools) {
       if (!items.length) continue
       outfit.accessoryIds.push(items[index % items.length])
@@ -114,8 +118,8 @@ function drawSingleAccessories(catalog, pairCount) {
     const key = JSON.stringify([art.imagePath ?? art.image, art.drawingPath ?? art.strokes])
     if (!appearances.has(key)) appearances.set(key, item.id)
   }
-  const fallback = shuffle(MEMORY_FALLBACK_CLOTHES.map(item => item.id))
-  const ids = [...shuffle([...appearances.values()]), ...fallback].slice(0, pairCount)
+  if (appearances.size < pairCount) return []
+  const ids = shuffle([...appearances.values()]).slice(0, pairCount)
   return ids.map(id => {
     const outfit = new MemoryOutfit()
     outfit.accessoryIds.push(id)
@@ -133,6 +137,7 @@ export class MemoryRoom extends MinigameRoom {
   #reveal
   #hidePair
   #partnershipId
+  #roomKey
   #turnOrder = []
   #playerUids = new Map()
   #starting
@@ -142,21 +147,21 @@ export class MemoryRoom extends MinigameRoom {
   #nextRefreshAt = 0
 
   static lobby(matchKey, viewer) {
-    return getDuoLobby(activeRooms.get(matchKey), viewer)
+    return getDuoLobby(activeRooms.get(gameRoomKey('duo', matchKey)), viewer)
   }
 
   static onAuth(token, options) {
-    return options?.mode === 'duo' ? super.onAuth(token, options) : false
+    return MinigameRoom.authenticatePlayer(token, options, true)
   }
 
   async onCreate(options) {
-    if (options.mode !== 'duo') throw new ServerError(ErrorCode.AUTH_FAILED, 'Duo mode is required')
-    this.#partnershipId = options.matchKey
-    if (activeRooms.has(this.#partnershipId)) throw new ServerError(409, 'This pair already has a memory room')
-    activeRooms.set(this.#partnershipId, this)
-
     super.onCreate(options)
+    this.#roomKey = gameRoomKey(options.mode, options.matchKey)
+    if (activeRooms.has(this.#roomKey)) throw new ServerError(409, 'A memory room already exists for this match')
+    activeRooms.set(this.#roomKey, this)
+
     try {
+      this.#partnershipId = await this.bindGamePartnership()
       this.#board = await this.#loadBoard(true)
       this.#board(this.state.difficulty)
     } catch (error) {
@@ -193,6 +198,7 @@ export class MemoryRoom extends MinigameRoom {
       this.state.species = species
       this.state.furId = difficulty === 'hard' ? (fur?.id ?? '') : ''
       this.state.cardCount = cardCount
+      this.state.boardUnavailable = outfits.length !== pairCount
       this.#setDeck(outfits)
     }
   }
@@ -220,7 +226,7 @@ export class MemoryRoom extends MinigameRoom {
   }
 
   canStart() {
-    return !this.state.refreshingBoard && super.canStart()
+    return !this.state.refreshingBoard && !this.state.boardUnavailable && super.canStart()
   }
 
   #setDeck(outfits) {
@@ -230,13 +236,16 @@ export class MemoryRoom extends MinigameRoom {
   }
 
   get #entry() {
-    return { game: 'memory', partnershipId: this.#partnershipId, receiptId: `memory_${this.roomId}` }
+    return { game: 'memory', mode: this.gameMode, partnershipId: this.#partnershipId, receiptId: `memory_${this.roomId}` }
   }
 
   #roundProgress() {
-    const coinsPerUnit = gameDifficultyRewards[this.state.difficulty].coins
+    const mode = this.gameMode
+    const pairReward = gameDifficultyRewards[this.state.difficulty].coins
+    const coinsPerUnit = mode === 'solo' ? 1 : pairReward
+    const coins = gameRewardForMode(this.state.matchedPairs * pairReward, mode)
     const scores = Object.fromEntries([...this.#playerUids].map(([session, uid]) => [uid, this.state.scores.get(session) ?? 0]))
-    return { coinsPerUnit, coins: this.state.matchedPairs * coinsPerUnit, scores }
+    return { mode, coinsPerUnit, coins, scores }
   }
 
   #recordProgress() {
@@ -290,7 +299,7 @@ export class MemoryRoom extends MinigameRoom {
     await super.onLeave(client)
     if (this.state.phase === 'abandoned') this.#releaseRoom()
     // Disposal waits for active leave handlers to finish.
-    if (closeWaitingRoom) void this.disconnect(GAME_PARTNER_LEFT_LOBBY)
+    if (closeWaitingRoom && this.gameMode === 'duo') void this.disconnect(GAME_PARTNER_LEFT_LOBBY)
     await this.#starting
     await this.#progress
     await this.waitForSettlement()
@@ -321,7 +330,7 @@ export class MemoryRoom extends MinigameRoom {
   }
 
   #releaseRoom() {
-    if (activeRooms.get(this.#partnershipId) === this) activeRooms.delete(this.#partnershipId)
+    if (activeRooms.get(this.#roomKey) === this) activeRooms.delete(this.#roomKey)
   }
 
   #updateTime() {
@@ -381,10 +390,11 @@ export class MemoryRoom extends MinigameRoom {
     this.state.result = result
     if (this.#charged) {
       const { minDiamonds, maxDiamonds } = memoryDiamondRange(this.state.difficulty, this.state.cards.length)
+      const progress = this.#roundProgress()
       const summary = {
-        ...this.#roundProgress(), kind: reason ? 'abandoned' : 'finished', gameResult: result, reason,
-        happiness: reason ? 0 : rollHappinessReward(),
-        diamonds: result === 'solved' ? randomInt(minDiamonds, maxDiamonds + 1) : 0
+        ...progress, kind: reason ? 'abandoned' : 'finished', gameResult: result, reason,
+        happiness: reason ? 0 : gameRewardForMode(rollHappinessReward(), progress.mode),
+        diamonds: result === 'solved' ? gameRewardForMode(randomInt(minDiamonds, maxDiamonds + 1), progress.mode) : 0
       }
       this.settleRound(async () => {
         const saved = await finishGameResult(this.#entry, summary)

@@ -80,7 +80,7 @@
               >
                 <DuoPetCharacter
                   ref="character"
-                  :key="species"
+                  :key="`${species}:${characterAttempt}`"
                   :species="species"
                   class="briar-animation"
                   :active="active && (iosWidgetPortrait || (!wardrobeOpen && !shopOpen)) && !editorOpen && !fridgeOpen && !arcadeOpen && !activeGame"
@@ -197,12 +197,14 @@
               @reset="character?.resetBallReaction()" />
             <Transition name="briar-status-fade">
               <div v-if="status !== 'ready'" class="briar-status" role="status">
-                <span v-if="wardrobeLoadFailed && !wardrobeReady">Nie udało się wczytać stroju zwierzaka.</span>
-                <div v-else-if="status === 'loading'" class="briar-loading">
+                <div v-if="status === 'error' || (wardrobeLoadFailed && !wardrobeReady)" class="briar-loading briar-retry">
+                  <span>{{ wardrobeLoadFailed && !wardrobeReady ? 'Nie udało się wczytać stroju zwierzaka.' : 'Nie udało się wczytać wyglądu zwierzaka.' }}</span>
+                  <button type="button" class="dn-button-secondary" @click="retryCharacter">Spróbuj ponownie</button>
+                </div>
+                <div v-else class="briar-loading">
                   <ion-spinner name="crescent" aria-hidden="true" />
                   Wczytywanie zwierzaka…
                 </div>
-                <span v-else>Nie udało się wczytać wyglądu zwierzaka.</span>
               </div>
             </Transition>
           </div>
@@ -289,7 +291,7 @@
           <button v-for="game in arcadeGames" :key="game.id" type="button" class="dn-card dn-button-preview briar-game-card"
             :data-game="game.id" :class="{ 'has-invitation': showsGameInvitation(game.id) }"
             :aria-label="showsGameInvitation(game.id)
-              ? `${game.label}. ${waitingPlayerName} czeka. Jedno wolne miejsce. Dołącz do poczekalni. Zużywa ${MEMORY_ENTRY_ENERGY}% energii zwierzaka.`
+              ? `${game.label}. ${waitingPlayerName} czeka na grę Duo. Zużywa ${MEMORY_ENTRY_ENERGY}% energii zwierzaka.`
               : undefined"
             :disabled="openingGame || !canOpenGame(game.id)" @click="openGame(game.id)">
             <span class="briar-game-card-copy">
@@ -351,7 +353,8 @@
           @insufficient-energy="showGameEnergyWarning" />
         <DuoPetPetting v-else-if="activeGame === 'petting'" :species="species" :outfit="outfit" :items="items"
           :wardrobe-ready="wardrobeReady" :wardrobe-load-failed="wardrobeLoadFailed"
-          @finished="gameFinished = true" @in-game="gameInProgress = $event" @exit="requestGameExit"
+          :invite-room-id="gameInviteRoomId" :invite-only="gameInviteOnly"
+          @refresh-wardrobe="refreshWardrobe" @finished="gameFinished = true" @in-game="gameInProgress = $event" @exit="requestGameExit"
           @insufficient-energy="showGameEnergyWarning" />
       </ion-content>
     </ion-modal>
@@ -475,7 +478,7 @@ import { readPetWallet } from '~/functions/src/petWallet'
 import { PET_WARDROBE_SLOTS, type PetWardrobeItem, type PetWardrobeSlot } from '~/functions/src/petWardrobe'
 import { type PetFridge } from '~/functions/src/petFood'
 import { DEFAULT_PET_SPECIES, listPetSpecies, PET_SPECIES, type PetSpecies } from '~/functions/src/petSpecies'
-import { petPreviewUrls, preloadPetRigs } from '~/utils/petRive'
+import { usePetRive } from '~/utils/petRive'
 import { Capacitor } from '@capacitor/core'
 import { DuoWidget } from '~/utils/iosWidgetAccess'
 import { capturePetWidgetMotion, iosPetWidgetPoseKey } from '~/utils/petWidgetMotion'
@@ -485,6 +488,7 @@ import { MEMORY_ENTRY_ENERGY } from '~/minigames/memoryRules'
 import { MINIGAME_LABELS, isMinigameName, isMinigameRoomId } from '~/functions/src/minigameInvite'
 
 const props = defineProps<{ active: boolean }>()
+const { petPreviewUrls, preloadPetRigs } = usePetRive()
 const { minigameServerUrl } = useRuntimeConfig().public
 const nuxt = useNuxtApp()
 const iosWidgetPortrait = Capacitor.getPlatform() === 'ios'
@@ -555,7 +559,7 @@ const roomIndex = ref(0)
 const room = computed(() => rooms[roomIndex.value])
 const fridgeOpen = ref(false)
 const arcadeOpen = ref(false)
-const arcadeLabels = { ...MINIGAME_LABELS, petting: 'Głaskanka' }
+const arcadeLabels = MINIGAME_LABELS
 type ArcadeGame = keyof typeof arcadeLabels
 const arcadeGames = (Object.keys(arcadeLabels) as ArcadeGame[]).map(id => ({ id, label: arcadeLabels[id] }))
 type GameLobby = { state: 'idle' | 'busy' } | { state: 'join'; roomId: string }
@@ -578,7 +582,7 @@ async function canDismissGame() {
     title: 'Opuścić rundę?',
     message: activeGame.value === 'petting'
       ? 'Serwer zapisze wynik i zdobyte monety. Diamenty dostajesz za grę do końca rundy.'
-      : 'Jeśli gra jeszcze trwa, wyjście zakończy rundę dla obojga. Zdobyte nagrody zostaną rozliczone.',
+      : 'Jeśli gra jeszcze trwa, wyjście zakończy rundę. Zdobyte nagrody zostaną rozliczone.',
     confirmText: 'Opuść grę', cancelText: 'Zostań w grze', type: 'warning'
   })
   await nextTick()
@@ -611,15 +615,10 @@ async function onGameDismissed() {
 }
 function gameCardAction(game: ArcadeGame) {
   const lobby = arcadeLobbies[game]
-  if (!minigameServerUrl) return game === 'petting' ? 'Utwórz grę solo' : 'Zagrajcie we dwoje'
-  if (game === 'petting') {
-    if (pettingScores.value === null) return 'Głaskanka niedostępna'
-    return pettingScores.value ? 'Utwórz grę solo' : 'Wczytywanie rekordów…'
-  }
   if (savedGameRoom(game)) return 'Sprawdź wynik rundy'
   if (lobby === null) return 'Brak połączenia z serwerem gier'
-  if (lobby?.state === 'busy') return 'Pokój jest już zajęty'
-  return lobby ? 'Utwórz grę dla dwojga' : 'Sprawdzanie poczekalni…'
+  if (lobby?.state === 'busy') return 'Pokój Duo zajęty · Solo dostępne'
+  return 'Solo lub Duo'
 }
 
 function savedGameRoom(game: ArcadeGame) {
@@ -631,9 +630,7 @@ function showsGameInvitation(game: ArcadeGame) {
 }
 
 function canOpenGame(game: ArcadeGame) {
-  if (game === 'petting') return Boolean(minigameServerUrl && pettingScores.value)
-  const lobby = arcadeLobbies[game]
-  return Boolean(minigameServerUrl && (savedGameRoom(game) || (lobby && lobby.state !== 'busy')))
+  return Boolean(minigameServerUrl && (savedGameRoom(game) || arcadeLobbies[game]))
 }
 
 watch(() => partnership.value?.id, resetGame)
@@ -643,8 +640,9 @@ watch([arcadeOpen, activeGame, () => partnership.value?.id], ([open, playing, id
   if (!open || playing || !id || !minigameServerUrl) return
 
   let closed = false
-  const requests = new Map<ArcadeGame, AbortController>()
-  const timers = new Map<ArcadeGame, ReturnType<typeof setTimeout>>()
+  type ArcadeQuery = ArcadeGame | 'scores'
+  const requests = new Map<ArcadeQuery, AbortController>()
+  const timers = new Map<ArcadeQuery, ReturnType<typeof setTimeout>>()
   onCleanup(() => {
     closed = true
     requests.forEach(request => request.abort())
@@ -653,18 +651,19 @@ watch([arcadeOpen, activeGame, () => partnership.value?.id], ([open, playing, id
 
   const base = minigameServerUrl.replace(/^ws(s?):/, 'http$1:').replace(/\/$/, '')
   const pair = encodeURIComponent(id)
-  async function readArcade(game: ArcadeGame, signal: AbortSignal) {
+  async function readArcade(game: ArcadeQuery, signal: AbortSignal) {
     const { auth } = await nuxt.runWithContext(getDuoFirebase)
     const token = await auth.currentUser?.getIdToken()
     if (!token || signal.aborted) throw new Error('Game lobby unavailable')
-    const response = await fetch(`${base}/${game}/${game === 'petting' ? 'scores' : 'lobby'}/${pair}`, {
+    const path = game === 'scores' ? 'petting/scores' : `${game}/lobby`
+    const response = await fetch(`${base}/${path}/${pair}`, {
       headers: { Authorization: `Bearer ${token}` }, signal, cache: 'no-store'
     })
     if (!response.ok) throw new Error('Game lobby unavailable')
     return response.json() as Promise<GameLobby | Record<string, number>>
   }
 
-  async function poll(game: ArcadeGame) {
+  async function poll(game: ArcadeQuery) {
     const request = new AbortController()
     requests.set(game, request)
     let timer: ReturnType<typeof setTimeout> | undefined
@@ -677,12 +676,12 @@ watch([arcadeOpen, activeGame, () => partnership.value?.id], ([open, playing, id
       })
       const data = await Promise.race([readArcade(game, request.signal), deadline])
       if (!closed) {
-        if (game === 'petting') pettingScores.value = data as Record<string, number>
+        if (game === 'scores') pettingScores.value = data as Record<string, number>
         else arcadeLobbies[game] = data as GameLobby
       }
     } catch {
       if (!closed) {
-        if (game === 'petting') pettingScores.value = null
+        if (game === 'scores') pettingScores.value = null
         else arcadeLobbies[game] = null
       }
     } finally {
@@ -692,6 +691,7 @@ watch([arcadeOpen, activeGame, () => partnership.value?.id], ([open, playing, id
     }
   }
   for (const { id: game } of arcadeGames) void poll(game)
+  void poll('scores')
 })
 const portion = shallowRef<PetFridge['items'][number]>()
 watch([() => props.active, () => room.value.id, () => partnership.value?.id, species], () => {
@@ -733,7 +733,14 @@ const petDirt = ref<PetDirtPatch[]>([])
 const petFoam = ref<(PetFoamPatch | undefined)[]>([])
 const bathReaction = ref<'soap' | 'shower'>()
 const status = ref<'loading' | 'ready' | 'error'>('loading')
+const characterAttempt = ref(0)
 const editorOpen = ref(false)
+
+function retryCharacter() {
+  status.value = 'loading'
+  void refreshWardrobe()
+  characterAttempt.value++
+}
 
 if (Capacitor.isNativePlatform()) {
   watch([() => props.active && !!stats.value, petStatus, displayName, () => partnership.value?.id, () => room.value.id],
@@ -1642,7 +1649,7 @@ async function savePet() {
   color: var(--dn-accent-ink);
   text-align: center;
 }
-.briar-status > span,.briar-loading {
+.briar-loading {
   padding: 8px 12px;
   border: 1px solid var(--dn-line);
   border-radius: 999px;
@@ -1651,6 +1658,8 @@ async function savePet() {
   font-weight: 700;
 }
 .briar-loading { display: flex; align-items: center; gap: 7px; }
+.briar-retry { flex-direction: column; }
+.briar-retry button { pointer-events: auto; }
 .briar-loading ion-spinner { --color: var(--dn-accent-ink); width: 16px; height: 16px; }
 .briar-status-fade-enter-active,
 .briar-status-fade-leave-active { transition: opacity .18s ease; }

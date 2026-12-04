@@ -2,18 +2,21 @@
 import { computed } from 'vue'
 import DuoPetCharacter from '~/components/DuoPetCharacter.vue'
 import DuoPetItemArt from '~/components/DuoPetItemArt.vue'
-import { hasPetWardrobeArt, isPetFurTone, wardrobeArtForSpecies, type PetWardrobeItem } from '~/functions/src/petWardrobe'
+import { hasPetWardrobeArt, wardrobeArtForSpecies, type PetWardrobeItem } from '~/functions/src/petWardrobe'
 import type { PetSpecies } from '~/functions/src/petSpecies'
+import { usePetRive } from '~/utils/petRive'
 
 const props = defineProps<{ item: PetWardrobeItem; species: PetSpecies; active: boolean }>()
+const { loadPetRigManifest, legacyFurPreviewUrl } = usePetRive()
+watch(() => props.active && props.item.slot === 'pet_fur', active => {
+  if (active) void loadPetRigManifest().catch(() => {})
+}, { immediate: true })
 const customFur = computed(() => props.item.slot === 'pet_fur' &&
-  hasPetWardrobeArt(wardrobeArtForSpecies(props.item, props.species)))
+  (props.item.furPalettePath || hasPetWardrobeArt(wardrobeArtForSpecies(props.item, props.species))))
 const thumbnailArt = computed(() => hasPetWardrobeArt(props.item.art) ? props.item.art : undefined)
 const furPreview = computed(() => {
   const { item, species } = props
-  return item.slot === 'pet_fur' && isPetFurTone(item.furTone)
-    ? `/pet-fur-previews/${species}-${item.furTone}.webp`
-    : undefined
+  return item.slot === 'pet_fur' ? legacyFurPreviewUrl(species, item.furTone) : undefined
 })
 </script>
 

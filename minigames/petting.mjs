@@ -1,11 +1,13 @@
 import { randomInt } from 'node:crypto'
-import { ErrorCode, ServerError } from '@colyseus/core'
+import { CloseCode, ErrorCode, ServerError } from '@colyseus/core'
 import { schema, t } from '@colyseus/schema'
 import { getFirestore } from 'firebase-admin/firestore'
 import { DuoDataError, requirePartnership } from '../functions/src/partnershipAccess.ts'
 import { readPetWallet } from '../functions/src/petWallet.ts'
+import { gameRewardForMode } from './difficulty.ts'
 import { rewardPetHappiness, rollHappinessReward } from './gameResults.mjs'
-import { MinigameRoom, MinigameState } from './room.mjs'
+import { GAME_PARTNER_LEFT_LOBBY } from './memoryRules.ts'
+import { gameRoomKey, getDuoLobby, MinigameRoom, MinigameState } from './room.mjs'
 import {
   PETTING_BOMB_LIMIT, PETTING_HOLES, PETTING_PET_SECONDS, PETTING_POOP_SECONDS, PETTING_START_SECONDS,
   pettingRewards, pettingWaveIntervalMs
@@ -61,7 +63,7 @@ export class PettingRoom extends MinigameRoom {
   state = new PettingState()
   #owner
   #starting
-  #matchKey
+  #roomKey
   #timer
   #deadline = 0
   #startedAt = 0
@@ -70,13 +72,17 @@ export class PettingRoom extends MinigameRoom {
   #previousHoles = []
   #pausedAt
 
+  static lobby(matchKey, viewer) {
+    return getDuoLobby(activeRooms.get(gameRoomKey('duo', matchKey)), viewer)
+  }
+
   static async onAuth(token, options) {
-    if (options?.mode !== 'solo') return false
     const user = await super.onAuth(token, options)
     if (!user) return false
     const db = getFirestore()
     try {
       const { partnershipId, profileId } = await db.runTransaction(tx => pairedAccess(tx, db, user.uid), { readOnly: true })
+      if (user.mode === 'duo' && partnershipId !== user.matchKey) return false
       return { ...user, partnershipId, profileId }
     } catch (error) {
       if (error instanceof DuoDataError) return false
@@ -85,32 +91,39 @@ export class PettingRoom extends MinigameRoom {
   }
 
   onCreate(options) {
-    if (options.mode !== 'solo') throw new ServerError(ErrorCode.AUTH_FAILED, 'Solo mode is required')
-    if (activeRooms.has(options.matchKey)) throw new ServerError(409, 'This player already has a petting room')
-    this.#matchKey = options.matchKey
-    activeRooms.set(this.#matchKey, this)
+    const key = gameRoomKey(options.mode, options.matchKey)
+    if (activeRooms.has(key)) throw new ServerError(409, 'This petting lobby already exists')
     super.onCreate(options)
+    this.#roomKey = key
+    activeRooms.set(key, this)
+    this.configureGameLobby('petting')
     this.onMessage('petting-hit', (client, id) => this.#hit(client, id))
   }
 
   onJoin(client, options) {
-    super.onJoin(client, options)
-    this.#owner = client.auth
+    // Older solo clients send ready as their start action.
+    const manualStart = options?.manualStart === true && (this.gameMode === 'duo' || options.pettingLobby === true)
+    super.onJoin(client, { ...options, manualStart })
   }
 
   start() {
-    if (!this.#owner || this.#starting || !this.canStart()) return
-    const { uid, partnershipId } = this.#owner
+    const host = this.clients.getById(this.state.hostSession)
+    if (!host || this.#starting || !this.canStart()) return
+    const owner = host.auth
+    const { uid, partnershipId } = owner
     const entry = { uid, partnershipId, receiptId: `petting-entry-${this.roomId}` }
     this.state.starting = true
-    this.#starting = this.startWithGameEntry(entry, () => this.#startRound(), code => {
+    this.#starting = this.startWithGameEntry(entry, () => {
+      this.#owner = owner
+      this.#startRound()
+    }, code => {
       this.state.phase = 'abandoned'
       this.#release()
       void this.disconnect(code)
     }).finally(() => {
       this.#starting = undefined
       this.state.starting = false
-      if (this.canStart()) this.start()
+      if (!this.state.manualStart && this.canStart()) this.start()
     })
     return this.#starting
   }
@@ -163,7 +176,7 @@ export class PettingRoom extends MinigameRoom {
 
   #hit(client, id) {
     if (this.state.phase !== 'playing' || this.#pausedAt !== undefined ||
-        client.auth?.uid !== this.#owner.uid || !this.state.players.get(client.sessionId)?.connected ||
+        !this.state.players.get(client.sessionId)?.connected ||
         !Number.isInteger(id)) return
     const now = performance.now()
     if (!this.#updateTime(now)) return
@@ -192,8 +205,9 @@ export class PettingRoom extends MinigameRoom {
     if (reason === 'bombs') this.state.secondsLeft = 0
     const score = this.state.score
     const finished = reason !== 'left'
-    const rewards = pettingRewards(this.state.stroked, finished)
-    const happiness = finished ? rollHappinessReward() : 0
+    const mode = this.gameMode
+    const rewards = pettingRewards(this.state.stroked, finished, mode)
+    const happiness = finished ? gameRewardForMode(rollHappinessReward(), mode) : 0
     const { uid, profileId, partnershipId } = this.#owner
     this.settleRound(async () => {
       const db = getFirestore()
@@ -203,14 +217,18 @@ export class PettingRoom extends MinigameRoom {
           if (access.partnershipId !== partnershipId || access.profileId !== profileId) {
             throw new DuoDataError(403, 'Brak dostępu do Gniazdka.')
           }
-          const ref = scoreRef(db, partnershipId)
-          const pair = ref.parent.parent
+          const pair = db.collection('partnerships').doc(partnershipId)
           const receipt = pair.collection('pet_care_requests').doc(`petting-${this.roomId}`)
           const saved = await tx.get(receipt)
           if (saved.exists) return saved.get('result')
-          const scores = (await tx.get(ref)).get('scores') ?? {}
-          const previous = scoreValue(scores[profileId])
-          if (score > previous) tx.set(ref, { scores: { ...scores, [profileId]: score } })
+          let personalBest = 0
+          if (mode === 'solo') {
+            const ref = scoreRef(db, partnershipId)
+            const scores = (await tx.get(ref)).get('scores') ?? {}
+            const previous = scoreValue(scores[profileId])
+            personalBest = Math.max(previous, score)
+            if (score > previous) tx.set(ref, { scores: { ...scores, [profileId]: score } })
+          }
           const wallet = readPetWallet(access.partnership.pet_wallet)
           const coins = Math.min(rewards.coins, Number.MAX_SAFE_INTEGER - wallet.coins)
           const diamonds = Math.min(rewards.diamonds, Number.MAX_SAFE_INTEGER - wallet.diamonds)
@@ -218,7 +236,7 @@ export class PettingRoom extends MinigameRoom {
           if (coins || diamonds) updates.pet_wallet = { coins: wallet.coins + coins, diamonds: wallet.diamonds + diamonds }
           if (happiness) updates.pet_care = rewardPetHappiness(access.partnership.pet_care, happiness, profileId)
           if (Object.keys(updates).length) tx.update(pair, updates)
-          const result = { personalBest: Math.max(previous, score), coins, diamonds }
+          const result = { personalBest, coins, diamonds }
           tx.create(receipt, { completed: true, profileId, result, expires_at: new Date(Date.now() + 7 * 86400_000) })
           return result
         })
@@ -243,13 +261,14 @@ export class PettingRoom extends MinigameRoom {
   }
 
   async onReconnect(client) {
+    const { uid, partnershipId, profileId } = client.auth
     const db = getFirestore()
-    const access = await db.runTransaction(tx => pairedAccess(tx, db, client.auth.uid), { readOnly: true })
-    if (access.partnershipId !== this.#owner.partnershipId || access.profileId !== this.#owner.profileId) {
+    const access = await db.runTransaction(tx => pairedAccess(tx, db, uid), { readOnly: true })
+    if (access.partnershipId !== partnershipId || access.profileId !== profileId) {
       throw new ServerError(ErrorCode.AUTH_FAILED, 'Partnership unavailable')
     }
     await super.onReconnect(client)
-    if (this.#pausedAt !== undefined) {
+    if (this.#pausedAt !== undefined && [...this.state.players.values()].every(player => player.connected)) {
       const pausedFor = performance.now() - this.#pausedAt
       this.#deadline += pausedFor
       this.#startedAt += pausedFor
@@ -258,10 +277,18 @@ export class PettingRoom extends MinigameRoom {
     }
   }
 
-  async onLeave(client) {
-    if (this.state.phase === 'playing' && this.state.players.has(client.sessionId) &&
+  async onLeave(client, code) {
+    const hasSeat = this.state.players.has(client.sessionId)
+    const closeWaitingRoom = hasSeat && this.gameMode === 'duo' && code === CloseCode.CONSENTED && this.state.phase === 'waiting'
+    if (closeWaitingRoom) this.state.phase = 'abandoned'
+    if (hasSeat && this.state.phase === 'playing' &&
         this.#updateTime(this.#pausedAt ?? performance.now())) this.#finish('left')
-    await super.onLeave(client)
+    const leaving = super.onLeave(client)
+    if (closeWaitingRoom) {
+      this.#release()
+      void this.disconnect(GAME_PARTNER_LEFT_LOBBY)
+    }
+    await leaving
     await this.#starting
     await this.waitForSettlement()
   }
@@ -272,6 +299,6 @@ export class PettingRoom extends MinigameRoom {
   }
 
   #release() {
-    if (activeRooms.get(this.#matchKey) === this) activeRooms.delete(this.#matchKey)
+    if (activeRooms.get(this.#roomKey) === this) activeRooms.delete(this.#roomKey)
   }
 }

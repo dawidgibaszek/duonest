@@ -2,16 +2,13 @@
 import { handLeft, heart, informationCircleOutline, playOutline, speedometerOutline, timeOutline, trophyOutline } from 'ionicons/icons'
 import bombImage from '~/assets/pet-petting-bomb.svg'
 import poopImage from '~/assets/pet-petting-poop.svg'
-import rabbitHead from '~/assets/pet-previews/rabbit-head.webp'
-import catHead from '~/assets/pet-previews/cat-head.webp'
-import dogHead from '~/assets/pet-previews/dog-head.webp'
-import type { MinigameState } from '~/composables/useMinigame'
+import { usePetRive } from '~/utils/petRive'
+import type { MinigameMode, MinigameState } from '~/composables/useMinigame'
 import type { PetSpecies } from '~/functions/src/petSpecies'
 import type { PetWardrobeItem, PetWardrobeOutfit } from '~/functions/src/petWardrobe'
 import {
   PETTING_BOMB_LIMIT, PETTING_HOLES, PETTING_PET_SECONDS, PETTING_POOP_SECONDS,
-  PETTING_START_SECONDS, PETTING_HITS_PER_COIN,
-  PETTING_HITS_PER_DIAMOND, pettingRewards, pettingWaveIntervalMs, type PettingTargetKind
+  PETTING_START_SECONDS, pettingRewards, pettingRewardTargets, pettingWaveIntervalMs, type PettingTargetKind
 } from '~/minigames/pettingRules'
 import { capturePettingHead } from '~/utils/petPettingHead'
 import { MEMORY_ENTRY_ENERGY, MEMORY_INSUFFICIENT_ENERGY } from '~/minigames/memoryRules'
@@ -38,9 +35,12 @@ const props = defineProps<{
   items: readonly PetWardrobeItem[]
   wardrobeReady: boolean
   wardrobeLoadFailed: boolean
+  inviteRoomId?: string
+  inviteOnly?: boolean
 }>()
-const emit = defineEmits<{ exit: []; finished: []; inGame: [active: boolean]; insufficientEnergy: [] }>()
-const { room, state, self, joining, error, reconnecting, send, join } = useMinigame<PettingState>('petting', code => {
+const emit = defineEmits<{ exit: []; finished: []; inGame: [active: boolean]; insufficientEnergy: []; refreshWardrobe: [] }>()
+const { endpoint, room, state, self, joining, error, reconnecting, send, join, connectedPlayers, isHost,
+  canStartGame, startGame } = useMinigame<PettingState>('petting', code => {
   if (code !== MEMORY_INSUFFICIENT_ENERGY) return false
   emit('insufficientEnergy')
   return true
@@ -54,6 +54,10 @@ watch(() => state.value?.phase, phase => { finishedBoardRendered.value = phase =
 const result = computed(() => finishedBoardRendered.value && !hidingTargets.value && !strokes.size ? state.value : undefined)
 const active = computed(() => state.value?.phase === 'playing' || state.value?.phase === 'finishing' ||
   (state.value?.phase === 'finished' && !result.value))
+const paused = computed(() => reconnecting.value || connectedPlayers.value !== state.value?.seats)
+const selectedMode = ref<MinigameMode>('solo')
+const mode = computed(() => state.value ? (state.value.seats === 1 ? 'solo' : 'duo') : selectedMode.value)
+const partner = computed(() => Object.entries(state.value?.players ?? {}).find(([id]) => id !== room.value?.sessionId)?.[1])
 const tempo = computed(() => pettingWaveIntervalMs(0) / pettingWaveIntervalMs(state.value?.stroked ?? 0))
 const tempoFormat = new Intl.NumberFormat('pl-PL', { minimumFractionDigits: 1, maximumFractionDigits: 1 })
 const strokeBonus = `+${PETTING_PET_SECONDS.toLocaleString('pl-PL')} s`
@@ -66,12 +70,14 @@ const slots = computed(() => holes.map(hole => ({
 const timers = new Map<number, ReturnType<typeof setTimeout>>()
 const strokeTimers = new Map<number, ReturnType<typeof setTimeout>>()
 const submitted = new Set<number>()
-const roundRewards = computed(() => pettingRewards(state.value?.stroked ?? 0, true))
+const roundRewards = computed(() => pettingRewards(state.value?.stroked ?? 0, true, mode.value))
+const rewardTargets = computed(() => pettingRewardTargets(mode.value))
 const rewardProgress = computed(() => {
   const hits = state.value?.stroked ?? 0
+  const { coins, diamonds } = rewardTargets.value
   return {
-    coin: (hits % PETTING_HITS_PER_COIN) / PETTING_HITS_PER_COIN,
-    diamond: (hits % PETTING_HITS_PER_DIAMOND) / PETTING_HITS_PER_DIAMOND
+    coin: (hits % coins) / coins,
+    diamond: (hits % diamonds) / diamonds
   }
 })
 const labels = { pet: 'Pogłaszcz zwierzaka', poop: `Kupa, minus ${PETTING_POOP_SECONDS} sekund`, bomb: 'Bomba' }
@@ -80,13 +86,59 @@ const portraitSurface = ref<HTMLElement>()
 const portrait = ref('')
 const portraitFailed = ref(false)
 const capturing = ref(false)
-const fallbackHeads = { rabbit: rabbitHead, cat: catHead, dog: dogHead }
-const petImage = computed(() => portrait.value || fallbackHeads[props.species])
-const imageReady = computed(() => !!portrait.value || portraitFailed.value || props.wardrobeLoadFailed)
+const fallbackImage = ref('')
+const fallbackFailed = ref(false)
+const portraitAttempt = ref(0)
+const { loadPetRigManifest, petPreviewUrl } = usePetRive()
+const petImage = computed(() => portrait.value || fallbackImage.value)
+watch([() => props.species, portraitFailed, () => props.wardrobeLoadFailed, portraitAttempt], async ([species, failed, wardrobeFailed], _, onCleanup) => {
+  if (!failed && !wardrobeFailed) return
+  let current = true
+  let source: string | undefined
+  onCleanup(() => {
+    current = false
+    if (source) URL.revokeObjectURL(source)
+    fallbackImage.value = ''
+  })
+  try {
+    await loadPetRigManifest()
+    if (!current) return
+    const url = petPreviewUrl(species, true)
+    if (!url) throw new Error('Missing pet preview')
+    const response = await fetch(url, { signal: AbortSignal.timeout(10_000) })
+    if (!response.ok) throw new Error('Pet preview unavailable')
+    const bytes = await response.blob()
+    if (!current) return
+    source = URL.createObjectURL(bytes)
+    const image = new Image()
+    image.src = source
+    await image.decode()
+    if (current) fallbackImage.value = source
+  } catch {
+    if (current) fallbackFailed.value = true
+  }
+}, { immediate: true })
+
+function retryPortrait() {
+  fallbackFailed.value = false
+  portraitFailed.value = false
+  portraitAttempt.value++
+  emit('refreshWardrobe')
+}
 const closeResult = ref<HTMLButtonElement>()
 
-onMounted(() => { void join('solo') })
-watch(active, value => emit('inGame', value), { immediate: true })
+async function joinPetting(nextMode = selectedMode.value) {
+  selectedMode.value = nextMode
+  if (await join(nextMode, nextMode === 'duo' ? props.inviteRoomId : undefined, props.inviteOnly) === MEMORY_INSUFFICIENT_ENERGY) emit('insufficientEnergy')
+}
+
+onMounted(() => { if (props.inviteOnly) void joinPetting('duo') })
+watch(() => Boolean(state.value?.starting || active.value), value => emit('inGame', value), { immediate: true })
+const readyToSend = computed(() => !!petImage.value && state.value?.phase === 'waiting' &&
+  self.value?.connected && !self.value.ready && !reconnecting.value)
+watch([room, readyToSend, () => state.value?.boardVersion], ([current, ready, version]) => {
+  if (current && ready) send('ready', version)
+})
 watch(result, value => { if (value) emit('finished') })
 watch(closeResult, button => button?.focus(), { flush: 'post' })
 watch(() => state.value?.targets, current => {
@@ -127,7 +179,7 @@ async function capture(status: 'loading' | 'ready' | 'error') {
 }
 
 function hit(target: Target, event: MouseEvent) {
-  if (state.value?.phase !== 'playing' || reconnecting.value || !room.value?.connection.isOpen || submitted.has(target.id)) return
+  if (state.value?.phase !== 'playing' || paused.value || !room.value?.connection.isOpen || submitted.has(target.id)) return
   submitted.add(target.id)
   if (target.kind === 'pet') {
     const bounds = (event.currentTarget as HTMLElement).getBoundingClientRect()
@@ -164,7 +216,7 @@ function startHiding(element: Element) {
       </header>
       <dl class="pet-game-result-stats">
         <div><dt>Punkty</dt><dd>{{ result.score }}</dd></div>
-        <div v-if="result.reason !== 'access'"><dt>Twój rekord</dt><dd>{{ result.personalBest }}</dd></div>
+        <div v-if="mode === 'solo' && result.reason !== 'access'"><dt>Twój rekord</dt><dd>{{ result.personalBest }}</dd></div>
       </dl>
       <dl v-if="result.reason !== 'access' && result.coinsEarned !== undefined" class="pet-game-result-rewards" aria-label="Nagroda dla Gniazdka">
         <div><dt><img src="/pet-currencies/coin.webp" alt="" width="24" height="24">Monety</dt><dd>+{{ result.coinsEarned }}</dd></div>
@@ -178,6 +230,7 @@ function startHiding(element: Element) {
         class="is-inline" :status="state.settlement" :connected="!!self?.connected && !reconnecting"
         @retry="send('retry-settlement')" />
       <p v-else-if="reconnecting" class="pet-game-status" role="status">Przywracamy połączenie…</p>
+      <p v-else-if="paused && state.phase === 'playing'" class="pet-game-status" role="status">Czekamy na powrót drugiej osoby</p>
       <div class="petting-field">
         <div class="petting-stats">
           <div :class="{ 'is-low': state.secondsLeft <= 8 }">
@@ -201,7 +254,7 @@ function startHiding(element: Element) {
             <div class="petting-rise">
               <Transition name="petting-hide" @before-leave="startHiding" @after-leave="hidingTargets--">
                 <button v-if="target" :key="target.id" type="button" class="petting-target dn-button-preview"
-                  :aria-label="labels[target.kind]" :disabled="reconnecting || state.phase !== 'playing'"
+                  :aria-label="labels[target.kind]" :disabled="paused || state.phase !== 'playing'"
                   :class="{ 'is-stroked': strokes.get(hole)?.id === target.id }"
                   @pointerdown="($event.isPrimary && $event.button === 0) && hit(target, $event)" @click="hit(target, $event)">
                   <img v-if="target.kind === 'pet'" class="petting-head" :src="petImage" alt="" draggable="false" />
@@ -240,26 +293,32 @@ function startHiding(element: Element) {
         <p>Masz {{ PETTING_START_SECONDS }} s na start. Każda sekunda gry daje punkt. Start zużywa {{ MEMORY_ENTRY_ENERGY }}% energii zwierzaka.</p>
       </div>
       <ul class="petting-rules">
-        <li><img :src="petImage" alt="" /><span>Głaskanie</span><strong>{{ strokeBonus }}</strong></li>
+        <li><img v-if="petImage" :src="petImage" alt="" /><span>Głaskanie</span><strong>{{ strokeBonus }}</strong></li>
         <li><img :src="poopImage" alt="" /><span>Kupa</span><strong>−{{ PETTING_POOP_SECONDS }} s</strong></li>
         <li><img :src="bombImage" alt="" /><span>Bomby</span><strong>{{ PETTING_BOMB_LIMIT }} kończą grę</strong></li>
       </ul>
       <p class="petting-tip"><ion-icon :icon="speedometerOutline" aria-hidden="true" /> Po każdym pogłaskaniu zwierzak chowa się trochę szybciej.</p>
-      <p v-if="state?.stroked !== undefined" class="petting-prize-rule">
-        Za każde {{ PETTING_HITS_PER_COIN }} pogłaskań zdobywasz monetę. Po ukończeniu rundy dostajesz też diament za każde {{ PETTING_HITS_PER_DIAMOND }} pogłaskań.
-        Obie nagrody zbierasz bez limitu na rundę.
+      <DuoMinigameMode v-if="!state && !inviteOnly" :disabled="joining || !endpoint" @select="joinPetting" />
+      <DuoMinigamePlayers v-if="state" :self="self" :partner="partner" :solo="mode === 'solo'" preparing-label="Przygotowanie zwierzaka" />
+      <p v-if="state" class="petting-prize-rule">
+        Moneta za każde {{ rewardTargets.coins }} pogłaskań. Po ukończeniu rundy diament za każde {{ rewardTargets.diamonds }} pogłaskań.
       </p>
       <p v-if="error" class="pet-game-status" role="status">{{ error }}</p>
-      <button v-if="error" type="button" class="dn-button-primary" :disabled="joining" @click="join('solo')">Połącz ponownie</button>
-      <button v-else type="button" class="dn-button-primary petting-start" :disabled="!self?.connected || reconnecting || !imageReady || state?.starting"
-        @click="send('ready', state?.boardVersion)">
+      <p v-else-if="joining || reconnecting" class="pet-game-status" role="status">Łączenie…</p>
+      <p v-else-if="state?.manualStart && !isHost" class="pet-game-status" role="status">Czekamy na rozpoczęcie gry</p>
+      <template v-if="fallbackFailed && !petImage">
+        <p class="pet-game-status" role="status">Nie udało się wczytać wyglądu zwierzaka.</p>
+        <button type="button" class="dn-button-secondary" @click="retryPortrait">Spróbuj ponownie</button>
+      </template>
+      <button v-if="error && inviteOnly" type="button" class="dn-button-primary" :disabled="joining" @click="joinPetting()">Połącz ponownie</button>
+      <button v-else-if="state?.manualStart && isHost" type="button" class="dn-button-primary petting-start" :disabled="!canStartGame" @click="startGame">
         <ion-icon :icon="playOutline" aria-hidden="true" />
-        {{ joining || reconnecting ? 'Łączenie…' : !imageReady ? 'Przygotowujemy zwierzaka…' : state?.starting ? 'Uruchamiamy grę…' : 'Rozpocznij grę' }}
+        {{ state.starting ? 'Uruchamiamy grę…' : 'Rozpocznij grę' }}
       </button>
     </section>
   </div>
   <div v-if="!portrait && !portraitFailed" ref="portraitSurface" class="petting-capture" aria-hidden="true">
-    <DuoPetCharacter :key="species" active still :species="species" :outfit="outfit" :items="items"
+    <DuoPetCharacter :key="`${species}:${portraitAttempt}`" active still :species="species" :outfit="outfit" :items="items"
       :outfit-ready="wardrobeReady" @status="capture" />
   </div>
 </template>
@@ -335,7 +394,7 @@ function startHiding(element: Element) {
   overflow: hidden;
   border: 2px solid #aeb8a1;
   border-radius: 26px;
-  background: url('~/assets/wardrobe/hold_daisy_sprig.png') left 3% bottom 8px / 34px auto no-repeat, #e5ebd9;
+  background: #e5ebd9;
   box-shadow: 0 4px 14px #62472d14;
 }
 .petting-board {

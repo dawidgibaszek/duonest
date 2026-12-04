@@ -1,13 +1,14 @@
 import type { Auth } from 'firebase-admin/auth'
 import { FieldValue, type DocumentData, type DocumentSnapshot, type Firestore, type QuerySnapshot, type Transaction } from 'firebase-admin/firestore'
 import { documentId, DuoDataError, requirePartnership, type PartnershipAccess } from './partnershipAccess'
-import { petWardrobeBucket, removePetWardrobeArt, storePetWardrobeArt, type PetWardrobeBucket } from './petWardrobeAssets'
+import { petWardrobeBucket, removePetFurPalette, removePetWardrobeArt, storePetFurPalette, storePetWardrobeArt, type PetWardrobeBucket } from './petWardrobeAssets'
+import { isLegacyPetFurTone } from './petFurLegacy'
 import { readPetWardrobePairBatch, wardrobeAccountFilter } from './petWardrobeAccounts'
 import { readPetWallet } from './petWallet'
 import { isPetSpecies } from './petSpecies'
 import { inspectPetWardrobeGif } from './petWardrobeGif'
 import {
-  comparePetWardrobeRarity, furPreviewPath, isPetFurTone, isPetWardrobePurchasable, petWardrobePrice,
+  comparePetWardrobeRarity, furPreviewPath, isPetFurPalettePath, isPetWardrobePurchasable, petWardrobePrice, readPetFurColors,
   PET_RARITIES, PET_WARDROBE_BASE_FUR_ID, PET_WARDROBE_CATALOG_COLLECTION as catalogCollection, PET_WARDROBE_LIMITS, PET_WARDROBE_OWNED_FIELD, PET_WARDROBE_SLOTS,
   type PetWardrobeArt, type PetWardrobeBulkGrantResult, type PetWardrobeGrantSnapshot,
   type PetWardrobeItem, type PetWardrobeOutfit, type PetWardrobeRarity,
@@ -183,7 +184,10 @@ export async function managePetWardrobe(
   const pairItems = await pairWardrobeIds(tx, db, access, meta.get('grantScope'))
   const owned = new Set(pairItems.filter(id => ids.has(id)))
   const outfit = effectiveOutfit(access, items, owned)
-  if (body.action === 'pet/wardrobe') return { items, ownedIds: [...owned], outfit, revision: access.partnership.pet_wardrobe_revision ?? 0 }
+  if (body.action === 'pet/wardrobe') return {
+    items, ownedIds: [...owned], outfit, revision: access.partnership.pet_wardrobe_revision ?? 0,
+    catalogRevision: meta.get('revision') ?? 0
+  }
 
   const { slot, itemId } = body
   if (!isSlot(slot) || (itemId !== null && !isItemId(itemId))) throw new DuoDataError(400, 'Nieprawidłowy przedmiot.')
@@ -223,9 +227,12 @@ export async function savePetWardrobeItem(db: Firestore, id: unknown, body: Reco
     throw new DuoDataError(400, 'Sprawdź ustawienia dostępności w sklepie.')
   }
   const requestedTone = body.furTone
-  const furTone = isPetFurTone(requestedTone) ? requestedTone : undefined
+  const furTone = isLegacyPetFurTone(requestedTone) ? requestedTone : undefined
   if (requestedTone != null && (slot !== 'pet_fur' || (requestedTone !== 'cream' && !furTone))) invalidItem()
   const toneProvided = Object.hasOwn(body, 'furTone')
+  const colorsProvided = Object.hasOwn(body, 'furColors')
+  const colors = readPetFurColors(body.furColors)
+  if (colorsProvided && body.furColors !== null && (slot !== 'pet_fur' || !colors)) invalidItem()
   const drawing = body.art != null ? readArt(body.art) : undefined
   const variants = body.furArt
   if (variants !== undefined && (slot !== 'pet_fur' || !variants || typeof variants !== 'object' || Array.isArray(variants))) invalidItem()
@@ -242,20 +249,24 @@ export async function savePetWardrobeItem(db: Firestore, id: unknown, body: Reco
     uploaded.push(stored)
     return stored
   }
-  const discard = (assets: PetWardrobeArt[]) => Promise.all(assets.map(value =>
-    removePetWardrobeArt(bucket ?? petWardrobeBucket(), id, value).catch(() => {})))
+  const discard = async (assets: PetWardrobeArt[], palettePath?: string) => {
+    await Promise.all(assets.map(value => removePetWardrobeArt(bucket ?? petWardrobeBucket(), id, value).catch(() => {})))
+    if (palettePath) await removePetFurPalette(bucket ?? petWardrobeBucket(), id, palettePath).catch(() => {})
+  }
   let art: PetWardrobeArt | undefined
+  let uploadedPalette: string | undefined
   try {
     if (drawing) art = await upload(drawing)
     for (const species of ['cat', 'dog'] as const) {
       if (updates[species]) updates[species] = await upload(updates[species])
     }
+    if (colors) uploadedPalette = await storePetFurPalette(bucket ?? petWardrobeBucket(), id, colors)
   } catch (error) {
-    await discard(uploaded)
+    await discard(uploaded, uploadedPalette)
     throw error
   }
   const catalog = db.collection(catalogCollection)
-  const { item, previousArt } = await db.runTransaction(async tx => {
+  const { item, previousArt, previousPalette } = await db.runTransaction(async tx => {
     const [snapshot, [meta, removed]] = await Promise.all([
       tx.get(catalog), tx.getAll(db.doc(catalogMetaPath), db.collection(removalsCollection).doc(id))
     ])
@@ -266,12 +277,14 @@ export async function savePetWardrobeItem(db: Firestore, id: unknown, body: Reco
     if (!old && items.length >= PET_WARDROBE_LIMITS.maxItems) {
       throw new DuoDataError(409, 'Katalog garderoby jest pełny.')
     }
-    const nextArt = art ?? (toneProvided ? undefined : old?.art)
+    const nextArt = art ?? (toneProvided || body.art === null ? undefined : old?.art)
     const nextTone = toneProvided ? furTone : old?.furTone
+    const oldPalette = isPetFurPalettePath(old?.furPalettePath, id) ? old.furPalettePath : undefined
+    const furPalettePath = colorsProvided ? uploadedPalette : oldPalette
     const previewPath = slot === 'pet_fur' ? nextTone && furPreviewPath(nextTone) : old?.previewPath
     const furArt = { ...old?.furArt, ...updates }
     for (const species of removedVariants) delete furArt[species]
-    if (!nextArt && !nextTone && !Object.keys(furArt).length) invalidItem()
+    if (!nextArt && !nextTone && !furPalettePath && !Object.keys(furArt).length) invalidItem()
     const visible = typeof shopVisible === 'boolean' ? shopVisible : old?.shopVisible
     const purchasable = typeof shopPurchasable === 'boolean' ? shopPurchasable : old?.shopPurchasable
     const item: PetWardrobeItem = {
@@ -282,19 +295,20 @@ export async function savePetWardrobeItem(db: Firestore, id: unknown, body: Reco
       ...(previewPath ? { previewPath } : {}),
       ...(nextArt ? { art: nextArt } : {}),
       ...(Object.keys(furArt).length ? { furArt } : {}),
-      ...(nextTone ? { furTone: nextTone } : {})
+      ...(nextTone ? { furTone: nextTone } : {}),
+      ...(furPalettePath ? { furPalettePath } : {})
     }
     tx.set(catalog.doc(id), item)
     tx.set(meta.ref, { revision: FieldValue.increment(1) }, { merge: true })
     const previousArt = Object.values(old?.furArt ?? {}).filter(value => !Object.values(furArt).includes(value))
     if (old?.art && nextArt !== old.art) previousArt.push(old.art)
-    return { item, previousArt }
+    return { item, previousArt, previousPalette: oldPalette !== furPalettePath ? oldPalette : undefined }
   }).catch(async error => {
     // A transport failure can leave the new files referenced by a successful commit.
-    if (error instanceof DuoDataError) await discard(uploaded)
+    if (error instanceof DuoDataError) await discard(uploaded, uploadedPalette)
     throw error
   })
-  await discard(previousArt)
+  await discard(previousArt, previousPalette)
   return { item }
 }
 
@@ -306,20 +320,31 @@ export async function deletePetWardrobeItem(db: Firestore, id: unknown, bucket?:
   const pending = await db.runTransaction(async tx => {
     const [stored, deleted] = await tx.getAll(catalog, removal)
     if (deleted.exists) return deleted.get('pending')
-      ? { slot: deleted.get('slot') as PetWardrobeSlot, art: deleted.get('art') as PetWardrobeArt | undefined, furArt: deleted.get('furArt') as PetWardrobeItem['furArt'] }
+      ? {
+          slot: deleted.get('slot') as PetWardrobeSlot,
+          art: deleted.get('art') as PetWardrobeArt | undefined,
+          furArt: deleted.get('furArt') as PetWardrobeItem['furArt'],
+          furPalettePath: deleted.get('furPalettePath') as string | undefined
+        }
       : null
     const item = stored.data() as PetWardrobeItem | undefined
     if (!item) throw new DuoDataError(404, 'Nie znaleziono przedmiotu.')
 
     // Mark the ID before cleanup so a concurrent grant, equip or save cannot revive it.
     const art = item.art?.drawingPath || item.art?.imagePath ? item.art : undefined
-    tx.set(removal, { slot: item.slot, label: item.label, pending: true, ...(art ? { art } : {}), ...(item.furArt ? { furArt: item.furArt } : {}) })
+    const { furArt, furPalettePath } = item
+    tx.set(removal, {
+      slot: item.slot, label: item.label, pending: true,
+      ...(art ? { art } : {}),
+      ...(furArt ? { furArt } : {}),
+      ...(furPalettePath ? { furPalettePath } : {})
+    })
     tx.delete(catalog)
     tx.set(meta, {
       revision: FieldValue.increment(1),
       ...(item.builtIn ? { removedBuiltIns: FieldValue.arrayUnion(id) } : {})
     }, { merge: true })
-    return { slot: item.slot, art, furArt: item.furArt }
+    return { slot: item.slot, art, furArt, furPalettePath }
   })
   if (!pending) return
 
@@ -344,7 +369,8 @@ export async function deletePetWardrobeItem(db: Firestore, id: unknown, bucket?:
   }
   if (pending.art) await removePetWardrobeArt(bucket ?? petWardrobeBucket(), id, pending.art)
   for (const variant of Object.values(pending.furArt ?? {})) await removePetWardrobeArt(bucket ?? petWardrobeBucket(), id, variant)
-  await removal.update({ pending: false, art: FieldValue.delete(), furArt: FieldValue.delete() })
+  if (pending.furPalettePath) await removePetFurPalette(bucket ?? petWardrobeBucket(), id, pending.furPalettePath)
+  await removal.update({ pending: false, art: FieldValue.delete(), furArt: FieldValue.delete(), furPalettePath: FieldValue.delete() })
 }
 
 async function recipientPartnership(tx: Transaction, db: Firestore, uid: string) {

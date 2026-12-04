@@ -6,11 +6,7 @@
 !minigames/*.mjs
 !minigames/difficulty.ts
 !minigames/memoryRules.ts
-!minigames/memoryWardrobe.ts
 !minigames/pettingRules.ts
-!assets/
-!assets/wardrobe/
-!assets/wardrobe/catalog.json
 !functions/
 !functions/src/
 !functions/src/partnershipAccess.ts
@@ -19,4 +15,3 @@
 !functions/src/petSpecies.ts
 !functions/src/petWallet.ts
 !functions/src/petWardrobe.ts
-!functions/src/petFurPalettes.json

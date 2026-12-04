@@ -12,12 +12,63 @@ const { mutateDuoData } = require('../lib/duoMutations')
 const { changeAllPetWardrobeGrants, changePetWardrobeGrant, deletePetWardrobeItem, listPetWardrobe, readPetWardrobeGrants, savePetWardrobeItem } = require('../lib/petWardrobeMutations')
 const { listPetWardrobePairs } = require('../lib/petWardrobeAccounts')
 const { legacyPetWardrobeRendering } = require('../lib/petWardrobeAssets')
-const { isPetWardrobePurchasable, isPetWardrobeVisibleInShop, PET_WARDROBE_BUILT_INS } = require('../lib/petWardrobe')
+const { fitsPetSpecies, isPetWardrobePurchasable, isPetWardrobeVisibleInShop, PET_WARDROBE_BUILT_INS } = require('../lib/petWardrobe')
 const { inspectPetWardrobeGif } = require('../lib/petWardrobeGif')
 
 const emulator = /^(127\.0\.0\.1|localhost):(\d+)$/.exec(process.env.FIRESTORE_EMULATOR_HOST || '')
 const storageEmulator = /^(127\.0\.0\.1|localhost):\d+$/.test(process.env.FIREBASE_STORAGE_EMULATOR_HOST || '')
 const projectId = 'demo-duonest-pet-wardrobe'
+
+test('administrator creates, replaces and removes a Storage-backed fur palette', {
+  skip: (!emulator || !storageEmulator) && 'Requires local Firestore and Storage emulators'
+}, async () => {
+  const id = 'palette_' + randomUUID().replaceAll('-', '')
+  const projectId = 'demo-duonest-pet-palette'
+  const app = initializeApp({ projectId }, id)
+  const db = getFirestore(app)
+  const bucket = getStorage(app).bucket(`${projectId}.appspot.com`)
+  const item = { label: 'Sierść testowa', rarity: 'rare', slot: 'pet_fur', priceDiamonds: 30, active: true }
+  const colors = ['#191919', '#343434', '#414141', '#a8a8a8']
+  const save = body => savePetWardrobeItem(db, id, { ...item, ...body }, bucket).then(result => result.item)
+  const catalog = db.collection('pet_wardrobe_catalog').doc(id)
+  const removal = db.collection('pet_wardrobe_removals').doc(id)
+  try {
+    await assert.rejects(save({ furColors: ['#FFFFFF'] }), { status: 400 })
+    await assert.rejects(save({ furColors: [...colors.slice(0, 3), 'red'] }), { status: 400 })
+    await assert.rejects(save({ slot: 'clothes', furColors: colors }), { status: 400 })
+    const saved = await save({ furColors: colors })
+    assert.match(saved.furPalettePath, new RegExp(`^pet-wardrobe/items/${id}/[a-f0-9-]{36}/palette\\.json$`))
+    assert.equal((await catalog.get()).get('furColors'), undefined)
+    assert.ok(isPetWardrobePurchasable(saved))
+    for (const species of ['rabbit', 'cat', 'dog']) assert.ok(fitsPetSpecies(saved, species))
+    const first = bucket.file(saved.furPalettePath)
+    assert.deepEqual(JSON.parse((await first.download())[0]), colors.map(color => color.toUpperCase()))
+    assert.equal((await first.getMetadata())[0].contentType, 'application/json')
+    assert.equal((await save({ priceDiamonds: 42 })).furPalettePath, saved.furPalettePath)
+
+    await assert.rejects(save({ furColors: null }), { status: 400 })
+    assert.ok((await first.exists())[0])
+    const changed = await save({ furColors: [...colors.slice(0, 3), '#BBC6D7'] })
+    assert.notEqual(changed.furPalettePath, saved.furPalettePath)
+    assert.equal((await first.exists())[0], false)
+    const latest = bucket.file(changed.furPalettePath)
+    assert.ok((await latest.exists())[0])
+
+    const failingBucket = { file: () => ({ delete: async () => { throw new Error('Storage unavailable') } }) }
+    await assert.rejects(deletePetWardrobeItem(db, id, failingBucket), /Storage unavailable/)
+    assert.equal((await catalog.get()).exists, false)
+    assert.equal((await removal.get()).get('pending'), true)
+    assert.ok((await latest.exists())[0])
+    await deletePetWardrobeItem(db, id, bucket)
+    assert.equal((await latest.exists())[0], false)
+    assert.equal((await removal.get()).get('pending'), false)
+    assert.equal((await removal.get()).get('furPalettePath'), undefined)
+  } finally {
+    await catalog.delete()
+    await removal.delete()
+    await deleteApp(app)
+  }
+})
 
 test('wardrobe preserves animated artwork, tempo and the static fallback through a replacement', {
   skip: (!emulator || !storageEmulator) && 'Requires local Firestore and Storage emulators'

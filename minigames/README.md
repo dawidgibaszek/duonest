@@ -25,7 +25,9 @@ npm test --prefix minigames
 
 Test tworzy konta w projekcie demonstracyjnym i sprawdza synchronizację, autoryzację, ponowne połączenie oraz zachowanie po opuszczeniu pokoju.
 
-Pamięciówka i Sudoku są dostępne po otwarciu automatu w **Zwierzak → Salon gier**. Do podglądu kart Pamięciówki potrzebny jest aktywny katalog garderoby wraz z grafikami w emulatorze Storage. W razie braku ubrań serwer korzysta z zasobów dołączonych do aplikacji. Pamięciówka odlicza 120 sekund od startu rundy. Po utracie połączenia w obu grach zegar zatrzymuje się, a rozłączony gracz ma 30 sekund na powrót. Potwierdzone wyjście kończy rundę od razu.
+Pamięciówka i Sudoku są dostępne po otwarciu automatu w **Zwierzak → Salon gier**. Pamięciówka dobiera grafiki wyłącznie z aktywnego katalogu garderoby w Firebase. Lobby informuje, gdy w katalogu brakuje różnych grafik dla wybranego rozmiaru planszy i poziomu trudności. Pamięciówka odlicza 120 sekund od startu rundy. Po utracie połączenia w obu grach zegar zatrzymuje się, a rozłączony gracz ma 30 sekund na powrót. Potwierdzone wyjście kończy rundę od razu.
+
+W lobby Pamięciówki, Sudoku i Głaskanki można wybrać Solo lub Duo. Serwer tworzy pokój z jednym lub dwoma miejscami. Nagrody za grę solo wynoszą połowę stawek duo, z zaokrągleniem w dół po zliczeniu wyniku. W Głaskance duo oboje grają na tej samej planszy, a rekordy osobiste pochodzą z rozgrywek solo.
 
 ## Dodanie gry
 

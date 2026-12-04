@@ -20,7 +20,7 @@ tags:
 | Firebase Functions | `functions/src/index.ts` | Express, Firebase Admin, funkcje HTTP, triggery Auth/Firestore i powiadomienia. Logika domenowa w plikach obok. |
 | Publiczny Hosting | `hosting/nuxt.config.ts`, `hosting/pages/index.vue`, `firebase.json` | `scripts/stage-hosting-assets.mjs` składa pliki publikacji, a Hosting kieruje API i obsługę linków akcji do Functions. |
 | Panel administracyjny | `pages/admin.vue`, `functions/src/adminAccess.ts` | Router admin ma sesję i role niezależne od przebiegu zwykłej sesji aplikacji. |
-| Minigry | `minigames/server.mjs`, `minigames/room.mjs`, `composables/useMinigame.ts` | Osobny serwer Colyseus i transport WebSocket. Pokój uwierzytelnia gracza i rozlicza wynik w Firebase. |
+| Minigry | `minigames/server.mjs`, `minigames/room.mjs`, `composables/useMinigame.ts` | Osobny serwer Colyseus i transport WebSocket. Serwer udostępnia odczyt lobby Duo dla Pamięciówki, Sudoku i Głaskanki. Pokój uwierzytelnia gracza i rozlicza wynik w Firebase. |
 | Android | `android/app/src/main/java/com/belka/duonest/MainActivity.java` | Capacitor, Java, natywne pluginy, WorkManager, FCM, widżety i instrumentacyjne testy widgetów. |
 | iOS | `ios/App/App/SceneDelegate.swift`, `ios/App/DuoNestWidget/DuoNestWidget.swift` | Capacitor, Swift, SwiftPM, WidgetKit oraz rozszerzenie `DuoLocationPush`. |
 

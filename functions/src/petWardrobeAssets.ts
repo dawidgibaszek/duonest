@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { getStorage } from 'firebase-admin/storage'
-import type { PetWardrobeArt, PetWardrobeItem, PetWardrobeStroke } from './petWardrobe'
+import { isPetFurPalettePath, type PetFurColors, type PetWardrobeArt, type PetWardrobeItem, type PetWardrobeStroke } from './petWardrobe'
 
 export function petWardrobeBucket() {
   const storage = getStorage()
@@ -10,6 +10,25 @@ export function petWardrobeBucket() {
 }
 
 export type PetWardrobeBucket = ReturnType<typeof petWardrobeBucket>
+
+export async function storePetFurPalette(bucket: PetWardrobeBucket, itemId: string, colors: PetFurColors) {
+  const path = `pet-wardrobe/items/${itemId}/${randomUUID()}/palette.json`
+  const file = bucket.file(path)
+  try {
+    await file.save(JSON.stringify(colors), {
+      resumable: false, preconditionOpts: { ifGenerationMatch: 0 },
+      metadata: { contentType: 'application/json', cacheControl: 'public, max-age=86400, immutable' }
+    })
+  } catch (error) {
+    if ((error as { code?: number }).code !== 412) await file.delete({ ignoreNotFound: true }).catch(() => {})
+    throw error
+  }
+  return path
+}
+
+export async function removePetFurPalette(bucket: PetWardrobeBucket, itemId: string, path: unknown) {
+  if (isPetFurPalettePath(path, itemId)) await bucket.file(path).delete({ ignoreNotFound: true })
+}
 
 export async function storePetWardrobeArt(bucket: PetWardrobeBucket, itemId: string, art: PetWardrobeArt): Promise<PetWardrobeArt> {
   const { x, y, width, flipX, strokes, image, gif, gifSpeed } = art

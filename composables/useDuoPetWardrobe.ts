@@ -39,6 +39,7 @@ export function useDuoPetWardrobe(active: Readonly<Ref<boolean>>, open: Readonly
   const ready = computed(() => Boolean(wardrobe.value))
   const items = computed(() => wardrobe.value?.items ?? [])
   const revision = computed(() => wardrobe.value?.revision)
+  const catalogRevision = computed(() => wardrobe.value?.catalogRevision)
 
   async function equip(slot: PetWardrobeSlot, itemId: string | null) {
     const id = partnership.value?.id
@@ -155,5 +156,5 @@ export function useDuoPetWardrobe(active: Readonly<Ref<boolean>>, open: Readonly
     ++readVersion
   })
 
-  return { items, outfit, previewOutfit, ownedIds, ready, revision, loadFailed, saveFailed, saving, buying, purchaseError, refresh, equip, buy }
+  return { items, outfit, previewOutfit, ownedIds, ready, revision, catalogRevision, loadFailed, saveFailed, saving, buying, purchaseError, refresh, equip, buy }
 }

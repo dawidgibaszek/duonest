@@ -1,14 +1,15 @@
 import type { Room } from '@colyseus/sdk'
-import type { GameDifficulty } from '~/minigames/difficulty'
+import type { GameDifficulty, GameMode } from '~/minigames/difficulty'
 import { GAME_PARTNER_LEFT_LOBBY, MEMORY_INSUFFICIENT_ENERGY } from '~/minigames/memoryRules'
 import { loadFromStorage, saveToStorage } from '~/composables/duo/utils'
 import { getDuoFirebase } from '~/utils/firebaseInstance'
 
-type Mode = 'solo' | 'duo'
+export type MinigameMode = GameMode
 export type MinigamePlayer = { connected: boolean; ready: boolean }
 export type MinigameSettlement = 'pending' | 'retrying' | 'failed'
 export type MinigameResult = {
   status: 'finished'
+  mode?: MinigameMode
   kind: 'finished' | 'abandoned'
   reason?: 'connection' | 'left' | 'server' | ''
   gameResult?: 'solved' | 'timeout' | ''
@@ -117,7 +118,12 @@ export function useMinigame<State extends MinigameState>(
     }
   }
 
-  async function join(mode: Mode, roomId?: string, inviteOnly = false) {
+  function recoverPreviousResult() {
+    const previousRoom = resultRoomId ?? rememberedMinigameRoom(roomName, authUser.value?.id, partnership.value?.id)
+    if (previousRoom) return recoverResult(previousRoom, attempt)
+  }
+
+  async function join(mode: MinigameMode, roomId?: string, inviteOnly = false) {
     if (disposed || !endpoint || joining.value || recoveringResult.value || room.value) return
     const currentAttempt = ++attempt
     joining.value = true
@@ -130,14 +136,15 @@ export function useMinigame<State extends MinigameState>(
       const matchKey = mode === 'duo' ? partnership.value?.id : user?.uid
       if (!user || !matchKey || (inviteOnly && !roomId)) throw new Error('Missing game session')
 
-      const previousRoom = resultRoomId ?? rememberedMinigameRoom(roomName, authUser.value?.id, matchKey)
+      const previousRoom = resultRoomId ?? rememberedMinigameRoom(roomName, authUser.value?.id, partnership.value?.id)
       if (!inviteOnly && previousRoom && await recoverResult(previousRoom, currentAttempt)) return
       if (attempt !== currentAttempt) return
       const [{ Client, CloseCode, ErrorCode }, token] = await Promise.all([import('@colyseus/sdk'), user.getIdToken()])
       if (attempt !== currentAttempt) return
       const client = new Client(endpoint)
       client.auth.token = token
-      const options = { mode, matchKey, manualStart: true, ...(inviteOnly ? { inviteGame: roomName } : {}) }
+      const options = { mode, matchKey, manualStart: true, ...(roomName === 'petting' ? { pettingLobby: true } : {}),
+        ...(inviteOnly ? { inviteGame: roomName } : {}) }
       const joinCurrent = () => client.joinOrCreate<Snapshot>(roomName, options)
       const joined = roomId
         ? await client.joinById<Snapshot>(roomId, options).catch(error => {
@@ -254,13 +261,13 @@ export function useMinigame<State extends MinigameState>(
   return {
     endpoint, partnership, room, state, joining, reconnecting, roundStarted, error, self, connectedPlayers, isHost, lobbyReady,
     canChangeDifficulty, canStartGame, startGame, join, send, leave,
-    recoveringResult, recoveredResult, acknowledgeResult, partnerLeftLobby
+    recoveringResult, recoveredResult, recoverPreviousResult, acknowledgeResult, partnerLeftLobby
   }
 }
 
-export function interruptedGameDetail(reason?: MinigameResult['reason'], energyRefunded = false) {
+export function interruptedGameDetail(reason?: MinigameResult['reason'], energyRefunded = false, mode: MinigameMode = 'duo') {
   if (energyRefunded) return 'Gra została przerwana. Energia zwierzaka została zwrócona.'
   if (reason === 'server') return 'Serwer przerwał rundę.'
   if (reason === 'connection') return 'Nie udało się przywrócić połączenia w trakcie rundy.'
-  return 'Druga osoba opuściła pokój.'
+  return mode === 'solo' ? 'Runda została przerwana.' : 'Druga osoba opuściła pokój.'
 }

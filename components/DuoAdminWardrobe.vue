@@ -1,13 +1,15 @@
 <script setup lang="ts">
 import { computed, nextTick, reactive, ref, watch } from 'vue'
 import { footstepsOutline, glassesOutline, handLeftOutline, handRightOutline, happyOutline, pawOutline, personOutline, ribbonOutline, shirtOutline, sparklesOutline } from 'ionicons/icons'
+import DuoPetItemThumbnail from '~/components/DuoPetItemThumbnail.vue'
 import {
-  PET_FUR_PALETTES, PET_RARITIES, PET_WARDROBE_ACCOUNT_STATUSES, PET_WARDROBE_DEFAULT_PRICE, PET_WARDROBE_LIMITS, PET_WARDROBE_SLOTS,
-  isPetFurTone, petWardrobePrice,
-  type PetWardrobeAccountFilters, type PetWardrobeArt, type PetWardrobeBulkGrantResult, type PetWardrobePair,
+  PET_RARITIES, PET_WARDROBE_ACCOUNT_STATUSES, PET_WARDROBE_DEFAULT_PRICE, PET_WARDROBE_LIMITS, PET_WARDROBE_SLOTS,
+  petWardrobePrice, readPetFurColors,
+  type PetFurColors, type PetWardrobeAccountFilters, type PetWardrobeArt, type PetWardrobeBulkGrantResult, type PetWardrobePair,
   type PetWardrobeGrantAction, type PetWardrobeGrantSnapshot, type PetWardrobeItem, type PetWardrobeSlot
 } from '~/functions/src/petWardrobe'
 import { editPetWardrobeArt, usePetWardrobeAssetUrl } from '~/utils/petWardrobeArt'
+import { usePetRive } from '~/utils/petRive'
 import { DEFAULT_PET_SPECIES, listPetSpecies, type PetSpecies } from '~/functions/src/petSpecies'
 
 const props = defineProps<{
@@ -17,6 +19,7 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ expired: [error: unknown] }>()
 const assetUrl = usePetWardrobeAssetUrl()
+const { loadPetRigManifest, readPetFurPalette } = usePetRive()
 
 const items = ref<PetWardrobeItem[]>([])
 const catalogSlots = Object.keys(PET_WARDROBE_SLOTS) as PetWardrobeSlot[]
@@ -43,6 +46,14 @@ const importing = ref(false)
 const catalogError = ref('')
 const catalogMessage = ref('')
 const draft = ref<PetWardrobeItem>()
+const furColors = ref<PetFurColors | null>(null)
+const furColorFields = [
+  { index: 0, label: 'Kontur' }, { index: 1, label: 'Cień' },
+  { index: 2, label: 'Kolor główny' }, { index: 3, label: 'Jasne partie' }
+] as const
+let savedFurColors = ''
+let legacyFurColors: PetFurColors | undefined
+let savedLegacyFurTone: PetWardrobeItem['furTone']
 const speciesOptions = listPetSpecies()
 const previewSpecies = ref<PetSpecies>(DEFAULT_PET_SPECIES)
 const variantSpecies = ['cat', 'dog'] as const
@@ -78,7 +89,7 @@ const removalTarget = ref<Removal>()
 const cancelRemoval = ref<HTMLButtonElement>()
 const preview = ref<{ trigger(name: string): void } | null>(null)
 const previewStatus = ref<'loading' | 'ready' | 'error'>('loading')
-const previewItems = computed(() => draft.value ? [{ ...draft.value, active: true }] : [])
+const previewItems = computed(() => draft.value ? [{ ...draft.value, active: true, furPalettePath: undefined }] : [])
 const previewOutfit = computed(() => draft.value ? { [draft.value.slot]: draft.value.id } : {})
 const animations = { pet: 'Głaskanie', feed: 'Jedzenie', drink: 'Picie', wash: 'Mycie', play: 'Zabawa', sleep: 'Spanie' }
 
@@ -120,7 +131,7 @@ const isExisting = computed(() => items.value.some(item => item.id === draft.val
 const canSave = computed(() => {
   const item = draft.value
   return !!item?.label.trim() && item.priceDiamonds === petWardrobePrice(item.priceDiamonds) &&
-    (!!item.furTone || hasDrawing(item.art) || Object.values(item.furArt ?? {}).some(hasDrawing))
+    (!!item.furTone || !!furColors.value || hasDrawing(item.art) || Object.values(item.furArt ?? {}).some(hasDrawing))
 })
 
 function defaultArt(slot: PetWardrobeSlot): PetWardrobeArt {
@@ -154,7 +165,6 @@ function copyItem(item: PetWardrobeItem): PetWardrobeItem {
     cat: item.furArt?.cat ?? defaultArt('pet_fur'), dog: item.furArt?.dog ?? defaultArt('pet_fur')
   }
   savedVariants = Object.fromEntries(variantSpecies.map(id => [id, JSON.stringify(item.furArt?.[id])]))
-  if (item.slot === 'pet_fur' && !isPetFurTone(item.furTone)) item = { ...item, furTone: undefined }
   const { art } = item
   if (!art) return item.slot === 'pet_fur' ? { ...item, art: defaultArt(item.slot) } : { ...item }
   return {
@@ -167,18 +177,29 @@ async function setDraft(item?: PetWardrobeItem) {
   if (draftLoading.value || (item && item.id === draft.value?.id)) return
   catalogMessage.value = ''
   catalogError.value = ''
+  let colors: PetFurColors | null = null
+  let legacyColors: PetFurColors | undefined
   if (item) {
     const art = item.art
-    if (art?.drawingPath || art?.imagePath || art?.gifPath || item.furArt) {
+    const palettePath = item.furPalettePath
+    const legacyTone = item.furTone
+    if (art?.drawingPath || art?.imagePath || art?.gifPath || item.furArt || palettePath || legacyTone) {
       draftLoading.value = true
       try {
         const furArt = { ...item.furArt }
-        await Promise.all(variantSpecies.map(async id => {
-          if (furArt[id]) furArt[id] = await editPetWardrobeArt(furArt[id], assetUrl)
-        }))
-        item = { ...item, furArt, art: art && await editPetWardrobeArt(art, assetUrl) }
+        const [loadedArt, palette, legacy] = await Promise.all([
+          art && editPetWardrobeArt(art, assetUrl),
+          palettePath ? readPetFurPalette(palettePath).then(colors => [...colors] as PetFurColors) : null,
+          legacyTone ? loadPetRigManifest().then(manifest => manifest.legacyStops?.[legacyTone]).catch(() => undefined) : undefined,
+          ...variantSpecies.map(async id => {
+            if (furArt[id]) furArt[id] = await editPetWardrobeArt(furArt[id], assetUrl)
+          })
+        ] as const)
+        colors = palette
+        legacyColors = legacy
+        item = { ...item, furArt, art: loadedArt }
       } catch {
-        catalogError.value = 'Nie udało się wczytać grafiki przedmiotu. Spróbuj ponownie.'
+        catalogError.value = 'Nie udało się wczytać wyglądu przedmiotu. Spróbuj ponownie.'
         return
       } finally {
         draftLoading.value = false
@@ -194,8 +215,18 @@ async function setDraft(item?: PetWardrobeItem) {
       art: defaultArt('pet_headwear')
     }
   }
+  furColors.value = colors
+  legacyFurColors = legacyColors
+  savedLegacyFurTone = item?.furTone
+  savedFurColors = JSON.stringify(colors)
   removalTarget.value = undefined
   previewStatus.value = 'loading'
+}
+
+function setCustomFur(event: Event) {
+  furColors.value = (event.target as HTMLInputElement).checked
+    ? legacyFurColors ? [...legacyFurColors] : ['#635247', '#A88B73', '#CEB299', '#F4E3CC']
+    : null
 }
 
 function setSlot(event: Event) {
@@ -205,7 +236,10 @@ function setSlot(event: Event) {
   const slot = target.value as PetWardrobeSlot
   current.slot = slot
   current.furArt = slot === 'pet_fur' ? { cat: defaultArt(slot), dog: defaultArt(slot) } : undefined
-  if (slot !== 'pet_fur') current.furTone = undefined
+  if (slot !== 'pet_fur') {
+    current.furTone = undefined
+    furColors.value = null
+  }
   const placement = defaultArt(slot)
   const { x, y, width } = placement
   current.art = { ...placement, ...current.art, x, y, width }
@@ -239,15 +273,21 @@ async function save() {
   catalogError.value = ''
   try {
     const { label, slot, rarity, active, furTone, priceDiamonds, shopVisible, shopPurchasable } = item
+    const palette = readPetFurColors(furColors.value) ?? null
     const art = item.art?.image || item.art?.strokes.length ? item.art : undefined
     const furArt = slot === 'pet_fur' ? Object.fromEntries(variantSpecies
       .filter(id => JSON.stringify(item.furArt?.[id]) !== savedVariants[id])
       .map(id => [id, hasDrawing(item.furArt?.[id]) ? item.furArt?.[id] : null])) : undefined
     const { item: saved } = await props.request<{ item: PetWardrobeItem }>(`/pet-wardrobe/items/${item.id}?assets=storage&rendering=catalog`,
-      putJson({ label, slot, rarity, active, priceDiamonds, shopVisible, shopPurchasable, furTone: furTone || null, art, furArt }))
+      putJson({ label, slot, rarity, active, priceDiamonds, shopVisible, shopPurchasable, art, furArt,
+        ...(slot === 'pet_fur' && furTone !== savedLegacyFurTone ? { furTone: furTone ?? null } : {}),
+        ...(slot === 'pet_fur' && JSON.stringify(palette) !== savedFurColors ? { furColors: palette } : {}) }))
     items.value = isExisting.value ? items.value.map(row => row.id === saved.id ? saved : row) : [...items.value, saved]
     expandedSlots[saved.slot] = true
     draft.value = copyItem({ ...saved, furArt: item.furArt, ...(art ? { art } : {}) })
+    savedFurColors = JSON.stringify(palette)
+    savedLegacyFurTone = saved.furTone
+    if (!saved.furTone) legacyFurColors = undefined
     catalogMessage.value = 'Zapisano przedmiot.'
   } catch (error) {
     catalogError.value = errorText(error, 'Nie udało się zapisać przedmiotu.')
@@ -437,7 +477,8 @@ watch([() => props.active, () => props.refreshId], ([active]) => {
                 :data-pet-rarity="item.rarity" :aria-pressed="draft?.id === item.id" :disabled="saving || draftLoading"
                 @click="setDraft(item)">
                 <span class="wardrobe-admin-thumb">
-                  <DuoPetItemArt v-if="item.art" :art="item.art" />
+                  <DuoPetItemThumbnail v-if="item.slot === 'pet_fur' && wardrobePane === 'catalog'" :item="item" :species="previewSpecies" :active="active" />
+                  <DuoPetItemArt v-else-if="item.art" :art="item.art" />
                   <img v-else-if="item.previewPath" :src="assetUrl(item.previewPath)" alt="">
                 </span>
                 <span class="wardrobe-admin-item-info">
@@ -490,12 +531,21 @@ watch([() => props.active, () => props.refreshId], ([active]) => {
                   <option v-for="option in speciesOptions" :key="option.id" :value="option.id">{{ option.label }}</option>
                 </select>
               </label>
-              <label v-if="draft.slot === 'pet_fur'">Kolor sierści dla wszystkich gatunków
-                <select v-model="draft.furTone">
-                  <option :value="undefined">Naturalny dla gatunku</option>
-                  <option v-for="(palette, tone) in PET_FUR_PALETTES" :key="tone" :value="tone">{{ palette.label }}</option>
-                </select>
-              </label>
+              <div v-if="draft.slot === 'pet_fur'" class="wardrobe-fur-colors">
+                <label class="wardrobe-admin-toggle">
+                  <span>Własna paleta dla wszystkich gatunków</span>
+                  <input type="checkbox" role="switch" :checked="!!furColors" @change="setCustomFur">
+                </label>
+                <div v-if="furColors" class="wardrobe-fur-color-fields" role="group" aria-label="Kolory sierści">
+                  <label v-for="{ index, label } in furColorFields" :key="index">
+                    {{ label }}
+                    <input v-model="furColors[index]" type="color">
+                  </label>
+                </div>
+                <button v-else-if="draft.furTone" type="button" class="dn-button-secondary" @click="draft.furTone = undefined">
+                  Przywróć naturalny kolor
+                </button>
+              </div>
               <div class="wardrobe-admin-toggles">
                 <label class="wardrobe-admin-toggle">
                   <span>Przedmiot aktywny</span>
@@ -521,6 +571,7 @@ watch([() => props.active, () => props.refreshId], ([active]) => {
                 <h3>Podgląd na zwierzaku</h3>
                 <div class="wardrobe-admin-stage">
                   <DuoPetCharacter v-if="active" ref="preview" :key="previewSpecies" :species="previewSpecies" :active="active" :outfit="previewOutfit" :items="previewItems"
+                    :fur-colors="furColors ?? undefined"
                     @status="previewStatus = $event" />
                   <p v-if="previewStatus !== 'ready'" role="status">{{ previewStatus === 'error'
                     ? 'Podgląd jest niedostępny.' : 'Wczytywanie animacji…' }}</p>
@@ -757,6 +808,8 @@ watch([() => props.active, () => props.refreshId], ([active]) => {
 .wardrobe-admin-recipient-heading { display: grid; gap: 4px; overflow-wrap: anywhere; }
 .wardrobe-admin-fields label { display: grid; gap: 5px; font-weight: 700; font-size: .86rem; }
 .wardrobe-admin-toggles { display: flex; flex-wrap: wrap; gap: 8px; grid-column: 1 / -1; }
+.wardrobe-fur-colors { display: grid; gap: 8px; grid-column: 1 / -1; }
+.wardrobe-fur-color-fields { display: grid; gap: 8px; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); }
 .wardrobe-admin-fields .wardrobe-admin-toggle {
   display: flex; align-items: center; justify-content: space-between; gap: 8px;
   min-height: 44px; padding: 6px 10px; border: 1px solid var(--dn-line); border-radius: 10px;
