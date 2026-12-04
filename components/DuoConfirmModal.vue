@@ -152,14 +152,14 @@
 <script setup lang="ts">
 import { computed, ref, watch, onMounted, onUnmounted, nextTick } from 'vue'
 import { useConfirm } from '~/composables/useConfirm'
-import { DUO_FEATURES, LEISURE_FEATURES } from '~/utils/duoPersonalization'
+import { DUO_FEATURES } from '~/utils/duoPersonalization'
 
 const { confirmState, handleConfirm, handleCancel } = useConfirm()
 const route = useRouter().currentRoute
 const section = computed(() => {
   const match = /^\/tabs\/([^/]+)\/?$/.exec(route.value.path)?.[1]
   if (match === 'tasks' && route.value.query.view === 'pet') return 'pet'
-  return [...DUO_FEATURES, ...LEISURE_FEATURES].find(feature => feature === match)
+  return DUO_FEATURES.find(feature => feature === match)
 })
 
 const titleId = 'duo-confirm-title-' + Math.random().toString(36).substring(2, 9)

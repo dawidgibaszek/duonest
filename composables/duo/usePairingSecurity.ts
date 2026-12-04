@@ -1,6 +1,6 @@
 import { trackDuoPairing } from '~/composables/useDuoAnalytics'
 import { getFirebaseBridge } from '../useFirebaseBridge'
-import { requestProfileAvatar, validateAvatarFile } from '~/utils/avatarStorage'
+import { requestProfileAvatar } from '~/utils/avatarStorage'
 import { stopPartnershipRealtime } from './useRealtimeSync'
 import {
   currentUser,
@@ -281,7 +281,11 @@ export function usePairingSecurity(options: {
       throw new Error('Sesja wygasła. Zaloguj się ponownie.')
     }
     const response = await requestProfileAvatar(account, null, method, file)
-    if (!response.ok) throw new Error('Nie udało się zapisać zdjęcia profilowego.')
+    if (!response.ok) {
+      const details = await response.json().catch(() => null)
+      const message = response.status < 500 && typeof details?.userMessage === 'string' ? details.userMessage : null
+      throw new Error(message || 'Nie udało się zapisać zdjęcia profilowego.')
+    }
     const { avatar_url, avatar_updated_at } = await response.json()
     if (bridge.auth.currentUser !== account || currentUser.value.id !== id) {
       throw new Error('Sesja się zmieniła. Otwórz profil ponownie.')
@@ -291,10 +295,7 @@ export function usePairingSecurity(options: {
     return true
   }
 
-  const uploadMyAvatar = async (file: File) => {
-    await validateAvatarFile(file)
-    return changeMyAvatar('POST', file)
-  }
+  const uploadMyAvatar = (file: File) => changeMyAvatar('POST', file)
   const removeMyAvatar = () => changeMyAvatar('DELETE')
 
   const updatePartnershipSettings = async (updates: Partial<Partnership>) => {

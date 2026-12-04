@@ -12,6 +12,7 @@ const maxAgeMs = 24 * 60 * 60_000
 const requestCooldownMs = 120_000
 const requestLifetimeMs = 90_000
 const initialFixLifetimeMs = 5 * 60_000
+const initialFixRetryDelayMs = 40_000
 const hash = (token: string) => createHash('sha256').update(token).digest('hex')
 const grantRef = (db: Firestore, uid: string) => db.collection('location_grants').doc(uid)
 const locationRef = (db: Firestore, pid: string, profileId: string) =>
@@ -51,6 +52,7 @@ interface LocationSessionOptions {
   deviceBound?: unknown
   sessionVersion?: unknown
   locationPushToken?: unknown
+  retryInitialFix?: unknown
 }
 
 export async function locationSession(
@@ -90,26 +92,37 @@ export async function locationSession(
     const sameInstallation = samePair && previous.client?.platform === client?.platform &&
       (options.grantId !== undefined ? previous.grantId === options.grantId : !previous.deviceBound && previous.pushToken === pushToken)
     if (action === 'resume' && (!samePair || previous.expires_at.toMillis() <= Date.now() ||
-        (previous.grantId && (!pushToken || !sameInstallation)))) return { enabled: false }
-    if (previous && (!samePair || action === 'start')) tx.delete(locationRef(db, previous.pid, previous.profileId))
+        (previous.grantId && !sameInstallation))) return { enabled: false }
     const sameDevice = action === 'resume' && sameInstallation
-    const grantId = pushToken ? (sameDevice && previous.grantId || randomBytes(16).toString('hex')) : undefined
+    const deviceBound = Boolean(client && (options.deviceBound === true || (sameDevice && previous.deviceBound)))
+    const registeredPushToken = pushToken || (sameDevice ? previous.pushToken : undefined)
+    const retainedGrantId = sameDevice ? previous.grantId : undefined
+    const grantId = retainedGrantId || (registeredPushToken || deviceBound ? randomBytes(16).toString('hex') : undefined)
     const now = Date.now()
-    const initialFixExpiresAt = grantId && action === 'start' ? now + initialFixLifetimeMs : undefined
+    let issueInitialFix = Boolean(grantId && action === 'start')
+    if (retainedGrantId && previous.deviceBound === true && options.grantId === retainedGrantId &&
+        options.retryInitialFix === true &&
+        !(previous.initialFixExpiresAt > now + initialFixLifetimeMs - initialFixRetryDelayMs)) {
+      const fix = (await tx.get(locationRef(db, member.pid, member.profileId))).data()
+      issueInitialFix = !(fix?.expires_at?.toMillis?.() > now)
+    }
+    const initialFixExpiresAt = issueInitialFix ? now + initialFixLifetimeMs : undefined
     const pendingInitialFix = sameDevice && previous.initialFixExpiresAt > now && previous.tokenHash
       ? { tokenHash: previous.tokenHash, initialFixExpiresAt: previous.initialFixExpiresAt } : {}
     const movementToken = grantId && action === 'start' && options.movement === true
       ? `${encodeURIComponent(uid)}.${randomBytes(32).toString('base64url')}` : undefined
     const sessionVersion = sameDevice && previous.sessionVersion || randomBytes(16).toString('hex')
     const movementHash = movementToken ? hash(movementToken) : sameDevice && previous.movementHash
+    if (previous && (!samePair || action === 'start')) tx.delete(locationRef(db, previous.pid, previous.profileId))
     tx.set(ref, {
       ...member,
-      ...(grantId && (options.deviceBound === true || (sameDevice && previous.deviceBound)) ? { deviceBound: true } : {}),
+      ...(grantId && deviceBound ? { deviceBound: true } : {}),
       sessionVersion,
       ...(movementHash ? { movementHash } : {}),
       authenticatedAt,
       ...(client ? { client } : {}),
-      ...(grantId ? { grantId, pushToken } : {}),
+      ...(grantId ? { grantId } : {}),
+      ...(registeredPushToken ? { pushToken: registeredPushToken } : {}),
       ...(sameDevice && previous.locationPushToken ? { locationPushToken: previous.locationPushToken } : {}),
       ...(sameDevice && previous.request ? { request: previous.request } : {}),
       ...pendingInitialFix,
@@ -141,33 +154,50 @@ export async function requestDuoLocation(db: Firestore, messaging: Messaging, ui
         grant.expires_at.toMillis() <= now) return null
     const fix = await tx.get(locationRef(db, member.pid, partnerId))
     if (fix.get('captured_at') > now - requestCooldownMs) return 'recent'
-    if (!grant.grantId || !grant.pushToken) return null
+    const token = typeof grant.pushToken === 'string' && grant.pushToken ? grant.pushToken : undefined
+    const locationPushToken = grant.client?.platform === 'ios' && typeof grant.locationPushToken === 'string'
+      ? grant.locationPushToken : undefined
+    if (!grant.grantId || (!token && !locationPushToken)) return null
     if (grant.request?.sentAt > now - requestCooldownMs) return 'cooldown'
     const expiresAt = now + requestLifetimeMs
     const credential = `${encodeURIComponent(partnerUid)}.${secret}`
-    tx.update(ref, { request: { tokenHash: hash(credential), sentAt: now, expiresAt } })
-    return { token: grant.pushToken as string, grantId: grant.grantId as string,
-      locationPushToken: grant.locationPushToken, platform: grant.client?.platform, credential, expiresAt }
+    const tokenHash = hash(credential)
+    tx.update(ref, { request: { tokenHash, sentAt: now, expiresAt } })
+    return { ref, token, tokenHash, grantId: grant.grantId as string,
+      locationPushToken, platform: grant.client?.platform, credential, expiresAt }
   })
   if (!delivery || typeof delivery === 'string') return { status: delivery || 'unavailable' }
   const data = { action: 'duo_location_request', grantId: delivery.grantId,
     credential: delivery.credential, expiresAt: String(delivery.expiresAt) }
   try {
-    if (delivery.platform === 'ios' && delivery.locationPushToken &&
-        await sendLocationPush(delivery.locationPushToken, data).catch(() => false)) return { status: 'requested' }
-    await messaging.send(delivery.platform === 'ios' ? {
-      token: delivery.token, data,
-      apns: { headers: { 'apns-push-type': 'background', 'apns-priority': '5',
-        'apns-collapse-id': 'duo-location-request', 'apns-expiration': String(Math.floor(delivery.expiresAt / 1000)) },
-        payload: { aps: { contentAvailable: true } } }
-    } : {
-      token: delivery.token, data, android: { priority: 'normal', collapseKey: 'duo-location-request', ttl: requestLifetimeMs }
-    })
-    return { status: 'requested' }
+    if (delivery.locationPushToken && await sendLocationPush(delivery.locationPushToken, data).catch(() => false)) {
+      console.info('[location] request accepted by APNs')
+      return { status: 'requested' }
+    }
+    if (delivery.token) {
+      await messaging.send(delivery.platform === 'ios' ? {
+        token: delivery.token, data,
+        apns: { headers: { 'apns-push-type': 'background', 'apns-priority': '5',
+          'apns-collapse-id': 'duo-location-request', 'apns-expiration': String(Math.floor(delivery.expiresAt / 1000)) },
+          payload: { aps: { contentAvailable: true } } }
+      } : {
+        token: delivery.token, data, android: { priority: 'normal', collapseKey: 'duo-location-request', ttl: requestLifetimeMs }
+      })
+      console.info('[location] request accepted by FCM')
+      return { status: 'requested' }
+    }
+    console.warn('[location] APNs request failed without FCM fallback')
   } catch (error: any) {
-    console.warn('[location] request delivery failed', error?.code || 'unknown')
-    return { status: 'unavailable' }
+    const code = typeof error?.code === 'string' && /^messaging\/[a-z-]+$/.test(error.code) ? error.code : 'unknown'
+    console.warn('[location] request delivery failed', code)
   }
+  await db.runTransaction(async tx => {
+    const grant = (await tx.get(delivery.ref)).data()
+    if (grant?.grantId === delivery.grantId && grant.request?.tokenHash === delivery.tokenHash) {
+      tx.update(delivery.ref, { request: FieldValue.delete() })
+    }
+  }).catch(() => { console.warn('[location] failed request cleanup did not complete') })
+  return { status: 'unavailable' }
 }
 
 function position(body: Record<string, unknown>) {
@@ -223,7 +253,7 @@ export async function publishDuoLocation(db: Firestore, auth: Auth, header: stri
   })
   if (!user || user.disabled || Date.parse(user.tokensValidAfterTime ?? '') > currentGrant.authenticatedAt) throw fail()
 
-  return db.runTransaction(async tx => {
+  const result = await db.runTransaction(async tx => {
     const grant = (await tx.get(ref)).data()
     const type = uploadType(grant)
     if (!grant || !type) throw fail()
@@ -233,20 +263,23 @@ export async function publishDuoLocation(db: Firestore, auth: Auth, header: stri
     const previous = (await tx.get(target)).data()
     if (type === 'movement' && previous) {
       const interval = 15 * 60_000
-      if (data.captured_at - previous.captured_at < interval || Date.now() - previous.updated_at.toMillis() < interval) return { success: true }
+      if (data.captured_at - previous.captured_at < interval || Date.now() - previous.updated_at.toMillis() < interval) {
+        return { type, outcome: 'skipped' as const }
+      }
       const rad = Math.PI / 180
       const chord = Math.sin((data.latitude - previous.latitude) * rad / 2) ** 2 +
         Math.cos(data.latitude * rad) * Math.cos(previous.latitude * rad) *
         Math.sin((data.longitude - previous.longitude) * rad / 2) ** 2
       const metres = 12_742_017.6 * Math.asin(Math.sqrt(Math.min(1, chord)))
-      if (metres < Math.max(500, data.accuracy, previous.accuracy)) return { success: true }
+      if (metres < Math.max(500, data.accuracy, previous.accuracy)) return { type, outcome: 'skipped' as const }
+    }
+    const now = Date.now()
+    if (previous && (previous.captured_at >= data.captured_at ||
+        (previous.expires_at.toMillis() > now && now - previous.updated_at.toMillis() < 12_000))) {
+      return { type, outcome: 'skipped' as const }
     }
     if (type === 'initial') tx.update(ref, { tokenHash: FieldValue.delete(), initialFixExpiresAt: FieldValue.delete() })
     if (type === 'requested') tx.update(ref, { 'request.tokenHash': FieldValue.delete() })
-    if (previous && (previous.captured_at >= data.captured_at || Date.now() - previous.updated_at.toMillis() < 12_000)) {
-      return { success: true }
-    }
-    const now = Date.now()
     tx.set(target, { ...data, ...(grant.sessionVersion ? { sessionVersion: grant.sessionVersion } : {}), updated_at: new Date(now), expires_at: new Date(now + maxAgeMs) })
     if (type === 'initial' || !previous || previous.expires_at.toMillis() <= now) {
       tx.set(db.collection('partnership_locations').doc(grant.pid), { initial_fix_revision: FieldValue.increment(1) }, { merge: true })
@@ -254,8 +287,12 @@ export async function publishDuoLocation(db: Firestore, auth: Auth, header: stri
     if (grant.expires_at.toMillis() - now < maxAgeMs) {
       tx.update(ref, { expires_at: new Date(now + (grant.grantId ? onDemandLifetimeMs : lifetimeMs)) })
     }
-    return { success: true }
+    return { type, outcome: 'saved' as const }
   })
+  if (result.type === 'initial' || result.type === 'requested') {
+    console.info('[location] upload', result.type, result.outcome)
+  }
+  return { success: true, outcome: result.outcome }
 }
 
 export function removeDuoLocationForPair(db: Firestore, tx: Transaction, uid: string, pid: string, profileId: string) {

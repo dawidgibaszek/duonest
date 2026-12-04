@@ -91,7 +91,7 @@ service cloud.firestore {
         && changedOnly([
           'name', 'avatar_color', 'current_mood', 'mood_note', 'mood_updated_at',
           'love_note', 'gender', 'grammatical_gender',
-          'enabled_features', 'nest_cards', 'onboarding_stage', 'onboarding_partnership_id', 'show_location_widget',
+          'enabled_features', 'show_drawing_archive', 'nest_cards', 'onboarding_stage', 'onboarding_partnership_id', 'show_location_widget',
           'last_seen_at', 'updated_at'
         ])
         && textField(request.resource.data, writtenFields(), 'name', 60)
@@ -112,6 +112,8 @@ service cloud.firestore {
           || validSelection(request.resource.data.enabled_features, [
             'shopping', 'tasks', 'meals', 'savings', 'pet', 'calendar', 'movies', 'wishlist'
           ]))
+        && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['show_drawing_archive'])
+          || request.resource.data.show_drawing_archive is bool)
         && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['nest_cards'])
           || validSelection(request.resource.data.nest_cards, [
             'summary', 'points', 'rewards', 'mood', 'music', 'gestures', 'today', 'doodle', 'shortcuts', 'location'

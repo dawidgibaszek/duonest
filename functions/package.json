@@ -18,6 +18,8 @@
     "firebase-admin": "^14.5.1",
     "firebase-functions": "^7.4.0",
     "google-auth-library": "^11.3.4",
+    "libheif-js": "1.23.5",
+    "sharp": "0.35.6",
     "undici": "^6.21.1",
     "web-push": "^3.6.7"
   },

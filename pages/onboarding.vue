@@ -27,14 +27,14 @@
                 </span>
                 <div class="setup-avatar-actions">
                   <strong>Zdjęcie profilowe <small>(opcjonalnie)</small></strong>
-                  <input ref="avatarInput" type="file" accept=".jpg,.jpeg,image/jpeg" hidden @change="pickAvatar" />
+                  <input ref="avatarInput" type="file" :accept="AVATAR_ACCEPT" hidden @change="pickAvatar" />
                   <button type="button" class="dn-auth-btn dn-auth-btn--outline setup-small-button"
                     :disabled="busy" @click="avatarInput?.click()">
                     {{ avatarBusy ? 'Zapisywanie…' : currentUser.avatar_url ? 'Zmień zdjęcie' : 'Dodaj zdjęcie' }}
                   </button>
                   <button v-if="currentUser.avatar_url" type="button" class="dn-auth-link setup-remove"
                     :disabled="busy" @click="changeAvatar()">Usuń zdjęcie</button>
-                  <small>JPG lub JPEG · do {{ AVATAR_MAX_FILE_MB }} MB</small>
+                  <small>Popularne formaty zdjęć · do {{ AVATAR_MAX_FILE_MB }} MB</small>
                 </div>
               </div>
 
@@ -75,6 +75,8 @@
                 </select>
               </div>
             </div>
+
+            <DuoFeaturePicker v-else-if="step === 'tabs'" v-model="featureDraft" :disabled="busy" show-descriptions />
 
             <div v-else-if="step === 'music'" class="dn-auth-card setup-card">
               <p v-if="musicAccount" class="setup-status" role="status">
@@ -170,13 +172,14 @@ import { computed, nextTick, ref, watch } from 'vue'
 import { normalizeGenderIdentity, type GenderIdentity, type GrammaticalGender } from '~/functions/src/duoGrammar'
 import { GENDER_OPTIONS, GRAMMAR_OPTIONS } from '~/composables/duo/useGrammar'
 import { loadFromStorage, saveToStorage } from '~/composables/duo/utils'
-import { AVATAR_MAX_FILE_MB } from '~/utils/avatarStorage'
-import { starterNestCards, type NestCard } from '~/utils/duoPersonalization'
+import { AVATAR_ACCEPT, AVATAR_MAX_FILE_MB } from '~/utils/avatarStorage'
+import { featureSelectionUpdate, starterNestCards, type DuoFeature, type NestCard } from '~/utils/duoPersonalization'
 import { translateAppError } from '~/utils/errorTranslator'
 import { connectMusic, MUSIC_SERVICES, type MusicConnection } from '~/composables/useMusic'
 
 const steps = [
   { id: 'profile', label: 'Profil', icon: 'settings-profile', title: 'Twój profil', description: 'Ustaw, jak DuoNest ma się do Ciebie zwracać i jak widzi Cię druga osoba.' },
+  { id: 'tabs', label: 'Zakładki', icon: 'shortcuts', title: 'Twoje zakładki', description: 'Wybierz funkcje do swojego menu. W każdej chwili możesz zmienić ten wybór w ustawieniach.' },
   { id: 'music', label: 'Muzyka', icon: 'music', title: 'Połącz muzykę', description: 'Pokaż drugiej osobie, czego słuchasz.' },
   { id: 'location', label: 'Lokalizacja', icon: 'location', title: 'Udostępniać lokalizację?', description: 'Możesz pokazywać swoją pozycję wyłącznie drugiej osobie w Waszym Gniazdku.' },
   { id: 'push', label: 'Powiadomienia', icon: 'settings-notifications', title: 'Włączyć powiadomienia?', description: 'Otrzymuj powiadomienia z Waszego Gniazdka na telefonie.' }
@@ -207,9 +210,11 @@ const pushChoiceKey = `${progressKey}:push`
 const startingFromProfile = onboardingStage.value === 'profile'
 if (startingFromProfile) saveToStorage(pushChoiceKey, null)
 const remembered = loadFromStorage<Step | null>(progressKey, null)
-const resumeStep = onboardingStage.value === 'features' ? 'music' : 'profile'
-const step = ref<Step>(!startingFromProfile && remembered && steps.some(item => item.id === remembered)
-  ? remembered : resumeStep)
+const tabsSaved = Array.isArray(currentUser.value.enabled_features)
+const resumeStep = onboardingStage.value === 'features' ? (tabsSaved ? 'music' : 'tabs') : 'profile'
+const rememberedStep = steps.find(item => item.id === remembered)?.id
+const step = ref<Step>(!startingFromProfile && rememberedStep &&
+  (tabsSaved || rememberedStep === 'profile' || rememberedStep === 'tabs') ? rememberedStep : resumeStep)
 const stepIndex = computed(() => steps.findIndex(item => item.id === step.value))
 const activeStep = computed(() => steps[stepIndex.value]!)
 const content = ref<{ $el: HTMLIonContentElement } | null>(null)
@@ -220,6 +225,7 @@ const gender = ref<GenderIdentity | null>(normalizeGenderIdentity(currentUser.va
 const grammar = ref<GrammaticalGender | null>(GRAMMAR_OPTIONS.find(option => option.value === currentUser.value.grammatical_gender)?.value ?? null)
 const color = ref(/^#[\da-f]{6}$/i.test(currentUserAccentColor.value) ? currentUserAccentColor.value : '#0284c7')
 const customColorSelected = computed(() => !profileColors.some(swatch => swatch.hex === color.value.toLowerCase()))
+const featureDraft = ref<DuoFeature[]>([...enabledFeatures.value])
 const avatarInput = ref<HTMLInputElement | null>(null)
 const avatarBusy = ref(false)
 const musicLogin = ref('')
@@ -409,6 +415,9 @@ async function goNext() {
       })
       if (!saved) throw new Error('Nie udało się zapisać profilu.')
     }
+    if (step.value === 'tabs' && !await updateMyProfile(featureSelectionUpdate(featureDraft.value))) {
+      throw new Error('Nie udało się zapisać zakładek.')
+    }
     if (next) {
       await openStep(next.id)
       return
@@ -440,7 +449,7 @@ async function goNext() {
 .setup-count { color: var(--dn-accent-ink); font-size: 13px; font-weight: 750; }
 .setup-progress {
   display: grid;
-  grid-template-columns: repeat(4, minmax(max-content, 1fr));
+  grid-template-columns: repeat(5, minmax(max-content, 1fr));
   gap: 4px;
   min-width: 0;
   margin: 0;

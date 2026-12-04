@@ -112,6 +112,10 @@
                 {{ locationSharingStarting ? 'Włączanie…' : 'Udostępnij moją pozycję' }}
               </button>
 
+              <button v-if="canRetryFirstFix" type="button" class="dn-button-secondary rl-full-btn"
+                :disabled="locationSharingStarting || locationSharingStopping" @click="retryFirstFix">
+                Ponów odczyt mojej pozycji
+              </button>
               <button v-if="isLocationNativeApp && movement" type="button" class="dn-button-secondary rl-full-btn"
                 :disabled="locationSharingStarting || locationSharingStopping" @click="startSharing">Udostępniaj tylko na żądanie</button>
               <button v-else-if="isLocationNativeApp" type="button" class="dn-button-secondary rl-full-btn"
@@ -404,12 +408,12 @@
                   <input
                     ref="avatarFileInputRef"
                     type="file"
-                    accept=".jpg,.jpeg,image/jpeg"
+                    :accept="AVATAR_ACCEPT"
                     class="rl-avatar-file-input"
                     tabindex="-1"
                     @change="handleAvatarFileChange"
                   />
-                  <p class="rl-avatar-hint">JPG lub JPEG · maks. {{ AVATAR_MAX_FILE_MB }} MB</p>
+                  <p class="rl-avatar-hint">Popularne formaty zdjęć · do {{ AVATAR_MAX_FILE_MB }} MB</p>
                   <div class="rl-avatar-btns">
                     <button
                       type="button"
@@ -758,7 +762,7 @@ import { MUSIC_SERVICES, useMusic } from '~/composables/useMusic'
 import { useConfirm } from '~/composables/useConfirm'
 import { normalizeGenderIdentity } from '~/functions/src/duoGrammar'
 import { translateAppError } from '~/utils/errorTranslator'
-import { AVATAR_MAX_FILE_MB } from '~/utils/avatarStorage'
+import { AVATAR_ACCEPT, AVATAR_MAX_FILE_MB } from '~/utils/avatarStorage'
 import { hslToHex } from '~/utils/duoColors'
 import DuoMusicCard from '~/components/DuoMusicCard.vue'
 
@@ -843,7 +847,8 @@ const {
   sharing: isLocationSharing, ownShared: hasSharedPosition, updatingSharing: locationSharingStarting,
   sharingError: locationSharingError, isLocationNativeApp,
   isLocationStatusOn, isLocationAttentionNeeded, locationStatusLabel, locationModeInfo, locationSettingsButtonLabel,
-  movement, pendingStop, startMovement, canStartLocation, refreshLocationStatus, openLocationSettings, startSharing, stopSharing
+  movement, pendingStop, startMovement, canStartLocation, refreshLocationStatus, openLocationSettings, startSharing, stopSharing,
+  canRetryFirstFix, retryFirstFix
 } = useDuoLocation()
 const canStopLocationSharing = computed(() => isLocationSharing.value || hasSharedPosition.value
   || pendingStop.value || locationSharingError.value.startsWith('Telefon przestał'))
@@ -1485,7 +1490,7 @@ const handleSignOut = async () => {
 }
 
 .settings-profile {
-  --dn-button-surface: radial-gradient(ellipse at 90% 0%, var(--dn-soft), transparent 65%), var(--dn-accent);
+  --dn-button-surface: var(--dn-accent);
   padding: 16px;
   border-radius: 28px;
 }
@@ -1542,7 +1547,12 @@ const handleSignOut = async () => {
 .nest-settings-stack .rl-desc { overflow-wrap: anywhere; }
 .nest-settings-stack .rl-row-title, .nest-settings-stack .rl-row-sub { white-space: normal; overflow-wrap: anywhere; }
 .nest-settings-stack .rl-toggle-row { gap: 9px; }
-.nest-settings-stack .rl-toggle-row ion-toggle { flex: none; }
+.nest-settings-stack .rl-toggle-row ion-toggle {
+  flex: none;
+  --track-background: var(--dn-line);
+  --track-background-checked: var(--dn-accent-press);
+  --handle-background-checked: var(--dn-bg);
+}
 .nest-settings-stack .rl-toggle-row .nest-icon { font-size: 16px; }
 .nest-settings-stack .rl-toggle-row--main { border-radius: 18px; }
 .nest-settings-stack .rl-nav-row {
@@ -1724,7 +1734,7 @@ const handleSignOut = async () => {
 }
 
 .rl-banner--error {
-  background: #fcefec;
+  background: color-mix(in srgb, var(--dn-danger) 9%, var(--dn-bg));
   color: var(--dn-danger);
 }
 
@@ -1745,7 +1755,7 @@ const handleSignOut = async () => {
   width: 44px;
   height: 44px;
   border-radius: 14px;
-  background: #ffffff;
+  background: var(--dn-bg);
   color: var(--dn-ink);
   display: flex;
   align-items: center;
@@ -1756,11 +1766,11 @@ const handleSignOut = async () => {
 
 .rl-row-icon--ink {
   background: var(--dn-ink);
-  color: #ffffff;
+  color: var(--dn-bg);
 }
 
 .rl-row-icon--plain {
-  background: #ffffff;
+  background: var(--dn-bg);
 }
 
 .rl-row-icon--sm {
@@ -1801,7 +1811,7 @@ const handleSignOut = async () => {
   width: 40px;
   height: 40px;
   border-radius: 50%;
-  background: #ffffff;
+  background: var(--dn-bg);
   color: var(--dn-ink);
   display: flex;
   align-items: center;
@@ -1856,6 +1866,7 @@ const handleSignOut = async () => {
 
 .rl-input {
   --background: var(--dn-field);
+  --highlight-color-focused: var(--dn-accent-ink);
   --padding-start: 16px;
   --padding-end: 12px;
   --placeholder-color: var(--dn-faint);
@@ -1988,6 +1999,11 @@ const handleSignOut = async () => {
   background: var(--dn-field);
 }
 
+.rl-hex:focus-within {
+  outline: 2px solid var(--dn-accent-ink);
+  outline-offset: -2px;
+}
+
 .rl-hex-hash {
   color: var(--dn-faint);
   font-size: 16px;
@@ -2022,7 +2038,7 @@ const handleSignOut = async () => {
   flex: 0 0 auto;
   width: 36px;
   height: 36px;
-  border: 3px solid #ffffff;
+  border: 3px solid var(--dn-bg);
   border-radius: 50%;
   box-shadow: 0 0 0 1px var(--dn-line);
   cursor: pointer;
@@ -2051,17 +2067,11 @@ const handleSignOut = async () => {
 .rl-music-sharing .rl-toggle-row {
   padding: 12px;
   border-radius: 18px;
-  background: color-mix(in srgb, var(--dn-bg) 84%, var(--dn-icon-lilac));
+  background: var(--dn-soft);
 }
 
 .rl-music-panel .rl-desc { margin: 0 0 10px; }
 .rl-music-sharing { margin-top: 12px; }
-.rl-music-sharing ion-toggle {
-  --track-background: var(--dn-soft-press);
-  --track-background-checked: color-mix(in srgb, var(--dn-accent) 32%, var(--dn-icon-rose));
-  --handle-background-checked: var(--dn-bg);
-}
-.rl-music-sharing ion-toggle::part(track) { box-shadow: inset 0 0 0 1px #382b3026; }
 .rl-music-settings .rl-hint a { overflow-wrap: anywhere; }
 
 .rl-platforms {
@@ -2138,7 +2148,7 @@ const handleSignOut = async () => {
   padding: 0 14px;
   border: none;
   border-radius: 999px;
-  background: #ffffff;
+  background: var(--dn-bg);
   color: var(--dn-ink);
   font-family: inherit;
   font-size: 13.5px;
@@ -2213,7 +2223,7 @@ const handleSignOut = async () => {
 }
 
 .nest-settings-stack > .rl-profile-identity {
-  background: radial-gradient(ellipse at 90% 0%, var(--dn-soft), transparent 65%), var(--dn-accent);
+  background: var(--dn-accent);
 }
 
 .rl-avatar-editor {
@@ -2231,7 +2241,7 @@ const handleSignOut = async () => {
   display: flex;
   align-items: center;
   justify-content: center;
-  color: #ffffff;
+  color: var(--dn-bg);
   font-size: 24px;
   font-weight: 600;
   overflow: hidden;
@@ -2295,7 +2305,11 @@ const handleSignOut = async () => {
   border-radius: 999px;
   outline: none;
   cursor: pointer;
-  box-shadow: inset 0 0 0 1px rgba(28, 27, 25, 0.06);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--dn-ink) 12%, transparent);
+}
+.duo-color-range:focus-visible {
+  outline: 2px solid var(--dn-accent-ink);
+  outline-offset: 3px;
 }
 .hue-range {
   background: linear-gradient(to right, #ff0000 0%, #ffff00 17%, #00ff00 33%, #00ffff 50%, #0000ff 67%, #ff00ff 83%, #ff0000 100%);
@@ -2306,8 +2320,8 @@ const handleSignOut = async () => {
   width: 24px;
   height: 24px;
   border-radius: 50%;
-  background: #ffffff;
-  border: 2px solid #1c1b19;
+  background: var(--dn-bg);
+  border: 2px solid var(--dn-ink);
   box-shadow: none;
   cursor: pointer;
   transition: transform 0.1s ease;
@@ -2319,8 +2333,8 @@ const handleSignOut = async () => {
   width: 24px;
   height: 24px;
   border-radius: 50%;
-  background: #ffffff;
-  border: 2px solid #1c1b19;
+  background: var(--dn-bg);
+  border: 2px solid var(--dn-ink);
   box-shadow: none;
   cursor: pointer;
 }
@@ -2420,7 +2434,7 @@ const handleSignOut = async () => {
 .rl-loc-card {
   align-items: flex-start;
   margin-top: 2px;
-  background: color-mix(in srgb, var(--dn-bg) 88%, var(--dn-icon-mint));
+  background: var(--dn-soft);
 }
 
 .rl-loc-card--cream {

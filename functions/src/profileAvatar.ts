@@ -2,8 +2,8 @@ import { randomUUID } from 'node:crypto'
 import { getStorage } from 'firebase-admin/storage'
 import type { Firestore, Transaction } from 'firebase-admin/firestore'
 import { documentId, DuoDataError, requirePartnership } from './partnershipAccess'
+import { MAX_AVATAR_BYTES } from './avatarFormats'
 
-export const MAX_AVATAR_BYTES = 5 * 1024 * 1024
 const jpegPath = /^avatars\/[^/]+\/[\w-]+\.jpe?g$/i
 
 export function avatarBucket(storage = getStorage()) {

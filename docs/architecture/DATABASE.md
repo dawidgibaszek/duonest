@@ -22,6 +22,10 @@ tags:
 
 Źródła to [reguły Firestore](../../firestore.rules), [reguły RTDB](../../database.rules.json), [Storage](../../storage.rules), [projekcja partnera](../../functions/src/partnerProfile.ts), [lokalizacja](../../functions/src/duoLocation.ts), [szafa pet](../../functions/src/petWardrobe.ts) i [wyniki gier](../../minigames/gameResults.mjs).
 
+Widoczność zakładek należy do właściciela profilu. Onboarding i ustawienia zapisują `enabled_features` oraz `show_drawing_archive`. W starszych profilach bez drugiego pola archiwum pozostaje widoczne. [Zapis preferencji](../../utils/duoPersonalization.ts), [reguły profilu](../../firestore.rules).
+
+API awatara przyjmuje wybrane formaty rastrowe i po weryfikacji zapisuje plik JPEG bez metadanych w `avatars/{uid}/`. Odczyt przez API jest dostępny dla właściciela i osoby z aktywnej pary. [Normalizacja obrazu](../../functions/src/avatarImage.ts), [zapis i odczyt](../../functions/src/profileAvatar.ts).
+
 `firestore.indexes.json` opisuje indeksy złożone, m.in. dla `tasks` z filtrem `partnership_id` i sortowaniem `created_at`, dla `events` po `start_time` oraz dla `daily_doodles` po autorze i dniu. Przy zmianie zapytania sprawdź wszystkie jego klucze i kolejność, zakres reguł i to, czy odpowiedni indeks ma definicję. [Indeksy](../../firestore.indexes.json), [sync klienta](../../composables/duo/useRealtimeSync.ts).
 
 ## Migracje i zgodność

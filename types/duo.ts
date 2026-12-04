@@ -1,4 +1,4 @@
-import type { DuoFeature, NestCard, OnboardingStage } from '~/utils/duoPersonalization'
+import type { NestCard, OnboardingStage, ProfileFeature } from '~/utils/duoPersonalization'
 import type { PetCareState } from '~/functions/src/petCare'
 import type { PetWallet } from '~/functions/src/petWallet'
 import type { PetFoodStock } from '~/functions/src/petFood'
@@ -19,7 +19,8 @@ export interface Profile {
   love_note?: string | null
   gender?: string | null
   grammatical_gender?: string | null
-  enabled_features?: DuoFeature[]
+  enabled_features?: ProfileFeature[]
+  show_drawing_archive?: boolean
   nest_cards?: NestCard[]
   onboarding_stage?: OnboardingStage
   onboarding_partnership_id?: string

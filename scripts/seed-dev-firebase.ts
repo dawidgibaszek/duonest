@@ -47,20 +47,19 @@ export async function seedDevFirebase() {
   const bucket = getStorage(app).bucket()
 
   try {
-    const accounts = await Promise.all(['test@test.pl', 'test2@test.pl'].map(async (email, index) => {
+    const [first, second] = await Promise.all(['test@test.pl', 'test2@test.pl'].map(async (email, index) => {
       const settings = { email, password: 'test123', emailVerified: true, displayName: `Test ${index + 1}` }
       const existing = await auth.getUserByEmail(email).catch((error: { code?: string }) => {
         if (error.code !== 'auth/user-not-found') throw error
       })
-      const { uid } = existing ? await auth.updateUser(existing.uid, settings) : await auth.createUser(settings)
-      const user = { uid, email, name: settings.displayName, email_verified: true }
+      const { uid, displayName, emailVerified } = existing ?? await auth.createUser(settings)
+      const user = { uid, email, name: displayName, email_verified: emailVerified }
       const { profile_id } = await syncAccount(db, rtdb, user)
       assert.ok(profile_id, `Brak profilu ${email}.`)
-      return { user, profile: db.collection('profiles').doc(profile_id) }
+      return { user, profileId: profile_id }
     }))
 
-    const [first, second] = accounts
-    const code = (await second.profile.get()).get('pairing_code')
+    const code = (await db.collection('profiles').doc(second.profileId).get()).get('pairing_code')
     const { partnership, error } = await pairWithCode(db, rtdb, first.user, code)
     assert.ok(partnership?.id, `Nie udało się sparować kont testowych (${error}).`)
 
@@ -69,11 +68,6 @@ export async function seedDevFirebase() {
         await seedLocalFood(db, new URL('../assets/pet-food/', import.meta.url))
         await seedLocalFood(db, new URL('../.local-pet-food/', import.meta.url))
       }),
-      auth.setCustomUserClaims(first.user.uid, { duoAdmin: true }),
-      ...accounts.map(({ profile }) => profile.update({
-        onboarding_stage: 'complete',
-        onboarding_partnership_id: partnership.id
-      })),
       ...Object.values(PET_SPECIES).map(({ assetFile, rigPath }) => bucket.upload(`assets/${assetFile}`, {
         destination: rigPath,
         metadata: { contentType: 'application/octet-stream' }

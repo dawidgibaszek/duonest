@@ -3711,13 +3711,13 @@ ion-toolbar {
   width: 4px;
   height: 10px;
   border-radius: 4px;
-  background: #843e50;
+  background: var(--dn-ink-soft);
 }
 .nx-day-counter::before { left: 18%; }
 .nx-day-counter::after { right: 18%; }
 .nx-day-counter ion-icon { position: absolute; top: 4px; font-size: 9px; color: white; }
 .nx-day-counter strong { font-size: clamp(28px, 8vw, 44px); line-height: 1; letter-spacing: -.06em; }
-.nx-day-counter > span { color: #764954; margin-top: 3px; font-size: 11px; font-weight: 650; }
+.nx-day-counter > span { color: var(--dn-muted); margin-top: 3px; font-size: 11px; font-weight: 650; }
 .nx-identity h2 {
   margin: 10px 0 0;
   font-family: var(--ion-font-family);
@@ -4269,6 +4269,12 @@ ion-toolbar {
 .nx-reward-actions :deep(.nest-disclosure-trigger) { width: calc(100% - 52px); }
 .nx-reward-actions .nx-round-btn { position: absolute; inset: 8px 0 auto auto; width: 44px; height: 44px; padding: 0; }
 .nx-inline-action { min-height: 44px; border-radius: 12px; padding-inline: 8px; }
+.nx-rewards .nx-inline-action {
+  --dn-button-surface: color-mix(in srgb, var(--dn-bg) 76%, var(--nx-widget-tone));
+}
+.nx-rewards .nx-inline-action:active {
+  --dn-button-surface: color-mix(in srgb, var(--dn-bg) 68%, var(--nx-widget-tone));
+}
 .nx-note {
   margin: 12px 0 0;
   font-size: 13.5px;

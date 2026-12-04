@@ -44,6 +44,8 @@ sequenceDiagram
 
 Źródła kontraktów to [rejestr tras](../../functions/src/index.ts), [zakupy](../../composables/duo/useShopping.ts), [kalendarz](../../functions/src/calendarCore.ts), [konto i parowanie](../../functions/src/duoAccount.ts), [lokalizacja](../../functions/src/duoLocation.ts), [widgety](../../functions/src/widgetAccess.ts), [powiadomienia](../../functions/src/pushCore.ts) i [serwer gier](../../minigames/server.mjs).
 
+Natywna sesja lokalizacji powiązana z instalacją może wystawić pierwsze poświadczenie zapisu przed uzyskaniem tokenu FCM. Ręczne `resume` z `retryInitialFix: true` wymaga aktywnej zgody tej samej instalacji i ponawia brakujący lub wygasły zapis. `/api/location/update` zachowuje pole `success` i dodaje `outcome` z wynikiem `saved` lub `skipped`. Mapa potwierdza publikację na podstawie migawki Firestore. Szczegóły testów i ograniczenia dostarczania w tle zawiera [[audyt-lokalizacji-produkcja-2026-12-04]].
+
 JSON błędów zależy od endpointu. `callApi` rozpoznaje kilka dotychczasowych kształtów i odczytuje `Retry-After` dla 429. Przy zmianie kontraktu sprawdź dokładne żądanie, wynik, limity, odpowiedzi błędu i starszych klientów natywnych. Warianty odpowiedzi szafy pet zależą już od parametrów `rendering` i `assets`. [Przetwarzanie odpowiedzi](../../composables/useFirebaseBridge.ts), [endpoint mutacji](../../functions/src/index.ts).
 
 ## Przykład analizy wpływu

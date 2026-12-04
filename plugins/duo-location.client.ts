@@ -10,7 +10,8 @@ export default defineNuxtPlugin(() => {
   const native = Capacitor.isNativePlatform()
   const foreground = ref(!native && !document.hidden)
   const {
-    mapVisible, nextMapRequestAt, mapRequestBusy, refreshAttempt, activePair, deviceKey, clock, resumeSharing, theirPosition, requestPartnerLocation, partnerLocationRequestMessage
+    mapVisible, nextMapRequestAt, mapRequestBusy, refreshAttempt, activePair, deviceKey, clock, resumeSharing,
+    sharing, updatingSharing, theirPosition, requestPartnerLocation, partnerLocationRequestMessage
   } = useDuoLocation()
   const pairKey = computed(() => {
     const pair = activePair.value
@@ -105,7 +106,7 @@ export default defineNuxtPlugin(() => {
       if (!receivedAppStateEvent) setForeground(isActive)
     }).catch(() => {})
     void FirebaseMessaging.addListener('tokenReceived', ({ token }) => {
-      if (!needsPairingOnboarding.value) void resumeSharing(token)
+      if (!needsPairingOnboarding.value || sharing.value || updatingSharing.value) void resumeSharing(token)
     }).catch(() => {})
   } else {
     document.addEventListener('visibilitychange', visibility)

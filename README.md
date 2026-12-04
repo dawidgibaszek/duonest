@@ -56,7 +56,9 @@ Do pracy na danych testowych ustaw w głównym `.env`:
 FIREBASE_USE_EMULATORS=1
 ```
 
-W tym trybie `npm run dev` buduje Functions, uruchamia Firebase Emulator Suite dla projektu `demo-duonest` i przygotowuje nową parę przy każdym starcie. Konta `test@test.pl` oraz `test2@test.pl` mają hasło `test123`, zweryfikowane adresy e-mail i ukończoną konfigurację pary. Tryb wymaga Firebase CLI, Javy i zależności zainstalowanych w `functions/` przez `npm --prefix functions ci`. Po zmianie kodu Functions uruchom ponownie `npm run dev`.
+W tym trybie `npm run dev` buduje Functions i uruchamia Firebase Emulator Suite dla projektu `demo-duonest`. Konta `test@test.pl` i `test2@test.pl` mają hasło `test123`, zweryfikowane adresy e-mail i są automatycznie sparowane. Po pierwszym zalogowaniu każde konto przechodzi konfigurację własnego profilu. Tryb wymaga Firebase CLI, Javy i zależności zainstalowanych w `functions/` przez `npm --prefix functions ci`. Po zmianie kodu Functions uruchom ponownie `npm run dev`.
+
+Para, profile i postęp onboardingu zapisują się w działających emulatorach, więc można wylogować się i wrócić do tej samej pary. Po ponownym uruchomieniu emulatorów przez `npm run dev` powstaje nowa para i oba konta zaczynają onboarding profilu od początku.
 
 Ustaw `FIREBASE_USE_EMULATORS=0`, aby serwer deweloperski korzystał z produkcyjnego Firebase i przekazywał `/api/**` do `https://duonestapp.pl`.
 

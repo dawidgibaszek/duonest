@@ -48,6 +48,9 @@ const partnerPosition = ref<DuoPosition | null>(null)
 const sharing = ref(false)
 const updatingSharing = ref(false)
 const firstFixDeadline = ref(0)
+let firstFixTimer: ReturnType<typeof setTimeout> | undefined
+const ownLocationLoaded = ref(false)
+const partnerLocationReadFailed = ref(false)
 const sharingError = ref('')
 const partnerLocationRequestMessage = ref('')
 const permissionState = ref<DuoLocationPermission>('unknown')
@@ -56,7 +59,8 @@ const isNative = () => Capacitor.isNativePlatform()
 const nativePlatform = () => Capacitor.getPlatform()
 let statusWatchersBound = false
 
-const isLocationStatusOn = computed(() => sharing.value && (!isNative() || permissionState.value === 'always'))
+const isLocationStatusOn = computed(() => sharing.value && Boolean(myPosition.value) &&
+  (!isNative() || permissionState.value === 'always'))
 
 const isLocationAttentionNeeded = computed(() => permissionState.value === 'denied' ||
   (isNative() && permissionState.value !== 'always'))
@@ -65,6 +69,10 @@ const locationStatusLabel = computed(() => {
   if (pendingStop.value && !sharing.value) return 'Oczekuje na usunięcie'
   if (permissionState.value === 'denied') return 'Zablokowana'
   if (sharing.value) {
+    if (awaitingFirstFix.value) return 'Ustalam pozycję…'
+    if (!myPosition.value) return ownLocationLoaded.value || firstFixDeadline.value
+      ? 'Brak aktualnego odczytu'
+      : 'Sprawdzam pozycję…'
     if (!isNative()) return 'Jednorazowy odczyt'
     return permissionState.value === 'always' ? (movement.value ? 'Przy zmianie miejsca' : 'Na żądanie') : 'Tylko w aplikacji'
   }
@@ -113,7 +121,10 @@ const deviceKey = computed(() => {
 const hasRememberedSharing = () => import.meta.client && Boolean(deviceKey.value && localStorage.getItem(STORAGE_KEY) === deviceKey.value)
 const validPosition = (point: DuoPosition | null) => point && clock.value - point.captured_at < 24 * 60 * 60_000 ? point : null
 const myPosition = computed(() => activePair.value ? validPosition(ownShared.value) : null)
-const awaitingFirstFix = computed(() => sharing.value && !myPosition.value && clock.value < firstFixDeadline.value)
+const awaitingFirstFix = computed(() => sharing.value && clock.value < firstFixDeadline.value)
+const canRetryFirstFix = computed(() => isNative() && sharing.value && !myPosition.value &&
+  !awaitingFirstFix.value && (ownLocationLoaded.value || firstFixDeadline.value > 0) &&
+  permissionState.value !== 'denied')
 const theirPosition = computed(() => activePair.value ? validPosition(partnerPosition.value) : null)
 const distance = computed(() => {
   const a = myPosition.value
@@ -142,6 +153,41 @@ async function syncLocationPush() {
   if (result.enabled) registeredLocationPush = key
 }
 let registeredPushToken: string | undefined
+let pendingPushRegistration: { token: string; revision: number } | undefined
+
+async function getLocationPushRegistration(revision: number) {
+  let timeout: ReturnType<typeof setTimeout> | undefined
+  let timedOut = false
+  const deadline = new Promise<undefined>(resolve => {
+    timeout = setTimeout(() => {
+      timedOut = true
+      resolve(undefined)
+    }, 5_000)
+  })
+  try {
+    const registration = FirebaseMessaging.getToken().then(({ token }) => {
+      if (token && timedOut && revision === sequence && pendingPushRegistration?.revision !== revision) void resumeSharing(token)
+      return token || undefined
+    }, () => undefined)
+    return await Promise.race([registration, deadline])
+  } finally {
+    clearTimeout(timeout)
+  }
+}
+
+function clearFirstFix() {
+  clearTimeout(firstFixTimer)
+  firstFixDeadline.value = 0
+}
+
+function waitForFirstFix(version: string | undefined) {
+  clearFirstFix()
+  clock.value = Date.now()
+  if (version && myPosition.value?.sessionVersion === version) return
+  const wait = 45_000
+  firstFixDeadline.value = clock.value + wait
+  firstFixTimer = setTimeout(() => { clock.value = Date.now() }, wait)
+}
 
 function fromBrowser(position: GeolocationPosition): DuoPosition {
   const { latitude, longitude, accuracy } = position.coords
@@ -221,10 +267,11 @@ async function stopLocal() {
   sharing.value = false
   movement.value = false
   sessionVersion = undefined
-  firstFixDeadline.value = 0
+  clearFirstFix()
   renewedAt = 0
   registeredLocationPush = ''
   registeredPushToken = undefined
+  pendingPushRegistration = undefined
   if (isNative()) await nativeLocation.stop().catch(() => {})
 }
 
@@ -290,7 +337,7 @@ export async function stopDuoLocation(revoke: boolean, explicit = false) {
   }
 }
 
-async function startSharing(action: 'start' | 'resume', newPushToken?: string, enableMovement = false) {
+async function startSharing(action: 'start' | 'resume', newPushToken?: string, enableMovement = false, retryInitialFix = false) {
   const pid = activePair.value?.pid
   const key = deviceKey.value
   if (!canStartLocation() || updatingSharing.value || !pid || !key) return
@@ -311,15 +358,20 @@ async function startSharing(action: 'start' | 'resume', newPushToken?: string, e
       })) return false
     }
     if (revision !== sequence || key !== deviceKey.value) return
-    const pushToken = isNative() ? newPushToken ?? (await FirebaseMessaging.getToken()).token : undefined
-    if (isNative() && !pushToken) throw new Error('Nie udało się połączyć telefonu z usługą lokalizacji.')
+    if (action === 'start' && isNative()) {
+      const { permission } = await nativeLocation.status()
+      if (permission === 'denied') throw new Error('Zezwól na lokalizację w ustawieniach telefonu.')
+    }
+    if (revision !== sequence || key !== deviceKey.value) return
+    const pushToken = isNative() ? newPushToken ?? await getLocationPushRegistration(revision) : undefined
     if (revision !== sequence || key !== deviceKey.value) return
     const nativeGrant = action === 'resume' && isNative() ? (await nativeLocation.status()).grantId : undefined
     if (revision !== sequence || key !== deviceKey.value) return
     const result = await getFirebaseBridge().callApi<{ enabled: boolean; token?: string; grantId?: string; movementToken?: string; sessionVersion?: string; initialFixExpiresAt?: number }>('/api/location/session', {
       action, partnershipId: pid, platform, pushToken,
       grantId: nativeGrant || undefined,
-      deviceBound: isNative(), movement: enableMovement
+      deviceBound: isNative(), movement: enableMovement,
+      ...(retryInitialFix ? { retryInitialFix: true } : {})
     })
     if (revision !== sequence || key !== deviceKey.value) {
       if (result.enabled && result.grantId && action === 'start') {
@@ -343,7 +395,7 @@ async function startSharing(action: 'start' | 'resume', newPushToken?: string, e
         movementToken: result.movementToken,
         grantId: result.grantId,
         requestBackground: action === 'start',
-        ...(action === 'start' && result.initialFixExpiresAt
+        ...(result.initialFixExpiresAt
           ? { initialCredential: result.token, initialExpiresAt: result.initialFixExpiresAt } : {})
       })
     } else await startBrowser(result.token, revision)
@@ -352,12 +404,10 @@ async function startSharing(action: 'start' | 'resume', newPushToken?: string, e
       return
     }
     localStorage.setItem(STORAGE_KEY, key)
-    if (platform === 'android' && action === 'start' && result.initialFixExpiresAt) {
-      firstFixDeadline.value = Date.now() + 40_000
-    }
+    if (result.initialFixExpiresAt || retryInitialFix) waitForFirstFix(sessionVersion)
     sharing.value = true
     void syncLocationPush().catch(() => {})
-    registeredPushToken = pushToken
+    registeredPushToken = action === 'start' ? pushToken : pushToken ?? registeredPushToken
     renewedAt = Date.now()
   } catch (err) {
     if (revision === sequence) {
@@ -367,11 +417,40 @@ async function startSharing(action: 'start' | 'resume', newPushToken?: string, e
   } finally {
     updatingSharing.value = false
     void refreshLocationStatus()
+    const pending = pendingPushRegistration
+    pendingPushRegistration = undefined
+    if (pending?.revision === revision && revision === sequence && key === deviceKey.value &&
+        pending.token !== registeredPushToken) void resumeSharing(pending.token)
   }
+}
+
+async function resumeSharing(newPushToken?: string) {
+  if (!isNative()) return
+  if (updatingSharing.value) {
+    if (newPushToken) pendingPushRegistration = { token: newPushToken, revision: sequence }
+    return
+  }
+  if (!hasRememberedSharing()) return
+  const sinceRenewal = Date.now() - renewedAt
+  const needsPushRegistration = !registeredPushToken && sinceRenewal >= 60_000
+  if (sharing.value && !needsPushRegistration && (!newPushToken || newPushToken === registeredPushToken) && sinceRenewal < 20 * 60 * 60_000) {
+    const revision = sequence
+    const status = await nativeLocation.status().catch(() => null)
+    if (revision !== sequence || !hasRememberedSharing()) return
+    if (status?.permission) permissionState.value = status.permission
+    if (status?.active) {
+      void syncLocationPush().catch(() => {})
+      return
+    }
+    sharing.value = false
+  }
+  return startSharing('resume', newPushToken)
 }
 
 export function observeDuoLocation(pair: typeof activePair.value) {
   ownShared.value = partnerPosition.value = null
+  ownLocationLoaded.value = false
+  partnerLocationReadFailed.value = false
   if (!pair?.pid || !pair.own || !pair.partner) return
   const collection = `partnership_locations/${pair.pid}/location_fixes`
   const bridge = getFirebaseBridge()
@@ -386,10 +465,17 @@ export function observeDuoLocation(pair: typeof activePair.value) {
       unsubscribe = bridge.observeDocument(collection, profileId, data => {
         target.value = data
         delay = 30_000
+        if (target === partnerPosition) partnerLocationReadFailed.value = false
+        if (target === ownShared) {
+          ownLocationLoaded.value = true
+          if (data?.sessionVersion && data.sessionVersion === sessionVersion) clearFirstFix()
+        }
         if (target === ownShared && data?.sessionVersion && sessionVersion && sessionVersion !== data.sessionVersion &&
             sharing.value && !updatingSharing.value) void stopDuoLocation(false)
-      }, () => {
+      }, error => {
         target.value = null
+        if (target === partnerPosition) partnerLocationReadFailed.value = error.code !== 'permission-denied'
+        if (target === ownShared) ownLocationLoaded.value = true
         // A permission-denied snapshot expires permanently. Try again in case sharing resumes.
         retry = setTimeout(connect, delay)
         delay = Math.min(delay * 2, 15 * 60_000)
@@ -421,25 +507,14 @@ export function useDuoLocation() {
   return {
     mapVisible, nextMapRequestAt, mapRequestBusy, refreshAttempt, movement, pendingStop, canStartLocation: canStartLocation(),
     startMovement: () => startSharing('start', undefined, true),
-    activePair, deviceKey, clock, ownShared, myPosition, theirPosition, distance, sharing, updatingSharing, sharingError, awaitingFirstFix,
+    activePair, deviceKey, clock, ownShared, myPosition, theirPosition, distance, sharing, updatingSharing, sharingError, awaitingFirstFix, canRetryFirstFix,
     permissionState, isLocationNativeApp: isNative(),
     isLocationStatusOn, isLocationAttentionNeeded, locationStatusLabel, locationModeInfo, locationSettingsButtonLabel,
-    refreshLocationStatus, hasRememberedSharing, requestPartnerLocation, partnerLocationRequestMessage,
+    refreshLocationStatus, hasRememberedSharing, requestPartnerLocation, partnerLocationRequestMessage, partnerLocationReadFailed,
     openLocationSettings,
     startSharing: () => startSharing('start'),
-    resumeSharing: async (newPushToken?: string) => {
-      if (!isNative() || !hasRememberedSharing()) return
-      if (sharing.value && (!newPushToken || newPushToken === registeredPushToken) && Date.now() - renewedAt < 20 * 60 * 60_000) {
-        const status = await nativeLocation.status().catch(() => null)
-        if (status?.permission) permissionState.value = status.permission
-        if (status?.active) {
-          void syncLocationPush().catch(() => {})
-          return
-        }
-        sharing.value = false
-      }
-      return startSharing('resume', newPushToken)
-    },
+    retryFirstFix: () => canRetryFirstFix.value && startSharing('resume', undefined, false, true),
+    resumeSharing,
     stopSharing: async () => {
       sharingError.value = ''
       try {

@@ -1,5 +1,7 @@
-export const DUO_FEATURES = ['shopping', 'tasks', 'meals', 'savings', 'pet', 'calendar', 'movies', 'wishlist'] as const
+const PROFILE_FEATURES = ['shopping', 'tasks', 'meals', 'savings', 'pet', 'calendar', 'movies', 'wishlist'] as const
+export const DUO_FEATURES = [...PROFILE_FEATURES, 'drawing'] as const
 export type DuoFeature = typeof DUO_FEATURES[number]
+export type ProfileFeature = typeof PROFILE_FEATURES[number]
 
 export const DAILY_FEATURES = ['shopping', 'tasks', 'meals', 'savings', 'calendar'] as const
 export const LEISURE_FEATURES = ['movies', 'wishlist', 'drawing'] as const
@@ -19,6 +21,19 @@ export function normalizeSelection<T extends string>(value: unknown, allowed: re
   return [...ids]
 }
 
+export function readFeatureSelection(value: unknown, showDrawingArchive?: boolean): DuoFeature[] {
+  const features = normalizeSelection(value, PROFILE_FEATURES, PROFILE_FEATURES)
+  return showDrawingArchive === false ? features : [...features, 'drawing']
+}
+
+export function featureSelectionUpdate(features: readonly DuoFeature[]) {
+  return {
+    enabled_features: features.filter((feature): feature is ProfileFeature => feature !== 'drawing'),
+    // Older clients edit enabled_features without knowing about the archive.
+    show_drawing_archive: features.includes('drawing')
+  }
+}
+
 export function starterNestCards(features: readonly DuoFeature[]): NestCard[] {
   const selected = new Set(features)
   return [
@@ -30,6 +45,6 @@ export function starterNestCards(features: readonly DuoFeature[]): NestCard[] {
   ]
 }
 
-export function featurePath(feature: DuoFeature | 'drawing') {
+export function featurePath(feature: DuoFeature) {
   return feature === 'pet' ? '/tabs/tasks?view=pet' : `/tabs/${feature}`
 }

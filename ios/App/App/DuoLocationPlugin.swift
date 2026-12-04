@@ -1,11 +1,24 @@
 ﻿import Capacitor
 import CoreLocation
+import OSLog
 import Security
 import UIKit
 
 @objc(DuoLocationPlugin)
 final class DuoLocationPlugin: CAPPlugin, CAPBridgedPlugin, CLLocationManagerDelegate {
     static let shared = DuoLocationPlugin()
+
+    private enum FixKind: String {
+        case initial, requested, movement
+    }
+
+    private struct PendingFix {
+        let id = UUID()
+        let credential: String
+        let kind: FixKind
+        let complete: (UIBackgroundFetchResult) -> Void
+        var retried = false
+    }
 
     let identifier = "DuoLocationPlugin"
     let jsName = "DuoLocation"
@@ -32,8 +45,10 @@ final class DuoLocationPlugin: CAPPlugin, CAPBridgedPlugin, CLLocationManagerDel
     private var lastMovementAttempt: Date?
     private let geocoder = CLGeocoder()
     private let grantKey = "duonest.location.on-demand-grant"
+    private let logger = Logger(subsystem: "com.belka.duonest", category: "location")
     private var permissionCall: CAPPluginCall?
-    private var pending: (credential: String, complete: (UIBackgroundFetchResult) -> Void)?
+    private var locationPushCall: CAPPluginCall?
+    private var pending: PendingFix?
     private var upload: URLSessionDataTask?
 
     private func secret(_ name: String) -> String? {
@@ -127,8 +142,10 @@ final class DuoLocationPlugin: CAPPlugin, CAPBridgedPlugin, CLLocationManagerDel
         UserDefaults.standard.set(grant, forKey: grantKey)
         UserDefaults(suiteName: "group.com.belka.duonest")?.set(grant, forKey: grantKey)
         syncMovement()
-        if let credential = call.getString("initialCredential"), let expiry = call.getDouble("initialExpiresAt") {
-            requestFix(credential: credential, expiry: expiry, background: false) { _ in }
+        if let credential = call.getString("initialCredential"), let expiry = call.getDouble("initialExpiresAt"),
+           pending?.credential != credential {
+            finishRequest(.noData)
+            requestFix(credential: credential, expiry: expiry, kind: .initial) { _ in }
         }
         if manager.authorizationStatus == .authorizedWhenInUse && call.getBool("requestBackground") == true {
             manager.requestAlwaysAuthorization()
@@ -144,9 +161,29 @@ final class DuoLocationPlugin: CAPPlugin, CAPBridgedPlugin, CLLocationManagerDel
                 call.resolve(["grantId": grant, "token": NSNull()])
                 return
             }
-            self.manager.startMonitoringLocationPushes { data, _ in
-                guard let data else { call.resolve(); return }
-                call.resolve(["grantId": grant, "token": data.map { String(format: "%02x", $0) }.joined()])
+            guard self.locationPushCall == nil else { call.resolve(); return }
+            self.locationPushCall = call
+            self.manager.startMonitoringLocationPushes { data, error in
+                DispatchQueue.main.async {
+                    guard self.locationPushCall === call else { return }
+                    self.locationPushCall = nil
+                    guard self.manager.authorizationStatus == .authorizedAlways,
+                          grant == UserDefaults.standard.string(forKey: self.grantKey) else { call.resolve(); return }
+                    guard let data, !data.isEmpty else {
+                        let code = error.map { ($0 as NSError).code } ?? 0
+                        self.logger.warning("Location Push registration failed (code \(code, privacy: .public))")
+                        call.resolve()
+                        return
+                    }
+                    self.logger.info("Location Push registration succeeded")
+                    call.resolve(["grantId": grant, "token": data.map { String(format: "%02x", $0) }.joined()])
+                }
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 10) {
+                guard self.locationPushCall === call else { return }
+                self.locationPushCall = nil
+                self.logger.warning("Location Push registration timed out")
+                call.resolve()
             }
         }
     }
@@ -187,6 +224,8 @@ final class DuoLocationPlugin: CAPPlugin, CAPBridgedPlugin, CLLocationManagerDel
     @objc func stop(_ call: CAPPluginCall) {
         DispatchQueue.main.async {
             self.manager.stopMonitoringLocationPushes()
+            self.locationPushCall?.resolve()
+            self.locationPushCall = nil
             UserDefaults(suiteName: "group.com.belka.duonest")?.removeObject(forKey: self.grantKey)
             self.permissionCall?.reject("Anulowano dostęp do lokalizacji.")
             self.permissionCall = nil
@@ -210,25 +249,47 @@ final class DuoLocationPlugin: CAPPlugin, CAPBridgedPlugin, CLLocationManagerDel
                   self.pending == nil,
                   self.manager.authorizationStatus == .authorizedAlways ||
                     (self.manager.authorizationStatus == .authorizedWhenInUse && UIApplication.shared.applicationState == .active) else {
+                self.logger.info("Silent location request skipped")
                 completion(.noData)
                 return
             }
             guard expiry / 1000 > Date().timeIntervalSince1970 else { completion(.noData); return }
             UserDefaults.standard.set(expiry, forKey: "duonest.location.last-request-expiry")
-            self.requestFix(credential: credential, expiry: expiry, background: true, completion: completion)
+            self.requestFix(credential: credential, expiry: expiry, kind: .requested, completion: completion)
         }
         return true
     }
 
-    private func requestFix(credential: String, expiry: Double, background: Bool, completion: @escaping (UIBackgroundFetchResult) -> Void) {
+    private func requestFix(credential: String, expiry: Double, kind: FixKind, completion: @escaping (UIBackgroundFetchResult) -> Void) {
         let remaining = expiry / 1000 - Date().timeIntervalSince1970
-        guard remaining.isFinite, remaining > 0, pending == nil else { completion(.noData); return }
-        pending = (credential, completion)
-        manager.allowsBackgroundLocationUpdates = background && manager.authorizationStatus == .authorizedAlways
+        guard remaining.isFinite, remaining > 0, pending == nil else {
+            logger.info("Location fix skipped (kind \(kind.rawValue, privacy: .public))")
+            completion(.noData)
+            return
+        }
+        let fix = PendingFix(credential: credential, kind: kind, complete: completion)
+        pending = fix
+        manager.allowsBackgroundLocationUpdates = kind == .requested && manager.authorizationStatus == .authorizedAlways
+        logger.info("Location fix started (kind \(kind.rawValue, privacy: .public))")
         manager.requestLocation()
         DispatchQueue.main.asyncAfter(deadline: .now() + min(24, remaining)) {
-            if self.pending?.credential == credential { self.finishRequest(.noData) }
+            guard self.pending?.id == fix.id else { return }
+            self.logger.warning("Location fix timed out (kind \(kind.rawValue, privacy: .public))")
+            self.finishRequest(.noData)
         }
+    }
+
+    private func retryInitialFix() -> Bool {
+        guard let fix = pending, fix.kind == .initial, !fix.retried, upload == nil else { return false }
+        pending?.retried = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+            guard self.pending?.id == fix.id, UIApplication.shared.applicationState != .background,
+                  self.manager.authorizationStatus == .authorizedAlways ||
+                    self.manager.authorizationStatus == .authorizedWhenInUse else { return }
+            self.logger.info("Retrying the initial location fix")
+            self.manager.requestLocation()
+        }
+        return true
     }
 
     func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
@@ -246,46 +307,62 @@ final class DuoLocationPlugin: CAPPlugin, CAPBridgedPlugin, CLLocationManagerDel
     }
 
     func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
-        if manager === self.manager { finishRequest(.failed) }
+        guard manager === self.manager, let pending, upload == nil else { return }
+        let code = (error as NSError).code
+        logger.warning("Core Location failed (kind \(pending.kind.rawValue, privacy: .public), code \(code, privacy: .public))")
+        if (error as? CLError)?.code == .locationUnknown, retryInitialFix() { return }
+        finishRequest(.failed)
     }
 
     func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
+        let fix = locations.last { $0.horizontalAccuracy >= 0 && abs($0.timestamp.timeIntervalSinceNow) < 60 }
         if manager === movementManager {
             guard pending == nil, manager.authorizationStatus == .authorizedAlways,
                   UserDefaults.standard.string(forKey: grantKey) != nil,
-                  let credential = secret("movement"), let fix = locations.last,
-                  fix.horizontalAccuracy >= 0, abs(fix.timestamp.timeIntervalSinceNow) < 60,
+                  let credential = secret("movement"), fix != nil,
                   lastMovementAttempt.map({ Date().timeIntervalSince($0) >= 900 }) ?? true else { return }
             lastMovementAttempt = Date()
-            pending = (credential, { _ in })
+            pending = PendingFix(credential: credential, kind: .movement, complete: { _ in })
         }
-        guard let pending, let fix = locations.last, fix.horizontalAccuracy >= 0,
-              abs(fix.timestamp.timeIntervalSinceNow) < 60 else { finishRequest(.noData); return }
+        guard let pending, upload == nil else { return }
+        guard let fix else {
+            logger.info("No usable location fix (kind \(pending.kind.rawValue, privacy: .public))")
+            if retryInitialFix() { return }
+            finishRequest(.noData)
+            return
+        }
         geocoder.reverseGeocodeLocation(fix, preferredLocale: Locale(identifier: "pl_PL")) { [weak self] places, _ in
             DispatchQueue.main.async {
-                self?.send(fix, place: places?.first, credential: pending.credential)
+                self?.send(fix, place: places?.first, pending: pending)
             }
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
-            self?.send(fix, place: nil, credential: pending.credential)
+            self?.send(fix, place: nil, pending: pending)
         }
     }
 
-    private func send(_ fix: CLLocation, place: CLPlacemark?, credential: String) {
-        guard pending?.credential == credential, upload == nil else { return }
-        guard let request = LocationUpload.request(fix, place: place, credential: credential) else {
+    private func send(_ fix: CLLocation, place: CLPlacemark?, pending: PendingFix) {
+        guard self.pending?.id == pending.id, upload == nil else { return }
+        guard let request = LocationUpload.request(fix, place: place, credential: pending.credential) else {
             finishRequest(.failed)
             return
         }
-        upload = URLSession.shared.dataTask(with: request) { [weak self] _, response, _ in
+        logger.info("Location upload started (kind \(pending.kind.rawValue, privacy: .public))")
+        upload = URLSession.shared.dataTask(with: request) { [weak self] data, response, error in
             DispatchQueue.main.async {
-                guard let self, self.pending?.credential == credential else { return }
-                let status = (response as? HTTPURLResponse)?.statusCode
-                if status == 401, self.secret("movement") == credential {
+                guard let self, self.pending?.id == pending.id else { return }
+                let outcome = LocationUpload.logResult(data: data, response: response, error: error,
+                                                       kind: pending.kind.rawValue, logger: self.logger)
+                if (response as? HTTPURLResponse)?.statusCode == 401, pending.kind == .movement,
+                   self.secret("movement") == pending.credential {
                     _ = self.setSecret(nil, "movement")
                     self.syncMovement()
                 }
-                self.finishRequest(status == 200 ? .newData : .failed)
+                switch outcome {
+                case .saved: self.finishRequest(.newData)
+                case .skipped: self.finishRequest(.noData)
+                case .failed: self.finishRequest(.failed)
+                }
             }
         }
         upload?.resume()

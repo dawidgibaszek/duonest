@@ -15,7 +15,9 @@ import { DuoDataError } from './partnershipAccess'
 import { processScrape } from './wishlistScraper'
 import { syncAccount, pairWithCode, disconnectPartnership, resolveCallerProfile, mirrorMembership, pairingRetryAfter } from './duoAccount'
 import { refreshPartnerProfile } from './partnerProfile'
-import { MAX_AVATAR_BYTES, readProfileAvatar, writeProfileAvatar } from './profileAvatar'
+import { readProfileAvatar, writeProfileAvatar } from './profileAvatar'
+import { AVATAR_MIME_TYPES, MAX_AVATAR_BYTES, isAvatarMimeType } from './avatarFormats'
+import { normalizeProfileAvatar } from './avatarImage'
 import { handlePushAction, notifyDailyDoodleWidgets, notifySavedDoodle, notifyLocationWidgets, notifyMinigameInvite, notifyPetWidgets, PUSH_ACTIONS, type PushAction } from './pushCore'
 import { isMinigameName } from './minigameInvite'
 import { handleMusicAction, isMusicAction } from './musicCore'
@@ -331,23 +333,24 @@ app.get('/api/avatar/:id', requireAuth, async (req: any, res) => {
   res.set('Cache-Control', 'private, no-store')
   try {
     const image = await readProfileAvatar(db, req.user.uid, req.params.id)
-    res.type('image/jpeg').send(image)
+    res.set('X-Content-Type-Options', 'nosniff').type('image/jpeg').send(image)
   } catch (error) {
     respondToDataError(res, error)
   }
 })
 
-app.post('/api/avatar', requireAuth, express.raw({ type: 'image/jpeg', limit: MAX_AVATAR_BYTES }), async (req: any, res) => {
+app.post('/api/avatar', requireAuth, express.raw({ type: AVATAR_MIME_TYPES, limit: MAX_AVATAR_BYTES }), async (req: any, res) => {
   res.set('Cache-Control', 'no-store')
   if (!allowPush(`avatar:${req.user.uid}`, 10)) return res.status(429).json({ error: 'avatar_rate_limited' })
   try {
-    if (req.get('Content-Type') !== 'image/jpeg') throw new DuoDataError(415, 'Wymagany format JPG.')
+    const type = req.get('Content-Type')?.split(';', 1)[0].trim().toLowerCase()
+    if (!isAvatarMimeType(type)) throw new DuoDataError(415, 'Wybierz zdjęcie w obsługiwanym formacie.')
     const image = req.rawBody ?? req.body
     if (Number(req.get('Content-Length')) > MAX_AVATAR_BYTES || image?.length > MAX_AVATAR_BYTES) {
       throw new DuoDataError(413, 'Zdjęcie jest za duże.')
     }
-    if (!Buffer.isBuffer(image) || !image.length) throw new DuoDataError(400, 'Nie wybrano zdjęcia JPG.')
-    res.json(await writeProfileAvatar(db, req.user.uid, image))
+    if (!Buffer.isBuffer(image) || !image.length) throw new DuoDataError(400, 'Nie wybrano zdjęcia.')
+    res.json(await writeProfileAvatar(db, req.user.uid, await normalizeProfileAvatar(image, type)))
   } catch (error) {
     respondToDataError(res, error)
   }
@@ -482,7 +485,8 @@ app.post('/api/location/session', requireAuth, async (req: any, res) => {
     }
     const client = platform ? { platform, version: req.get('X-DuoNest-Version') ?? '', build: req.get('X-DuoNest-Build') ?? '' } : undefined
     res.json(await locationSession(db, req.user.uid, req.user.auth_time * 1000, req.body?.action, req.body?.partnershipId, client, req.body?.pushToken, {
-      grantId: req.body?.grantId, deviceBound: req.body?.deviceBound, movement: req.body?.movement, sessionVersion: req.body?.sessionVersion, locationPushToken: req.body?.locationPushToken
+      grantId: req.body?.grantId, deviceBound: req.body?.deviceBound, movement: req.body?.movement, sessionVersion: req.body?.sessionVersion, locationPushToken: req.body?.locationPushToken,
+      retryInitialFix: req.body?.retryInitialFix
     }))
   } catch (error) {
     respondToDataError(res, error)
@@ -565,6 +569,7 @@ app.all('/api/:group(lastfm|music|spotify)/:action', async (req: any, res: any, 
 export const api = onRequest(
   {
     region: 'europe-west1',
+    memory: '512MiB',
     cors: true,
     invoker: 'public',
     serviceAccount: apiServiceAccount,

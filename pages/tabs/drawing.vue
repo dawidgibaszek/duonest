@@ -4,7 +4,7 @@
       <DuoSectionBack to="/tabs/leisure" label="Wróć do rozrywki" />
       <ion-toolbar>
         <div class="dn-page-header">
-          <h1 class="dn-header-title">Dzienny rysunek</h1>
+          <h1 class="dn-header-title">{{ FEATURE_DETAILS.drawing.label }}</h1>
         </div>
       </ion-toolbar>
     </ion-header>
@@ -146,6 +146,7 @@ import { addOutline, brushOutline, chevronBackOutline, chevronForwardOutline, cl
 import type { DuoDoodle, DuoDoodleStroke } from '~/types/duo'
 import DuoNestIcon from '~/components/DuoNestIcon.vue'
 import { DOODLE_HEIGHT, DOODLE_WIDTH, doodleDayKey, doodleForDay, redrawDoodle } from '~/utils/duoDoodle'
+import { FEATURE_DETAILS } from '~/utils/duoPersonalizationUi'
 
 const { partnership, currentUser, partnerUser, ownDoodle, partnerDoodle, ownDoodleLoaded, partnerDoodleLoaded, readDoodleMonth } = useDuoState()
 const router = useRouter()

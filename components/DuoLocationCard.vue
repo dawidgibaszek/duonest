@@ -14,7 +14,8 @@ const emit = defineEmits<{ mapClosed: [] }>()
 const {
   mapVisible, nextMapRequestAt, mapRequestBusy, refreshAttempt, pendingStop, canStartLocation, ownShared, myPosition, theirPosition, distance, sharing, sharingError, updatingSharing, clock, awaitingFirstFix,
   isLocationStatusOn, isLocationAttentionNeeded, locationStatusLabel, locationModeInfo, locationSettingsButtonLabel,
-  refreshLocationStatus, openLocationSettings, startSharing, stopSharing, partnerLocationRequestMessage
+  refreshLocationStatus, openLocationSettings, startSharing, stopSharing, partnerLocationRequestMessage,
+  partnerLocationReadFailed, canRetryFirstFix, retryFirstFix
 } = useDuoLocation()
 const isOpen = ref(false)
 const closing = ref(false)
@@ -340,6 +341,7 @@ async function stop() {
             <strong>{{ person.label }}</strong>
             <p v-if="person.point">{{ address(person.point).join(', ') || 'Adres niedostępny' }}</p>
             <p v-else-if="person.role === 'mine' && awaitingFirstFix" role="status">Ustalam pozycję…</p>
+            <p v-else-if="person.role === 'partner' && partnerLocationReadFailed">Nie udało się odczytać udostępnionej pozycji.</p>
             <p v-else>Brak aktualnej pozycji</p>
             <small v-if="person.point">{{ age(person.point) }} · Dokładność ok. {{ Math.ceil(person.point.accuracy) }} m</small>
           </div>
@@ -355,6 +357,10 @@ async function stop() {
         </div>
         <p v-if="sharingError" class="location-error" role="status">{{ sharingError }}</p>
         <p v-if="settingsError" class="location-error" role="status">{{ settingsError }}</p>
+        <button v-if="canRetryFirstFix" type="button" class="dn-button-secondary location-action"
+          :disabled="stopping || updatingSharing" @click="retryFirstFix">
+          Ponów odczyt mojej pozycji
+        </button>
         <button v-if="sharing || ownShared || pendingStop || sharingError.startsWith('Telefon przestał')" type="button" class="dn-button-primary location-action"
           :disabled="stopping || updatingSharing" @click="stop">
           {{ stopping ? 'Zatrzymuję…' : (sharing || ownShared) ? 'Zatrzymaj udostępnianie' : 'Usuń ostatni odczyt' }}

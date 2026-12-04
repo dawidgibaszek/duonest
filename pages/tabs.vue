@@ -183,7 +183,7 @@ const leisureSections = {
 } satisfies Record<typeof LEISURE_FEATURES[number], Component>
 const { isFeatureEnabled, enabledFeatures } = useDuoPersonalization()
 const dailyFeatures = computed(() => DAILY_FEATURES.filter(isFeatureEnabled))
-const leisureFeatures = computed(() => LEISURE_FEATURES.filter(feature => feature === 'drawing' || isFeatureEnabled(feature)))
+const leisureFeatures = computed(() => LEISURE_FEATURES.filter(isFeatureEnabled))
 const tabPath = computed(() => route.value.path.replace(/\/$/, ''))
 const dailyRouteFeature = computed(() => {
   const path = tabPath.value
@@ -738,7 +738,7 @@ watch(enabledFeatures, () => {
   border-radius: 999px;
   background: linear-gradient(170deg, var(--dn-canvas), var(--dn-accent));
   box-shadow: inset 0 0 0 1px #ffffffc9, inset 0 2px 3px #fff, inset 0 -1px 2px color-mix(in srgb, var(--dn-accent-ink) 13%, transparent),
-    0 8px 24px #38202726, 0 2px 5px #38202712;
+    0 8px 24px rgba(var(--dn-ink-rgb), .15), 0 2px 5px rgba(var(--dn-ink-rgb), .07);
 }
 
 @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {

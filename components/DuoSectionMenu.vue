@@ -46,7 +46,7 @@ const props = defineProps<{
 }>()
 
 const { isFeatureEnabled } = useDuoPersonalization()
-const features = computed(() => props.sectionFeatures.filter(feature => feature === 'drawing' || isFeatureEnabled(feature)))
+const features = computed(() => props.sectionFeatures.filter(isFeatureEnabled))
 const descriptions: Record<SectionFeature, string> = {
   shopping: 'Wspólna lista zakupów',
   tasks: 'Rzeczy do zrobienia',

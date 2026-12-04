@@ -1,7 +1,9 @@
 import CoreLocation
 import Foundation
+import OSLog
 
 final class LocationPushService: NSObject, CLLocationPushServiceExtension, CLLocationManagerDelegate {
+    private let logger = Logger(subsystem: "com.belka.duonest", category: "location-push")
     private let defaults = UserDefaults(suiteName: "group.com.belka.duonest")
     private var completion: (() -> Void)?
     private var endServiceSession: (() -> Void)?
@@ -29,43 +31,62 @@ final class LocationPushService: NSObject, CLLocationPushServiceExtension, CLLoc
             self.expiry = Date(timeIntervalSince1970: ms / 1000)
             let manager = CLLocationManager()
             self.manager = manager
-            guard self.authorized else { self.finish(); return }
+            guard self.authorized else {
+                self.logger.info("Location Push fix skipped because permission or request is no longer valid")
+                self.finish()
+                return
+            }
             if #available(iOS 18.0, *) {
                 let session = CLServiceSession(authorization: .always)
                 self.endServiceSession = { session.invalidate() }
             }
             manager.delegate = self
             manager.desiredAccuracy = kCLLocationAccuracyHundredMeters
+            self.logger.info("Location Push fix started")
             manager.requestLocation()
             DispatchQueue.main.asyncAfter(deadline: .now() + min(24, max(0, self.expiry.timeIntervalSinceNow))) {
-                if self.credential == credential { self.finish() }
+                guard self.manager === manager else { return }
+                self.logger.warning("Location Push fix timed out")
+                self.finish()
             }
         }
     }
 
     func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
         guard self.manager === manager else { return }
-        guard authorized, let credential, let fix = locations.last, fix.horizontalAccuracy >= 0,
-              abs(fix.timestamp.timeIntervalSinceNow) < 60 else { finish(); return }
+        guard authorized, let credential,
+              let fix = locations.last(where: { $0.horizontalAccuracy >= 0 && abs($0.timestamp.timeIntervalSinceNow) < 60 }) else {
+            logger.info("No usable Location Push fix")
+            finish()
+            return
+        }
         let geocoder = CLGeocoder()
         self.geocoder = geocoder
         geocoder.reverseGeocodeLocation(fix, preferredLocale: Locale(identifier: "pl_PL")) { places, _ in
-            DispatchQueue.main.async { self.send(fix, place: places?.first, credential: credential) }
+            DispatchQueue.main.async { self.send(fix, place: places?.first, credential: credential, manager: manager) }
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { self.send(fix, place: nil, credential: credential) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { self.send(fix, place: nil, credential: credential, manager: manager) }
     }
 
-    private func send(_ fix: CLLocation, place: CLPlacemark?, credential: String) {
-        guard self.credential == credential, upload == nil else { return }
+    private func send(_ fix: CLLocation, place: CLPlacemark?, credential: String, manager: CLLocationManager) {
+        guard self.manager === manager, upload == nil else { return }
         guard authorized, let request = LocationUpload.request(fix, place: place, credential: credential) else { finish(); return }
-        upload = URLSession.shared.dataTask(with: request) { _, _, _ in
-            DispatchQueue.main.async { if self.credential == credential { self.finish() } }
+        logger.info("Location Push upload started")
+        upload = URLSession.shared.dataTask(with: request) { data, response, error in
+            DispatchQueue.main.async {
+                guard self.manager === manager else { return }
+                _ = LocationUpload.logResult(data: data, response: response, error: error, kind: "location-push", logger: self.logger)
+                self.finish()
+            }
         }
         upload?.resume()
     }
 
     func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
-        if self.manager === manager { finish() }
+        guard self.manager === manager else { return }
+        let code = (error as NSError).code
+        logger.warning("Location Push Core Location failed (code \(code, privacy: .public))")
+        finish()
     }
 
     func serviceExtensionWillTerminate() { finish() }
