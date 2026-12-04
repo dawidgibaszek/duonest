@@ -22,6 +22,8 @@ logs
 *.log
 
 # Misc
+/.codex/cache/
+/.codex/local/
 .DS_Store
 .fleet
 .idea

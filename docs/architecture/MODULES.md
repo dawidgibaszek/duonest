@@ -1,0 +1,39 @@
+---
+title: "Moduły, granice i punkty wejścia"
+reviewed: 2026-12-04
+source_commit: "7afd02ed1c28f1f44f38c29851aef7d402a811bc"
+tags:
+  - duonest
+  - architecture
+---
+
+# Moduły, granice i punkty wejścia
+
+## Pakiety i odpowiedzialność
+
+| Obszar | Punkt wejścia | Granice i miejsca powiązane |
+| --- | --- | --- |
+| SPA | `app.vue`, `pages/index.vue`, `pages/tabs.vue`, `nuxt.config.ts` | Nuxt 4, Vue 3, Ionic Vue, Ionicons. Strony składają UI, komponenty i composables. |
+| Sesja i stan | `plugins/firebase.client.ts`, `composables/useDuoState.ts` | Firebase JS SDK, `composables/duo/state.ts`, `useAuthSession`, `useRealtimeSync`, `FirebaseBridge`. |
+| Auth i parowanie | `pages/login.vue`, `pages/pairing.vue`, `pages/onboarding.vue` | `composables/duo/usePairingSecurity.ts`, `functions/src/duoAccount.ts`, dokumenty członkostwa i reguły. |
+| Dane współdzielone | `pages/tabs/*`, `composables/duo/*` | Bezpośrednie operacje SDK pod Firebase Rules lub mutacje HTTP w `duoMutations.ts`; dla zadań, oszczędności i pet sprawdź transakcje. |
+| Firebase Functions | `functions/src/index.ts` | Express, Firebase Admin, funkcje HTTP, triggery Auth/Firestore i powiadomienia. Logika domenowa w plikach obok. |
+| Publiczny Hosting | `hosting/nuxt.config.ts`, `hosting/pages/index.vue`, `firebase.json` | `scripts/stage-hosting-assets.mjs` składa pliki publikacji, a Hosting kieruje API i obsługę linków akcji do Functions. |
+| Panel administracyjny | `pages/admin.vue`, `functions/src/adminAccess.ts` | Router admin ma sesję i role niezależne od przebiegu zwykłej sesji aplikacji. |
+| Minigry | `minigames/server.mjs`, `minigames/room.mjs`, `composables/useMinigame.ts` | Osobny serwer Colyseus i transport WebSocket. Pokój uwierzytelnia gracza i rozlicza wynik w Firebase. |
+| Android | `android/app/src/main/java/com/belka/duonest/MainActivity.java` | Capacitor, Java, natywne pluginy, WorkManager, FCM, widżety i instrumentacyjne testy widgetów. |
+| iOS | `ios/App/App/SceneDelegate.swift`, `ios/App/DuoNestWidget/DuoNestWidget.swift` | Capacitor, Swift, SwiftPM, WidgetKit oraz rozszerzenie `DuoLocationPush`. |
+
+Repozytorium ma trzy oddzielne manifesty npm i lockfile zamiast wspólnego workspace npm. Wersję Node projektu wskazują `.nvmrc` i `.node-version` (22), Functions deklarują 22, a minigry co najmniej 22. Dokładne wersje rozwiązuje właściwy lockfile. [SPA](../../package.json), [Functions](../../functions/package.json), [minigry](../../minigames/package.json), [Node](../../.node-version).
+
+## Zależności i cykl życia
+
+- `useDuoState` składa composables domenowe nad modułowymi `ref` i `computed`. `useAuthSession` przywraca sesję i koordynuje wylogowanie. `useRealtimeSync` łączy obserwację członkostwa i danych pary, subskrypcje i dane z pamięci lokalnej. Sprawdź zachowanie po ponownym połączeniu, zmianie pary i zmianie konta. [Stan](../../composables/duo/state.ts), [składanie stanu](../../composables/useDuoState.ts), [sesja](../../composables/duo/useAuthSession.ts), [synchronizacja](../../composables/duo/useRealtimeSync.ts).
+- Typy klienta są w `types/duo.ts` i `types/database.types.ts`. Granice Firestore i HTTP weryfikują również reguły i kod serwera. Korzeń nie jest jedynym konsumentem kodu współdzielonego — sprawdź importy między `utils/`, `functions/src/` oraz `minigames/`, w szczególności typy domenowe, zasoby pet i rozliczenia gier. [Typy](../../types/duo.ts), [reguły](../../firestore.rules), [minigry](../../minigames/gameResults.mjs).
+- Funkcje domenowe oddzielają interfejs HTTP od uprawnień, operacji na danych i integracji, ale rejestracja tras i triggerów pozostaje skupiona w `index.ts`. Przy zmianie handlera prześledź także inne wywołania tego samego modułu. [Wejście Functions](../../functions/src/index.ts), [mutacje](../../functions/src/duoMutations.ts), [członkostwo](../../functions/src/partnershipAccess.ts).
+
+## Budowanie i środowiska
+
+- Nuxt generuje pakiet SPA, a Capacitor pobiera go z `dist`. `npm run build` tworzy również lokalny wynik Nitro. Publiczny Hosting bierze `dist-hosting` i buduje przez `generate:hosting`. `functions/lib` powstaje przez TypeScript i kopiowanie szablonów e-mail. [Skrypty SPA](../../package.json), [Capacitor](../../capacitor.config.ts), [Hosting](../../firebase.json), [Functions](../../functions/package.json).
+- Tryb deweloperski z `FIREBASE_USE_EMULATORS=1` uruchamia lokalny projekt demonstracyjny i przekierowuje API do emulatora. Osobny serwer gier jest częścią lokalnego workflow, gdy jego zależności są zainstalowane. [Bootstrap](../../scripts/dev.ts), [konfiguracja](../../nuxt.config.ts), [instrukcja minigier](../../minigames/README.md).
+- W repozytorium istnieje skrypt Xcode Cloud po klonowaniu. W sprawdzonym commicie nie ma śledzonego workflow GitHub Actions. Produkcyjne ustawienia usług poza repozytorium pozostają poza zakresem weryfikacji. [Skrypt iOS](../../ios/App/ci_scripts/ci_post_clone.sh), [manifest wdrożeń](../../firebase.json), [kontener minigier](../../minigames/Dockerfile).

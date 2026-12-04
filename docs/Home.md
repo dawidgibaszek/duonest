@@ -13,6 +13,10 @@ status: active
 
 ## Documentation
 
+- [[SYSTEM_MAP|System map]]
+- [[CODEX_SETUP|Codex environment]]
+- [[DEVELOPMENT|Development and tests]]
+
 - [[ios-location-widget|iOS Partner Location Widget]]
 - [[Docs.base|All Docs Table]]
 

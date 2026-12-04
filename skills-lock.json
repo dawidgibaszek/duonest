@@ -8,6 +8,20 @@
       "skillPath": "plugins/obsidian/skills/defuddle/SKILL.md",
       "computedHash": "d2a7c7818a403ebca2e9740c2eabed8ac31a9927a697791570843f0a4ca998bf"
     },
+    "frontend-skill": {
+      "source": "openai/skills",
+      "commit": "30444aed500c00c85294d12074f6e3ee794f808a",
+      "sourceType": "github",
+      "skillPath": "skills/.curated/frontend-skill/SKILL.md",
+      "computedHash": "9950757a748d490ea83a7e596db5abc007d6cd8a6b2df7a6fb5787092b9d41d9"
+    },
+    "impeccable": {
+      "source": "pbakaus/impeccable",
+      "commit": "c3f11b6c3eb7b1476aba3220d0cf45d2fa76aeb5",
+      "sourceType": "github",
+      "skillPath": ".agents/skills/impeccable/SKILL.md",
+      "computedHash": "aa961604eb0ff06cbb77a93957b8cdf3d250a9effcd76ef034f8504ef668a340"
+    },
     "json-canvas": {
       "source": "obsidianmd/obsidian-skills",
       "commit": "79e85b73ef041fdfb6437ab3824e2fe29eda9244",
@@ -98,6 +112,13 @@
       "sourceType": "github",
       "skillPath": "skills/ponytail-review/SKILL.md",
       "computedHash": "fe7b781db99ce79d931cdc798b3fbccd84b82538de4a3fc5f6d9d466946d1458"
+    },
+    "ui-ux-pro-max": {
+      "source": "nextlevelbuilder/ui-ux-pro-max-skill",
+      "commit": "eceaaca451febd5d6928f7edde90809ad20d7831",
+      "sourceType": "github",
+      "skillPath": ".claude/skills/ui-ux-pro-max/SKILL.md",
+      "computedHash": "15fa9aa7526179a10f6b60bf0ae0c1ee91801e2e943c6d0fa3d7fa2621dfe847"
     }
   }
 }

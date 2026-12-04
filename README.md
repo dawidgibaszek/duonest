@@ -2,6 +2,18 @@
 
 Look at the [Nuxt documentation](https://nuxt.com/docs/getting-started/introduction) to learn more.
 
+## Start dla zespołu i agentów AI
+
+Po sklonowaniu repozytorium i zainstalowaniu Git oraz Node 22 z npm uruchom:
+
+```bash
+node tools/agent/setup.mjs
+```
+
+Polecenie instaluje zależności z lockfile, buduje lokalny indeks i sprawdza konfigurację. Użyj `--check` do kontroli istniejącego środowiska lub `--skip-browser` na maszynie bez przeglądarki.
+
+Agenci zaczynają od [AGENTS.md](AGENTS.md). Współdzielone skille są w [.agents/skills](.agents/skills). Instalację, testy i wznowienie pracy opisuje [konfiguracja Codex](docs/agent/CODEX_SETUP.md).
+
 ## Setup
 
 Make sure to install dependencies:

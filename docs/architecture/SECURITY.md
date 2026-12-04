@@ -1,0 +1,28 @@
+---
+title: "Uwierzytelnianie i autoryzacja"
+reviewed: 2026-12-04
+source_commit: "7afd02ed1c28f1f44f38c29851aef7d402a811bc"
+tags:
+  - duonest
+  - architecture
+---
+
+# Uwierzytelnianie i autoryzacja
+
+## Tożsamość i uwierzytelnianie
+
+- `FirebaseBridge` obsługuje e-mail i OAuth, a na platformach natywnych integruje logowanie z Capacitor. `requireAuth` sprawdza Firebase ID token z kontrolą odwołania tokenu dla tras używających tego middleware. Wylogowanie koordynuje wyrejestrowanie części zasobów urządzenia i czyszczenie stanu. [Bridge](../../composables/useFirebaseBridge.ts), [sesja klienta](../../composables/duo/useAuthSession.ts), [Functions](../../functions/src/index.ts).
+- App Check uwierzytelnia klienta aplikacji. Plugin klienta inicjalizuje implementację właściwą platformie, a `requireDuoClient` ma oddzielne tryby monitorowania i wymuszania. Weryfikacja minimalnej wersji zależy od zidentyfikowanej aplikacji natywnej. Faktyczne ustawienia usług produkcyjnych wymagają osobnej weryfikacji. [Plugin](../../plugins/firebase.client.ts), [middleware](../../functions/src/clientAccess.ts), [nagłówki klienta](../../utils/duoApiClient.ts).
+- Administrator wymienia niedawno wystawiony ID token na sesję cookie. `createAdminRouter` sprawdza pochodzenie żądania, kontroluje ważność sesji i aktywną rolę oraz stosuje dodatkowe uprawnienia dla publikowania. [Router admin](../../functions/src/adminAccess.ts).
+- Feed kalendarza, odczyt widgetu i operacje urządzeń lokalizacji mają odrębne poświadczenia o zakresie ustalonym w handlerze. Sprawdź wygasanie i odwołanie możliwości po wylogowaniu lub odłączeniu pary. [Rejestr tras](../../functions/src/index.ts), [kalendarz](../../functions/src/calendarCore.ts), [widgety](../../functions/src/widgetAccess.ts), [lokalizacja](../../functions/src/duoLocation.ts).
+
+## Granice dostępu
+
+- Dla klienta Firebase obowiązują reguły Firestore, RTDB i Storage. Przy zmianie zapisu sprawdź walidację pól, powiązanie z właścicielem i to, czy klient może zmienić członkostwo lub dane pochodne. [Firestore](../../firestore.rules), [RTDB](../../database.rules.json), [Storage](../../storage.rules).
+- Funkcje serwerowe korzystają z Admin SDK, więc muszą egzekwować autoryzację samodzielnie. Mutacje pary używają `requirePartnership` do walidacji konta, mapowania profilu i członkostwa. Dostęp do konkretnego dokumentu jest sprawdzany w mutacji. [Członkostwo](../../functions/src/partnershipAccess.ts), [mutacje](../../functions/src/duoMutations.ts).
+- Minigry weryfikują token i dopasowują gracza do pary w `MinigameRoom.onAuth`. Sprawdź autoryzację zarówno żądań lobby i wyników, jak i dołączenia do pokoju. [Pokój](../../minigames/room.mjs), [trasy](../../minigames/server.mjs).
+- Import receptur i podgląd odnośników wykonują żądania wychodzące. Zmiany w tym obszarze prześledź od limitów trasy przez parser do ograniczeń sieciowych. [Trasy](../../functions/src/index.ts), [bezpieczne pobieranie](../../functions/src/safeExternalFetch.ts), [przepisy](../../functions/src/recipeScraper.ts), [lista życzeń](../../functions/src/wishlistScraper.ts).
+
+## Weryfikacja lokalna
+
+Dla zmian uprawnień użyj emulatora i danych syntetycznych. Sprawdź, czy operacja jest dostępna dla właściwego profilu oraz czy odmowy są poprawne dla niezalogowanego klienta, konta spoza pary, starej sesji i konta po rozłączeniu. Uwzględnij osobno klienta SDK i trasę HTTP. Udostępniaj raport z wynikami i ścieżkami do kodu. [Lokalne testy dostępu](../../security/artex/check-local-access.mjs), [instrukcje](../../security/artex/README.md), [[KNOWN_RISKS]].

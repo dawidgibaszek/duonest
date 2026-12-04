@@ -1,0 +1,18 @@
+[agents]
+max_concurrent_threads_per_session = 4
+
+[mcp_servers.duonest_browser]
+command = "node"
+# Find the checkout when Codex starts in a nested module or worktree.
+args = [
+  "-e",
+  "const {execFileSync}=require('node:child_process'); const {join}=require('node:path'); const {pathToFileURL}=require('node:url'); const root=execFileSync('git',['rev-parse','--show-toplevel'],{encoding:'utf8'}).trim(); import(pathToFileURL(join(root,'tools/agent/browser-mcp/start.mjs')).href);",
+]
+enabled_tools = [
+  "browser_close", "browser_navigate", "browser_snapshot",
+  "browser_take_screenshot", "browser_click", "browser_press_key",
+  "browser_resize", "browser_console_messages", "browser_hover",
+  "browser_type", "browser_select_option", "browser_wait_for",
+]
+startup_timeout_sec = 20
+tool_timeout_sec = 60

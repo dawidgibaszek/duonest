@@ -1,0 +1,80 @@
+{
+  "nuxt.config.ts": {
+    "notes": [
+      "SYSTEM_MAP",
+      "MODULES",
+      "DATA_FLOWS"
+    ],
+    "sha256": "e85e5302b13635ab230360d5d3aa8daf7d00c49301b800d6b582ead8b145f5c5"
+  },
+  "firebase.json": {
+    "notes": [
+      "SYSTEM_MAP",
+      "DATA_FLOWS",
+      "SECURITY"
+    ],
+    "sha256": "a09364591b1102f3229c89eba0aa074557aec33a3d7d932e62916a717ad975e7"
+  },
+  "functions/src/index.ts": {
+    "notes": [
+      "DATA_FLOWS",
+      "MODULES",
+      "SECURITY"
+    ],
+    "sha256": "24a169207fa6e44bac539f05f75f4229287888950df93f0379b49bc4631c2ee1"
+  },
+  "firestore.rules": {
+    "notes": [
+      "DATABASE",
+      "SECURITY"
+    ],
+    "sha256": "9d8958886e7b79bdc075b4e65188b4f7486eff3db81e30630cd553da091ce1f1"
+  },
+  "firestore.indexes.json": {
+    "notes": [
+      "DATABASE"
+    ],
+    "sha256": "c3cbecc1482e7dd9704506ba865f13f5c156f4ac46bd52ed65c235b9a25f8412"
+  },
+  "database.rules.json": {
+    "notes": [
+      "DATABASE",
+      "SECURITY"
+    ],
+    "sha256": "28d21d00a5ed283b1b9d711077ae743c9e848e27af28c44a535972658099dfea"
+  },
+  "storage.rules": {
+    "notes": [
+      "DATABASE",
+      "SECURITY"
+    ],
+    "sha256": "3d53f8adda64cf9548a7800d8b0b8b55663376031ff85937689e203336187b66"
+  },
+  "capacitor.config.ts": {
+    "notes": [
+      "SYSTEM_MAP",
+      "MODULES",
+      "DESIGN"
+    ],
+    "sha256": "fd25d45bbd8e6f37ce526e47b2d097df681fa46ee398173bba05bd13e8b7e64e"
+  },
+  "assets/css/main.css": {
+    "notes": [
+      "DESIGN"
+    ],
+    "sha256": "ab1c1f869fbe8ba4b006e7fe57902f7ff37f3b186d754ab0eda5726aaea7589b"
+  },
+  "assets/css/auth.css": {
+    "notes": [
+      "DESIGN"
+    ],
+    "sha256": "81695f6a49d7f3e748130bc10faab7472c1ee60a95e19f6e48dd7e9a4826dbfa"
+  },
+  "minigames/server.mjs": {
+    "notes": [
+      "MODULES",
+      "DATA_FLOWS"
+    ],
+    "sha256": "6ad84d2a320f1e4d6c68c3c2e0b865481b58ca7fc78d4d7f3f0a41e1a7bf82bc"
+  }
+}
