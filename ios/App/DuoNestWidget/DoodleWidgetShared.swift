@@ -77,8 +77,10 @@ struct DoodleWidgetSession: Codable, Equatable {
         if uid.isEmpty || profileId.isEmpty || partnershipId.isEmpty { return nil }
     }
 
+    var accountIdentity: [String] { [uid, profileId, partnershipId] }
+
     func sameAccount(_ other: DoodleWidgetSession?) -> Bool {
-        other?.uid == uid && other?.profileId == profileId && other?.partnershipId == partnershipId
+        accountIdentity == other?.accountIdentity
     }
 }
 
@@ -88,8 +90,11 @@ struct DoodleWidgetState: Codable {
     var partnerDoodleRevision: UUID?
     var location: PartnerLocation?
     var locationReadAt: Int64?
-    var locationPreparedAt: Date?
+    var locationAccount: [String]?
     var locationStatus: String?
+    var locationRequest: PartnerLocationRequest?
+    var locationDistanceMeters: Double?
+    var locationDistanceExpiry: Date?
     var partnerName = ""
 }
 
@@ -118,21 +123,24 @@ final class DoodleWidgetStore {
         let png: Data
     }
 
-    func cachedMap(for location: PartnerLocation, size: CGSize) -> UIImage? {
+    func cachedMap(for location: PartnerLocation, size: CGSize, session: DoodleWidgetSession) -> UIImage? {
         withSharedLock {
-            guard location.expires > Date(), let cached = read(MapImage.self, from: locationMapURL),
+            guard location.isVisible, read(DoodleWidgetSession.self, from: sessionURL) == session,
+                  let state = read(DoodleWidgetState.self, from: stateURL),
+                  state.locationAccount == session.accountIdentity, state.location == location,
+                  let cached = read(MapImage.self, from: locationMapURL),
                   location.sameMapArea(latitude: cached.latitude, longitude: cached.longitude),
                   cached.size == size else { return nil }
             return UIImage(data: cached.png, scale: 2)
         }
     }
 
-    func saveMap(_ image: UIImage, for location: PartnerLocation, size: CGSize) {
+    func saveMap(_ image: UIImage, for location: PartnerLocation, size: CGSize, session: DoodleWidgetSession) {
         guard let data = image.pngData() else { return }
         withSharedLock {
-            guard location.expires > Date(), let current = read(DoodleWidgetState.self, from: stateURL)?.location,
-                  current.captured_at == location.captured_at, current.latitude == location.latitude,
-                  current.longitude == location.longitude else { return }
+            guard location.isVisible, read(DoodleWidgetSession.self, from: sessionURL) == session,
+                  let state = read(DoodleWidgetState.self, from: stateURL),
+                  state.locationAccount == session.accountIdentity, state.location == location else { return }
             _ = write(MapImage(latitude: location.latitude, longitude: location.longitude, size: size, png: data), to: locationMapURL)
         }
     }
@@ -143,15 +151,29 @@ final class DoodleWidgetStore {
     private var petURL: URL? { directory?.appendingPathComponent("pet_widget_state.json") }
 
     func state() -> DoodleWidgetState {
+        withSharedLock { read(DoodleWidgetState.self, from: stateURL) ?? DoodleWidgetState() }
+    }
+
+    func locationSnapshot() -> (session: DoodleWidgetSession?, state: DoodleWidgetState) {
         withSharedLock {
+            let session = read(DoodleWidgetSession.self, from: sessionURL)
             var state = read(DoodleWidgetState.self, from: stateURL) ?? DoodleWidgetState()
-            if let location = state.location, location.expires <= Date() {
+            let sameAccount = state.locationAccount == session?.accountIdentity
+            if let location = state.location, session?.credential == nil ||
+                !sameAccount || !location.isVisible {
                 state.location = nil
                 state.locationStatus = "unavailable"
+                state.locationDistanceMeters = nil
+                state.locationDistanceExpiry = nil
                 remove(locationMapURL)
                 write(state, to: stateURL)
             }
-            return state
+            if !sameAccount || session?.credential == nil {
+                state.locationRequest = nil
+                state.locationDistanceMeters = nil
+                state.locationDistanceExpiry = nil
+            }
+            return (session, state)
         }
     }
 
@@ -175,16 +197,8 @@ final class DoodleWidgetStore {
         queue.sync { read(DoodleWidgetSession.self, from: sessionURL) }
     }
 
-    func update(_ change: (inout DoodleWidgetState) -> Void) {
-        withSharedLock {
-            var state = read(DoodleWidgetState.self, from: stateURL) ?? DoodleWidgetState()
-            change(&state)
-            write(state, to: stateURL)
-        }
-    }
-
     /// A local session update does not replace an existing read credential for the same nest.
-    func setSession(_ next: DoodleWidgetSession?) {
+    func setSession(_ next: DoodleWidgetSession?, partnerName: String?) -> (sessionChanged: Bool, accountChanged: Bool, locationChanged: Bool) {
         withSharedLock {
             let current = read(DoodleWidgetSession.self, from: sessionURL)
             guard var next else {
@@ -192,16 +206,27 @@ final class DoodleWidgetStore {
                 remove(stateURL)
                 remove(locationMapURL)
                 remove(petURL)
-                return
+                return (current != nil, current != nil, false)
             }
-            if next.sameAccount(current) {
+            let accountChanged = !next.sameAccount(current)
+            if !accountChanged {
                 next.credential = next.credential ?? current?.credential
-            } else {
+            }
+            let sessionChanged = next != current
+            if sessionChanged, !write(next, to: sessionURL) { return (false, false, false) }
+            if accountChanged {
                 remove(stateURL)
                 remove(locationMapURL)
                 remove(petURL)
             }
-            write(next, to: sessionURL)
+            var state = read(DoodleWidgetState.self, from: stateURL) ?? DoodleWidgetState()
+            let nameChanged = partnerName.map { state.partnerName != $0 } ?? false
+            let hasLegacyLocation = state.location != nil && state.locationAccount != next.accountIdentity
+            if nameChanged, let partnerName {
+                state.partnerName = partnerName
+                write(state, to: stateURL)
+            }
+            return (sessionChanged, accountChanged, nameChanged || hasLegacyLocation)
         }
     }
 
@@ -320,44 +345,45 @@ final class DoodleWidgetStore {
         }
     }
 
-    func applyLocation(_ location: PartnerLocation?, name: String, session: DoodleWidgetSession, previousCapturedAt: Double?, readAt: Int64?, prepareTimeline: Bool) -> DoodleWidgetState? {
-        withSharedLock {
-            guard read(DoodleWidgetSession.self, from: sessionURL) == session else { return nil }
-            var state = read(DoodleWidgetState.self, from: stateURL) ?? DoodleWidgetState()
-            // A newer request in either process may have already applied a fix or a revocation.
-            if let readAt {
-                guard readAt >= (state.locationReadAt ?? 0) else { return state }
-                state.locationReadAt = readAt
-            } else if location != nil && (state.locationReadAt != nil || state.location?.captured_at != previousCapturedAt) {
-                return state
-            }
-            state.locationPreparedAt = prepareTimeline ? Date() : nil
-            if let previous = state.location, location?.sameMapArea(latitude: previous.latitude, longitude: previous.longitude) != true {
-                remove(locationMapURL)
-            }
-            state.location = location
-            state.locationStatus = location == nil ? "unavailable" : "available"
-            state.partnerName = name
-            write(state, to: stateURL)
-            return state
-        }
-    }
-
-    func takePreparedLocation() -> DoodleWidgetState? {
-        withSharedLock {
-            guard read(DoodleWidgetSession.self, from: sessionURL) != nil,
-                  var state = read(DoodleWidgetState.self, from: stateURL),
-                  let date = state.locationPreparedAt, (0..<10).contains(Date().timeIntervalSince(date)) else { return nil }
-            state.locationPreparedAt = nil
-            write(state, to: stateURL)
-            return state
-        }
-    }
-
-    func markLocationRefreshFailed(session: DoodleWidgetSession) {
+    func applyLocation(_ location: PartnerLocation?, name: String?, request: PartnerLocationRequest?,
+                       distanceMeters: Double?, distanceExpiresAt: Double?, session: DoodleWidgetSession, readAt: Int64) {
         withSharedLock {
             guard read(DoodleWidgetSession.self, from: sessionURL) == session else { return }
             var state = read(DoodleWidgetState.self, from: stateURL) ?? DoodleWidgetState()
+            // A delayed response must not overwrite a newer fix or revocation.
+            let sameAccount = state.locationAccount == session.accountIdentity
+            guard readAt > (sameAccount ? state.locationReadAt ?? 0 : 0) else { return }
+            let visible = location.flatMap { $0.isVisible ? $0 : nil }
+            if !sameAccount || visible == nil ||
+                state.location.map({ visible?.sameMapArea(latitude: $0.latitude, longitude: $0.longitude) != true }) == true {
+                remove(locationMapURL)
+            }
+            state.locationReadAt = readAt
+            state.locationAccount = session.accountIdentity
+            state.location = visible
+            state.locationStatus = visible == nil ? "unavailable" : "available"
+            state.locationRequest = request
+            state.locationDistanceMeters = nil
+            state.locationDistanceExpiry = nil
+            if let visible, let distanceMeters, (0...20_100_000).contains(distanceMeters),
+               let distanceExpiresAt, distanceExpiresAt.isFinite {
+                let expiry = Date(timeIntervalSince1970: distanceExpiresAt / 1000)
+                let distanceExpiry = min(expiry, visible.date.addingTimeInterval(15 * 60), visible.expires)
+                if distanceExpiry > Date() {
+                    state.locationDistanceMeters = distanceMeters
+                    state.locationDistanceExpiry = distanceExpiry
+                }
+            }
+            if let name { state.partnerName = name }
+            write(state, to: stateURL)
+        }
+    }
+
+    func markLocationRefreshFailed(session: DoodleWidgetSession, previousReadAt: Int64?) {
+        withSharedLock {
+            guard read(DoodleWidgetSession.self, from: sessionURL) == session else { return }
+            var state = read(DoodleWidgetState.self, from: stateURL) ?? DoodleWidgetState()
+            guard state.locationReadAt == previousReadAt, state.locationStatus != "failed" else { return }
             state.locationStatus = "failed"
             write(state, to: stateURL)
         }
@@ -372,7 +398,10 @@ final class DoodleWidgetStore {
             remove(petURL)
             return true
         }
-        if changed { WidgetCenter.shared.reloadTimelines(ofKind: PetWidgetConfig.kind) }
+        if changed {
+            WidgetCenter.shared.reloadTimelines(ofKind: PetWidgetConfig.kind)
+            WidgetCenter.shared.reloadTimelines(ofKind: LocationWidgetConfig.kind)
+        }
     }
 
     private func withSharedLock<T>(_ operation: () -> T) -> T {

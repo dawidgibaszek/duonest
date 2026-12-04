@@ -12,6 +12,9 @@
           <ion-spinner v-if="checking" name="crescent" aria-hidden="true" />
           {{ checking ? 'Sprawdzam połączenie…' : 'Spróbuj ponownie' }}
         </button>
+        <button v-if="canOpenShopping" class="dn-button-secondary offline-shopping" type="button" @click="$emit('shopping')">
+          Otwórz zakupy offline
+        </button>
       </div>
     </main>
   </Teleport>
@@ -21,8 +24,8 @@
 import { cloudOfflineOutline } from 'ionicons/icons'
 import { onMounted, ref } from 'vue'
 
-defineProps<{ checking: boolean }>()
-defineEmits<{ retry: [] }>()
+defineProps<{ checking: boolean; canOpenShopping?: boolean }>()
+defineEmits<{ retry: []; shopping: [] }>()
 
 const heading = ref<HTMLElement>()
 onMounted(() => heading.value?.focus({ preventScroll: true }))
@@ -89,6 +92,11 @@ onMounted(() => heading.value?.focus({ preventScroll: true }))
 
 .offline-retry {
   width: 100%;
+}
+
+.offline-shopping {
+  width: 100%;
+  margin-top: 8px;
 }
 
 .offline-retry ion-spinner {

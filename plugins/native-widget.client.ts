@@ -8,13 +8,18 @@ import { needsPairingOnboarding, useDuoPersonalization } from '~/composables/use
 import { calculatePetCare, getPetStatus } from '~/functions/src/petCare'
 import { PET_SPECIES, resolvePetSpecies } from '~/functions/src/petSpecies'
 import { featurePath } from '~/utils/duoPersonalization'
-import { DuoWidget, getWidgetCredential, UPLOADED_WIDGET_PUSH_KEY, type DuoWidgetSession } from '~/utils/iosWidgetAccess'
+import { DuoWidget, getWidgetCredential, queueWidgetRevocation, retryWidgetRevocations, UPLOADED_WIDGET_PUSH_KEY, type DuoWidgetSession } from '~/utils/iosWidgetAccess'
 
 const ignore = () => {}
 
 export default defineNuxtPlugin(() => {
   if (!Capacitor.isNativePlatform()) return
   const isIos = Capacitor.getPlatform() === 'ios'
+  const flushRevocations = () => { void retryWidgetRevocations() }
+  window.addEventListener('online', flushRevocations)
+  void App.addListener('appStateChange', ({ isActive }) => { if (isActive) flushRevocations() }).catch(ignore)
+  flushRevocations()
+  if (import.meta.hot) import.meta.hot.dispose(() => window.removeEventListener('online', flushRevocations))
   const { theirPosition } = useDuoLocation()
   const bridge = getFirebaseBridge()
   const { isFeatureEnabled } = useDuoPersonalization()
@@ -109,7 +114,12 @@ export default defineNuxtPlugin(() => {
       if (!valid || confirmedAccess?.key !== key || confirmedAccess.credential !== credential ||
           Date.now() - confirmedAccess.renewedAt > 12 * 60 * 60_000) {
         const result = await bridge.callApi<{ success: boolean }>('/api/widget/session', { token: credential })
-        if (!result?.success || !isCurrent()) return
+        if (!result?.success) return
+        if (isLoggingOut.value || bridge.auth.currentUser?.uid !== user.uid) {
+          void queueWidgetRevocation(credential)
+          return
+        }
+        if (!isCurrent()) return
         confirmedAccess = { key, credential, renewedAt: Date.now() }
         queueSession({ ...sessionIdentity(user, pid), credential }, key)
       }
@@ -199,8 +209,13 @@ export default defineNuxtPlugin(() => {
     }).catch(ignore)
   }
 
-  watch(() => theirPosition.value?.captured_at, () => {
-    if (active && activeWidgetSession()) void DuoWidget.refreshLocation().catch(ignore)
+  let lastLocationRead = ''
+  watch(() => theirPosition.value?.captured_at, capturedAt => {
+    if (!capturedAt || !active || !activeWidgetSession()) return
+    const key = `${installedSession}:${capturedAt}`
+    if (key === lastLocationRead) return
+    lastLocationRead = key
+    void DuoWidget.refreshLocation().catch(ignore)
   })
 
   watch([partnerDoodle, partnerDoodleLoaded, () => partnership.value?.partner1_id, () => partnership.value?.partner2_id], () => {

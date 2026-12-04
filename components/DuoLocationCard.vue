@@ -12,10 +12,10 @@ const { currentUser, partnerUser, currentUserAccentColor, partnerUserAccentColor
 const props = defineProps<{ partnerName: string; openFromWidget?: boolean; standalone?: boolean }>()
 const emit = defineEmits<{ mapClosed: [] }>()
 const {
-  mapVisible, nextMapRequestAt, mapRequestBusy, refreshAttempt, pendingStop, canStartLocation, ownShared, myPosition, theirPosition, distance, sharing, sharingError, updatingSharing, clock, awaitingFirstFix,
+  mapVisible, nextMapRequestAt, mapRequestBusy, mapRequestPending, refreshAttempt, pendingStop, canStartLocation, myPosition, theirPosition, distance, sharing, sharingError, updatingSharing, clock, awaitingFirstFix, deadlineLabel,
   isLocationStatusOn, isLocationAttentionNeeded, locationStatusLabel, locationModeInfo, locationSettingsButtonLabel,
   refreshLocationStatus, openLocationSettings, startSharing, stopSharing, partnerLocationRequestMessage,
-  partnerLocationReadFailed, canRetryFirstFix, retryFirstFix
+  partnerLocationReadFailed, canRetryFirstFix, retryFirstFix, isLocationNativeApp
 } = useDuoLocation()
 const isOpen = ref(false)
 const closing = ref(false)
@@ -208,7 +208,8 @@ function age(point: DuoPosition) {
   const minutes = Math.max(0, Math.floor((clock.value - point.captured_at) / 60_000))
   if (minutes === 0) return 'Przed chwilą'
   if (minutes < 60) return `${minutes} min temu`
-  return `${Math.floor(minutes / 60)} godz. temu`
+  if (minutes < 1440) return `${Math.floor(minutes / 60)} godz. temu`
+  return new Intl.DateTimeFormat('pl-PL', { dateStyle: 'medium', timeStyle: 'short' }).format(point.captured_at)
 }
 
 const ownIdentity = computed(() => ({
@@ -330,7 +331,7 @@ async function stop() {
         </div>
         <p v-if="routeError" class="location-error" role="status">{{ routeError }}</p>
         <p v-if="partnerLocationRequestMessage" class="location-request-status" role="status">{{ partnerLocationRequestMessage }}</p>
-        <button type="button" class="dn-button-secondary location-action" :disabled="mapRequestBusy || clock < nextMapRequestAt || clock < (theirPosition?.captured_at ?? 0) + 120_000" @click="refreshAttempt++">Odśwież pozycję</button>
+        <button type="button" class="dn-button-secondary location-action" :disabled="mapRequestBusy || mapRequestPending || clock < nextMapRequestAt" @click="refreshAttempt++">Odśwież pozycję</button>
         <div v-if="distanceLabel" class="location-summary">
           <span>Odległość między ostatnimi odczytami</span><strong>{{ distanceLabel }}</strong>
         </div>
@@ -343,7 +344,7 @@ async function stop() {
             <p v-else-if="person.role === 'mine' && awaitingFirstFix" role="status">Ustalam pozycję…</p>
             <p v-else-if="person.role === 'partner' && partnerLocationReadFailed">Nie udało się odczytać udostępnionej pozycji.</p>
             <p v-else>Brak aktualnej pozycji</p>
-            <small v-if="person.point">{{ age(person.point) }} · Dokładność ok. {{ Math.ceil(person.point.accuracy) }} m</small>
+            <small v-if="person.point"><template v-if="clock - person.point.captured_at >= 5 * 60_000">Ostatni odczyt · </template>{{ age(person.point) }} · Dokładność ok. {{ Math.ceil(person.point.accuracy) }} m</small>
           </div>
         </button>
         <div class="location-permission" :class="{ 'is-warn': isLocationAttentionNeeded }">
@@ -353,6 +354,7 @@ async function stop() {
           <div class="location-permission-copy">
             <strong>{{ locationModeInfo.title }}</strong>
             <p>{{ locationModeInfo.sub }}</p>
+            <p v-if="deadlineLabel">Udostępnianie do {{ deadlineLabel }}</p>
           </div>
         </div>
         <p v-if="sharingError" class="location-error" role="status">{{ sharingError }}</p>
@@ -361,12 +363,12 @@ async function stop() {
           :disabled="stopping || updatingSharing" @click="retryFirstFix">
           Ponów odczyt mojej pozycji
         </button>
-        <button v-if="sharing || ownShared || pendingStop || sharingError.startsWith('Telefon przestał')" type="button" class="dn-button-primary location-action"
+        <button v-if="sharing || myPosition || pendingStop || sharingError.startsWith('Telefon przestał')" type="button" class="dn-button-primary location-action"
           :disabled="stopping || updatingSharing" @click="stop">
-          {{ stopping ? 'Zatrzymuję…' : (sharing || ownShared) ? 'Zatrzymaj udostępnianie' : 'Usuń ostatni odczyt' }}
+          {{ stopping ? 'Zatrzymuję…' : (sharing || myPosition) ? 'Zatrzymaj udostępnianie' : 'Usuń ostatni odczyt' }}
         </button>
         <button v-else-if="canStartLocation" type="button" class="dn-button-primary location-action" :disabled="updatingSharing" @click="startSharing">
-          {{ updatingSharing ? 'Włączam…' : 'Udostępnij moją pozycję' }}
+          {{ updatingSharing ? 'Włączam…' : isLocationNativeApp ? 'Włącz udostępnianie' : 'Udostępnij na godzinę' }}
         </button>
         <button v-if="native" type="button" class="dn-button-secondary location-action" @click="openSystemLocationSettings">
           <ion-icon :icon="ioniconsSettingsOutline" aria-hidden="true" />

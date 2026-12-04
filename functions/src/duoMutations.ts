@@ -3,7 +3,8 @@ import { documentId, DuoDataError, requirePartnership, type PartnershipAccess } 
 import { managePetCare } from './petCareMutations'
 import { managePetWardrobe } from './petWardrobeMutations'
 import { saveMealRecipe } from './mealMutations'
-import { taskRewardPoints } from './taskPoints'
+import { MAX_TASK_POINTS, taskRewardPoints } from './taskPoints'
+import { isTaskPending, isTaskRecurrenceInterval } from './taskSchedule'
 
 function ownedDocument(snapshot: DocumentSnapshot, access: PartnershipAccess): DocumentData & { id: string } {
   const data = snapshot.data()
@@ -33,11 +34,54 @@ async function deleteTask(tx: Transaction, db: Firestore, access: PartnershipAcc
   return { success: true }
 }
 
-async function setTaskCompleted(tx: Transaction, db: Firestore, access: PartnershipAccess, id: string, completed: boolean, now: string) {
+async function editTask(
+  tx: Transaction, db: Firestore, access: PartnershipAccess, id: string,
+  input: Record<string, unknown>, now: string
+) {
+  const { title, description, assigned_to, is_recurring, recurrence_interval, points } = input
+  if (typeof title !== 'string' || !title.trim() || title.length > 100 ||
+      (description !== null && (typeof description !== 'string' || description.length > 500))) {
+    throw new DuoDataError(400, 'Sprawdź nazwę i opis zadania.')
+  }
+  if (assigned_to !== null && (typeof assigned_to !== 'string' ||
+      ![access.partnership.partner1_id, access.partnership.partner2_id].includes(assigned_to))) {
+    throw new DuoDataError(400, 'Wybierz osobę z Twojej pary.')
+  }
+  if (typeof is_recurring !== 'boolean' || (is_recurring &&
+      (typeof recurrence_interval !== 'string' || !isTaskRecurrenceInterval(recurrence_interval)))) {
+    throw new DuoDataError(400, 'Wybierz poprawny przedział powtarzania.')
+  }
+  if (typeof points !== 'number' || !Number.isInteger(points) || points < 1 || points > MAX_TASK_POINTS) {
+    throw new DuoDataError(400, 'Nieprawidłowa liczba punktów za zadanie.')
+  }
+  const ref = db.collection('tasks').doc(id)
+  ownedDocument(await tx.get(ref), access)
+  const changes = {
+    title: title.trim(), description: typeof description === 'string' ? description.trim() || null : null, assigned_to, points,
+    is_recurring, recurrence_interval: is_recurring ? recurrence_interval : 'none', updated_at: now
+  }
+  tx.update(ref, changes)
+  return { changes }
+}
+
+async function setTaskCompleted(
+  tx: Transaction, db: Firestore, access: PartnershipAccess, id: string,
+  completed: boolean, now: string, previousCompletion: unknown
+) {
   const ref = db.collection('tasks').doc(id)
   const task = ownedDocument(await tx.get(ref), access)
+  if (previousCompletion !== undefined && previousCompletion !== (task.completed_at ?? null)) {
+    throw new DuoDataError(409, 'Stan zadania się zmienił. Spróbuj ponownie.')
+  }
   const sameState = Boolean(task.is_completed) === completed
-  if (sameState) return { task, points: nonnegativePoints(access.profile.points) }
+  const completingNextOccurrence = sameState && completed && previousCompletion !== undefined &&
+    isTaskPending({
+      is_completed: task.is_completed,
+      is_recurring: task.is_recurring,
+      recurrence_interval: task.recurrence_interval,
+      completed_at: task.completed_at
+    }, Date.parse(now))
+  if (sameState && !completingNextOccurrence) return { task, points: nonnegativePoints(access.profile.points) }
 
   const members = [access.partnership.partner1_id, access.partnership.partner2_id]
   const previousScorer = members.includes(task.completed_by) ? task.completed_by : null
@@ -222,7 +266,8 @@ export function mutateDuoData(db: Firestore, uid: string, body: Record<string, a
       case 'pet/wardrobe':
       case 'pet/buy-accessory':
       case 'pet/equip': return managePetWardrobe(tx, db, access, id, body)
-      case 'tasks/complete': return setTaskCompleted(tx, db, access, id, desiredState(body.completed), now)
+      case 'tasks/complete': return setTaskCompleted(tx, db, access, id, desiredState(body.completed), now, body.previousCompletion)
+      case 'tasks/edit': return editTask(tx, db, access, id, body, now)
       case 'tasks/delete': return deleteTask(tx, db, access, id, now)
       case 'milestones/complete': return setMilestoneCompleted(tx, db, access, id, desiredState(body.completed), now)
       case 'savings/create': return createSavingsGoal(tx, db, access, id, body, now)

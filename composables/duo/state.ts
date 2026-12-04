@@ -40,6 +40,7 @@ export const isPaired = computed(() => {
 
 // Listy domenowe
 export const shoppingItems = ref<ShoppingItem[]>([])
+export const shoppingCategoryState = ref<{ pairId: string; records: ReadonlyMap<string, import('~/utils/shoppingList').ShoppingCategoryRecord> }>()
 export const tasksList = ref<TaskItem[]>([])
 export const eventsList = ref<EventItem[]>([])
 export const nudgesList = ref<NudgeItem[]>([])

@@ -65,11 +65,13 @@ export interface ShoppingItem {
   partnership_id: string
   title: string
   category: string
+  sort_position?: number | null
   quantity?: string | null
   is_completed: boolean
   added_by?: string | null
   completed_by?: string | null
   created_at: string
+  updated_at?: string
 }
 
 export interface TaskItem {
@@ -89,6 +91,10 @@ export interface TaskItem {
   completed_by?: string | null
   created_at: string
 }
+
+export type TaskEdit = Required<Pick<TaskItem,
+  'title' | 'description' | 'assigned_to' | 'is_recurring' | 'recurrence_interval' | 'points'
+>>
 
 export interface EventItem {
   id: string

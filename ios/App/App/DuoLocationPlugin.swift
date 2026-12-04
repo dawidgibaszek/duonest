@@ -1,4 +1,4 @@
-﻿import Capacitor
+import Capacitor
 import CoreLocation
 import OSLog
 import Security
@@ -9,15 +9,20 @@ final class DuoLocationPlugin: CAPPlugin, CAPBridgedPlugin, CLLocationManagerDel
     static let shared = DuoLocationPlugin()
 
     private enum FixKind: String {
-        case initial, requested, movement
+        case initial, requested
     }
 
     private struct PendingFix {
-        let id = UUID()
+        let manager: CLLocationManager
+        let grant: LocationSharingGrant
         let credential: String
+        let expiry: Date
         let kind: FixKind
         let complete: (UIBackgroundFetchResult) -> Void
         var retried = false
+        var checkingFailure = false
+        var measurementStartedAt: Date?
+        var receivedFix = false
     }
 
     let identifier = "DuoLocationPlugin"
@@ -33,119 +38,156 @@ final class DuoLocationPlugin: CAPPlugin, CAPBridgedPlugin, CLLocationManagerDel
     private lazy var manager: CLLocationManager = {
         let manager = CLLocationManager()
         manager.delegate = self
-        manager.desiredAccuracy = kCLLocationAccuracyHundredMeters
         return manager
     }()
-    private lazy var movementManager: CLLocationManager = {
-        let monitor = CLLocationManager()
-        monitor.delegate = self
-        return monitor
-    }()
-    private var endServiceSession: (() -> Void)?
-    private var lastMovementAttempt: Date?
     private let geocoder = CLGeocoder()
-    private let grantKey = "duonest.location.on-demand-grant"
+    private let legacyGrantKey = "duonest.location.on-demand-grant"
     private let logger = Logger(subsystem: "com.belka.duonest", category: "location")
-    private var permissionCall: CAPPluginCall?
+    private var permissionCall: (call: CAPPluginCall, id: String, expiresAt: Double, device: LocationDevice)?
     private var locationPushCall: CAPPluginCall?
+    private var locationPushTokenData: Data?
+    private var monitoringLocationPushes = false
     private var pending: PendingFix?
     private var upload: URLSessionDataTask?
+    private var claim: (task: URLSessionDataTask, attempt: UUID, complete: (UIBackgroundFetchResult) -> Void)?
+    private var requestLock: LocationRequestLock?
+    private var endServiceSession: (() -> Void)?
+    private var expiryWork: DispatchWorkItem?
 
-    private func secret(_ name: String) -> String? {
-        var item = keychainItem(name)
-        item[kSecReturnData as String] = true
-        var result: CFTypeRef?
-        guard SecItemCopyMatching(item as CFDictionary, &result) == errSecSuccess,
-              let data = result as? Data else { return nil }
-        return String(data: data, encoding: .utf8)
-    }
-
-    private func keychainItem(_ name: String) -> [String: Any] {
-        [kSecClass as String: kSecClassGenericPassword,
-         kSecAttrService as String: "com.belka.duonest.location", kSecAttrAccount as String: name]
-    }
-
-    private func setSecret(_ value: String?, _ name: String) -> Bool {
-        var item = keychainItem(name)
-        if let value {
-            let attributes: [String: Any] = [kSecValueData as String: Data(value.utf8),
-                kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly]
-            let status = SecItemUpdate(item as CFDictionary, attributes as CFDictionary)
-            if status != errSecItemNotFound { return status == errSecSuccess }
-            item.merge(attributes) { _, latest in latest }
-            return SecItemAdd(item as CFDictionary, nil) == errSecSuccess
+    func restoreSharing() {
+        let defaults = UserDefaults.standard
+        if !defaults.bool(forKey: "duonest.location.on-demand-migrated") {
+            manager.stopMonitoringSignificantLocationChanges()
+            UserDefaults(suiteName: "group.com.belka.duonest")?.removeObject(forKey: legacyGrantKey)
+            for credential in ["sharing-grant", "device-grant", "movement"] {
+                SecItemDelete([kSecClass as String: kSecClassGenericPassword,
+                               kSecAttrService as String: "com.belka.duonest.location",
+                               kSecAttrAccount as String: credential] as CFDictionary)
+            }
+            defaults.removeObject(forKey: "duonest.location.opted-in")
+            defaults.removeObject(forKey: "duonest.location.last-request-expiry")
+            defaults.set(true, forKey: "duonest.location.on-demand-migrated")
         }
-        let status = SecItemDelete(item as CFDictionary)
-        return status == errSecSuccess || status == errSecItemNotFound
+        checkSharingExpiry()
+        if let grant = LocationSharingGrant.read(), grant.isCurrent {
+            monitoringLocationPushes = true
+            scheduleExpiry(grant)
+        } else {
+            // A previous process may have registered with Core Location.
+            manager.stopMonitoringLocationPushes()
+        }
     }
 
-    func syncMovement() {
-        let enabled = manager.authorizationStatus == .authorizedAlways && UserDefaults.standard.string(forKey: grantKey) != nil
-        if #available(iOS 18.0, *), enabled, endServiceSession == nil {
+    func checkSharingExpiry() {
+        let grant = LocationSharingGrant.read()
+        if grant?.isActive == true { return }
+        cancelWork()
+        try? grant?.removeDevice()
+    }
+
+    func sharingDidBecomeActive() {
+        checkSharingExpiry()
+        if let grant = LocationSharingGrant.read(), grant.isCurrent { holdServiceSession() }
+    }
+
+    private func holdServiceSession() {
+        guard manager.authorizationStatus == .authorizedAlways,
+              UIApplication.shared.applicationState != .background, endServiceSession == nil else { return }
+        if #available(iOS 18.0, *) {
             let session = CLServiceSession(authorization: .always)
             endServiceSession = { session.invalidate() }
-        } else if !enabled {
-            endServiceSession?()
-            endServiceSession = nil
-        }
-        if enabled && secret("movement") != nil && CLLocationManager.significantLocationChangeMonitoringAvailable() {
-            movementManager.startMonitoringSignificantLocationChanges()
-        } else {
-            movementManager.stopMonitoringSignificantLocationChanges()
         }
     }
 
-    // Remove the credential left by versions that uploaded continuous updates.
-    func migrateSharing() {
-        guard UserDefaults.standard.bool(forKey: "duonest.location.opted-in") else { return }
-        manager.stopMonitoringSignificantLocationChanges()
-        SecItemDelete([kSecClass as String: kSecClassGenericPassword,
-                       kSecAttrService as String: "com.belka.duonest.location",
-                       kSecAttrAccount as String: "sharing-grant"] as CFDictionary)
-        UserDefaults.standard.removeObject(forKey: "duonest.location.opted-in")
+    private func scheduleExpiry(_ grant: LocationSharingGrant) {
+        expiryWork?.cancel()
+        expiryWork = nil
+        guard grant.expiresAt != LocationSharingGrant.continuousExpiry else { return }
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, LocationSharingGrant.read() == grant else { return }
+            if grant.isActive { self.scheduleExpiry(grant) }
+            else {
+                self.cancelWork()
+                try? grant.removeDevice()
+            }
+        }
+        expiryWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + min(86_400, max(0, grant.expiry.timeIntervalSinceNow)), execute: work)
     }
 
     @objc func start(_ call: CAPPluginCall) {
         DispatchQueue.main.async {
-            guard let grant = call.getString("grantId"), !grant.isEmpty else {
+            guard let id = call.getString("grantId"), LocationPushRequest.isRequestIdentifier(id),
+                  let expiresAt = call.getDouble("sessionExpiresAt"),
+                  let uid = call.getString("userId"), let secret = call.getString("deviceSecret") else {
                 call.reject("Brak sesji udostępniania.")
                 return
             }
+            let device = LocationDevice(userId: uid, secret: secret)
+            guard device.bearer != nil else {
+                call.reject("Brak danych urządzenia do udostępniania lokalizacji.")
+                return
+            }
+            self.checkSharingExpiry()
+            guard LocationPushRequest.futureDate(expiresAt) != nil else {
+                call.reject("Sesja udostępniania wygasła.")
+                return
+            }
+            guard self.permissionCall == nil else {
+                call.reject("Trwa prośba o dostęp do lokalizacji.")
+                return
+            }
+            if let previous = LocationSharingGrant.read(), previous.id != id || previous.device?.userId != uid {
+                do { try LocationSharingGrant.remove() }
+                catch {
+                    self.cancelWork()
+                    call.reject("Nie udało się zamknąć poprzedniej sesji lokalizacji.")
+                    return
+                }
+                self.cancelWork()
+            }
             switch self.manager.authorizationStatus {
-            case .authorizedAlways, .authorizedWhenInUse: self.activate(call, grant: grant)
+            case .authorizedAlways, .authorizedWhenInUse: self.activate(call, id: id, expiresAt: expiresAt, device: device)
             case .notDetermined:
                 guard call.getBool("requestBackground") == true else {
                     call.reject("Zezwól na lokalizację w ustawieniach telefonu.")
                     return
                 }
-                guard self.permissionCall == nil else { call.reject("Trwa prośba o dostęp do lokalizacji."); return }
-                self.permissionCall = call
+                self.permissionCall = (call, id, expiresAt, device)
                 self.manager.requestWhenInUseAuthorization()
             default: call.reject("Włącz dostęp do lokalizacji w ustawieniach telefonu.")
             }
         }
     }
 
-    private func activate(_ call: CAPPluginCall, grant: String) {
-        if UserDefaults.standard.string(forKey: grantKey) != grant || call.getString("movementToken") != nil {
-            finishRequest(.noData)
-            guard setSecret(call.getString("movementToken"), "movement") else {
-                call.reject("Nie udało się zapisać ustawień lokalizacji.")
-                return
-            }
-            lastMovementAttempt = nil
-        }
-        guard setSecret(grant, "device-grant") else {
-            call.reject("Nie udało się zapisać sesji lokalizacji.")
+    private func activate(_ call: CAPPluginCall, id: String, expiresAt: Double, device: LocationDevice) {
+        guard LocationPushRequest.futureDate(expiresAt) != nil else {
+            call.reject("Sesja udostępniania wygasła.")
             return
         }
-        UserDefaults.standard.set(grant, forKey: grantKey)
-        UserDefaults(suiteName: "group.com.belka.duonest")?.set(grant, forKey: grantKey)
-        syncMovement()
+        let previous = LocationSharingGrant.read()
+        let grant: LocationSharingGrant
+        if let previous, previous.id == id, previous.expiresAt == expiresAt, previous.device == device {
+            grant = previous
+        } else {
+            grant = LocationSharingGrant(id: id, expiresAt: expiresAt, deviceAccount: UUID())
+            do {
+                try grant.save(device: device)
+            }
+            catch {
+                call.reject("Nie udało się zapisać sesji lokalizacji.")
+                return
+            }
+            cancelWork()
+            try? previous?.removeDevice()
+        }
+        UserDefaults.standard.removeObject(forKey: legacyGrantKey)
+        scheduleExpiry(grant)
+        holdServiceSession()
         if let credential = call.getString("initialCredential"), let expiry = call.getDouble("initialExpiresAt"),
-           pending?.credential != credential {
+           pending?.kind != .requested, pending?.credential != credential {
             finishRequest(.noData)
-            requestFix(credential: credential, expiry: expiry, kind: .initial) { _ in }
+            requestFix(grant: grant, credential: credential, expiry: expiry, kind: .initial) { _ in }
         }
         if manager.authorizationStatus == .authorizedWhenInUse && call.getBool("requestBackground") == true {
             manager.requestAlwaysAuthorization()
@@ -155,41 +197,55 @@ final class DuoLocationPlugin: CAPPlugin, CAPBridgedPlugin, CLLocationManagerDel
 
     @objc func locationPushToken(_ call: CAPPluginCall) {
         DispatchQueue.main.async {
-            guard let grant = self.secret("device-grant"),
-                  grant == UserDefaults.standard.string(forKey: self.grantKey) else { call.resolve(); return }
+            self.checkSharingExpiry()
+            guard let grant = LocationSharingGrant.read(), grant.isCurrent else { call.resolve(); return }
             guard self.manager.authorizationStatus == .authorizedAlways else {
-                call.resolve(["grantId": grant, "token": NSNull()])
+                call.resolve(["grantId": grant.id, "token": NSNull()])
+                return
+            }
+            if let data = self.locationPushTokenData {
+                self.resolvePushToken(call, grant: grant, data: data)
                 return
             }
             guard self.locationPushCall == nil else { call.resolve(); return }
             self.locationPushCall = call
+            self.monitoringLocationPushes = true
             self.manager.startMonitoringLocationPushes { data, error in
                 DispatchQueue.main.async {
                     guard self.locationPushCall === call else { return }
                     self.locationPushCall = nil
                     guard self.manager.authorizationStatus == .authorizedAlways,
-                          grant == UserDefaults.standard.string(forKey: self.grantKey) else { call.resolve(); return }
-                    guard let data, !data.isEmpty else {
-                        let code = error.map { ($0 as NSError).code } ?? 0
-                        self.logger.warning("Location Push registration failed (code \(code, privacy: .public))")
+                          grant.isCurrent else {
+                        self.stopPushMonitoring()
                         call.resolve()
                         return
                     }
-                    self.logger.info("Location Push registration succeeded")
-                    call.resolve(["grantId": grant, "token": data.map { String(format: "%02x", $0) }.joined()])
+                    guard let data, !data.isEmpty else {
+                        let code = error.map { ($0 as NSError).code } ?? 0
+                        self.logger.warning("Location Push registration failed (code \(code, privacy: .public))")
+                        self.stopPushMonitoring()
+                        call.resolve()
+                        return
+                    }
+                    self.locationPushTokenData = data
+                    self.resolvePushToken(call, grant: grant, data: data)
                 }
             }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 10) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + min(10, max(0, grant.expiry.timeIntervalSinceNow))) {
                 guard self.locationPushCall === call else { return }
-                self.locationPushCall = nil
-                self.logger.warning("Location Push registration timed out")
-                call.resolve()
+                self.stopPushMonitoring()
             }
         }
     }
 
+    private func resolvePushToken(_ call: CAPPluginCall, grant: LocationSharingGrant, data: Data) {
+        call.resolve(["grantId": grant.id, "token": data.map { String(format: "%02x", $0) }.joined()])
+    }
+
     @objc func status(_ call: CAPPluginCall) {
         DispatchQueue.main.async {
+            self.checkSharingExpiry()
+            let grant = LocationSharingGrant.read()
             let permission: String
             switch self.manager.authorizationStatus {
             case .authorizedAlways: permission = "always"
@@ -197,14 +253,16 @@ final class DuoLocationPlugin: CAPPlugin, CAPBridgedPlugin, CLLocationManagerDel
             case .denied, .restricted: permission = "denied"
             default: permission = "prompt"
             }
-            call.resolve([
-                "active": UserDefaults.standard.string(forKey: self.grantKey) != nil &&
-                    (permission == "always" || permission == "whenInUse"),
-                "grantId": self.secret("device-grant") ?? "",
-                "revokeGrantId": UserDefaults.standard.string(forKey: self.grantKey) ?? "",
-                "movement": self.secret("movement") != nil,
+            let device = grant?.isActive == true ? grant?.device : nil
+            var result: [String: Any] = [
+                "active": device != nil && (permission == "always" || permission == "whenInUse"),
+                "grantId": grant?.isActive == true ? grant?.id ?? "" : "",
+                "revokeGrantId": grant?.id ?? UserDefaults.standard.string(forKey: self.legacyGrantKey) ?? "",
+                "movement": false,
                 "permission": permission
-            ])
+            ]
+            if let device { result["deviceSecret"] = device.secret }
+            call.resolve(result)
         }
     }
 
@@ -223,118 +281,169 @@ final class DuoLocationPlugin: CAPPlugin, CAPBridgedPlugin, CLLocationManagerDel
 
     @objc func stop(_ call: CAPPluginCall) {
         DispatchQueue.main.async {
-            self.manager.stopMonitoringLocationPushes()
-            self.locationPushCall?.resolve()
-            self.locationPushCall = nil
-            UserDefaults(suiteName: "group.com.belka.duonest")?.removeObject(forKey: self.grantKey)
-            self.permissionCall?.reject("Anulowano dostęp do lokalizacji.")
+            self.permissionCall?.call.reject("Anulowano dostęp do lokalizacji.")
             self.permissionCall = nil
-            UserDefaults.standard.removeObject(forKey: self.grantKey)
-            _ = self.setSecret(nil, "device-grant")
-            _ = self.setSecret(nil, "movement")
-            self.syncMovement()
-            self.finishRequest(.noData)
-            call.resolve()
+            UserDefaults.standard.removeObject(forKey: self.legacyGrantKey)
+            do {
+                try LocationSharingGrant.remove()
+                self.cancelWork()
+                call.resolve()
+            } catch {
+                self.cancelWork()
+                call.reject("Nie udało się zamknąć sesji lokalizacji.")
+            }
         }
     }
 
     func receiveRequest(_ payload: [AnyHashable: Any], completion: @escaping (UIBackgroundFetchResult) -> Void) -> Bool {
         guard payload["action"] as? String == "duo_location_request" else { return false }
         DispatchQueue.main.async {
-            guard let grant = payload["grantId"] as? String,
-                  grant == UserDefaults.standard.string(forKey: self.grantKey),
-                  let credential = payload["credential"] as? String,
-                  let rawExpiry = payload["expiresAt"] as? String, let expiry = Double(rawExpiry), expiry.isFinite,
-                  expiry > UserDefaults.standard.double(forKey: "duonest.location.last-request-expiry"),
-                  self.pending == nil,
-                  self.manager.authorizationStatus == .authorizedAlways ||
-                    (self.manager.authorizationStatus == .authorizedWhenInUse && UIApplication.shared.applicationState == .active) else {
-                self.logger.info("Silent location request skipped")
+            self.checkSharingExpiry()
+            guard self.requestLock == nil, let push = LocationPushRequest(payload),
+                  let grant = LocationSharingGrant.read(), grant.isCurrent,
+                  let lock = LocationRequestLock() else {
                 completion(.noData)
                 return
             }
-            guard expiry / 1000 > Date().timeIntervalSince1970 else { completion(.noData); return }
-            UserDefaults.standard.set(expiry, forKey: "duonest.location.last-request-expiry")
-            self.requestFix(credential: credential, expiry: expiry, kind: .requested, completion: completion)
+            let attempt = UUID()
+            let deadline = min(push.expiry, Date().addingTimeInterval(24))
+            guard let task = LocationUpload.claim(push, grant: grant, completion: { claim in
+                guard self.claim?.attempt == attempt else { return }
+                self.claim = nil
+                guard let claim, grant.isCurrent else {
+                    self.requestLock = nil
+                    completion(.noData)
+                    return
+                }
+                self.finishRequest(.noData)
+                self.requestFix(grant: grant, credential: claim.credential,
+                                expiry: min(deadline.timeIntervalSince1970 * 1000, claim.expiresAt),
+                                kind: .requested) { result in
+                    self.requestLock = nil
+                    completion(result)
+                }
+            }) else { completion(.noData); return }
+            self.requestLock = lock
+            self.claim = (task, attempt, completion)
+            task.resume()
+            DispatchQueue.main.asyncAfter(deadline: .now() + max(0, deadline.timeIntervalSinceNow)) {
+                if self.claim?.attempt == attempt { self.cancelClaim() }
+            }
         }
         return true
     }
 
-    private func requestFix(credential: String, expiry: Double, kind: FixKind, completion: @escaping (UIBackgroundFetchResult) -> Void) {
-        let remaining = expiry / 1000 - Date().timeIntervalSince1970
-        guard remaining.isFinite, remaining > 0, pending == nil else {
-            logger.info("Location fix skipped (kind \(kind.rawValue, privacy: .public))")
+    private var canRequestLocation: Bool {
+        manager.authorizationStatus == .authorizedAlways ||
+            (manager.authorizationStatus == .authorizedWhenInUse && UIApplication.shared.applicationState != .background)
+    }
+
+    private func requestFix(grant: LocationSharingGrant, credential: String, expiry: Double, kind: FixKind,
+                            completion: @escaping (UIBackgroundFetchResult) -> Void) {
+        guard grant.isCurrent, let expiration = LocationPushRequest.futureDate(expiry),
+              !credential.isEmpty, pending == nil, kind == .requested || canRequestLocation else {
             completion(.noData)
             return
         }
-        let fix = PendingFix(credential: credential, kind: kind, complete: completion)
-        pending = fix
-        manager.allowsBackgroundLocationUpdates = kind == .requested && manager.authorizationStatus == .authorizedAlways
-        logger.info("Location fix started (kind \(kind.rawValue, privacy: .public))")
-        manager.requestLocation()
-        DispatchQueue.main.asyncAfter(deadline: .now() + min(24, remaining)) {
-            guard self.pending?.id == fix.id else { return }
-            self.logger.warning("Location fix timed out (kind \(kind.rawValue, privacy: .public))")
+        let deadline = min(grant.expiry, expiration, Date().addingTimeInterval(24))
+        guard deadline > Date() else { completion(.noData); return }
+        let fixManager = CLLocationManager()
+        fixManager.desiredAccuracy = kCLLocationAccuracyHundredMeters
+        pending = PendingFix(manager: fixManager, grant: grant, credential: credential, expiry: deadline,
+                             kind: kind, complete: completion)
+        if kind == .initial {
+            fixManager.delegate = self
+            fixManager.requestLocation()
+        } else {
+            LocationUpload.checkServices { enabled in
+                guard let pending = self.pending, pending.manager === fixManager, !pending.checkingFailure else { return }
+                guard self.isCurrent(pending) else { self.finishRequest(.noData); return }
+                guard enabled, self.canRequestLocation else {
+                    self.sendFailure(enabled ? .permissionDenied : .servicesDisabled, pending: pending)
+                    return
+                }
+                fixManager.allowsBackgroundLocationUpdates = self.manager.authorizationStatus == .authorizedAlways
+                fixManager.delegate = self
+                self.pending?.measurementStartedAt = Date()
+                fixManager.startUpdatingLocation()
+            }
+            // Leave time to send a terminal status before the credential expires.
+            DispatchQueue.main.asyncAfter(deadline: .now() + max(0, deadline.timeIntervalSinceNow - 5)) {
+                guard let pending = self.pending, pending.manager === fixManager, !pending.receivedFix, self.upload == nil else { return }
+                self.reportFailure(pending)
+            }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + max(0, deadline.timeIntervalSinceNow)) { [weak self, weak fixManager] in
+            guard let self, let fixManager, self.pending?.manager === fixManager else { return }
             self.finishRequest(.noData)
         }
     }
 
-    private func retryInitialFix() -> Bool {
-        guard let fix = pending, fix.kind == .initial, !fix.retried, upload == nil else { return false }
+    private func isCurrent(_ fix: PendingFix) -> Bool {
+        pending?.manager === fix.manager && fix.expiry > Date() && fix.grant.isCurrent
+    }
+
+    private func retryInitialFix(_ fix: PendingFix) -> Bool {
+        guard fix.kind == .initial, !fix.retried, upload == nil else { return false }
         pending?.retried = true
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
-            guard self.pending?.id == fix.id, UIApplication.shared.applicationState != .background,
-                  self.manager.authorizationStatus == .authorizedAlways ||
-                    self.manager.authorizationStatus == .authorizedWhenInUse else { return }
-            self.logger.info("Retrying the initial location fix")
-            self.manager.requestLocation()
+            guard self.isCurrent(fix), self.canRequestLocation, UIApplication.shared.applicationState != .background else { return }
+            fix.manager.requestLocation()
         }
         return true
     }
 
     func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
-        guard manager === self.manager else { return }
-        syncMovement()
+        guard manager === self.manager else {
+            if let pending, pending.manager === manager, upload == nil, !canRequestLocation { reportFailure(pending) }
+            return
+        }
+        checkSharingExpiry()
         let status = manager.authorizationStatus
-        if status == .denied || status == .restricted { finishRequest(.noData) }
-        guard status != .notDetermined, let call = permissionCall else { return }
-        permissionCall = nil
-        if (status == .authorizedAlways || status == .authorizedWhenInUse), let grant = call.getString("grantId") {
-            activate(call, grant: grant)
+        if status == .authorizedAlways {
+            if LocationSharingGrant.read()?.isCurrent == true { holdServiceSession() }
+        } else {
+            stopPushMonitoring()
+            endServiceSession?()
+            endServiceSession = nil
+        }
+        if let pending, upload == nil, !canRequestLocation { reportFailure(pending) }
+        guard status != .notDetermined, let permissionCall else { return }
+        let (call, id, expiry, device) = permissionCall
+        self.permissionCall = nil
+        if status == .authorizedAlways || status == .authorizedWhenInUse {
+            activate(call, id: id, expiresAt: expiry, device: device)
         } else {
             call.reject("Włącz dostęp do lokalizacji w ustawieniach telefonu.")
         }
     }
 
     func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
-        guard manager === self.manager, let pending, upload == nil else { return }
+        guard let pending, pending.manager === manager, upload == nil, !pending.checkingFailure else { return }
+        guard isCurrent(pending) else { finishRequest(.noData); return }
         let code = (error as NSError).code
         logger.warning("Core Location failed (kind \(pending.kind.rawValue, privacy: .public), code \(code, privacy: .public))")
-        if (error as? CLError)?.code == .locationUnknown, retryInitialFix() { return }
-        finishRequest(.failed)
+        if (error as? CLError)?.code == .locationUnknown {
+            if pending.kind == .requested || retryInitialFix(pending) { return }
+        }
+        reportFailure(pending)
     }
 
     func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
-        let fix = locations.last { $0.horizontalAccuracy >= 0 && abs($0.timestamp.timeIntervalSinceNow) < 60 }
-        if manager === movementManager {
-            guard pending == nil, manager.authorizationStatus == .authorizedAlways,
-                  UserDefaults.standard.string(forKey: grantKey) != nil,
-                  let credential = secret("movement"), fix != nil,
-                  lastMovementAttempt.map({ Date().timeIntervalSince($0) >= 900 }) ?? true else { return }
-            lastMovementAttempt = Date()
-            pending = PendingFix(credential: credential, kind: .movement, complete: { _ in })
-        }
-        guard let pending, upload == nil else { return }
-        guard let fix else {
-            logger.info("No usable location fix (kind \(pending.kind.rawValue, privacy: .public))")
-            if retryInitialFix() { return }
-            finishRequest(.noData)
+        guard let pending, pending.manager === manager, upload == nil, !pending.checkingFailure, !pending.receivedFix else { return }
+        guard isCurrent(pending) else { finishRequest(.noData); return }
+        guard canRequestLocation else { reportFailure(pending); return }
+        guard let fix = locations.last(where: { LocationUpload.isUsableFix($0, since: pending.measurementStartedAt) }) else {
+            if pending.kind == .requested || retryInitialFix(pending) { return }
+            reportFailure(pending)
             return
         }
+        self.pending?.receivedFix = true
+        manager.delegate = nil
+        manager.stopUpdatingLocation()
+        manager.allowsBackgroundLocationUpdates = false
         geocoder.reverseGeocodeLocation(fix, preferredLocale: Locale(identifier: "pl_PL")) { [weak self] places, _ in
-            DispatchQueue.main.async {
-                self?.send(fix, place: places?.first, pending: pending)
-            }
+            DispatchQueue.main.async { self?.send(fix, place: places?.first, pending: pending) }
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
             self?.send(fix, place: nil, pending: pending)
@@ -342,23 +451,46 @@ final class DuoLocationPlugin: CAPPlugin, CAPBridgedPlugin, CLLocationManagerDel
     }
 
     private func send(_ fix: CLLocation, place: CLPlacemark?, pending: PendingFix) {
-        guard self.pending?.id == pending.id, upload == nil else { return }
-        guard let request = LocationUpload.request(fix, place: place, credential: pending.credential) else {
+        guard let current = self.pending, current.manager === pending.manager, !current.checkingFailure, upload == nil else { return }
+        guard isCurrent(pending) else { finishRequest(.noData); return }
+        guard canRequestLocation else { reportFailure(pending); return }
+        send(LocationUpload.request(fix, place: place, credential: pending.credential), pending: pending)
+    }
+
+    private func reportFailure(_ pending: PendingFix) {
+        guard self.pending?.checkingFailure == false, upload == nil else { return }
+        guard isCurrent(pending) else { finishRequest(.noData); return }
+        guard pending.kind == .requested else { finishRequest(.failed); return }
+        self.pending?.checkingFailure = true
+        pending.manager.delegate = nil
+        pending.manager.stopUpdatingLocation()
+        pending.manager.allowsBackgroundLocationUpdates = false
+        geocoder.cancelGeocode()
+        LocationUpload.checkServices { enabled in
+            guard self.pending?.manager === pending.manager else { return }
+            let failure: LocationUpload.Failure = !enabled ? .servicesDisabled :
+                (self.canRequestLocation ? .unavailable : .permissionDenied)
+            self.sendFailure(failure, pending: pending)
+        }
+    }
+
+    private func sendFailure(_ failure: LocationUpload.Failure, pending: PendingFix) {
+        guard isCurrent(pending) else { finishRequest(.noData); return }
+        send(LocationUpload.request(failure: failure, credential: pending.credential), pending: pending)
+    }
+
+    private func send(_ update: URLRequest?, pending: PendingFix) {
+        guard upload == nil else { return }
+        guard let request = update else {
             finishRequest(.failed)
             return
         }
-        logger.info("Location upload started (kind \(pending.kind.rawValue, privacy: .public))")
         upload = URLSession.shared.dataTask(with: request) { [weak self] data, response, error in
             DispatchQueue.main.async {
-                guard let self, self.pending?.id == pending.id else { return }
-                let outcome = LocationUpload.logResult(data: data, response: response, error: error,
-                                                       kind: pending.kind.rawValue, logger: self.logger)
-                if (response as? HTTPURLResponse)?.statusCode == 401, pending.kind == .movement,
-                   self.secret("movement") == pending.credential {
-                    _ = self.setSecret(nil, "movement")
-                    self.syncMovement()
-                }
-                switch outcome {
+                guard let self, self.pending?.manager === pending.manager else { return }
+                guard self.isCurrent(pending) else { self.finishRequest(.noData); return }
+                switch LocationUpload.logResult(data: data, response: response, error: error,
+                                                kind: pending.kind.rawValue, logger: self.logger) {
                 case .saved: self.finishRequest(.newData)
                 case .skipped: self.finishRequest(.noData)
                 case .failed: self.finishRequest(.failed)
@@ -371,11 +503,39 @@ final class DuoLocationPlugin: CAPPlugin, CAPBridgedPlugin, CLLocationManagerDel
     private func finishRequest(_ result: UIBackgroundFetchResult) {
         guard let pending else { return }
         self.pending = nil
-        manager.stopUpdatingLocation()
-        manager.allowsBackgroundLocationUpdates = false
+        pending.manager.delegate = nil
+        pending.manager.stopUpdatingLocation()
+        pending.manager.allowsBackgroundLocationUpdates = false
         geocoder.cancelGeocode()
         upload?.cancel()
         upload = nil
         pending.complete(result)
+    }
+
+    private func stopPushMonitoring() {
+        if monitoringLocationPushes { manager.stopMonitoringLocationPushes() }
+        monitoringLocationPushes = false
+        locationPushTokenData = nil
+        let call = locationPushCall
+        locationPushCall = nil
+        call?.resolve()
+    }
+
+    private func cancelWork() {
+        expiryWork?.cancel()
+        expiryWork = nil
+        endServiceSession?()
+        endServiceSession = nil
+        stopPushMonitoring()
+        cancelClaim()
+        finishRequest(.noData)
+    }
+
+    private func cancelClaim() {
+        let claim = self.claim
+        self.claim = nil
+        claim?.task.cancel()
+        if claim != nil { requestLock = nil }
+        claim?.complete(.noData)
     }
 }

@@ -18,13 +18,21 @@ public class DuoWidgetPlugin extends Plugin {
             call.reject("Incomplete widget session");
             return;
         }
+        DoodleWidgetStore.Session previous = store.session();
         store.setAppSession(session, call.getString("partnerName", ""));
         DoodleWidgetProvider.requestRender(getContext());
         PartnerLocationWidgetProvider.render(getContext());
         PetWidgetProvider.render(getContext());
         if (session != null) {
-            PartnerLocationRefreshWorker.enqueue(getContext());
+            PartnerLocationRefreshWorker.schedulePeriodic(getContext());
+            if (previous == null || !store.sameLocationSession(previous)) {
+                PartnerLocationRefreshWorker.heartbeat(getContext());
+            } else {
+                PartnerLocationRefreshWorker.invalidate(getContext());
+            }
             if (!session.credential.isEmpty()) PetWidgetRefreshWorker.enqueue(getContext());
+        } else {
+            PartnerLocationRefreshWorker.cancel(getContext());
         }
         call.resolve();
     }

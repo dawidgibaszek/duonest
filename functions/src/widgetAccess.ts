@@ -1,12 +1,17 @@
 import { createHash } from 'node:crypto'
 import type { Auth } from 'firebase-admin/auth'
-import type { Firestore } from 'firebase-admin/firestore'
+import { FieldValue, type DocumentData, type DocumentReference, type Firestore } from 'firebase-admin/firestore'
+import type { Messaging } from 'firebase-admin/messaging'
 import type { RequestHandler } from 'express'
 import { isWidgetVersionAllowed } from './clientAccess'
+import { locationFixExpiresAt, requestDuoLocation } from './duoLocation'
 import { DuoDataError, requirePartnership } from './partnershipAccess'
 import { readPetWidget } from './petWidget'
 
 const LIFETIME_MS = 14 * 24 * 60 * 60_000
+const LOCATION_INTERVAL_MS = 15 * 60_000
+const LOCATION_LEASE_MS = 24 * 60 * 60_000
+const LOCATION_CACHE_MS = 60 * 60_000
 const credentialRef = (db: Firestore, token: string) =>
   db.collection('widget_read_sessions').doc(createHash('sha256').update(token).digest('hex'))
 
@@ -46,7 +51,13 @@ export function updateWidgetAccess(db: Firestore): RequestHandler {
           platform: res.locals.duoPlatform === 'android' ? 'android' : 'ios',
           version: req.get('X-DuoNest-Version') ?? '',
           build: req.get('X-DuoNest-Build') ?? '',
-          expires_at: new Date(Date.now() + LIFETIME_MS)
+          expires_at: new Date(Date.now() + LIFETIME_MS),
+          ...(existing?.partnershipId === access.partnershipId && existing.profileId === access.profileId &&
+            typeof existing.widgetLocationDueAt === 'number' && typeof existing.widgetLocationActiveUntil === 'number'
+            ? {
+                widgetLocationDueAt: existing.widgetLocationDueAt,
+                widgetLocationActiveUntil: existing.widgetLocationActiveUntil
+              } : {})
         })
         return true
       })
@@ -61,28 +72,118 @@ export function readWidgetDoodle(db: Firestore, auth: Auth): RequestHandler {
   return readWidgetData(db, auth, 'doodle')
 }
 
-export function readWidgetLocation(db: Firestore, auth: Auth): RequestHandler {
-  return readWidgetData(db, auth, 'location')
+export function readWidgetLocation(db: Firestore, auth: Auth, messaging?: Messaging): RequestHandler {
+  return readWidgetData(db, auth, 'location', messaging)
 }
 
 export function readWidgetPet(db: Firestore, auth: Auth): RequestHandler {
   return readWidgetData(db, auth, 'pet')
 }
 
-function readWidgetData(db: Firestore, auth: Auth, kind: 'doodle' | 'location' | 'pet'): RequestHandler {
+function widgetToken(req: Parameters<RequestHandler>[0]) {
+  return req.get('Authorization')?.match(/^Bearer ([a-f0-9]{64})$/)?.[1]
+}
+
+async function widgetAccountIsValid(auth: Auth, session: DocumentData) {
+  if (widgetExpired(session)) return false
+  const user = await auth.getUser(session.uid).catch(error => {
+    if (error.code === 'auth/user-not-found') return null
+    throw error
+  })
+  return user && !user.disabled &&
+    !(Date.parse(user.tokensValidAfterTime ?? '') > session.authenticatedAt)
+}
+
+function distanceMeters(first: DocumentData, second: DocumentData) {
+  const radians = Math.PI / 180
+  const lat = (second.latitude - first.latitude) * radians / 2
+  const lng = (second.longitude - first.longitude) * radians / 2
+  const chord = Math.sin(lat) ** 2 + Math.sin(lng) ** 2 *
+    Math.cos(first.latitude * radians) * Math.cos(second.latitude * radians)
+  return Math.round(12_742_017.6 * Math.asin(Math.sqrt(Math.min(1, chord))))
+}
+
+export function removeWidgetAccess(db: Firestore, scope: 'location' | 'session'): RequestHandler {
   return async (req, res) => {
     res.set('Cache-Control', 'private, no-store')
-    const token = req.get('Authorization')?.match(/^Bearer ([a-f0-9]{64})$/)?.[1]
+    const token = widgetToken(req)
+    if (!token) return res.sendStatus(401)
+    try {
+      const ref = credentialRef(db, token)
+      await db.runTransaction(async tx => {
+        const session = (await tx.get(ref)).data()
+        if (!session || widgetExpired(session)) return
+        if (scope === 'session') {
+          tx.set(ref, { revoked: true, expires_at: session.expires_at ?? new Date(Date.now() + LIFETIME_MS) })
+        } else if (typeof session.widgetLocationDueAt === 'number') tx.update(ref, {
+          widgetLocationActiveUntil: FieldValue.delete(),
+          widgetLocationDueAt: FieldValue.delete()
+        })
+      })
+      return res.sendStatus(204)
+    } catch {
+      return res.sendStatus(503)
+    }
+  }
+}
+
+async function reserveWidgetLocation(
+  db: Firestore, ref: DocumentReference, session: DocumentData, heartbeat: boolean
+) {
+  return db.runTransaction(async tx => {
+    const current = (await tx.get(ref)).data()
+    const now = Date.now()
+    if (!current || widgetExpired(current) || session.uid !== current.uid ||
+        session.partnershipId !== current.partnershipId || session.profileId !== current.profileId ||
+        session.authenticatedAt !== current.authenticatedAt) return false
+    if (!heartbeat && !(current.widgetLocationDueAt <= now)) return false
+    if (!heartbeat && !(current.widgetLocationActiveUntil > now)) {
+      tx.update(ref, {
+        widgetLocationActiveUntil: FieldValue.delete(),
+        widgetLocationDueAt: FieldValue.delete()
+      })
+      return false
+    }
+    const due = !(current.widgetLocationDueAt > now)
+    const next = due ? now + LOCATION_INTERVAL_MS : current.widgetLocationDueAt
+    if (due || (heartbeat && !(current.widgetLocationActiveUntil > now + LOCATION_LEASE_MS / 2))) {
+      tx.update(ref, {
+        widgetLocationDueAt: next,
+        ...(heartbeat ? { widgetLocationActiveUntil: now + LOCATION_LEASE_MS } : {})
+      })
+    }
+    return due
+  })
+}
+
+export async function scheduleWidgetLocationRequests(db: Firestore, auth: Auth, messaging: Messaging) {
+  const due = await db.collection('widget_read_sessions')
+    .where('widgetLocationDueAt', '<=', Date.now()).orderBy('widgetLocationDueAt').limit(200).get()
+  for (let index = 0; index < due.docs.length; index += 12) {
+    const batch = due.docs.slice(index, index + 12)
+    const results = await Promise.allSettled(batch.map(async doc => {
+      const session = doc.data()
+      if (!await reserveWidgetLocation(db, doc.ref, session, false)) return
+      if (!await widgetAccountIsValid(auth, session) ||
+          !await isWidgetVersionAllowed(session.platform === 'android' ? 'android' : 'ios', session.version, session.build)) return
+      await requestDuoLocation(db, messaging, session.uid, session.partnershipId, 'widget', doc.ref)
+    }))
+    if (results.some(result => result.status === 'rejected')) {
+      console.warn('[location] some scheduled widget requests could not be processed')
+    }
+  }
+}
+
+function readWidgetData(db: Firestore, auth: Auth, kind: 'doodle' | 'location' | 'pet', messaging?: Messaging): RequestHandler {
+  return async (req, res) => {
+    res.set('Cache-Control', 'private, no-store')
+    const token = widgetToken(req)
     if (!token) return res.status(401).json({ error: 'widget_credential_required' })
 
     try {
-      const session = (await credentialRef(db, token).get()).data()
-      if (!session || widgetExpired(session)) return res.status(401).json({ error: 'widget_session_expired' })
-      const user = await auth.getUser(session.uid).catch(error => {
-        if (error.code === 'auth/user-not-found') return null
-        throw error
-      })
-      if (!user || user.disabled || Date.parse(user.tokensValidAfterTime ?? '') > session.authenticatedAt) {
+      const ref = credentialRef(db, token)
+      const session = (await ref.get()).data()
+      if (!session || !await widgetAccountIsValid(auth, session)) {
         return res.status(401).json({ error: 'widget_session_expired' })
       }
       if (!await isWidgetVersionAllowed(session.platform === 'android' ? 'android' : 'ios', session.version, session.build)) {
@@ -91,7 +192,7 @@ function readWidgetData(db: Firestore, auth: Auth, kind: 'doodle' | 'location' |
 
       const result = await db.runTransaction(async tx => {
         const [access, member, profile, nest] = await tx.getAll(
-          credentialRef(db, token),
+          ref,
           db.collection('members').doc(session.uid),
           db.collection('profiles').doc(session.profileId),
           db.collection('partnerships').doc(session.partnershipId)
@@ -115,19 +216,46 @@ function readWidgetData(db: Firestore, auth: Auth, kind: 'doodle' | 'location' |
           const partner = await tx.get(db.collection('profiles').doc(partnerId))
           const partnerUid = partner.get('auth_user_id')
           if (partner.get('partnership_id') !== session.partnershipId || typeof partnerUid !== 'string' || !partnerUid || partnerUid.includes('/')) return { readAt, location: null }
-          const [grant, fix] = await tx.getAll(
+          const pairLocation = db.collection('partnership_locations').doc(session.partnershipId)
+          const [partnerMember, grant, fix, request] = await tx.getAll(
+            db.collection('members').doc(partnerUid),
             db.collection('location_grants').doc(partnerUid),
-            db.collection('partnership_locations').doc(session.partnershipId).collection('location_fixes').doc(partnerId)
+            pairLocation.collection('location_fixes').doc(partnerId),
+            pairLocation.collection('location_requests').doc(partnerId)
           )
-          if (!fix || !grant) return { readAt, location: null }
-          const expiresAt = Math.min(grant.get('expires_at')?.toMillis() ?? 0, fix.get('expires_at')?.toMillis() ?? 0)
-          const visible = grant.get('pid') === session.partnershipId && grant.get('profileId') === partnerId &&
-            expiresAt > Date.now()
           const data = fix.data()
-          return { readAt, partnerName: partner.get('name') || '', location: visible && data ? {
+          const expiresAt = locationFixExpiresAt(grant.data(), data)
+          const now = Date.now()
+          const sharing = partnerMember.get('profile_id') === partnerId && partnerMember.get('partnership_id') === session.partnershipId &&
+            grant.get('pid') === session.partnershipId && grant.get('profileId') === partnerId &&
+            grant.get('sessionExpiresAt') > now && grant.get('expires_at')?.toMillis?.() > now
+          const status = sharing ? request?.data() : undefined
+          const locationRequest = status?.sessionVersion === grant.get('sessionVersion') &&
+            typeof status?.requestId === 'string' && typeof status.expiresAt === 'number' && status.expiresAt > now - LOCATION_INTERVAL_MS
+            ? { requestId: status.requestId, expiresAt: status.expiresAt,
+                status: status.status === 'pending' && status.expiresAt <= now ? 'timeout' : status.status }
+            : undefined
+          const location = sharing && expiresAt > now && data ? {
             latitude: data.latitude, longitude: data.longitude, accuracy: data.accuracy,
-            captured_at: data.captured_at, expires_at: expiresAt, address: data.address
-          } : null }
+            captured_at: data.captured_at, expires_at: Math.min(expiresAt, now + LOCATION_CACHE_MS), address: data.address
+          } : null
+          let distance: number | undefined
+          let distanceExpiresAt: number | undefined
+          if (location && location.captured_at > now - LOCATION_INTERVAL_MS) {
+            const [ownGrant, ownFix] = await tx.getAll(
+              db.collection('location_grants').doc(session.uid), pairLocation.collection('location_fixes').doc(session.profileId)
+            )
+            const own = ownFix.data()
+            const ownExpires = locationFixExpiresAt(ownGrant.data(), own)
+            if (own && own.captured_at > now - LOCATION_INTERVAL_MS && ownExpires > now &&
+                ownGrant.get('pid') === session.partnershipId && ownGrant.get('profileId') === session.profileId) {
+              distance = distanceMeters(location, own)
+              distanceExpiresAt = Math.min(ownExpires, location.expires_at,
+                own.captured_at + LOCATION_INTERVAL_MS, location.captured_at + LOCATION_INTERVAL_MS)
+            }
+          }
+          return { readAt, partnerName: partner.get('name') || '', sharing, request: locationRequest,
+            location, distanceMeters: distance, distanceExpiresAt }
         }
 
         const snapshot = await tx.get(db.collection('daily_doodles')
@@ -143,7 +271,20 @@ function readWidgetData(db: Firestore, auth: Auth, kind: 'doodle' | 'location' |
           strokes: doodle.strokes
         } : null }
       }, { readOnly: true })
-      return result ? res.json(result) : res.status(403).json({ error: 'widget_access_denied' })
+      if (!result) return res.status(403).json({ error: 'widget_access_denied' })
+      if (kind === 'location' && messaging && req.query?.refresh === '1') {
+        try {
+          if (await reserveWidgetLocation(db, ref, session, true)) {
+            const attempt = await requestDuoLocation(db, messaging, session.uid, session.partnershipId, 'widget', ref)
+            if ((attempt.status === 'requested' || attempt.status === 'pending') && 'requestId' in attempt && attempt.requestId) {
+              return res.json({ ...result, request: { status: 'pending', requestId: attempt.requestId, expiresAt: attempt.expiresAt } })
+            }
+          }
+        } catch {
+          console.warn('[location] widget refresh request could not be processed')
+        }
+      }
+      return res.json(result)
     } catch {
       return res.status(503).json({ error: 'widget_unavailable' })
     }
@@ -152,5 +293,5 @@ function readWidgetData(db: Firestore, auth: Auth, kind: 'doodle' | 'location' |
 
 function widgetExpired(session: FirebaseFirestore.DocumentData) {
   const expiry = session.expires_at?.toMillis() ?? session.expiresAt
-  return typeof expiry !== 'number' || expiry <= Date.now()
+  return session.revoked === true || typeof expiry !== 'number' || expiry <= Date.now()
 }

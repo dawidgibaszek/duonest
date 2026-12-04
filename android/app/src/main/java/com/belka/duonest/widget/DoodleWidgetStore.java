@@ -96,6 +96,7 @@ final class DoodleWidgetStore {
     private Session session;
     private long locationReadAt;
     @Nullable private PartnerLocation partnerLocation;
+    @Nullable private PartnerLocation.Request locationRequest;
     @Nullable private Bitmap partnerLocationMap;
     private String doodleKey = "";
     private String authorName = "";
@@ -116,8 +117,15 @@ final class DoodleWidgetStore {
         }
         JSONObject cached = readJson(locationFile());
         if (session != null && !session.credential.isEmpty() && cached != null &&
-            session.uid.equals(cached.optString("uid")) && session.partnershipId.equals(cached.optString("partnershipId"))) {
-            partnerLocation = PartnerLocation.fromJson(cached.optJSONObject("location"));
+            session.uid.equals(cached.optString("uid")) && session.profileId.equals(cached.optString("profileId", session.profileId)) &&
+            session.partnershipId.equals(cached.optString("partnershipId"))) {
+            locationReadAt = cached.optLong("readAt");
+            partnerLocation = PartnerLocation.fromJson(cached.optJSONObject("location"), cached.optDouble("distanceMeters"),
+                cached.optLong("distanceExpiresAt"));
+            locationRequest = PartnerLocation.Request.fromJson(cached.optJSONObject("request"));
+            if (partnerLocation == null && cached.has("location")) savePartnerLocation(session, null);
+        } else {
+            new AtomicFile(locationFile()).delete();
         }
         JSONObject cachedDoodle = readJson(doodleFile());
         if (session != null && !session.credential.isEmpty() && cachedDoodle != null &&
@@ -329,13 +337,22 @@ final class DoodleWidgetStore {
 
     @Nullable
     synchronized PartnerLocation partnerLocation() {
-        if (partnerLocation != null && partnerLocation.expiresAt <= System.currentTimeMillis()) clearPartnerLocation();
+        if (partnerLocation != null && partnerLocation.expiresAt <= System.currentTimeMillis()) {
+            partnerLocation = null;
+            partnerLocationMap = null;
+            if (session != null) savePartnerLocation(session, null);
+        }
         return partnerLocation;
     }
 
     @Nullable
     synchronized Bitmap partnerLocationMap() {
         return partnerLocationMap;
+    }
+
+    @Nullable
+    synchronized PartnerLocation.Request locationRequest() {
+        return locationRequest;
     }
 
     @Nullable
@@ -353,30 +370,44 @@ final class DoodleWidgetStore {
         return expected.sameAccount(session) && expected.credential.equals(session.credential);
     }
 
-    synchronized void setPartnerLocation(Session expected, @Nullable JSONObject response, boolean revokeAccess, @Nullable Bitmap map) {
-        if (!sameLocationSession(expected)) return;
-        if (revokeAccess) {
-            setSession(null);
-            return;
-        }
+    synchronized boolean setPartnerLocation(Session expected, @Nullable JSONObject response) {
+        if (!sameLocationSession(expected)) return false;
         JSONObject rawLocation = response == null ? null : response.optJSONObject("location");
         long readAt = response == null ? 0 : response.optLong("readAt");
         if (response != null) {
-            if (readAt < locationReadAt) return;
+            if (locationReadAt > 0 && readAt <= locationReadAt) return false;
             locationReadAt = readAt;
         }
         if (response != null && response.has("partnerName")) setPartnerName(response.optString("partnerName"));
-        PartnerLocation nextLocation = PartnerLocation.fromJson(rawLocation);
-        if (nextLocation == null) {
-            clearPartnerLocation();
-        } else {
-            if (!nextLocation.sameMapArea(partnerLocation) || (map != null && map != partnerLocationMap)) {
-                partnerLocationMap = map;
-            }
-            partnerLocation = nextLocation;
-            writeJson(locationFile(), () -> new JSONObject().put("uid", expected.uid)
-                .put("partnershipId", expected.partnershipId).put("location", rawLocation));
+        PartnerLocation nextLocation = PartnerLocation.fromJson(rawLocation,
+            response == null ? Double.NaN : response.optDouble("distanceMeters"), response == null ? 0 : response.optLong("distanceExpiresAt"));
+        if (nextLocation == null || !nextLocation.sameMapArea(partnerLocation)) {
+            partnerLocationMap = null;
         }
+        partnerLocation = nextLocation;
+        locationRequest = PartnerLocation.Request.fromJson(response == null ? null : response.optJSONObject("request"));
+        savePartnerLocation(expected, nextLocation == null ? null : rawLocation);
+        return true;
+    }
+
+    private void savePartnerLocation(Session owner, @Nullable JSONObject location) {
+        if (location == null && locationRequest == null && locationReadAt == 0) {
+            new AtomicFile(locationFile()).delete();
+            return;
+        }
+        File file = locationFile();
+        boolean saved = writeJson(file, () -> {
+            JSONObject data = new JSONObject().put("uid", owner.uid)
+                .put("profileId", owner.profileId).put("partnershipId", owner.partnershipId)
+                .put("readAt", locationReadAt).put("location", location);
+            if (locationRequest != null) data.put("request", new JSONObject().put("requestId", locationRequest.id())
+                .put("status", locationRequest.status()).put("expiresAt", locationRequest.expiresAt()));
+            if (partnerLocation != null && partnerLocation.distanceExpiresAt > System.currentTimeMillis()) {
+                data.put("distanceMeters", partnerLocation.distanceMeters).put("distanceExpiresAt", partnerLocation.distanceExpiresAt);
+            }
+            return data;
+        });
+        if (!saved) new AtomicFile(file).delete();
     }
 
     synchronized String partnerName() {
@@ -384,7 +415,9 @@ final class DoodleWidgetStore {
     }
 
     private void clearPartnerLocation() {
+        locationReadAt = 0;
         partnerLocation = null;
+        locationRequest = null;
         partnerLocationMap = null;
         new AtomicFile(locationFile()).delete();
     }
@@ -474,7 +507,7 @@ final class DoodleWidgetStore {
         JSONObject get() throws JSONException;
     }
 
-    private static void writeJson(File file, JsonSupplier supplier) {
+    private static boolean writeJson(File file, JsonSupplier supplier) {
         AtomicFile atomic = new AtomicFile(file);
         FileOutputStream out = null;
         try {
@@ -482,9 +515,11 @@ final class DoodleWidgetStore {
             out = atomic.startWrite();
             out.write(bytes);
             atomic.finishWrite(out);
+            return true;
         } catch (IOException | JSONException e) {
             if (out != null) atomic.failWrite(out);
             Log.w(TAG, "Could not persist widget state", e);
+            return false;
         }
     }
 

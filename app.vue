@@ -1,5 +1,5 @@
 <template>
-  <ion-app :class="{ 'dn-app-offline': offline }" :inert="offline || undefined">
+  <ion-app :class="{ 'dn-app-offline': blockOffline }" :inert="blockOffline || undefined">
     <DuoRequiredUpdate
       v-if="checking || requiredUpdate"
       :checking="checking && !requiredUpdate"
@@ -15,7 +15,8 @@
       </template>
     </template>
   </ion-app>
-  <DuoOfflineScreen v-if="offline" :checking="checkingConnection" @retry="checkConnection" />
+  <DuoOfflineScreen v-if="blockOffline" :checking="checkingConnection" :can-open-shopping="shoppingAvailable"
+    @retry="checkConnection" @shopping="router.push('/tabs/shopping')" />
 </template>
 
 <script setup lang="ts">
@@ -29,7 +30,7 @@ import { useDuoDiagnosticsUpload } from '~/composables/useDuoDiagnostics'
 import { useConfirm } from '~/composables/useConfirm'
 import { useDuoState } from '~/composables/useDuoState'
 import { watchDuoAvatars } from '~/composables/useDuoAvatars'
-import { needsPairingOnboarding } from '~/composables/useDuoPersonalization'
+import { needsPairingOnboarding, useDuoPersonalization } from '~/composables/useDuoPersonalization'
 import { stopPartnershipRealtime } from '~/composables/duo/useRealtimeSync'
 import { usePushNotifications } from '~/composables/usePushNotifications'
 import DuoToast from '~/components/DuoToast.vue'
@@ -39,8 +40,8 @@ import DuoRequiredUpdate from '~/components/DuoRequiredUpdate.vue'
 import DuoOfflineScreen from '~/components/DuoOfflineScreen.vue'
 
 const {
-  authUser, currentUser, isAuthLoading, initFirebaseSync, subscribeToPartnershipRealtime,
-  setNativeRealtimeActive, syncUserProfileWithAuth
+  authUser, currentUser, partnership, isAuthLoading, isLoggingOut, initFirebaseSync, subscribeToPartnershipRealtime,
+  setNativeRealtimeActive, syncUserProfileWithAuth, setShoppingConnection
 } = useDuoState()
 watchDuoAvatars()
 const appRuntime = import.meta.dev || Capacitor.isNativePlatform()
@@ -50,8 +51,16 @@ const { initPushNotifications, clearAppBadge } = usePushNotifications()
 const { checking, requiredUpdate, checkForUpdate } = useAppUpdate()
 const { offline, checkingConnection, checkConnection, setConnectionForeground } = useAppConnection()
 const router = useRouter()
+const { isFeatureEnabled } = useDuoPersonalization()
+const shoppingAvailable = computed(() => appRuntime && !checking.value && !requiredUpdate.value &&
+  !isAuthLoading.value && !isLoggingOut.value && Boolean(authUser.value?.id && partnership.value?.id &&
+    currentUser.value.auth_user_id === authUser.value.id && currentUser.value.partnership_id === partnership.value.id) &&
+  !needsPairingOnboarding.value && isFeatureEnabled('shopping'))
+const blockOffline = computed(() => offline.value && !(shoppingAvailable.value && router.currentRoute.value.path === '/tabs/shopping'))
 const onboardingActive = computed(() => needsPairingOnboarding.value || router.currentRoute.value.path === '/onboarding')
 const foreground = ref(true)
+watch([offline, shoppingAvailable, foreground, () => authUser.value?.id, () => partnership.value?.id],
+  ([disconnected, ready, active]) => setShoppingConnection(disconnected, ready && active), { immediate: true })
 useDuoDiagnosticsUpload(() => foreground.value && !offline.value && !checking.value &&
   !requiredUpdate.value && !onboardingActive.value && Boolean(authUser.value?.id))
 let appStateListener: PluginListenerHandle | undefined

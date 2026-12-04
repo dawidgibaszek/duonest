@@ -11,7 +11,7 @@ public class DuoMessagingService extends MessagingService {
     @Override
     public void onMessageReceived(@NonNull RemoteMessage remoteMessage) {
         if ("duo_location_request".equals(remoteMessage.getData().get("action"))) {
-            DuoLocationWorker.enqueue(this, remoteMessage.getData(), remoteMessage.getPriority() == RemoteMessage.PRIORITY_HIGH);
+            DuoLocationWorker.enqueue(this, remoteMessage.getData());
             return;
         }
         String widget = remoteMessage.getData().get("widget");
@@ -23,7 +23,7 @@ public class DuoMessagingService extends MessagingService {
             DoodleWidgetStore.Session session = DoodleWidgetStore.get(this).session();
             if (session != null && !session.profileId.isEmpty() &&
                 session.profileId.equals(remoteMessage.getData().get("recipientProfileId"))) {
-                PartnerLocationRefreshWorker.enqueue(this);
+                PartnerLocationRefreshWorker.invalidate(this);
             }
             return;
         }

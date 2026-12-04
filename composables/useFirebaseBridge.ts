@@ -715,12 +715,12 @@ export class FirebaseBridge {
     }
   }
 
-  public async commitSharedBatch(table: string, changes: Array<{ id: string; updates?: object; insert?: object }>) {
+  public async commitSharedBatch(table: string, changes: Array<{ id: string; updates?: object; insert?: object; collection?: string; merge?: boolean }>) {
     if (!changes.length) return
     const batch = writeBatch(this.db)
     for (const change of changes) {
-      const target = doc(this.db, table, change.id)
-      if (change.insert) batch.set(target, firestoreValue(change.insert))
+      const target = doc(this.db, change.collection ?? table, change.id)
+      if (change.insert) batch.set(target, firestoreValue(change.insert), { merge: change.merge === true })
       else if (change.updates) batch.update(target, firestoreValue(change.updates))
       else batch.delete(target)
     }

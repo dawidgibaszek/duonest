@@ -1245,8 +1245,16 @@ ion-spinner {
   color: var(--dn-ink);
 }
 
+/* The custom gesture translates Ionic's inner background with the scroll content. */
+ion-content.dn-refreshable {
+  background-color: var(--background, var(--dn-canvas));
+}
+
 ion-refresher-content {
-  --color: var(--dn-muted);
+  --ion-color-step-200: var(--dn-line);
+  --ion-color-step-250: var(--dn-canvas);
+  --ion-color-step-450: var(--dn-accent-ink);
+  --ion-text-color: var(--dn-accent-ink);
 }
 
 ion-segment {

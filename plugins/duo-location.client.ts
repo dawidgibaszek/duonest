@@ -1,7 +1,7 @@
 import { App } from '@capacitor/app'
 import { Capacitor } from '@capacitor/core'
 import { FirebaseMessaging } from '@capacitor-firebase/messaging'
-import { computed, ref, watch } from 'vue'
+import { computed, ref, watch, watchEffect } from 'vue'
 import { isAuthLoading, isLoggingOut } from '~/composables/duo/state'
 import { observeDuoLocation, retryLocationStop, stopDuoLocation, useDuoLocation } from '~/composables/useDuoLocation'
 import { needsPairingOnboarding } from '~/composables/useDuoPersonalization'
@@ -10,88 +10,160 @@ export default defineNuxtPlugin(() => {
   const native = Capacitor.isNativePlatform()
   const foreground = ref(!native && !document.hidden)
   const {
-    mapVisible, nextMapRequestAt, mapRequestBusy, refreshAttempt, activePair, deviceKey, clock, resumeSharing,
-    sharing, updatingSharing, theirPosition, requestPartnerLocation, partnerLocationRequestMessage
+    mapVisible, nextMapRequestAt, mapRequestBusy, mapRequestPending, refreshAttempt, activePair, deviceKey, clock, resumeSharing,
+    sessionExpiresAt, nextLocationExpiry, localSharing, updatingSharing, theirPosition, requestPartnerLocation, partnerLocationRequest,
+    partnerLocationRequestMessage, refreshLocationStatus, refreshSharingConsent
   } = useDuoLocation()
   const pairKey = computed(() => {
     const pair = activePair.value
     return !needsPairingOnboarding.value && pair?.pid && pair.own && pair.partner
       ? `${pair.uid}:${pair.pid}:${pair.own}:${pair.partner}` : ''
   })
-  watch(pairKey, (key, _, onCleanup) => {
+  let partnerSession: string | undefined
+  watch(pairKey, () => {
+    partnerSession = undefined
     nextMapRequestAt.value = 0
-    const stop = observeDuoLocation(key ? activePair.value : null)
+  })
+  watch(() => theirPosition.value?.sessionVersion, version => {
+    if (!version) return
+    if (partnerSession && version !== partnerSession) nextMapRequestAt.value = 0
+    partnerSession = version
+  })
+  const followPosition = computed(() => foreground.value && (mapVisible.value || localSharing.value || updatingSharing.value))
+  watch([pairKey, followPosition, mapVisible], ([key, follow, map], _, onCleanup) => {
+    const stop = observeDuoLocation(key && follow ? activePair.value : null, map)
     if (stop) onCleanup(stop)
   }, { immediate: true })
 
-  watch(() => foreground.value && mapVisible.value && !isAuthLoading.value && !isLoggingOut.value && pairKey.value && `${pairKey.value}:${refreshAttempt.value}`,
-    async (key, _, onCleanup) => {
-      partnerLocationRequestMessage.value = ''
-      if (!key) return
-      if ((theirPosition.value?.captured_at ?? 0) > Date.now() - 120_000) return
-      const freshAfter = Math.max(theirPosition.value?.captured_at ?? 0, Date.now() - 60_000)
-      if (Date.now() < nextMapRequestAt.value) return
-      let cancelled = false
-      let timer: ReturnType<typeof setTimeout> | undefined
-      const hasNewFix = () => (theirPosition.value?.captured_at ?? 0) > freshAfter
-      const stop = watch(hasNewFix, (updated) => {
-        if (!updated) return
-        clearTimeout(timer)
-        partnerLocationRequestMessage.value = ''
-      })
-      onCleanup(() => {
-        mapRequestBusy.value = false
-        cancelled = true
-        clearTimeout(timer)
-        stop()
-      })
-      partnerLocationRequestMessage.value = 'Sprawdzam, czy jest nowszy odczyt…'
-      mapRequestBusy.value = true
-      try {
-        const { status } = await requestPartnerLocation()
-        if (cancelled) return
-        if (status === 'requested' || status === 'cooldown') nextMapRequestAt.value = Date.now() + 120_000
-        if (hasNewFix()) return
-        if (status === 'requested') {
-          partnerLocationRequestMessage.value = 'Czekam na odczyt z drugiego telefonu…'
-          timer = setTimeout(() => {
-            partnerLocationRequestMessage.value = 'Telefon nie przesłał nowego odczytu.'
-          }, 90_000)
-        } else {
-          partnerLocationRequestMessage.value = status === 'recent' ? '' : status === 'cooldown'
-            ? 'Prośba o odczyt była już wysłana.'
-            : 'Nie udało się poprosić telefonu o nowy odczyt.'
-        }
-      } catch {
-        if (!cancelled && !hasNewFix()) partnerLocationRequestMessage.value = 'Nie udało się połączyć z usługą lokalizacji.'
-      } finally {
-        if (!cancelled) mapRequestBusy.value = false
+  const mapScope = computed(() => foreground.value && mapVisible.value && !isAuthLoading.value && !isLoggingOut.value && pairKey.value)
+  let generation = 0
+  let automaticRetryAt = 0
+  const fallbackMessage = ref('')
+  const expectedRequest = ref<{ requestId?: string; expiresAt: number }>()
+  const pendingRequest = computed(() => {
+    const observed = partnerLocationRequest.value
+    const expected = expectedRequest.value
+    if (observed && (!expected || observed.requestId === expected.requestId || observed.expiresAt >= expected.expiresAt)) return observed
+    return expected ? { ...expected, status: 'pending' as const } : null
+  })
+  watchEffect(() => {
+    const request = pendingRequest.value
+    mapRequestPending.value = Boolean(mapScope.value && request?.status === 'pending' && request.expiresAt > clock.value)
+    if (!mapScope.value) partnerLocationRequestMessage.value = ''
+    else if (mapRequestBusy.value) partnerLocationRequestMessage.value = 'Wysyłanie prośby o odczyt…'
+    else if (fallbackMessage.value) partnerLocationRequestMessage.value = fallbackMessage.value
+    else if (request?.status === 'pending') partnerLocationRequestMessage.value = request.expiresAt > clock.value
+      ? 'Aktualizowanie lokalizacji…'
+      : 'Urządzenie nie odpowiedziało na prośbę.'
+    else if (request && clock.value - request.expiresAt < 15 * 60_000) {
+      partnerLocationRequestMessage.value = {
+        completed: '',
+        'permission-denied': 'Brak wymaganych uprawnień na drugim telefonie.',
+        'services-disabled': 'Usługi lokalizacji na drugim telefonie są wyłączone.',
+        unavailable: 'Drugi telefon nie mógł ustalić położenia.',
+        timeout: 'Urządzenie nie odpowiedziało na prośbę.'
+      }[request.status]
+    } else partnerLocationRequestMessage.value = ''
+  })
+
+  async function askForPosition(source: 'manual' | 'map') {
+    const now = Date.now()
+    if (!mapScope.value || mapRequestBusy.value || now < nextMapRequestAt.value ||
+        (pendingRequest.value?.status === 'pending' && now < pendingRequest.value.expiresAt)) return
+    if (source === 'map' && (automaticRetryAt > now || (theirPosition.value?.captured_at ?? 0) > now - 5 * 60_000)) return
+    const attempt = generation
+    fallbackMessage.value = ''
+    expectedRequest.value = undefined
+    clock.value = now
+    mapRequestBusy.value = true
+    try {
+      const result = await requestPartnerLocation(source)
+      if (attempt !== generation) return
+      nextMapRequestAt.value = 'retryAt' in result && result.retryAt ? result.retryAt : 0
+      if (result.status === 'requested' || result.status === 'pending') {
+        expectedRequest.value = { requestId: result.requestId, expiresAt: result.expiresAt ?? Date.now() + 120_000 }
+      } else if (result.status === 'sharing-disabled') {
+        fallbackMessage.value = 'Udostępnianie lokalizacji jest wyłączone.'
+        automaticRetryAt = Date.now() + 5 * 60_000
+      } else if (result.status === 'unavailable') {
+        fallbackMessage.value = 'Nie udało się wysłać prośby do drugiego telefonu.'
+        automaticRetryAt = Date.now() + 5 * 60_000
+      } else if (result.status === 'cooldown' && !pendingRequest.value) {
+        fallbackMessage.value = result.firstFix ? 'Czekam na pierwszy odczyt.' : 'Kolejna prośba będzie dostępna za chwilę.'
       }
-    }, { immediate: true })
+    } catch {
+      if (attempt === generation) {
+        fallbackMessage.value = 'Nie udało się połączyć z usługą lokalizacji.'
+        automaticRetryAt = Date.now() + 2 * 60_000
+      }
+    } finally {
+      if (attempt === generation) mapRequestBusy.value = false
+    }
+  }
+  watch(mapScope, (scope, _, onCleanup) => {
+    generation++
+    automaticRetryAt = 0
+    mapRequestBusy.value = false
+    expectedRequest.value = undefined
+    fallbackMessage.value = ''
+    if (!scope) return
+    const initialRequest = setTimeout(() => void askForPosition('map'), 400)
+    const periodicRequest = setInterval(() => void askForPosition('map'), 60_000)
+    onCleanup(() => {
+      clearTimeout(initialRequest)
+      clearInterval(periodicRequest)
+    })
+  }, { immediate: true, flush: 'sync' })
+  watch(refreshAttempt, () => { void askForPosition('manual') })
+  watch(() => theirPosition.value?.captured_at, (current, previous) => {
+    if (current && current > (previous ?? 0)) fallbackMessage.value = ''
+  })
+  watch(() => partnerLocationRequest.value?.requestId, (request, previous) => {
+    if (request && request !== previous) fallbackMessage.value = ''
+  })
 
   let previousDevice = ''
-  watch([deviceKey, needsPairingOnboarding, () => activePair.value?.pid], ([key, onboarding, pid]) => {
+  watch([deviceKey, needsPairingOnboarding, () => activePair.value?.pid], async ([key, onboarding, pid], _, onCleanup) => {
     if (key === undefined) return
-    if (previousDevice && key !== previousDevice) void stopDuoLocation(false)
+    let cancelled = false
+    onCleanup(() => { cancelled = true })
+    const changed = previousDevice && key !== previousDevice
     previousDevice = key
-    if (key && !onboarding && pid) {
+    if (changed) await stopDuoLocation(false)
+    if (!cancelled && key && !onboarding && pid) {
       void retryLocationStop().catch(() => {})
-      void resumeSharing()
+      void resumeSharing().finally(() => refreshSharingConsent().catch(() => {}))
     }
   }, { immediate: true })
 
-  const retryStop = () => { void retryLocationStop().catch(() => {}) }
-  window.addEventListener('online', retryStop)
   const refresh = () => {
-    retryStop()
+    void retryLocationStop().catch(() => {})
     clock.value = Date.now()
-    if (!needsPairingOnboarding.value) void resumeSharing()
+    if (foreground.value) void refreshLocationStatus()
+    if (!needsPairingOnboarding.value) void resumeSharing().finally(() => refreshSharingConsent().catch(() => {}))
   }
+  window.addEventListener('online', refresh)
   let tick: ReturnType<typeof setInterval> | undefined
-  watch(foreground, active => {
+  watch(() => foreground.value && mapVisible.value, active => {
     clearInterval(tick)
-    if (active) tick = setInterval(() => { clock.value = Date.now() }, 20_000)
+    if (active) {
+      clock.value = Date.now()
+      tick = setInterval(() => { clock.value = Date.now() }, 5_000)
+    }
   }, { immediate: true })
+  watch(nextLocationExpiry, (expiry, _, onCleanup) => {
+    if (!expiry) return
+    let timer: ReturnType<typeof setTimeout>
+    const expire = () => {
+      clock.value = Date.now()
+      if (clock.value < expiry) timer = setTimeout(expire, Math.min(2_147_483_647, expiry - clock.value))
+    }
+    timer = setTimeout(expire, Math.min(2_147_483_647, Math.max(0, expiry - Date.now())))
+    onCleanup(() => clearTimeout(timer))
+  }, { immediate: true })
+  watch([sessionExpiresAt, clock], ([expiry]) => {
+    if (expiry && Date.now() >= expiry) void stopDuoLocation(false)
+  })
   const setForeground = (active: boolean) => {
     foreground.value = active
     if (active) refresh()
@@ -106,13 +178,14 @@ export default defineNuxtPlugin(() => {
       if (!receivedAppStateEvent) setForeground(isActive)
     }).catch(() => {})
     void FirebaseMessaging.addListener('tokenReceived', ({ token }) => {
-      if (!needsPairingOnboarding.value || sharing.value || updatingSharing.value) void resumeSharing(token)
+      if (!needsPairingOnboarding.value || localSharing.value || updatingSharing.value) void resumeSharing(token)
     }).catch(() => {})
   } else {
     document.addEventListener('visibilitychange', visibility)
+    if (foreground.value) void refreshLocationStatus()
   }
   if (import.meta.hot) import.meta.hot.dispose(() => {
-    window.removeEventListener('online', retryStop)
+    window.removeEventListener('online', refresh)
     clearInterval(tick)
     document.removeEventListener('visibilitychange', visibility)
   })

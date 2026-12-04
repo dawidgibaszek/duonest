@@ -17,7 +17,8 @@ tags:
 | Sesja i stan | `plugins/firebase.client.ts`, `composables/useDuoState.ts` | Firebase JS SDK, `composables/duo/state.ts`, `useAuthSession`, `useRealtimeSync`, `FirebaseBridge`. |
 | Auth i parowanie | `pages/login.vue`, `pages/pairing.vue`, `pages/onboarding.vue` | `composables/duo/usePairingSecurity.ts`, `functions/src/duoAccount.ts`, dokumenty członkostwa i reguły. |
 | Dane współdzielone | `pages/tabs/*`, `composables/duo/*` | Bezpośrednie operacje SDK pod Firebase Rules lub mutacje HTTP w `duoMutations.ts`; dla zadań, oszczędności i pet sprawdź transakcje. |
-| Firebase Functions | `functions/src/index.ts` | Express, Firebase Admin, funkcje HTTP, triggery Auth/Firestore i powiadomienia. Logika domenowa w plikach obok. |
+| Zakupy | `pages/tabs/shopping.vue`, `composables/duo/useShopping.ts` | Wspólne kategorie i kolejność są synchronizowane przez Firestore, także dla zmian zakolejkowanych bez sieci. `clearShoppingCategoryMemory` sprząta dane po rozłączeniu pary. |
+| Firebase Functions | `functions/src/index.ts` | Express, Firebase Admin, funkcje HTTP, triggery Auth/Firestore, harmonogram widżetów lokalizacji i powiadomienia. Logika domenowa w plikach obok. |
 | Publiczny Hosting | `hosting/nuxt.config.ts`, `hosting/pages/index.vue`, `firebase.json` | `scripts/stage-hosting-assets.mjs` składa pliki publikacji, a Hosting kieruje API i obsługę linków akcji do Functions. |
 | Panel administracyjny | `pages/admin.vue`, `functions/src/adminAccess.ts` | Router admin ma sesję i role niezależne od przebiegu zwykłej sesji aplikacji. |
 | Minigry | `minigames/server.mjs`, `minigames/room.mjs`, `composables/useMinigame.ts` | Osobny serwer Colyseus i transport WebSocket. Serwer udostępnia odczyt lobby Duo dla Pamięciówki, Sudoku i Głaskanki. Pokój uwierzytelnia gracza i rozlicza wynik w Firebase. |

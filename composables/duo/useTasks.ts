@@ -1,10 +1,11 @@
 import { translateAppError } from '~/utils/errorTranslator'
 import { trackDuoEvent } from '~/composables/useDuoAnalytics'
 import { taskRewardPoints } from '~/functions/src/taskPoints'
+import { isTaskPending } from '~/functions/src/taskSchedule'
 import { getFirebaseBridge } from '../useFirebaseBridge'
 import { tasksList, currentUser, partnership } from './state'
 import { newDocumentId, saveToStorage } from './utils'
-import type { TaskItem } from '~/types/duo'
+import type { TaskEdit, TaskItem } from '~/types/duo'
 
 export function useTasks(options: {
   triggerToast: (msg: string, opts?: any) => void
@@ -56,15 +57,17 @@ export function useTasks(options: {
     }
   }
 
-  const toggleTask = async (id: string) => {
+  const toggleTask = async (id: string, completed?: boolean) => {
     const task = tasksList.value.find(t => t.id === id)
     if (!task) return
 
     const profileId = currentUser.value.id
     const partnershipId = partnership.value?.id
+    const wasCompleted = task.is_completed
+    const previousCompletion = task.completed_at ?? null
     try {
       const result = await getDb().callApi<{ task: TaskItem; points: number }>('/api/duo/mutate', {
-        action: 'tasks/complete', id, completed: !task.is_completed
+        action: 'tasks/complete', id, completed: completed ?? isTaskPending(task, Date.now()), previousCompletion
       })
       if (currentUser.value.id !== profileId || partnership.value?.id !== partnershipId) return false
 
@@ -74,12 +77,35 @@ export function useTasks(options: {
       syncTasksToStorage()
       saveToStorage('duonest_current_user', currentUser.value)
 
-      options.broadcastToPartner('TASK_TOGGLE', result.task)
-      if (result.task.is_completed) trackDuoEvent('duo_task_completed')
-      if (result.task.is_completed) options.triggerToast(`Zadanie ukończone! +${result.task.points_awarded} pkt`, { type: 'points' })
+      if (result.task.is_completed !== wasCompleted || (result.task.completed_at ?? null) !== previousCompletion) {
+        options.broadcastToPartner('TASK_TOGGLE', result.task)
+        if (result.task.is_completed) {
+          trackDuoEvent('duo_task_completed')
+          options.triggerToast(`Zadanie ukończone! +${result.task.points_awarded} pkt`, { type: 'points' })
+        }
+      }
       return true
     } catch (error) {
       options.triggerToast(translateAppError(error, 'Nie zapisano zadania. Spróbuj ponownie.'), { type: 'warning' })
+      return false
+    }
+  }
+
+  const editTask = async (id: string, details: TaskEdit) => {
+    const pid = partnership.value?.id
+    if (!pid || !tasksList.value.some(task => task.id === id && task.partnership_id === pid)) return false
+
+    try {
+      const { changes } = await getDb().callApi<{ changes: TaskEdit }>('/api/duo/mutate', { action: 'tasks/edit', id, ...details })
+      if (partnership.value?.id !== pid) return false
+
+      const task = tasksList.value.find(item => item.id === id)
+      if (task) Object.assign(task, changes)
+      syncTasksToStorage()
+      options.triggerToast('Zapisano zadanie')
+      return true
+    } catch (error) {
+      options.triggerToast(translateAppError(error, 'Nie udało się zapisać zadania. Spróbuj ponownie.'), { type: 'warning' })
       return false
     }
   }
@@ -104,6 +130,7 @@ export function useTasks(options: {
   return {
     addTask,
     toggleTask,
+    editTask,
     deleteTask
   }
 }

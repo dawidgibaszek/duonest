@@ -1,8 +1,7 @@
 package com.belka.duonest;
 
 import android.Manifest;
-import android.app.PendingIntent;
-import android.content.Intent;
+import android.app.ActivityManager;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
@@ -10,21 +9,28 @@ import android.location.Address;
 import android.location.Geocoder;
 import android.location.Location;
 import android.location.LocationManager;
+import android.net.Uri;
 import android.os.Build;
 import android.os.CancellationSignal;
+import android.os.Looper;
+import android.os.SystemClock;
 import android.util.Log;
 import androidx.annotation.NonNull;
 import androidx.core.content.ContextCompat;
+import androidx.core.location.LocationListenerCompat;
 import androidx.core.location.LocationManagerCompat;
 import androidx.work.BackoffPolicy;
+import androidx.work.Constraints;
 import androidx.work.Data;
 import androidx.work.ExistingWorkPolicy;
+import androidx.work.NetworkType;
 import androidx.work.OneTimeWorkRequest;
-import androidx.work.OutOfQuotaPolicy;
 import androidx.work.WorkManager;
 import androidx.work.WorkRequest;
 import androidx.work.Worker;
 import androidx.work.WorkerParameters;
+import com.google.android.gms.common.ConnectionResult;
+import com.google.android.gms.common.GoogleApiAvailability;
 import com.google.android.gms.location.CurrentLocationRequest;
 import com.google.android.gms.location.Granularity;
 import com.google.android.gms.location.LocationServices;
@@ -32,9 +38,11 @@ import com.google.android.gms.location.Priority;
 import com.google.android.gms.tasks.CancellationTokenSource;
 import com.google.android.gms.tasks.Tasks;
 import java.io.IOException;
+import java.io.InputStreamReader;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.security.GeneralSecurityException;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -45,6 +53,7 @@ import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicReference;
+import org.json.JSONException;
 import org.json.JSONObject;
 
 public final class DuoLocationWorker extends Worker {
@@ -52,12 +61,23 @@ public final class DuoLocationWorker extends Worker {
     private static final String WORK = "duonest-location-request";
     private static final String GRANT = "grantId";
     private static final String EXPIRY = "expiresAt";
+    private static final String SESSION_EXPIRY = "sessionExpiresAt";
     private static final String CREDENTIAL = "credential";
     private static final String INITIAL = "initial";
+    private static final String REQUEST = "requestId";
+    private static final String USER_ID = "userId";
+    private static final String SEALED_SECRET = "sealedDeviceSecret";
     private static final long RETRY_DELAY_MS = WorkRequest.MIN_BACKOFF_MILLIS;
     private static final long MIN_RETRY_BUDGET_MS = RETRY_DELAY_MS + 5_000;
     private static final int NO_RESPONSE = 0;
     private static final int EXPIRED = -1;
+    private static final Constraints NETWORK = new Constraints.Builder()
+        .setRequiredNetworkType(NetworkType.CONNECTED).build();
+    private volatile Runnable cancelLookup;
+    private volatile HttpURLConnection connectionInFlight;
+
+    record DeviceAccess(String uid, String secret) {}
+    private record Response(int status, JSONObject body) {}
 
     public DuoLocationWorker(@NonNull Context context, @NonNull WorkerParameters parameters) {
         super(context, parameters);
@@ -67,67 +87,68 @@ public final class DuoLocationWorker extends Worker {
         return context.getSharedPreferences("duonest-location", Context.MODE_PRIVATE);
     }
 
-    static String grant(Context context) {
-        return preferences(context).getString(GRANT, null);
+    static synchronized String grant(Context context) {
+        return sessionDeadline(context) > System.currentTimeMillis()
+            ? preferences(context).getString(GRANT, null) : null;
     }
 
-    private static PendingIntent movementIntent(Context context) {
-        Intent intent = new Intent(context, DuoMovementReceiver.class).setAction(DuoMovementReceiver.MOVED);
-        int flags = PendingIntent.FLAG_UPDATE_CURRENT;
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) flags |= PendingIntent.FLAG_MUTABLE;
-        return PendingIntent.getBroadcast(context, 0, intent, flags);
+    private static long sessionDeadline(Context context) {
+        return preferences(context).getLong(SESSION_EXPIRY, 0);
     }
 
-    static boolean movementEnabled(Context context) {
-        return preferences(context).contains("movementToken");
+    static long acceptedSessionDeadline(boolean sameGrant, long stored, long incoming) {
+        return sameGrant ? Math.min(stored, incoming) : incoming;
     }
 
-    @SuppressWarnings("MissingPermission")
-    static void syncMovement(Context context) {
-        LocationManager manager = context.getSystemService(LocationManager.class);
-        if (manager == null) return;
-        PendingIntent intent = movementIntent(context);
+    static synchronized DeviceAccess deviceAccess(Context context, String grant) {
+        if (grant == null || !grant.equals(grant(context))) return null;
+        SharedPreferences store = preferences(context);
+        String uid = store.getString(USER_ID, null);
+        String sealed = store.getString(SEALED_SECRET, null);
+        if (uid == null || sealed == null) return null;
         try {
-            if (movementEnabled(context) && canLocateInBackground(context) && grant(context) != null) {
-                manager.requestLocationUpdates(LocationManager.PASSIVE_PROVIDER, 15 * 60_000L, 500f, intent);
-            } else {
-                manager.removeUpdates(intent);
+            String secret = DuoLocationSecret.decrypt(grant, uid, sealed);
+            return secret != null ? new DeviceAccess(uid, secret) : null;
+        } catch (GeneralSecurityException | IOException | RuntimeException ignored) {
+            return null;
+        }
+    }
+
+    static synchronized boolean setGrant(Context context, String grant, long sessionExpiresAt, String uid, String secret) {
+        SharedPreferences store = preferences(context);
+        String previous = store.getString(GRANT, null);
+        long stored = sessionDeadline(context);
+        boolean sameGrant = Objects.equals(previous, grant);
+        long deadline = acceptedSessionDeadline(sameGrant && store.contains(SESSION_EXPIRY), stored, sessionExpiresAt);
+        if (grant != null && deadline <= System.currentTimeMillis()) return false;
+        String previousUid = store.getString(USER_ID, null);
+        if (secret != null && (grant == null || secret.isEmpty() || uid == null || uid.isEmpty())) return false;
+        if (sameGrant && grant != null && uid != null && previousUid != null && !uid.equals(previousUid)) return false;
+        if (sameGrant && deadline == stored && secret == null && (uid == null || uid.equals(previousUid))) return true;
+        SharedPreferences.Editor edit = store.edit().putString(GRANT, grant).putLong(SESSION_EXPIRY, deadline);
+        if (!sameGrant || grant == null) edit.remove(EXPIRY).remove(USER_ID).remove(SEALED_SECRET);
+        if (grant != null && uid != null && !uid.isEmpty()) edit.putString(USER_ID, uid);
+        if (secret != null) {
+            try {
+                edit.putString(SEALED_SECRET, DuoLocationSecret.encrypt(grant, uid, secret));
+            } catch (GeneralSecurityException | IOException | RuntimeException ignored) {
+                return false;
             }
-        } catch (IllegalArgumentException | SecurityException ignored) {
-            // Access can be revoked while the process is in the background.
         }
-    }
-
-    static synchronized void enableMovement(Context context, String credential) {
-        preferences(context).edit().putString("movementToken", credential).apply();
-        syncMovement(context);
-    }
-
-    private static synchronized void discardRevokedMovement(Context context, String credential) {
-        if (credential.equals(preferences(context).getString("movementToken", null))) {
-            preferences(context).edit().remove("movementToken").apply();
-            syncMovement(context);
+        boolean saved = edit.commit();
+        if (previous != null && (!sameGrant || stored != deadline)) {
+            WorkManager.getInstance(context).cancelAllWorkByTag(WORK + ":" + previous);
         }
+        return saved;
     }
 
-    static void enqueueMovement(Context context) {
-        String grant = grant(context);
-        if (grant == null || !movementEnabled(context) || !canLocateInBackground(context)) return;
-        long last = preferences(context).getLong("lastMovement", 0);
-        long now = System.currentTimeMillis();
-        if (now >= last && now - last < 15 * 60_000L) return;
-        OneTimeWorkRequest work = new OneTimeWorkRequest.Builder(DuoLocationWorker.class)
-            .setInputData(new Data.Builder().putString(GRANT, grant).putBoolean("movement", true).build())
-            .addTag(WORK + ":" + grant).build();
-        WorkManager.getInstance(context).enqueueUniqueWork(WORK + ":movement:" + grant, ExistingWorkPolicy.KEEP, work);
+    static synchronized void removeLegacyMovementCredentials(Context context) {
+        preferences(context).edit().remove("movementToken").remove("lastMovement").apply();
     }
 
-    static synchronized void setGrant(Context context, String grant) {
-        String previous = grant(context);
-        if (Objects.equals(previous, grant)) return;
-        preferences(context).edit().putString(GRANT, grant).remove(EXPIRY).remove("movementToken").remove("lastMovement").apply();
-        syncMovement(context);
-        if (previous != null) WorkManager.getInstance(context).cancelAllWorkByTag(WORK + ":" + previous);
+    static synchronized long workDeadline(Context context, String grant, long credentialExpiresAt) {
+        return grant != null && grant.equals(grant(context))
+            ? Math.min(sessionDeadline(context), credentialExpiresAt) : 0;
     }
 
     static boolean canLocateInBackground(Context context) {
@@ -135,119 +156,145 @@ public final class DuoLocationWorker extends Worker {
             Manifest.permission.ACCESS_BACKGROUND_LOCATION) == PackageManager.PERMISSION_GRANTED;
     }
 
-    public static void enqueue(Context context, Map<String, String> push, boolean highPriority) {
-        String grant = push.get(GRANT);
+    public static synchronized void enqueue(Context context, Map<String, String> push) {
         String expiry = push.get(EXPIRY);
-        String credential = push.get(CREDENTIAL);
-        if (grant == null || !grant.equals(grant(context)) || expiry == null || credential == null) return;
+        String request = push.get(REQUEST);
+        if (request == null || !request.matches("[a-f0-9]{32}") || expiry == null) return;
+        String grant = grant(context);
         long expires;
         try {
             expires = Long.parseLong(expiry);
         } catch (NumberFormatException ignored) {
             return;
         }
-        if (expires <= System.currentTimeMillis() || expires <= preferences(context).getLong(EXPIRY, 0)) return;
-        enqueue(context, grant, credential, expires, false, highPriority);
+        if (workDeadline(context, grant, expires) <= System.currentTimeMillis()) return;
+        enqueue(context, grant, request, null, expires, false);
     }
 
-    static void enqueueInitial(Context context, String grant, String credential, long expires) {
-        if (expires > System.currentTimeMillis()) enqueue(context, grant, credential, expires, true, false);
-    }
-
-    private static void enqueue(Context context, String grant, String credential, long expires, boolean initial, boolean highPriority) {
-        String tag = WORK + ":" + grant;
-        String workId = initial ? tag + ":initial" : tag + ":" + expires;
-        OneTimeWorkRequest.Builder work = new OneTimeWorkRequest.Builder(DuoLocationWorker.class)
-            .setInputData(new Data.Builder()
-                .putString(GRANT, grant).putLong(EXPIRY, expires).putString(CREDENTIAL, credential).putBoolean(INITIAL, initial).build())
-            .setBackoffCriteria(BackoffPolicy.LINEAR, RETRY_DELAY_MS, TimeUnit.MILLISECONDS)
-            .addTag(tag);
-        if (highPriority && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            work.setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST);
+    static synchronized void enqueueInitial(Context context, String grant, String credential, long expires) {
+        if (!credential.isEmpty() && workDeadline(context, grant, expires) > System.currentTimeMillis()) {
+            enqueue(context, grant, null, credential, expires, true);
         }
-        WorkManager.getInstance(context).enqueueUniqueWork(
-            workId, initial ? ExistingWorkPolicy.REPLACE : ExistingWorkPolicy.KEEP, work.build());
     }
 
-    private static synchronized boolean claimRequest(Context context, String grant, long expires, boolean retry) {
-        if (!grant.equals(grant(context))) return false;
-        SharedPreferences store = preferences(context);
-        long latest = store.getLong(EXPIRY, 0);
-        if (expires <= latest) return retry && expires == latest;
-        store.edit().putLong(EXPIRY, expires).apply();
-        return true;
+    private static void enqueue(Context context, String grant, String request, String credential, long expires, boolean initial) {
+        String tag = WORK + ":" + grant;
+        String workId = tag + (initial ? ":initial:" + expires : ":claim:" + request);
+        OneTimeWorkRequest work = new OneTimeWorkRequest.Builder(DuoLocationWorker.class)
+            .setConstraints(NETWORK)
+            .setInputData(new Data.Builder()
+                .putString(GRANT, grant).putLong(EXPIRY, expires).putString(REQUEST, request)
+                .putString(CREDENTIAL, credential).putBoolean(INITIAL, initial).build())
+            .setBackoffCriteria(BackoffPolicy.LINEAR, RETRY_DELAY_MS, TimeUnit.MILLISECONDS)
+            .addTag(tag).build();
+        WorkManager.getInstance(context).enqueueUniqueWork(workId, ExistingWorkPolicy.KEEP, work);
+    }
+
+    private static boolean canLocateNow(Context context) {
+        if (canLocateInBackground(context)) return true;
+        ActivityManager.RunningAppProcessInfo process = new ActivityManager.RunningAppProcessInfo();
+        ActivityManager.getMyMemoryState(process);
+        return process.importance == ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND;
     }
 
     @NonNull @Override public Result doWork() {
         Context context = getApplicationContext();
         String grant = getInputData().getString(GRANT);
+        String request = getInputData().getString(REQUEST);
         String credential = getInputData().getString(CREDENTIAL);
+        long credentialExpiresAt = getInputData().getLong(EXPIRY, 0);
         try {
-            if (getInputData().getBoolean("movement", false)) {
-                if (grant == null || !grant.equals(grant(context)) || !canLocateInBackground(context)) return Result.success();
-                String movementToken = preferences(context).getString("movementToken", null);
-                LocationManager manager = context.getSystemService(LocationManager.class);
-                Location last = manager == null ? null : manager.getLastKnownLocation(LocationManager.PASSIVE_PROVIDER);
-                if (movementToken != null && usable(last)) {
-                    long deadline = System.currentTimeMillis() + 15_000;
-                    preferences(context).edit().putLong("lastMovement", System.currentTimeMillis()).apply();
-                    JSONObject body = payload(context, last, deadline);
-                    if (!isStopped() && grant.equals(grant(context))) {
-                        int status = send(movementToken, body, deadline);
-                        Log.d(TAG, "movement location upload finished (status " + status + ")");
-                    }
-                }
-                return Result.success();
-            }
-            long expires = getInputData().getLong(EXPIRY, 0);
             boolean initial = getInputData().getBoolean(INITIAL, false);
             String phase = initial ? "initial" : "requested";
-            if (grant == null || credential == null || !grant.equals(grant(context)) ||
-                expires <= System.currentTimeMillis()) {
+            long expires = workDeadline(context, grant, credentialExpiresAt);
+            if (isStopped() || expires <= System.currentTimeMillis()) {
                 Log.d(TAG, phase + " location work expired or inactive");
                 return Result.success();
             }
-            if (!initial && !claimRequest(context, grant, expires, getRunAttemptCount() > 0)) return Result.success();
-
+            DeviceAccess device = request == null ? null : deviceAccess(context, grant);
+            if (!initial) {
+                if (device == null) return Result.success();
+                Response claim = post(grant, Uri.encode(device.uid()) + "." + device.secret(),
+                    new JSONObject().put(GRANT, grant).put(REQUEST, request), credentialExpiresAt, true);
+                if (claim.status() != HttpURLConnection.HTTP_OK) {
+                    return finishAttempt(workDeadline(context, grant, credentialExpiresAt), claim.status());
+                }
+                credential = claim.body().optString(CREDENTIAL, "");
+                credentialExpiresAt = Math.min(credentialExpiresAt, claim.body().optLong(EXPIRY));
+            } else if (credential == null || credential.isEmpty()) {
+                return Result.success();
+            }
+            expires = workDeadline(context, grant, credentialExpiresAt);
+            if (isStopped() || credential.isEmpty() || expires <= System.currentTimeMillis()) return Result.success();
             LocationManager manager = context.getSystemService(LocationManager.class);
-            boolean precise = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION)
-                == PackageManager.PERMISSION_GRANTED;
-            if (manager == null || ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION)
-                != PackageManager.PERMISSION_GRANTED) {
-                Log.d(TAG, phase + " location provider or permission unavailable");
-                return Result.failure();
+            String unavailable = locationUnavailable(context, manager);
+            if (initial && unavailable != null && !"services-disabled".equals(unavailable)) return Result.failure();
+            long freshAfter = initial ? 0 : SystemClock.elapsedRealtimeNanos();
+            Location fix = null;
+            if (unavailable == null) {
+                long lookupUntil = Math.min(expires - 5_000, System.currentTimeMillis() + 20_000);
+                fix = findFix(context, manager, lookupUntil, initial, freshAfter);
+                unavailable = locationUnavailable(context, manager);
             }
-            long lookupUntil = Math.min(expires - 5_000, System.currentTimeMillis() + 40_000);
-            Location fix = locateFused(context, lookupUntil, false, 8_000);
-            if (precise && (!usable(fix) || (!initial && fix.getAccuracy() > 200))) {
-                Location accurate = locateFused(context, lookupUntil, true, 10_000);
-                if (usable(accurate) && (!usable(fix) || accurate.getAccuracy() < fix.getAccuracy())) fix = accurate;
-            }
-            if (!usable(fix) && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                fix = locate(manager, LocationManager.FUSED_PROVIDER, lookupUntil, 5_000);
-            }
-            if (!usable(fix)) fix = locate(manager, LocationManager.NETWORK_PROVIDER, lookupUntil, 5_000);
-            if (!usable(fix) && precise) fix = locate(manager, LocationManager.GPS_PROVIDER, lookupUntil, 12_000);
-            if (isStopped() || !grant.equals(grant(context))) return Result.success();
-            if (!usable(fix)) {
-                Log.d(TAG, phase + " location unavailable from Android providers");
+            expires = workDeadline(context, grant, credentialExpiresAt);
+            if (isStopped() || expires <= System.currentTimeMillis()) return Result.success();
+            JSONObject body;
+            if (unavailable == null && usable(fix, freshAfter)) {
+                body = payload(context, fix, expires);
+            } else if (!initial) {
+                body = new JSONObject().put("locationStatus", unavailable == null ? "unavailable" : unavailable);
+            } else {
                 return finishAttempt(expires, NO_RESPONSE);
             }
-            JSONObject body = payload(context, fix, expires);
-            if (isStopped() || !grant.equals(grant(context))) return Result.success();
-            int status = send(credential, body, expires);
+            int status = post(grant, credential, body, credentialExpiresAt, false).status();
             Log.d(TAG, phase + " location upload finished (status " + status + ")");
-            return finishAttempt(expires, status);
+            return finishAttempt(workDeadline(context, grant, credentialExpiresAt), status);
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
-        } catch (IllegalArgumentException | SecurityException ignored) {
-            // Expired payloads and revoked location permission need no retry.
+        } catch (JSONException ignored) {
+            return Result.failure();
         }
         return Result.success();
     }
 
+    private static String locationUnavailable(Context context, LocationManager manager) {
+        if (!canLocateNow(context) || ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION)
+                != PackageManager.PERMISSION_GRANTED) return "permission-denied";
+        if (manager == null) return "unavailable";
+        try {
+            return LocationManagerCompat.isLocationEnabled(manager) ? null : "services-disabled";
+        } catch (SecurityException ignored) {
+            return "permission-denied";
+        }
+    }
+
+    private Location findFix(Context context, LocationManager manager, long until, boolean initial, long freshAfter)
+            throws InterruptedException {
+        boolean precise = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION)
+            == PackageManager.PERMISSION_GRANTED;
+        boolean googleLocation = GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(context)
+            == ConnectionResult.SUCCESS;
+        Location fix = googleLocation ? locateFused(context, until, false, freshAfter > 0, 6_000) : null;
+        if (!usable(fix, freshAfter)) {
+            fix = locate(manager, LocationManager.NETWORK_PROVIDER, until, freshAfter, 4_000);
+        }
+        if (precise && (!usable(fix, freshAfter) || (!initial && fix.getAccuracy() > 200))) {
+            if (googleLocation) {
+                Location accurate = locateFused(context, until, true, freshAfter > 0, 10_000);
+                if (usable(accurate, freshAfter) && (!usable(fix, freshAfter) || accurate.getAccuracy() < fix.getAccuracy())) {
+                    return accurate;
+                }
+            }
+            if (!googleLocation || (!usable(fix, freshAfter) && freshAfter > 0)) {
+                Location gps = locate(manager, LocationManager.GPS_PROVIDER, until, freshAfter, 10_000);
+                if (usable(gps, freshAfter) && (!usable(fix, freshAfter) || gps.getAccuracy() < fix.getAccuracy())) return gps;
+            }
+        }
+        return fix;
+    }
+
     private Result finishAttempt(long expires, int status) {
-        if (status == HttpURLConnection.HTTP_OK) return Result.success();
+        if (status == HttpURLConnection.HTTP_OK || status == EXPIRED) return Result.success();
         if (!isStopped() && shouldRetry(getRunAttemptCount(), expires - System.currentTimeMillis(), status)) {
             return Result.retry();
         }
@@ -260,50 +307,93 @@ public final class DuoLocationWorker extends Worker {
         return attempt == 0 && remaining > MIN_RETRY_BUDGET_MS && transientFailure;
     }
 
-    private static boolean usable(Location fix) {
-        return fix != null && fix.hasAccuracy() && Math.abs(System.currentTimeMillis() - fix.getTime()) < 60_000;
+    static boolean usable(Location fix, long freshAfter) {
+        if (fix == null || !fix.hasAccuracy() || !Float.isFinite(fix.getAccuracy()) ||
+                fix.getAccuracy() < 0 || fix.getAccuracy() > 50_000 ||
+                !Double.isFinite(fix.getLatitude()) || Math.abs(fix.getLatitude()) > 90 ||
+                !Double.isFinite(fix.getLongitude()) || Math.abs(fix.getLongitude()) > 180 ||
+                fix.getElapsedRealtimeNanos() < freshAfter) return false;
+        long age = SystemClock.elapsedRealtimeNanos() - fix.getElapsedRealtimeNanos();
+        return age >= 0 && age < TimeUnit.SECONDS.toNanos(60);
+    }
+
+    @Override public void onStopped() {
+        Runnable cancel = cancelLookup;
+        if (cancel != null) cancel.run();
+        HttpURLConnection connection = connectionInFlight;
+        if (connection != null) connection.disconnect();
     }
 
     @SuppressWarnings("MissingPermission")
-    private Location locateFused(Context context, long expires, boolean precise, long timeout) throws InterruptedException {
+    private Location locateFused(Context context, long expires, boolean precise, boolean fresh, long timeout) throws InterruptedException {
         long duration = Math.min(timeout, expires - System.currentTimeMillis());
         if (isStopped() || duration <= 0) return null;
         CancellationTokenSource cancellation = new CancellationTokenSource();
         try {
+            cancelLookup = cancellation::cancel;
+            if (isStopped()) return null;
             CurrentLocationRequest request = new CurrentLocationRequest.Builder()
                 .setPriority(precise ? Priority.PRIORITY_HIGH_ACCURACY : Priority.PRIORITY_BALANCED_POWER_ACCURACY)
                 .setGranularity(Granularity.GRANULARITY_PERMISSION_LEVEL)
-                .setMaxUpdateAgeMillis(30_000)
+                .setMaxUpdateAgeMillis(precise || fresh ? 0 : 30_000)
                 .setDurationMillis(duration)
                 .build();
             return Tasks.await(LocationServices.getFusedLocationProviderClient(context)
                 .getCurrentLocation(request, cancellation.getToken()), duration, TimeUnit.MILLISECONDS);
-        } catch (ExecutionException | TimeoutException | SecurityException ignored) {
+        } catch (ExecutionException | TimeoutException | SecurityException | java.util.concurrent.CancellationException ignored) {
             return null;
         } finally {
             cancellation.cancel();
+            cancelLookup = null;
         }
     }
 
-    private Location locate(LocationManager manager, String provider, long expires, long timeout) throws InterruptedException {
+    @SuppressWarnings("MissingPermission")
+    private Location locate(LocationManager manager, String provider, long expires, long freshAfter, long timeout)
+            throws InterruptedException {
         long remaining = expires - System.currentTimeMillis();
-        if (isStopped() || remaining <= 0 || !manager.isProviderEnabled(provider)) return null;
+        if (isStopped() || remaining <= 0) return null;
         CancellationSignal cancellation = new CancellationSignal();
         CountDownLatch ready = new CountDownLatch(1);
         AtomicReference<Location> result = new AtomicReference<>();
+        LocationListenerCompat listener = fix -> {
+            if (freshAfter > 0 && !usable(fix, freshAfter)) return;
+            result.set(fix);
+            ready.countDown();
+        };
+        boolean listening = false;
         try {
-            LocationManagerCompat.getCurrentLocation(manager, provider, cancellation, Runnable::run, fix -> {
-                result.set(fix);
+            if (!manager.isProviderEnabled(provider)) return null;
+            cancelLookup = () -> {
+                cancellation.cancel();
                 ready.countDown();
-            });
+            };
+            if (isStopped()) return null;
+            if (freshAfter > 0) {
+                // Older Android versions can satisfy getCurrentLocation with a cached fix.
+                manager.requestLocationUpdates(provider, 0L, 0f, listener, Looper.getMainLooper());
+                listening = true;
+            } else {
+                LocationManagerCompat.getCurrentLocation(manager, provider, cancellation, Runnable::run, listener::onLocationChanged);
+            }
             ready.await(Math.min(remaining, timeout), TimeUnit.MILLISECONDS);
             return result.get();
+        } catch (IllegalArgumentException | SecurityException | android.os.OperationCanceledException ignored) {
+            return null;
         } finally {
             cancellation.cancel();
+            if (listening) {
+                try {
+                    manager.removeUpdates(listener);
+                } catch (SecurityException ignored) {
+                    // Android may already have removed the listener after permission was revoked.
+                }
+            }
+            cancelLookup = null;
         }
     }
 
-    private static JSONObject payload(Context context, Location fix, long expires) throws InterruptedException {
+    private JSONObject payload(Context context, Location fix, long expires) throws InterruptedException {
         JSONObject result = new JSONObject();
         JSONObject address = new JSONObject();
         try {
@@ -312,15 +402,19 @@ public final class DuoLocationWorker extends Worker {
             result.put("accuracy", fix.hasAccuracy() ? fix.getAccuracy() : 0);
             result.put("captured_at", fix.getTime());
             result.put("address", address);
-            if (Geocoder.isPresent()) {
+            long geocodeBudget = Math.min(3_000, expires - System.currentTimeMillis() - 2_000);
+            if (!isStopped() && geocodeBudget > 0 && Geocoder.isPresent()) {
                 FutureTask<List<Address>> lookup = new FutureTask<>(() ->
                     new Geocoder(context, Locale.forLanguageTag("pl-PL")).getFromLocation(fix.getLatitude(), fix.getLongitude(), 1));
-                new Thread(lookup).start();
                 List<Address> places;
                 try {
-                    places = lookup.get(Math.max(0, Math.min(3_000, expires - System.currentTimeMillis())), TimeUnit.MILLISECONDS);
+                    cancelLookup = () -> lookup.cancel(true);
+                    if (isStopped()) return result;
+                    new Thread(lookup, "DuoLocationGeocoder").start();
+                    places = lookup.get(geocodeBudget, TimeUnit.MILLISECONDS);
                 } finally {
                     lookup.cancel(true);
+                    cancelLookup = null;
                 }
                 if (places != null && !places.isEmpty()) {
                     Address place = places.get(0);
@@ -338,12 +432,17 @@ public final class DuoLocationWorker extends Worker {
         return result;
     }
 
-    private int send(String credential, JSONObject body, long expires) {
+    private Response post(String grant, String credential, JSONObject body, long credentialExpiresAt, boolean claim)
+            throws JSONException {
         HttpURLConnection connection = null;
+        Context context = getApplicationContext();
         try {
+            long expires = workDeadline(context, grant, credentialExpiresAt);
             long remaining = expires - System.currentTimeMillis();
-            if (remaining <= 0) return EXPIRED;
-            connection = (HttpURLConnection) new URL("https://duonestapp.pl/api/location/update").openConnection();
+            if (isStopped() || remaining <= 0) return new Response(EXPIRED, null);
+            String endpoint = "https://duonestapp.pl/api/location/" + (claim ? "claim" : "update");
+            connection = (HttpURLConnection) new URL(endpoint).openConnection();
+            connectionInFlight = connection;
             connection.setConnectTimeout((int) Math.min(remaining, 10_000));
             connection.setReadTimeout((int) Math.min(remaining, 10_000));
             connection.setRequestMethod("POST");
@@ -351,16 +450,38 @@ public final class DuoLocationWorker extends Worker {
             connection.setRequestProperty("Authorization", "Bearer " + credential);
             connection.setRequestProperty("Content-Type", "application/json");
             connection.setDoOutput(true);
+            byte[] payload = body.toString().getBytes(StandardCharsets.UTF_8);
+            connection.setFixedLengthStreamingMode(payload.length);
+            if (isStopped() || workDeadline(context, grant, credentialExpiresAt) <= System.currentTimeMillis()) {
+                return new Response(EXPIRED, null);
+            }
             try (java.io.OutputStream stream = connection.getOutputStream()) {
-                stream.write(body.toString().getBytes(StandardCharsets.UTF_8));
+                if (isStopped() || workDeadline(context, grant, credentialExpiresAt) <= System.currentTimeMillis()) {
+                    return new Response(EXPIRED, null);
+                }
+                stream.write(payload);
             }
             int status = connection.getResponseCode();
-            if (status == 401) discardRevokedMovement(getApplicationContext(), credential);
-            return status;
+            if (!claim || status != HttpURLConnection.HTTP_OK) return new Response(status, null);
+            try (InputStreamReader reader = new InputStreamReader(connection.getInputStream(), StandardCharsets.UTF_8)) {
+                char[] chunk = new char[512];
+                StringBuilder contents = new StringBuilder();
+                for (int read; (read = reader.read(chunk)) != -1;) {
+                    if (isStopped() || workDeadline(context, grant, credentialExpiresAt) <= System.currentTimeMillis()) {
+                        return new Response(EXPIRED, null);
+                    }
+                    contents.append(chunk, 0, read);
+                    if (contents.length() > 4096) throw new JSONException("Invalid location claim response");
+                }
+                return new Response(status, new JSONObject(contents.toString()));
+            }
         } catch (IOException ignored) {
-            return NO_RESPONSE;
+            return new Response(NO_RESPONSE, null);
+        } catch (IllegalArgumentException ignored) {
+            return new Response(HttpURLConnection.HTTP_BAD_REQUEST, null);
         } finally {
             if (connection != null) connection.disconnect();
+            connectionInFlight = null;
         }
     }
 

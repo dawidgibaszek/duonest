@@ -155,6 +155,27 @@ service cloud.firestore {
         allow get: if inPartnership(pid);
       }
 
+      match /shopping_categories/{productKey} {
+        function validCategoryName(name) {
+          return name is string && name.size() > 0 && name.size() <= 60;
+        }
+
+        allow read: if inPartnership(pid);
+        allow create, update: if inPartnership(pid)
+          && ((productKey.matches('p_[A-Za-z0-9_-]{1,600}')
+            && request.resource.data.keys().hasOnly(['category'])
+            && validCategoryName(request.resource.data.category))
+          || (productKey.matches('c_[A-Za-z0-9_-]{1,600}')
+            && request.resource.data.keys().hasOnly(['category', 'display_name'])
+            && validCategoryName(request.resource.data.category)
+            && validCategoryName(request.resource.data.get('display_name', request.resource.data.category))
+            && (resource == null || request.resource.data.category == resource.data.category))
+          || (productKey == 'layout'
+            && request.resource.data.keys().hasOnly(['order'])
+            && request.resource.data.order is list
+            && request.resource.data.order.size() <= 1000));
+      }
+
       // Legacy per-partnership mirrors are private. Clients use top-level collections.
     }
 
@@ -164,11 +185,47 @@ service cloud.firestore {
 
     match /partnership_locations/{pid} {
       allow get: if inPartnership(pid);
+
+      match /location_requests/{profileId} {
+        allow get: if inPartnership(pid)
+          && profileId in [
+            get(/databases/$(database)/documents/partnerships/$(pid)).data.partner1_id,
+            get(/databases/$(database)/documents/partnerships/$(pid)).data.partner2_id
+          ]
+          && (resource == null || resource.data.keys().hasOnly(['requestId', 'status', 'expiresAt', 'sessionVersion']));
+      }
+    }
+
+    function locationGrantAllowsFix(pid, profileId, uid) {
+      let member = get(/databases/$(database)/documents/members/$(uid));
+      let grant = get(/databases/$(database)/documents/location_grants/$(uid));
+      let sessionEnd = grant.data.get('sessionExpiresAt', null);
+      return member.data.get('profile_id', null) == profileId
+        && member.data.get('partnership_id', null) == pid
+        && grant.data.pid == pid
+        && grant.data.profileId == profileId
+        && sessionEnd is int
+        && grant.data.sessionVersion is string
+        && resource.data.sessionVersion == grant.data.sessionVersion
+        && resource.data.sessionExpiresAt == sessionEnd
+        && resource.data.expires_at <= grant.data.expires_at
+        && resource.data.expires_at <= timestamp.value(sessionEnd);
+    }
+
+    function visibleLocationFix(pid, profileId) {
+      let profile = get(/databases/$(database)/documents/profiles/$(profileId));
+      let nest = get(/databases/$(database)/documents/partnerships/$(pid));
+      let uid = profile.data.get('auth_user_id', null);
+      return resource.data.expires_at > request.time
+        && profileId in [nest.data.partner1_id, nest.data.partner2_id]
+        && profile.data.get('partnership_id', null) == pid
+        && uid is string && uid.size() > 0
+        && locationGrantAllowsFix(pid, profileId, uid);
     }
 
     match /partnership_locations/{pid}/location_fixes/{profileId} {
       allow get: if inPartnership(pid)
-        && (resource == null || resource.data.expires_at > request.time);
+        && (resource == null || visibleLocationFix(pid, profileId));
     }
 
     function validTaskFields() {
@@ -312,7 +369,7 @@ service cloud.firestore {
       let fields = writtenFields();
       return fields.hasOnly([
         'quantity', 'created_at', 'updated_at', 'category', 'title', 'id', 'partnership_id',
-        'added_by', 'completed_by', 'is_completed'
+        'added_by', 'completed_by', 'is_completed', 'sort_position'
       ])
         && textField(data, fields, 'quantity', 30)
         && textField(data, fields, 'created_at', 40)
@@ -323,6 +380,8 @@ service cloud.firestore {
         && textField(data, fields, 'partnership_id', 160)
         && textField(data, fields, 'added_by', 160)
         && textField(data, fields, 'completed_by', 160)
+        && (!('sort_position' in fields) || data.get('sort_position', null) == null
+          || (data.sort_position is number && data.sort_position >= -100000000000000 && data.sort_position <= 100000000000000))
         && boolField(data, fields, 'is_completed');
     }
 

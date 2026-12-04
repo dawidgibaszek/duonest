@@ -21,15 +21,20 @@ struct PartnerLocationWidget: Widget {
 }
 
 struct PartnerLocationEntry: TimelineEntry {
-    let date: Date
+    var date: Date
     let connected: Bool
     let name: String
-    let location: PartnerLocation?
-    let map: UIImage?
+    var location: PartnerLocation?
+    var map: UIImage?
     var locationStatus: String? = nil
+    var request: PartnerLocationRequest? = nil
+    var distanceMeters: Double? = nil
+    var distanceExpiry: Date? = nil
 }
 
 struct PartnerLocationProvider: TimelineProvider {
+    private static let refreshInterval: TimeInterval = 15 * 60
+
     func placeholder(in context: Context) -> PartnerLocationEntry {
         PartnerLocationEntry(date: Date(), connected: true, name: "Druga osoba", location: nil, map: nil)
     }
@@ -39,57 +44,91 @@ struct PartnerLocationProvider: TimelineProvider {
             let now = Date()
             let example = PartnerLocation(latitude: 50.07, longitude: 19.94, accuracy: 18,
                                           captured_at: now.addingTimeInterval(-120).timeIntervalSince1970 * 1000,
-                                          expires_at: nil,
+                                          expires_at: now.addingTimeInterval(Self.refreshInterval).timeIntervalSince1970 * 1000,
                                           address: ["street": "ul. Długa", "number": "12", "city": "Kraków"])
             completion(PartnerLocationEntry(date: now, connected: true, name: "Druga osoba", location: example, map: nil))
         } else {
-            completion(entry(state: DoodleWidgetStore.shared.state()))
+            let snapshot = DoodleWidgetStore.shared.locationSnapshot()
+            completion(entry(state: snapshot.state, session: snapshot.session))
         }
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<PartnerLocationEntry>) -> Void) {
+        guard !context.isPreview else {
+            getSnapshot(in: context) { completion(Timeline(entries: [$0], policy: .never)) }
+            return
+        }
         Task {
             let store = DoodleWidgetStore.shared
-            let state: DoodleWidgetState
-            if let prepared = store.takePreparedLocation() { state = prepared }
-            else { state = await LocationWidgetSync.refresh() ?? store.state() }
-            let original = entry(state: state)
-            let snapshotImage = await snapshot(original.location, context: context)
-            let current = entry(state: DoodleWidgetStore.shared.state())
-            let image = current.location?.captured_at == original.location?.captured_at &&
-                current.location?.latitude == original.location?.latitude &&
-                current.location?.longitude == original.location?.longitude ? snapshotImage : nil
-            let ready = PartnerLocationEntry(date: current.date, connected: current.connected, name: current.name,
-                                             location: current.location, map: image, locationStatus: current.locationStatus)
-            var entries = [ready]
-            // Remove the last fix even if the next network request is delayed or offline.
-            if let expires = current.location?.expires, expires > current.date {
-                entries.append(PartnerLocationEntry(date: expires, connected: current.connected, name: current.name, location: nil, map: nil, locationStatus: "unavailable"))
+            await LocationWidgetSync.refreshInstalledTimeline()
+            let original = store.locationSnapshot()
+            let snapshotImage = await snapshot(original.state.location, session: original.session, context: context)
+            let latest = store.locationSnapshot()
+            var current = entry(state: latest.state, session: latest.session)
+            if latest.session == original.session, current.location == original.state.location {
+                current.map = snapshotImage
             }
-            completion(Timeline(entries: entries, policy: .after(Date().addingTimeInterval(30 * 60))))
+            let changes = [current.location?.expires, current.request?.pendingUntil, current.distanceExpiry]
+                .compactMap { $0 }
+                .filter { $0 > current.date }
+            let entries = [current] + Set(changes).sorted().map { date in
+                var next = current
+                next.date = date
+                if let expires = next.location?.expires, expires <= date {
+                    next.location = nil
+                    next.map = nil
+                    next.locationStatus = "unavailable"
+                }
+                return next
+            }
+            let policy: TimelineReloadPolicy = latest.session?.credential == nil
+                ? .never : .after(current.date.addingTimeInterval(Self.refreshInterval))
+            completion(Timeline(entries: entries, policy: policy))
         }
     }
 
-    private func entry(state: DoodleWidgetState) -> PartnerLocationEntry {
-        let connected = DoodleWidgetStore.shared.session() != nil
-        let location = connected && (state.location?.expires ?? .distantPast) > Date() ? state.location : nil
+    private func entry(state: DoodleWidgetState, session: DoodleWidgetSession?) -> PartnerLocationEntry {
+        let connected = session?.credential != nil
+        let location = connected && state.location?.isVisible == true ? state.location : nil
         return PartnerLocationEntry(date: Date(), connected: connected,
-                                    name: state.partnerName.isEmpty ? "Druga osoba" : state.partnerName, location: location, map: nil, locationStatus: state.locationStatus)
+                                    name: state.partnerName.isEmpty ? "Druga osoba" : state.partnerName,
+                                    location: location, map: nil, locationStatus: state.locationStatus,
+                                    request: state.locationRequest, distanceMeters: state.locationDistanceMeters,
+                                    distanceExpiry: state.locationDistanceExpiry)
     }
 
-    private func snapshot(_ location: PartnerLocation?, context: Context) async -> UIImage? {
-        guard let location else { return nil }
+    @MainActor
+    private func snapshot(_ location: PartnerLocation?, session: DoodleWidgetSession?, context: Context) async -> UIImage? {
+        guard let location, let session, location.isVisible else { return nil }
         let options = MKMapSnapshotter.Options()
         options.region = MKCoordinateRegion(center: CLLocationCoordinate2D(latitude: location.latitude, longitude: location.longitude),
                                             latitudinalMeters: 1500, longitudinalMeters: 1500)
         options.size = CGSize(width: max(64, context.displaySize.width - 24), height: max(45, context.displaySize.height * 0.46))
         let store = DoodleWidgetStore.shared
-        if let image = store.cachedMap(for: location, size: options.size) { return image }
+        if let image = store.cachedMap(for: location, size: options.size, session: session) { return image }
         options.scale = 2
         options.traitCollection = UITraitCollection(userInterfaceStyle: .light)
         options.pointOfInterestFilter = .excludingAll
-        guard let image = try? await MKMapSnapshotter(options: options).start().image else { return nil }
-        store.saveMap(image, for: location, size: options.size)
+        let snapshotter = MKMapSnapshotter(options: options)
+        let image: UIImage? = await withCheckedContinuation { continuation in
+            var finished = false
+            let timeout = DispatchWorkItem {
+                guard !finished else { return }
+                finished = true
+                snapshotter.cancel()
+                continuation.resume(returning: nil)
+            }
+            snapshotter.start { result, _ in
+                guard !finished else { return }
+                finished = true
+                timeout.cancel()
+                continuation.resume(returning: result?.image)
+            }
+            let remaining = max(0, location.expires.timeIntervalSinceNow)
+            DispatchQueue.main.asyncAfter(deadline: .now() + min(4, remaining), execute: timeout)
+        }
+        guard let image else { return nil }
+        store.saveMap(image, for: location, size: options.size, session: session)
         return image
     }
 }
@@ -118,6 +157,13 @@ struct PartnerLocationWidgetView: View {
                     .foregroundStyle(DuoWidgetPalette.muted)
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
+                if let detail = entry.request?.message(at: entry.date) ?? distanceLabel {
+                    Text(detail)
+                        .font(.system(size: 10))
+                        .foregroundStyle(DuoWidgetPalette.muted)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                }
             } else {
                 Text(emptyMessage)
                     .font(.system(size: 12))
@@ -134,11 +180,18 @@ struct PartnerLocationWidgetView: View {
 
     private var emptyMessage: String {
         if !entry.connected { return "Otwórz DuoNest, aby połączyć widget" }
+        if let message = entry.request?.message(at: entry.date) { return message }
         switch entry.locationStatus {
         case "unavailable": return "Brak udostępnionej pozycji"
         case "failed": return "Nie udało się odświeżyć pozycji"
         default: return "Otwórz DuoNest, aby odświeżyć pozycję"
         }
+    }
+
+    private var distanceLabel: String? {
+        guard let meters = entry.distanceMeters, let expiry = entry.distanceExpiry, expiry > entry.date else { return nil }
+        if meters < 1_000 { return "Około \(Int(meters.rounded())) m" }
+        return "Około \((meters / 1_000).formatted(.number.precision(.fractionLength(0...1)))) km"
     }
 
     private var map: some View {

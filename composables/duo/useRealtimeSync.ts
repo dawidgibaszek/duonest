@@ -10,6 +10,7 @@ import {
   isPartnerOnline,
   partnerLastSeenAt,
   shoppingItems,
+  shoppingCategoryState,
   tasksList,
   eventsList,
   nudgesList,
@@ -41,6 +42,7 @@ import { combineWishlist, readWishlist, wishlistFilters } from './useWishlist'
 import { getPartnerNoun, conjugateVerbPast3rd, resolveGrammaticalGender } from './useGrammar'
 import { doodleDayKey } from '~/utils/duoDoodle'
 import { readPartnerPresence } from '~/utils/duoPresence'
+import { shoppingCategoryCollection, shoppingCategoryOrderId, type ShoppingCategoryRecord } from '~/utils/shoppingList'
 
 let activePartnershipChannel: any = null
 let activePartnershipId: string | null = null
@@ -400,6 +402,18 @@ export function useRealtimeSync(options?: {
       shoppingItems.value = rows.sort(byNewest)
       saveToStorage('duonest_shopping', shoppingItems.value)
     })
+    partnershipDisposers.push(bridge.observeCollection(shoppingCategoryCollection(pid), {}, rows => {
+      if (!isCurrent()) return
+      const records = new Map<string, ShoppingCategoryRecord>()
+      for (const row of rows) {
+        if (row.id === shoppingCategoryOrderId && Array.isArray(row.order)) records.set(row.id, { order: row.order })
+        else if (typeof row.category === 'string') records.set(row.id, {
+          category: row.category,
+          display_name: typeof row.display_name === 'string' ? row.display_name : undefined
+        })
+      }
+      shoppingCategoryState.value = { pairId: pid, records }
+    }))
     observe('tasks', rows => {
       tasksList.value = rows.filter(row => !row.deleted_at).sort(byNewest)
       saveToStorage('duonest_tasks', tasksList.value)

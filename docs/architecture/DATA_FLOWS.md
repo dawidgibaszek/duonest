@@ -31,14 +31,16 @@ sequenceDiagram
 3. `requirePartnership` zestawia członkostwo, profil i parę w transakcji. `setTaskCompleted` sprawdza własność dokumentu i zapisuje stan zadania oraz wynik punktowy. Ponowienie tego samego stanu nie nalicza kolejnej nagrody. Cofnięcie odejmuje pierwotną nagrodę właściwej osobie, a usunięcie zachowuje przyznane punkty i oznacza zadanie przez `deleted_at`. [Członkostwo](../../functions/src/partnershipAccess.ts), [reguły domenowe](../../functions/src/duoMutations.ts), [przeliczanie punktów](../../functions/src/taskPoints.ts).
 4. Composable aktualizuje lokalną listę na odpowiedź. Nasłuch przez Firestore aktualizuje stan pary i drugiego klienta. Klient może odrzucić odpowiedź, jeśli w trakcie żądania zmienił się aktywny kontekst. [Composables zadań](../../composables/duo/useTasks.ts), [synchronizacja](../../composables/duo/useRealtimeSync.ts), [obserwacje SDK](../../composables/useFirebaseBridge.ts).
 
+Zadanie cykliczne czeka na kolejne wystąpienie wyliczone z `completed_at` i interwału. Widok zadań odlicza pozostały czas w sekcji „Czekają na powtórzenie”, gdy ekran jest widoczny. Po upływie terminu zadanie wraca do sekcji „Do zrobienia”. Serwer sprawdza termin i poprzednie `completed_at` w transakcji, zanim przyzna kolejne punkty. Edycja używa `tasks/edit` z istniejącą autoryzacją pary. Zapisany stan wykonania i przyznane punkty są zachowane po zmianie ustawień lub wyłączeniu cyklu. [Terminy powtórzeń](../../functions/src/taskSchedule.ts).
+
 ## Warianty komunikacji
 
 | Obszar | Kontrakt i właściciel |
 | --- | --- |
-| Zakupy | `useShopping` zapisuje bezpośrednio do `shopping_items` przez SDK. Walidują reguły Firestore. Łączenie zgodnych ilości działa po stronie klienta. |
+| Zakupy | `useShopping` kolejkuje zmiany produktów, kategorii i ich kolejności na urządzeniu przed aktualizacją widoku. `useShoppingOutbox` przesyła je przez SDK, gdy wróci sieć i aplikacja potwierdzi kontekst konta oraz pary. Zmiana nazwy kategorii aktualizuje jeden dokument, a nagłówki, filtry i edycja produktu korzystają z tej samej nazwy. Przeniesienie produktu do innej kategorii albo zmiana w edycji zapisuje produkt i jego przypisanie w jednej partii Firestore. Szybkie dodawanie używa zapamiętanej kategorii tej samej nazwy lub danych z istniejących zakupów pary. Przy braku dopasowania wybiera kategorię domyślną „Bez kategorii”. |
 | Kalendarz | `POST /api/calendar/subscription` wymaga konta. `GET /api/calendar/feed` obsługuje osobny sekret subskrypcji. `calendarCore.ts` prowadzi serwerową logikę feedu. |
 | Parowanie | `POST /api/account/sync`, `/api/pairing/pair` i `/api/pairing/disconnect` współpracują z `duoAccount.ts`. Członkostwo jest synchronizowane między Firestore a RTDB. |
-| Lokalizacja i widgety | `/api/location/{session,update,request,revoke-device}` oraz `/api/widget/{session,doodle,location,pet}` rozdzielają inicjalizację, publikację i odczyt. Weryfikuj tokeny i unieważnianie dla konkretnego endpointu. |
+| Lokalizacja i widgety | `/api/location/{session,request,claim,update,revoke-device}` obsługuje zgodę i pojedynczy pomiar. `/api/widget/location?refresh=1` odnawia subskrypcję. `POST /api/widget/location/subscription` wyłącza próby po usunięciu widżetu. `DELETE /api/widget/session` odwołuje poświadczenie instalacji po wylogowaniu. |
 | Minigry | `useMinigame` łączy klienta z serwerem Colyseus przez SDK. Lobby, wyniki, zestaw komunikatów i schemat pokoju są odrębne od API Functions. |
 | Powiadomienia | `/api/push/{subscribe,unsubscribe,send,test}` oraz triggery w Functions obsługują kanały powiadomień. Kontroluj treści, identyfikatory urządzeń i zgodność odbiorcy z parą. |
 
@@ -46,7 +48,7 @@ Pamięciówka, Sudoku i Głaskanka przyjmują tryb `solo` lub `duo` przy tworzen
 
 Źródła kontraktów to [rejestr tras](../../functions/src/index.ts), [zakupy](../../composables/duo/useShopping.ts), [kalendarz](../../functions/src/calendarCore.ts), [konto i parowanie](../../functions/src/duoAccount.ts), [lokalizacja](../../functions/src/duoLocation.ts), [widgety](../../functions/src/widgetAccess.ts), [powiadomienia](../../functions/src/pushCore.ts) i [serwer gier](../../minigames/server.mjs).
 
-Natywna sesja lokalizacji powiązana z instalacją może wystawić pierwsze poświadczenie zapisu przed uzyskaniem tokenu FCM. Ręczne `resume` z `retryInitialFix: true` wymaga aktywnej zgody tej samej instalacji i ponawia brakujący lub wygasły zapis. `/api/location/update` zachowuje pole `success` i dodaje `outcome` z wynikiem `saved` lub `skipped`. Mapa potwierdza publikację na podstawie migawki Firestore. Szczegóły testów i ograniczenia dostarczania w tle zawiera [[audyt-lokalizacji-produkcja-2026-12-04]].
+Zgoda lokalizacji jest niezależna w obu kierunkach i przypisana do wybranej instalacji. Serwer łączy żądania z mapy i widżetów. Przy autoryzacji żądania urządzenie wymienia sekret instalacji na ważne przez krótki czas poświadczenie wyniku. Mapa odbiera pomiar i stan przez Firestore, a widżet przez autoryzowany endpoint. Harmonogram Firebase wykonuje próby dla aktywnych subskrypcji. [[ios-location-widget]].
 
 JSON błędów zależy od endpointu. `callApi` rozpoznaje kilka dotychczasowych kształtów i odczytuje `Retry-After` dla 429. Przy zmianie kontraktu sprawdź dokładne żądanie, wynik, limity, odpowiedzi błędu i starszych klientów natywnych. Warianty odpowiedzi szafy pet zależą już od parametrów `rendering` i `assets`. [Przetwarzanie odpowiedzi](../../composables/useFirebaseBridge.ts), [endpoint mutacji](../../functions/src/index.ts).
 

@@ -4,7 +4,7 @@
       <DuoSectionBack />
     </ion-header>
 
-    <ion-content class="savings-content">
+    <ion-content class="savings-content dn-refreshable">
       <!-- Native Pull-To-Refresh -->
       <ion-refresher slot="fixed" @ionRefresh="handleRefresh($event)">
         <ion-refresher-content pulling-text="Przeciągnij, aby odświeżyć..." refreshing-spinner="crescent" />

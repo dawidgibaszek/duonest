@@ -27,10 +27,12 @@ final class PartnerLocationMap {
 
     @Nullable
     static Bitmap snapshot(Context context, PartnerLocation location) {
+        long remaining = location.expiresAt - System.currentTimeMillis();
+        if (remaining <= 0) return null;
         Capture capture = new Capture(context);
         capture.main.post(() -> capture.start(location));
         try {
-            return capture.result.get(12, TimeUnit.SECONDS);
+            return capture.result.get(Math.min(12_000, remaining), TimeUnit.MILLISECONDS);
         } catch (InterruptedException error) {
             Thread.currentThread().interrupt();
         } catch (ExecutionException | TimeoutException ignored) {
@@ -57,7 +59,10 @@ final class PartnerLocationMap {
         }
 
         void start(PartnerLocation location) {
-            if (result.isDone()) return;
+            if (result.isDone() || location.expiresAt <= System.currentTimeMillis()) {
+                result.complete(null);
+                return;
+            }
             try {
                 reader = ImageReader.newInstance(SIZE, SIZE, PixelFormat.RGBA_8888, 2);
                 reader.setOnImageAvailableListener(source -> {

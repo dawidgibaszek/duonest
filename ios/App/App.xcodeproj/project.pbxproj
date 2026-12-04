@@ -302,6 +302,11 @@
 					};
 					DA1D0E000000000000000020 = {
 						CreatedOnToolsVersion = 16.0;
+						SystemCapabilities = {
+							com.apple.Push = {
+								enabled = 1;
+							};
+						};
 					};
 				};
 			};

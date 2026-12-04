@@ -116,15 +116,15 @@
             </div>
 
             <div v-else-if="step === 'location'" class="dn-auth-card setup-card">
-              <p>Po włączeniu udostępniania druga osoba w parze zobaczy ostatnią udostępnioną pozycję na mapie. Gdy obie osoby udostępniają lokalizację, Gniazdko pokazuje też odległość między nimi.</p>
-              <p v-if="isLocationNativeApp">Telefon może aktualizować pozycję w tle, jeśli zezwolisz na to w systemie.</p>
-              <p>Udostępnianie możesz zatrzymać w ustawieniach Gniazdka.</p>
+              <p v-if="isLocationNativeApp">Osoba z Twojej pary może odświeżać Twoją pozycję także w tle, jeśli zezwolisz na to w systemie. Mapa i widżet mogą prosić o odczyt automatycznie. Możesz wyłączyć udostępnianie w dowolnym momencie.</p>
+              <p v-else>Gdy obie osoby udostępniają świeżą pozycję, mapa pokazuje odległość między odczytami.</p>
+              <p>Udostępnianie wygaśnie automatycznie. Możesz je zatrzymać wcześniej na mapie lub w ustawieniach Gniazdka.</p>
               <p v-if="locationAllowed" class="setup-status" role="status">
                 <ion-icon :icon="checkmarkCircle" aria-hidden="true" /> Udostępnianie pozycji jest włączone na tym urządzeniu.
               </p>
               <p v-else-if="!canStartLocation" class="setup-hint">Udostępnianie pozycji włączysz w aplikacji na telefonie.</p>
               <button v-else type="button" class="dn-auth-btn dn-auth-btn--outline" :disabled="busy" @click="enableLocation">
-                {{ locationBusy ? 'Włączanie…' : 'Udostępnij lokalizację' }}
+                {{ locationBusy ? 'Włączanie…' : isLocationNativeApp ? 'Włącz udostępnianie' : 'Udostępnij na godzinę' }}
               </button>
             </div>
 

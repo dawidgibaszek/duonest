@@ -11,9 +11,15 @@
     <string name="widget_doodle_empty">Tu pojawi się rysunek od drugiej osoby</string>
     <string name="widget_doodle_signed_out">Otwórz DuoNest, aby zobaczyć rysunek</string>
     <string name="widget_location_title">Lokalizacja drugiej osoby</string>
-    <string name="widget_location_description">Ostatnia udostępniona pozycja, adres i czas odczytu</string>
+    <string name="widget_location_description">Ostatnia pozycja i czas odczytu. Widget może prosić telefon drugiej osoby o aktualizację w tle, jeśli ta osoba włączyła stałe udostępnianie.</string>
     <string name="widget_location_unavailable">Brak udostępnionej pozycji</string>
     <string name="widget_location_signed_out">Otwórz DuoNest, aby połączyć widget</string>
     <string name="widget_location_no_address">Adres niedostępny</string>
     <string name="widget_location_read_at">Odczyt: %1$s</string>
+    <string name="widget_location_pending">Czekamy na odczyt</string>
+    <string name="widget_location_no_answer">Brak odpowiedzi telefonu</string>
+    <string name="widget_location_no_fix">Nie udało się odczytać pozycji</string>
+    <string name="widget_location_distance_meters">%1$s m od Ciebie</string>
+    <string name="widget_location_distance_kilometers">%1$s km od Ciebie</string>
+    <string name="duo_location_permission_required">Zezwól na dostęp do lokalizacji w ustawieniach telefonu. Stałe udostępnianie może wymagać dostępu w tle, aby odpowiedzieć na prośbę także po zamknięciu aplikacji.</string>
 </resources>

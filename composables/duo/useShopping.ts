@@ -1,7 +1,12 @@
+import { computed } from 'vue'
 import { trackDuoEvent } from '~/composables/useDuoAnalytics'
-import { getFirebaseBridge } from '../useFirebaseBridge'
-import { shoppingItems, currentUser, partnership } from './state'
-import { newDocumentId, saveToStorage } from './utils'
+import {
+  compareShoppingPosition, normalizeShoppingText, positionShoppingItem, shoppingCategoryFor, shoppingCategoryOrder,
+  shoppingCategoryOrderId, shoppingDefinitionKey, shoppingDepartments, shoppingProductKey, uncategorizedShopping
+} from '~/utils/shoppingList'
+import { currentUser } from './state'
+import { newDocumentId } from './utils'
+import { useShoppingOutbox } from './useShoppingOutbox'
 import type { ShoppingItem } from '~/types/duo'
 
 const mergeShoppingQuantities = (current: string | null | undefined, incoming: string): string | null => {
@@ -32,49 +37,54 @@ export function useShopping(options: {
   triggerToast: (msg: string, opts?: any) => void
   broadcastToPartner: (action: string, data: any) => void
 }) {
-  const getDb = () => getFirebaseBridge()
+  const outbox = useShoppingOutbox({
+    warn: message => options.triggerToast(message, { type: 'warning' }),
+    notify: options.broadcastToPartner
+  })
 
-  const syncShoppingToStorage = () => {
-    saveToStorage('duonest_shopping', shoppingItems.value)
+  const pairItems = computed(() => outbox.items.value.filter(item => item.partnership_id === outbox.scope.value?.pid))
+  const rememberedCategories = computed(() => new Map([...outbox.categoryRecords.value].flatMap(([id, record]) =>
+    id.startsWith('p_') && 'category' in record ? [[id, record.category] as const] : [])))
+  const definedShoppingCategories = computed(() => [...outbox.categoryRecords.value].flatMap(([id, record]) =>
+    id.startsWith('c_') && 'category' in record ? [record.category] : []).sort((a, b) => a.localeCompare(b, 'pl')))
+  const shoppingCategories = computed(() => {
+    const layout = outbox.categoryRecords.value.get(shoppingCategoryOrderId)
+    return shoppingCategoryOrder([
+      ...shoppingDepartments.map(category => category.name), ...definedShoppingCategories.value,
+      ...pairItems.value.map(item => item.category).filter(Boolean)
+    ], layout && 'order' in layout ? layout.order : undefined)
+  })
+
+  const shoppingCategoryLabel = (category: string) => {
+    const record = outbox.categoryRecords.value.get(shoppingDefinitionKey(category))
+    return record && 'category' in record ? record.display_name || category : category
   }
 
-  const fail = () => options.triggerToast('Nie zapisano zmian na liście.', { type: 'warning' })
-  const normalize = (title: string) => title.trim().replace(/\s+/g, ' ').toLocaleLowerCase('pl-PL')
+  const suggestedShoppingCategory = (title: string) => shoppingCategoryFor(title, rememberedCategories.value, pairItems.value)
 
-  const persistUpdate = async (item: ShoppingItem, updates: Partial<ShoppingItem>) => {
-    try {
-      const { error } = await getDb().from('shopping_items').update(updates).eq('id', item.id)
-      if (error) throw error
-      if (partnership.value?.id !== item.partnership_id) return false
-      shoppingItems.value = shoppingItems.value.map(row => row.id === item.id ? { ...row, ...updates } : row)
-      syncShoppingToStorage()
-      return true
-    } catch {
-      fail()
-      return false
-    }
-  }
-
-  const addShoppingItem = async (title: string, category = 'Spożywcze', quantity = '') => {
-    const pid = partnership.value?.id
+  const addShoppingItem = (title: string, quantity = '') => {
+    const current = outbox.scope.value
     const cleanTitle = title.trim().replace(/\s+/g, ' ').slice(0, 100)
-    if (!cleanTitle || !pid) return null
-    const cleanCategory = category || 'Spożywcze'
+    if (!cleanTitle || !current) return null
+    const cleanCategory = suggestedShoppingCategory(cleanTitle)
     const cleanQty = quantity.trim().slice(0, 30)
-    const duplicate = shoppingItems.value.find(item => item.partnership_id === pid && !item.is_completed &&
-      item.category === cleanCategory && normalize(item.title) === normalize(cleanTitle))
+    const key = shoppingProductKey(cleanTitle)
+    const duplicate = outbox.items.value.find(item => item.partnership_id === current.pid && !item.is_completed &&
+      (item.category || uncategorizedShopping) === cleanCategory && key && shoppingProductKey(item.title) === key)
     if (duplicate) {
       const merged = mergeShoppingQuantities(duplicate.quantity, cleanQty)
       if (merged !== null && merged.length <= 30) {
-        if (merged !== (duplicate.quantity || '') && !(await persistUpdate(duplicate, { quantity: merged }))) return null
+        if (merged !== (duplicate.quantity || '') && !outbox.enqueue([{
+          id: duplicate.id, updates: { quantity: merged, updated_at: new Date().toISOString() }
+        }])) return null
         trackDuoEvent('duo_shopping_added')
-        options.triggerToast('Połączono produkty')
+        options.triggerToast('Połączono produkty', { type: 'shopping' })
         return duplicate.id
       }
     }
     const item: ShoppingItem = {
       id: newDocumentId('shop_'),
-      partnership_id: pid,
+      partnership_id: current.pid,
       title: cleanTitle,
       category: cleanCategory,
       quantity: cleanQty || null,
@@ -82,57 +92,113 @@ export function useShopping(options: {
       added_by: currentUser.value.id,
       created_at: new Date().toISOString()
     }
-    const { error } = await getDb().from('shopping_items').insert(item)
-    if (error) { fail(); return null }
-    if (partnership.value?.id !== pid) return null
-    shoppingItems.value = [item, ...shoppingItems.value.filter(row => row.id !== item.id)]
-    syncShoppingToStorage()
-    options.broadcastToPartner('SHOPPING_ADD', item)
+    if (!outbox.enqueue([{ id: item.id, insert: item }], { action: 'SHOPPING_ADD', data: item })) return null
     trackDuoEvent('duo_shopping_added')
-    options.triggerToast('Dodano produkt')
     return item.id
   }
 
-  const toggleShoppingItem = async (id: string) => {
-    const item = shoppingItems.value.find(row => row.id === id)
-    if (!item) return false
-    const is_completed = !item.is_completed
-    if (!(await persistUpdate(item, { is_completed, completed_by: is_completed ? currentUser.value.id : null }))) return false
-    options.broadcastToPartner('SHOPPING_TOGGLE', { id, is_completed, title: item.title })
-    return true
+  const toggleShoppingItem = (id: string, completed?: boolean, expectedUpdate?: string) => {
+    const item = outbox.items.value.find(row => row.id === id && row.partnership_id === outbox.scope.value?.pid)
+    if (!item || (expectedUpdate && item.updated_at !== expectedUpdate)) return false
+    const is_completed = completed ?? !item.is_completed
+    if (item.is_completed === is_completed) return false
+    return outbox.enqueue([{
+      id, updates: {
+        is_completed, completed_by: is_completed ? currentUser.value.id : null, updated_at: new Date().toISOString()
+      }
+    }], { action: 'SHOPPING_TOGGLE', data: { id, is_completed, title: item.title } })
   }
 
-  const deleteItems = async (ids: string[], message: string) => {
-    const pid = partnership.value?.id
-    if (!ids.length || !pid) return false
-    try {
-      await getDb().commitSharedBatch('shopping_items', ids.map(id => ({ id })))
-      if (partnership.value?.id !== pid) return false
-      const deleted = new Set(ids)
-      shoppingItems.value = shoppingItems.value.filter(item => !deleted.has(item.id))
-      syncShoppingToStorage()
-      options.triggerToast(message)
-      return true
-    } catch {
-      fail()
+  const clearCompletedShopping = (ids: string[]) => {
+    const visible = new Set(ids)
+    const changes = outbox.items.value.filter(item => item.partnership_id === outbox.scope.value?.pid &&
+      item.is_completed && visible.has(item.id)).map(({ id }) => ({ id }))
+    return outbox.enqueue(changes)
+  }
+
+  const deleteShoppingItem = (id: string) => outbox.items.value.some(item =>
+    item.id === id && item.partnership_id === outbox.scope.value?.pid) && outbox.enqueue([{ id }])
+
+  const updateShoppingItem = (id: string, updates: Pick<ShoppingItem, 'title' | 'quantity' | 'category'>, categoryChosen = false) => {
+    const item = outbox.items.value.find(row => row.id === id && row.partnership_id === outbox.scope.value?.pid)
+    if (!item) return false
+    const key = shoppingProductKey(updates.title)
+    const remember = categoryChosen || (key !== shoppingProductKey(item.title) && updates.category !== uncategorizedShopping)
+    const preference = key && remember ? { id: key, record: { category: updates.category } } : undefined
+    const changes: Partial<ShoppingItem> = { ...updates, updated_at: new Date().toISOString() }
+    if (updates.category !== item.category) changes.sort_position = null
+    return outbox.enqueue([{ id, updates: changes }], undefined, preference)
+  }
+
+  const addShoppingCategory = (value: string) => {
+    const name = value.trim().replace(/\s+/g, ' ').slice(0, 60)
+    const id = shoppingDefinitionKey(name)
+    if (!id) return false
+    const normalized = normalizeShoppingText(name)
+    const existing = shoppingCategories.value.find(category => normalizeShoppingText(category) === normalized ||
+      normalizeShoppingText(shoppingCategoryLabel(category)) === normalized)
+    if (normalizeShoppingText(name) === 'wszystkie' || (existing && definedShoppingCategories.value.includes(existing))) {
+      options.triggerToast('Taka kategoria już istnieje.', { type: 'warning' })
       return false
     }
+    const category = existing ?? name
+    return outbox.enqueue([], undefined, { id: shoppingDefinitionKey(category), record: { category } })
   }
 
-  const deleteShoppingItem = (id: string) => deleteItems([id], 'Usunięto produkt z listy zakupów')
-  const clearCompletedShopping = () => deleteItems(
-    shoppingItems.value.filter(item => item.is_completed).map(item => item.id),
-    'Wyczyszczono kupione produkty'
-  )
+  const renameShoppingCategory = (category: string, value: string) => {
+    const display_name = value.trim().replace(/\s+/g, ' ').slice(0, 60)
+    const normalized = normalizeShoppingText(display_name)
+    const id = shoppingDefinitionKey(category)
+    if (!normalized || !id || !shoppingCategories.value.includes(category)) return false
+    if (display_name === shoppingCategoryLabel(category)) return true
+    const taken = shoppingCategories.value.some(other => other !== category &&
+      (normalizeShoppingText(other) === normalized || normalizeShoppingText(shoppingCategoryLabel(other)) === normalized))
+    if (normalized === 'wszystkie' || taken) {
+      options.triggerToast('Taka kategoria już istnieje.', { type: 'warning' })
+      return false
+    }
+    return outbox.enqueue([], undefined, { id, record: { category, display_name } })
+  }
 
-  const updateShoppingItem = async (id: string, updates: Partial<ShoppingItem>) => {
-    const item = shoppingItems.value.find(row => row.id === id)
-    if (!item || !(await persistUpdate(item, updates))) return false
-    options.triggerToast('Zaktualizowano produkt')
-    return true
+  const moveShoppingCategory = (name: string, target: string, after: boolean) => {
+    const order = shoppingCategories.value.filter(category => category !== name)
+    const index = order.indexOf(target)
+    if (index < 0 || !shoppingCategories.value.includes(name)) return false
+    order.splice(index + Number(after), 0, name)
+    if (order.every((category, position) => category === shoppingCategories.value[position])) return false
+    return outbox.enqueue([], undefined, { id: shoppingCategoryOrderId, record: { order } })
+  }
+
+  const moveShoppingItem = (id: string, category: string, target?: string, after = false) => {
+    const item = pairItems.value.find(row => row.id === id && !row.is_completed)
+    if (!item || target === id || !shoppingCategories.value.includes(category)) return false
+    const section = pairItems.value.filter(row => !row.is_completed && (row.category || uncategorizedShopping) === category)
+      .sort(compareShoppingPosition)
+    const oldIndex = section.findIndex(row => row.id === id)
+    const otherItems = section.filter(row => row.id !== id)
+    const targetIndex = target ? otherItems.findIndex(row => row.id === target) : -1
+    if (target && targetIndex < 0) return false
+    const index = target ? targetIndex + Number(after) : otherItems.length
+    if (oldIndex === index) return false
+    const key = shoppingProductKey(item.title)
+    const preference = key && category !== (item.category || uncategorizedShopping) ? { id: key, record: { category } } : undefined
+    return outbox.enqueue(positionShoppingItem(otherItems, item, index, category), undefined, preference)
   }
 
   return {
+    items: outbox.items,
+    pendingIds: outbox.pendingIds,
+    pendingCount: outbox.pendingCount,
+    isOffline: outbox.isOffline,
+    setShoppingConnection: outbox.setShoppingConnection,
+    suggestedShoppingCategory,
+    shoppingCategories,
+    definedShoppingCategories,
+    shoppingCategoryLabel,
+    addShoppingCategory,
+    renameShoppingCategory,
+    moveShoppingCategory,
+    moveShoppingItem,
     addShoppingItem,
     toggleShoppingItem,
     deleteShoppingItem,

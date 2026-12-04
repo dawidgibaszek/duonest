@@ -29,26 +29,23 @@ final class DuoWidgetPlugin: CAPPlugin, CAPBridgedPlugin {
             call.reject("Incomplete widget session")
             return
         }
-        let previous = store.session()
-        store.setSession(session)
-        if session != nil {
-            let partnerName = call.getString("partnerName") ?? ""
-            store.update { $0.partnerName = partnerName }
-        }
-        let sessionChanged = store.session() != previous
-        if !hasReloadedDoodle || sessionChanged {
+        let changes = store.setSession(session, partnerName: call.getString("partnerName"))
+        if !hasReloadedDoodle || changes.sessionChanged {
             hasReloadedDoodle = true
             WidgetReloader.reload(DoodleWidgetConfig.kind)
         }
-        if sessionChanged {
-            if previous?.sameAccount(session) != true { WidgetReloader.reload(PetWidgetConfig.kind) }
-            WidgetCenter.shared.reloadTimelines(ofKind: LocationWidgetConfig.kind)
+        if changes.accountChanged { WidgetReloader.reload(PetWidgetConfig.kind) }
+        if changes.sessionChanged || changes.locationChanged {
+            WidgetReloader.reload(LocationWidgetConfig.kind)
         }
+        if changes.sessionChanged { LocationWidgetPush.checkInstallation() }
         call.resolve()
     }
 
     @objc func refreshLocation(_ call: CAPPluginCall) {
-        WidgetCenter.shared.reloadTimelines(ofKind: LocationWidgetConfig.kind)
+        if store.session()?.credential != nil {
+            WidgetReloader.reload(LocationWidgetConfig.kind)
+        }
         call.resolve()
     }
 
@@ -141,6 +138,46 @@ enum WidgetReloader {
                 WidgetCenter.shared.reloadTimelines(ofKind: kind)
             }
         }
+    }
+}
+
+enum LocationWidgetPush {
+    static func checkInstallation() {
+        guard let session = DoodleWidgetStore.shared.session(), session.credential != nil else { return }
+        checkInstallation(session, reloadIfInstalled: false) {}
+    }
+
+    private static func checkInstallation(_ session: DoodleWidgetSession, reloadIfInstalled: Bool,
+                                          completion: @escaping () -> Void) {
+        WidgetCenter.shared.getCurrentConfigurations { configurations in
+            guard case .success(let installed) = configurations, DoodleWidgetStore.shared.session() == session else {
+                completion()
+                return
+            }
+            if installed.contains(where: { $0.kind == LocationWidgetConfig.kind }) {
+                if reloadIfInstalled { WidgetCenter.shared.reloadTimelines(ofKind: LocationWidgetConfig.kind) }
+                completion()
+            } else {
+                Task {
+                    await LocationWidgetSync.deactivate(session)
+                    completion()
+                }
+            }
+        }
+    }
+
+    static func handle(_ userInfo: [AnyHashable: Any], completion: @escaping (UIBackgroundFetchResult) -> Void) -> Bool {
+        guard userInfo["widget"] as? String == "location" else { return false }
+        let store = DoodleWidgetStore.shared
+        guard let session = store.session(), session.credential != nil,
+              userInfo["recipientProfileId"] as? String == session.profileId else {
+            completion(.noData)
+            return true
+        }
+        checkInstallation(session, reloadIfInstalled: true) {
+            completion(.noData)
+        }
+        return true
     }
 }
 

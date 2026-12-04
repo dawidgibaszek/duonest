@@ -88,7 +88,7 @@
               <h3 class="rl-section-title"><DuoNestIcon name="location" tile />Lokalizacja</h3>
               <span class="rl-status" :class="{ 'is-on': isLocationStatusOn }">{{ locationStatusLabel }}</span>
             </div>
-            <p class="rl-desc">Udostępnij swoją pozycję {{ partnerCelownik.toLowerCase() }}.</p>
+            <p class="rl-desc">Zezwól na pobieranie swojej pozycji w parze.</p>
             <p v-if="locationSharingError" class="rl-banner rl-banner--error" role="status">{{ locationSharingError }}</p>
 
             <div class="rl-row rl-row--card rl-loc-card" :class="{ 'rl-loc-card--cream': isLocationAttentionNeeded }">
@@ -98,6 +98,7 @@
               <span class="rl-loc-copy">
                 <span class="rl-loc-title">{{ locationModeInfo.title }}</span>
                 <span class="rl-loc-sub">{{ locationModeInfo.sub }}</span>
+                <span v-if="deadlineLabel" class="rl-loc-sub">Udostępnianie do {{ deadlineLabel }}</span>
               </span>
             </div>
 
@@ -109,18 +110,12 @@
               <button v-else-if="canStartLocation" type="button" class="dn-button-primary rl-full-btn"
                 :disabled="locationSharingStarting" @click="startSharing">
                 <ion-icon :icon="ioniconsLocationOutline" aria-hidden="true" />
-                {{ locationSharingStarting ? 'Włączanie…' : 'Udostępnij moją pozycję' }}
+                {{ locationSharingStarting ? 'Włączanie…' : isLocationNativeApp ? 'Włącz udostępnianie' : 'Udostępnij na godzinę' }}
               </button>
 
               <button v-if="canRetryFirstFix" type="button" class="dn-button-secondary rl-full-btn"
                 :disabled="locationSharingStarting || locationSharingStopping" @click="retryFirstFix">
                 Ponów odczyt mojej pozycji
-              </button>
-              <button v-if="isLocationNativeApp && movement" type="button" class="dn-button-secondary rl-full-btn"
-                :disabled="locationSharingStarting || locationSharingStopping" @click="startSharing">Udostępniaj tylko na żądanie</button>
-              <button v-else-if="isLocationNativeApp" type="button" class="dn-button-secondary rl-full-btn"
-                :disabled="locationSharingStarting || locationSharingStopping" @click="startMovement">
-                Udostępniaj także przy zmianie miejsca
               </button>
               <button v-if="isLocationNativeApp" type="button" class="dn-button-secondary rl-full-btn"
                 @click="openSystemLocationSettings">
@@ -844,10 +839,10 @@ const {
 
 const locationSharingStopping = ref(false)
 const {
-  sharing: isLocationSharing, ownShared: hasSharedPosition, updatingSharing: locationSharingStarting,
+  sharing: isLocationSharing, myPosition: hasSharedPosition, updatingSharing: locationSharingStarting,
   sharingError: locationSharingError, isLocationNativeApp,
   isLocationStatusOn, isLocationAttentionNeeded, locationStatusLabel, locationModeInfo, locationSettingsButtonLabel,
-  movement, pendingStop, startMovement, canStartLocation, refreshLocationStatus, openLocationSettings, startSharing, stopSharing,
+  deadlineLabel, pendingStop, canStartLocation, refreshLocationStatus, openLocationSettings, startSharing, stopSharing,
   canRetryFirstFix, retryFirstFix
 } = useDuoLocation()
 const canStopLocationSharing = computed(() => isLocationSharing.value || hasSharedPosition.value

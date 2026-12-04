@@ -25,23 +25,34 @@ import org.json.JSONObject;
     @Permission(alias = "approximate", strings = {Manifest.permission.ACCESS_COARSE_LOCATION})
 })
 public final class DuoLocationPlugin extends Plugin {
-    @Override protected void handleOnResume() {
-        super.handleOnResume();
-        if (DuoLocationWorker.movementEnabled(getContext())) DuoLocationWorker.syncMovement(getContext());
+    private PluginCall pendingPermission;
+
+    @PluginMethod public synchronized void start(PluginCall call) {
+        String grant = call.getString("grantId");
+        Long sessionExpiresAt = call.getLong("sessionExpiresAt");
+        if (grant == null || grant.isEmpty() || sessionExpiresAt == null || sessionExpiresAt <= System.currentTimeMillis()) {
+            call.reject("Brak aktywnej sesji udostępniania.");
+            return;
+        }
+        cancelPendingPermission();
+        pendingPermission = call;
+        withPermission(call);
     }
 
-    @PluginMethod public void start(PluginCall call) { withPermission(call); }
-
-    @PluginMethod public void status(PluginCall call) {
+    @PluginMethod public synchronized void status(PluginCall call) {
         PermissionState state = getPermissionState("approximate");
         String permission = state == PermissionState.GRANTED
             ? (DuoLocationWorker.canLocateInBackground(getContext()) ? "always" : "whenInUse")
             : (state == PermissionState.DENIED ? "denied" : "prompt");
-        call.resolve(new JSObject()
-            .put("movement", DuoLocationWorker.movementEnabled(getContext()))
-            .put("grantId", DuoLocationWorker.grant(getContext()))
-            .put("active", state == PermissionState.GRANTED && DuoLocationWorker.grant(getContext()) != null)
-            .put("permission", permission));
+        String grant = DuoLocationWorker.grant(getContext());
+        JSObject result = new JSObject()
+            .put("movement", false)
+            .put("grantId", grant)
+            .put("active", state == PermissionState.GRANTED && grant != null)
+            .put("permission", permission);
+        DuoLocationWorker.DeviceAccess device = DuoLocationWorker.deviceAccess(getContext(), grant);
+        if (device != null) result.put("deviceSecret", device.secret());
+        call.resolve(result);
     }
 
     @PluginMethod public void openSettings(PluginCall call) {
@@ -84,8 +95,12 @@ public final class DuoLocationPlugin extends Plugin {
         });
     }
 
-    @PluginMethod public void stop(PluginCall call) {
-        DuoLocationWorker.setGrant(getContext(), null);
+    @PluginMethod public synchronized void stop(PluginCall call) {
+        cancelPendingPermission();
+        if (!DuoLocationWorker.setGrant(getContext(), null, 0, null, null)) {
+            call.reject("Nie udało się zapisać ustawień udostępniania.");
+            return;
+        }
         call.resolve();
     }
 
@@ -119,29 +134,36 @@ public final class DuoLocationPlugin extends Plugin {
     private void withPermission(PluginCall call) {
         if (getPermissionState("approximate") == PermissionState.GRANTED) locationPermission(call);
         else if (Boolean.TRUE.equals(call.getBoolean("requestBackground"))) requestPermissionForAlias("location", call, "locationPermission");
-        else call.reject("Zezwól na lokalizację w ustawieniach telefonu.");
+        else {
+            pendingPermission = null;
+            call.reject(getContext().getString(R.string.duo_location_permission_required));
+        }
+    }
+
+    private void cancelPendingPermission() {
+        if (pendingPermission == null) return;
+        pendingPermission.reject("Anulowano włączanie udostępniania.");
+        pendingPermission = null;
     }
 
     @PermissionCallback
-    private void locationPermission(PluginCall call) {
+    private synchronized void locationPermission(PluginCall call) {
+        if (pendingPermission != call) return;
+        pendingPermission = null;
         if (getPermissionState("approximate") != PermissionState.GRANTED) {
-            call.reject("Włącz dostęp do lokalizacji w ustawieniach telefonu.");
+            call.reject(getContext().getString(R.string.duo_location_permission_required));
             return;
         }
         String grant = call.getString("grantId");
-        if (grant == null || grant.isEmpty()) {
-            call.reject("Brak sesji udostępniania.");
+        Long sessionExpiresAt = call.getLong("sessionExpiresAt");
+        if (sessionExpiresAt == null || !DuoLocationWorker.setGrant(getContext(), grant, sessionExpiresAt,
+                call.getString("userId"), call.getString("deviceSecret"))) {
+            call.reject("Nie udało się zapisać ustawień udostępniania.");
             return;
         }
-        DuoLocationWorker.setGrant(getContext(), grant);
-        String movement = call.getString("movementToken");
-        if (movement != null) DuoLocationWorker.enableMovement(getContext(), movement);
-        else DuoLocationWorker.syncMovement(getContext());
         String credential = call.getString("initialCredential");
         Long expires = call.getLong("initialExpiresAt");
-        if (credential != null && expires != null) {
-            DuoLocationWorker.enqueueInitial(getContext(), grant, credential, expires);
-        }
+        if (credential != null && expires != null) DuoLocationWorker.enqueueInitial(getContext(), grant, credential, expires);
         call.resolve();
     }
 }

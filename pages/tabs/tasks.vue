@@ -4,7 +4,7 @@
       <DuoSectionBack />
     </ion-header>
 
-    <ion-content class="tasks-content">
+    <ion-content class="tasks-content dn-refreshable">
       <!-- Native Pull-To-Refresh -->
       <ion-refresher slot="fixed" @ionRefresh="handleRefresh($event)">
         <ion-refresher-content pulling-text="Przeciągnij, aby odświeżyć..." refreshing-spinner="crescent" />
@@ -21,7 +21,7 @@
             <strong>{{ pendingTaskCount }}</strong>
             <span>Do zrobienia</span>
           </div>
-          <button type="button" class="dn-button-primary new-task-btn" @click="showAddModal = true">
+          <button type="button" class="dn-button-primary new-task-btn" @click="openTaskForm()">
             <ion-icon :icon="ioniconsAddOutline" aria-hidden="true" />
             Dodaj zadanie
           </button>
@@ -40,35 +40,35 @@
           </button>
         </div>
 
-        <!-- ACTIVE TASKS LIST -->
-        <div class="tasks-list-wrapper" v-if="filteredActiveTasks.length > 0">
-          <h2 class="tasks-section-header">Do zrobienia <span class="task-count">{{ filteredActiveTasks.length }}</span></h2>
+        <div v-for="section in taskSections" :key="section.title" class="tasks-list-wrapper">
+          <h2 class="tasks-section-header">{{ section.title }} <span class="task-count">{{ section.tasks.length }}</span></h2>
           <TransitionGroup name="dn-list" tag="div" class="tasks-transition-container">
             <ion-item-sliding
-              v-for="task in filteredActiveTasks"
+              v-for="task in section.tasks"
               :key="task.id"
               :class="{
                 'dn-completing': completingTaskIds.has(task.id)
               }"
             >
-              <!-- Swipe RIGHT gesture (side="start"): Complete task -->
-              <ion-item-options side="start" @ionSwipe="handleSwipeCompleteTask(task)">
-                <ion-item-option color="success" :expandable="true" @click="handleSwipeCompleteTask(task)">
-                  <ion-icon slot="icon-only" :icon="ioniconsCheckmarkDoneOutline" />
+              <ion-item-options side="start" @ionSwipe="handleToggleTask(task, !section.waiting)">
+                <ion-item-option :color="section.waiting ? 'primary' : 'success'" :expandable="true" @click="handleToggleTask(task, !section.waiting)">
+                  <ion-icon slot="icon-only" :icon="section.waiting ? ioniconsArrowUndoOutline : ioniconsCheckmarkDoneOutline" />
                 </ion-item-option>
               </ion-item-options>
 
               <ion-item
                 class="task-item"
+                :class="{ 'task-item--waiting': section.waiting }"
                 lines="none"
               >
-                <ion-checkbox :aria-label="`Oznacz jako zrobione: ${task.title}`"
+                <ion-checkbox :aria-label="`${section.waiting ? 'Przywróć zadanie' : 'Oznacz jako zrobione'}: ${task.title}`"
                   slot="start"
-                  :checked="task.is_completed || completingTaskIds.has(task.id)"
+                  :checked="section.waiting || completingTaskIds.has(task.id)"
+                  :disabled="busyTaskIds.has(task.id)"
                   :class="{ 'dn-check-pop': completingTaskIds.has(task.id) }"
-                  @ionChange="handleToggleTask(task)"
+                  @ionChange="handleToggleTask(task, !section.waiting, $event)"
                 />
-                <ion-label>
+                <div class="task-body">
                   <div class="task-title-row">
                     <span
                       class="task-title"
@@ -76,24 +76,46 @@
                     >
                       {{ task.title }}
                     </span>
-                    <span class="points-badge"><DuoNestIcon name="points" /> +{{ taskRewardPoints(task.points) }} pkt</span>
+                    <div class="task-actions">
+                      <span class="task-points">
+                        <ion-icon :icon="ioniconsStarOutline" aria-hidden="true" />
+                        +{{ section.waiting ? (task.points_awarded ?? task.points) : taskRewardPoints(task.points) }} pkt
+                      </span>
+                      <button type="button" class="task-edit dn-local-button-colors" aria-haspopup="dialog"
+                        :aria-label="`Edytuj zadanie: ${task.title}`" :disabled="busyTaskIds.has(task.id)"
+                        @click="openTaskForm(task)">
+                        <ion-icon :icon="ioniconsPencilOutline" aria-hidden="true" />
+                      </button>
+                    </div>
                   </div>
 
-                  <p class="task-desc" v-if="task.description">{{ task.description }}</p>
+                  <p v-if="!section.waiting && task.description" class="task-desc">{{ task.description }}</p>
 
-                  <div class="task-tags-row">
-                    <span class="tag-pill" :class="getAssigneeClass(task.assigned_to)">
+                  <div class="task-meta">
+                    <span class="task-assignee">
                       <ion-icon :icon="getAssigneeIonicon(task.assigned_to)" aria-hidden="true" />
                       <span>{{ getAssigneeLabel(task.assigned_to) }}</span>
                     </span>
 
-                    <!-- Recurring chore badge -->
-                    <span class="tag-pill recurring-pill" v-if="task.is_recurring">
+                    <span v-if="task.is_recurring" class="task-cycle">
                       <ion-icon :icon="ioniconsRepeatOutline" aria-hidden="true" />
                       <span>{{ getRecurrenceLabel(task.recurrence_interval) }}</span>
                     </span>
                   </div>
-                </ion-label>
+
+                  <template v-if="section.waiting">
+                    <div v-if="countdowns.has(task.id)" class="task-countdown" role="timer" aria-label="Czas do powtórzenia">
+                      <span class="task-countdown-label">Powtórka za</span>
+                      <div class="task-countdown-units">
+                        <span v-for="unit in countdowns.get(task.id)" :key="unit.label" class="task-countdown-unit">
+                          <strong>{{ unit.value }}</strong>
+                          <span>{{ unit.label }}</span>
+                        </span>
+                      </div>
+                    </div>
+                    <p v-else class="task-desc">Termin powtórzenia niedostępny</p>
+                  </template>
+                </div>
               </ion-item>
 
               <!-- Swipe LEFT gesture (side="end"): Delete -->
@@ -106,14 +128,14 @@
           </TransitionGroup>
         </div>
 
-        <div class="empty-state" v-else-if="filteredCompletedTasks.length === 0">
+        <div class="empty-state" v-if="taskSections.length === 0 && filteredCompletedTasks.length === 0">
           <DuoNestIcon name="tasks" tile class="tasks-hero-icon" />
           <h2>{{ selectedSegment === 'all' ? 'Lista zadań jest pusta' : 'Brak zadań w tym widoku' }}</h2>
           <p>{{ selectedSegment === 'all' ? 'Dodaj pierwsze zadanie.' : 'Wybierz inny filtr lub dodaj zadanie.' }}</p>
         </div>
 
         <!-- COMPLETED TASKS -->
-        <DuoNestDisclosure v-if="filteredCompletedTasks.length > 0" class="completed-tasks-wrapper">
+        <DuoNestDisclosure v-if="filteredCompletedTasks.length > 0" v-model:expanded="showCompleted" class="completed-tasks-wrapper">
           <template #summary>
             <DuoNestIcon name="tasks" tile />
             Ukończone <span class="task-count">{{ filteredCompletedTasks.length }}</span>
@@ -126,8 +148,8 @@
                 :key="task.id"
               >
                 <!-- Swipe RIGHT gesture (side="start"): Restore task -->
-                <ion-item-options side="start" @ionSwipe="handleSwipeRestoreTask(task)">
-                  <ion-item-option color="primary" :expandable="true" @click="handleSwipeRestoreTask(task)">
+                <ion-item-options side="start" @ionSwipe="handleToggleTask(task, false)">
+                  <ion-item-option color="primary" :expandable="true" @click="handleToggleTask(task, false)">
                     <ion-icon slot="icon-only" :icon="ioniconsArrowUndoOutline" />
                   </ion-item-option>
                 </ion-item-options>
@@ -139,14 +161,22 @@
                   <ion-checkbox :aria-label="`Przywróć zadanie: ${task.title}`"
                     slot="start"
                     :checked="true"
-                    @ionChange="handleToggleTask(task)"
+                    :disabled="busyTaskIds.has(task.id)"
+                    @ionChange="handleToggleTask(task, false, $event)"
                   />
-                  <ion-label>
+                  <div class="task-body">
                     <div class="task-title-row">
                       <span class="task-title strike">{{ task.title }}</span>
-                      <span class="points-badge completed-badge">+{{ task.points_awarded ?? task.points }} pkt</span>
+                      <div class="task-actions">
+                        <span class="task-points">+{{ task.points_awarded ?? task.points }} pkt</span>
+                        <button type="button" class="task-edit dn-local-button-colors" aria-haspopup="dialog"
+                          :aria-label="`Edytuj zadanie: ${task.title}`" :disabled="busyTaskIds.has(task.id)"
+                          @click="openTaskForm(task)">
+                          <ion-icon :icon="ioniconsPencilOutline" aria-hidden="true" />
+                        </button>
+                      </div>
                     </div>
-                  </ion-label>
+                  </div>
                 </ion-item>
 
                 <!-- Swipe LEFT gesture (side="end"): Delete -->
@@ -161,10 +191,11 @@
         </DuoNestDisclosure>
       </main>
 
-      <!-- MODAL DLA NOWEGO ZADANIA -->
       <ion-modal
-        :is-open="showAddModal"
-        @didDismiss="showAddModal = false"
+        :is-open="showTaskModal"
+        :can-dismiss="canDismissTaskForm"
+        :aria-labelledby="taskFormTitleId"
+        @didDismiss="closeTaskForm"
         class="dn-form-sheet-modal dn-pastel-sheet section-page section-page--tasks"
         :expand-to-scroll="false"
         :breakpoints="[0, 0.92, 1]"
@@ -179,10 +210,10 @@
               <div class="dn-form-sheet-title-row">
                 <DuoNestIcon name="tasks" tile class="tasks-sheet-icon" />
                 <div class="dn-form-sheet-title-text">
-                  <h3 class="dn-form-sheet-title">Nowe zadanie</h3>
+                  <h3 :id="taskFormTitleId" class="dn-form-sheet-title">{{ editingTaskId ? 'Edytuj zadanie' : 'Nowe zadanie' }}</h3>
                 </div>
               </div>
-              <button type="button" class="dn-form-sheet-close" @click="showAddModal = false" aria-label="Zamknij">
+              <button type="button" class="dn-form-sheet-close" :disabled="isSubmitting" @click="showTaskModal = false" aria-label="Zamknij">
                 <ion-icon :icon="ioniconsCloseOutline" />
               </button>
             </div>
@@ -190,11 +221,11 @@
         </ion-header>
 
         <ion-content class="ion-padding task-form-content">
-          <form @submit.prevent="handleCreateTask" class="modal-form">
+          <form @submit.prevent="handleSaveTask" class="modal-form">
             <div class="form-group">
               <label class="form-label">Nazwa zadania *</label>
               <ion-input aria-label="Nazwa zadania"
-                v-model="newTaskTitle"
+                v-model="taskForm.title"
                 maxlength="100"
                 placeholder="np. Podlać kwiaty"
                 class="modal-input"
@@ -204,7 +235,7 @@
             <div class="form-group">
               <label class="form-label">Opis lub dodatkowe uwagi</label>
               <ion-textarea aria-label="Opis zadania"
-                v-model="newTaskDesc"
+                v-model="taskForm.description"
                 maxlength="500"
                 placeholder="np. Płyn do szyb jest pod zlewem w kuchni"
                 class="modal-input modal-textarea"
@@ -218,8 +249,8 @@
                 <button
                   type="button"
                   class="task-choice assignee-btn"
-                  :aria-pressed="newTaskAssignee === currentUser?.id"
-                  @click="newTaskAssignee = currentUser?.id || ''"
+                  :aria-pressed="taskForm.assignedTo === currentUser.id"
+                  @click="taskForm.assignedTo = currentUser.id"
                 >
                   <ion-icon class="dn-pastel-icon" :icon="ioniconsPersonOutline" />
                   <span>Dla mnie</span>
@@ -227,8 +258,9 @@
                 <button
                   type="button"
                   class="task-choice assignee-btn"
-                  :aria-pressed="newTaskAssignee === (partnerUser?.id || 'partner')"
-                  @click="newTaskAssignee = partnerUser?.id || 'partner'"
+                  :aria-pressed="taskForm.assignedTo === partnerUser?.id"
+                  :disabled="!partnerUser?.id"
+                  @click="taskForm.assignedTo = partnerUser?.id ?? null"
                 >
                   <ion-icon class="dn-pastel-icon" data-tone="rose" :icon="ioniconsHeartOutline" />
                   <span>{{ partnerUser?.name || partnerTitle }}</span>
@@ -236,8 +268,8 @@
                 <button
                   type="button"
                   class="task-choice assignee-btn"
-                  :aria-pressed="newTaskAssignee === null"
-                  @click="newTaskAssignee = null"
+                  :aria-pressed="taskForm.assignedTo === null"
+                  @click="taskForm.assignedTo = null"
                 >
                   <ion-icon class="dn-pastel-icon" :icon="ioniconsPeopleOutline" />
                   <span>Wspólne</span>
@@ -251,23 +283,23 @@
                   <span class="form-label">Zadanie cykliczne</span>
                   <span class="sub-label">Wraca na listę po wybranym czasie</span>
                 </div>
-                <ion-toggle aria-label="Automatyczne odnawianie" v-model="newTaskIsRecurring" color="primary" />
+                <ion-toggle aria-label="Automatyczne odnawianie" v-model="taskForm.isRecurring" />
               </div>
 
-              <div class="recurrence-options" role="group" aria-label="Częstotliwość powtarzania" v-if="newTaskIsRecurring">
+              <div class="recurrence-options" role="group" aria-label="Częstotliwość powtarzania" v-if="taskForm.isRecurring">
                 <button
                   type="button"
                   v-for="rec in recurrenceOptions"
                   :key="rec.value"
                   class="task-choice"
-                  :aria-pressed="newTaskInterval === rec.value"
-                  @click="newTaskInterval = rec.value"
+                  :aria-pressed="taskForm.interval === rec.value"
+                  @click="taskForm.interval = rec.value"
                 >
                   {{ rec.label }}
                 </button>
               </div>
 
-              <div v-if="newTaskIsRecurring && newTaskInterval === 'custom'" class="custom-interval-fields">
+              <div v-if="taskForm.isRecurring && taskForm.interval === 'custom'" class="custom-interval-fields">
                 <label class="custom-interval-field">
                   <span>Dni</span>
                   <ion-input aria-label="Dni" v-model.number="customIntervalDays" type="number" min="0" max="3650" inputmode="numeric" class="modal-input" />
@@ -291,21 +323,22 @@
               <div class="points-selector-row" role="group" aria-label="Punkty za wykonanie">
                 <button
                   type="button"
-                  v-for="pts in [10, 15, 25, 40, MAX_TASK_POINTS]"
+                  v-for="pts in pointOptions"
                   :key="pts"
                   class="task-choice"
-                  :aria-pressed="newTaskPoints === pts"
-                  @click="newTaskPoints = pts"
+                  :aria-pressed="taskForm.points === pts"
+                  @click="taskForm.points = pts"
                 >
                   +{{ pts }} pkt
                 </button>
               </div>
+              <span v-if="editingTask?.is_completed" class="sub-label">Zmiana punktów dotyczy kolejnych wykonań.</span>
             </div>
 
             <button type="submit" class="dn-button-primary submit-task-btn" :disabled="isSubmitting">
               <ion-spinner v-if="isSubmitting" name="crescent" style="width: 18px; height: 18px;" />
               <ion-icon v-else :icon="ioniconsCheckmarkOutline" />
-              <span>Dodaj zadanie</span>
+              <span>{{ editingTaskId ? 'Zapisz zmiany' : 'Dodaj zadanie' }}</span>
             </button>
           </form>
         </ion-content>
@@ -316,16 +349,19 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, reactive, useId, watch } from 'vue'
 import { useDuoState } from '~/composables/useDuoState'
+import { usePendingTasks } from '~/composables/duo/usePendingTasks'
 import { MAX_TASK_POINTS, taskRewardPoints } from '~/functions/src/taskPoints'
-import type { TaskItem } from '~/types/duo'
+import { customTaskMinutes, nextTaskOccurrence } from '~/functions/src/taskSchedule'
+import type { TaskEdit, TaskItem } from '~/types/duo'
 const {
   tasksList,
   currentUser,
   partnerUser,
   addTask,
   toggleTask,
+  editTask,
   deleteTask,
   initFirebaseSync,
   triggerToast,
@@ -334,7 +370,10 @@ const {
 } = useDuoState()
 
 const completingTaskIds = ref<Set<string>>(new Set())
-const pendingTaskCount = computed(() => tasksList.value.filter(task => !task.is_completed).length)
+const busyTaskIds = ref<Set<string>>(new Set())
+const pendingTasks = usePendingTasks()
+const pendingTaskCount = computed(() => pendingTasks.value.length)
+const showCompleted = ref(false)
 
 onMounted(async () => {
   try {
@@ -349,18 +388,23 @@ const taskSegments = computed(() => [
   { value: 'partner', label: partnerUser.value?.name || partnerDopelniacz.value },
   { value: 'shared', label: 'Wspólne' }
 ])
-const showAddModal = ref(false)
-
-const newTaskTitle = ref('')
-const newTaskDesc = ref('')
-const newTaskAssignee = ref<string | null>(null)
-const newTaskIsRecurring = ref(false)
-const newTaskInterval = ref('weekly')
+const showTaskModal = ref(false)
+const editingTaskId = ref<string | null>(null)
+const editingTask = computed(() => tasksList.value.find(task => task.id === editingTaskId.value))
+const taskFormTitleId = useId()
+const taskForm = reactive({
+  title: '', description: '', assignedTo: null as string | null, isRecurring: false, interval: 'weekly', points: 15
+})
 const customIntervalDays = ref(0)
 const customIntervalHours = ref(0)
 const customIntervalMinutes = ref(0)
-const newTaskPoints = ref(15)
 const isSubmitting = ref(false)
+const canDismissTaskForm = async () => !isSubmitting.value
+const pointOptions = computed(() => {
+  const options = [10, 15, 25, 40, MAX_TASK_POINTS]
+  if (editingTask.value) options.push(taskRewardPoints(editingTask.value.points))
+  return [...new Set(options)].sort((a, b) => a - b)
+})
 
 const recurrenceOptions = [
   { value: 'daily', label: 'Codziennie' },
@@ -378,6 +422,7 @@ const customIntervalTotalMinutes = computed(() => {
 
 const isCustomIntervalValid = computed(() => {
   return customIntervalTotalMinutes.value > 0
+    && [customIntervalDays.value, customIntervalHours.value, customIntervalMinutes.value].every(value => Number.isInteger(Number(value)))
     && Number(customIntervalDays.value) >= 0
     && Number(customIntervalDays.value) <= 3650
     && Number(customIntervalHours.value) >= 0
@@ -401,31 +446,36 @@ const formatCustomInterval = (totalMinutes: number) => {
   const parts: string[] = []
 
   if (days) parts.push(formatPolishIntervalUnit(days, 'dzień', 'dni', 'dni'))
-  if (hours) parts.push(formatPolishIntervalUnit(hours, 'godzina', 'godziny', 'godzin'))
-  if (minutes) parts.push(formatPolishIntervalUnit(minutes, 'minuta', 'minuty', 'minut'))
+  if (hours) parts.push(formatPolishIntervalUnit(hours, 'godzinę', 'godziny', 'godzin'))
+  if (minutes) parts.push(formatPolishIntervalUnit(minutes, 'minutę', 'minuty', 'minut'))
 
   return parts.join(' i ')
 }
 
-const filteredActiveTasks = computed(() => {
-  return tasksList.value.filter(task => {
-    if (task.is_completed) return false
-    return filterBySegment(task)
-  })
+const waitingTasks = computed(() => {
+  const pendingIds = new Set(pendingTasks.value.map(task => task.id))
+  const deadlines = tasksList.value
+    .filter(task => task.is_recurring && !pendingIds.has(task.id) && filterBySegment(task))
+    .map(task => ({ task, nextAt: nextTaskOccurrence(task) ?? Infinity }))
+  return deadlines.sort((a, b) => a.nextAt - b.nextAt)
 })
 
-const filteredCompletedTasks = computed(() => {
-  return tasksList.value.filter(task => {
-    if (!task.is_completed) return false
-    return filterBySegment(task)
-  })
+const taskSections = computed(() => {
+  return [
+    { title: 'Do zrobienia', waiting: false, tasks: pendingTasks.value.filter(filterBySegment) },
+    { title: 'Czekają na powtórzenie', waiting: true, tasks: waitingTasks.value.map(({ task }) => task) }
+  ].filter(section => section.tasks.length > 0)
 })
+
+const filteredCompletedTasks = computed(() =>
+  tasksList.value.filter(task => task.is_completed && !task.is_recurring && filterBySegment(task))
+)
 
 const filterBySegment = (task: TaskItem) => {
   if (selectedSegment.value === 'all') return true
   if (selectedSegment.value === 'mine') return task.assigned_to === currentUser.value.id
   if (selectedSegment.value === 'partner') return task.assigned_to && task.assigned_to !== currentUser.value.id
-  if (selectedSegment.value === 'shared') return task.assigned_to === null
+  if (selectedSegment.value === 'shared') return !task.assigned_to
   return true
 }
 
@@ -441,104 +491,138 @@ const getAssigneeIonicon = (assignedTo?: string | null) => {
   return ioniconsHeartOutline
 }
 
-const getAssigneeClass = (assignedTo?: string | null) => {
-  if (!assignedTo) return 'tag-shared'
-  if (assignedTo === currentUser.value.id) return 'tag-mine'
-  return 'tag-partner'
-}
-
 const getRecurrenceLabel = (interval?: string | null) => {
-  if (interval?.startsWith('custom:')) {
-    const totalMinutes = Number(interval.slice('custom:'.length))
-    return Number.isFinite(totalMinutes) && totalMinutes > 0
-      ? `Co ${formatCustomInterval(totalMinutes)}`
-      : 'Własny przedział'
-  }
-
-  switch (interval) {
-    case 'daily': return 'Codziennie'
-    case 'weekly': return 'Co tydzień'
-    case 'biweekly': return 'Co 2 tyg.'
-    case 'monthly': return 'Co miesiąc'
-    default: return 'Cykliczne'
-  }
+  const minutes = customTaskMinutes(interval)
+  const frequency = minutes !== undefined
+    ? `co ${formatCustomInterval(minutes)}`
+    : recurrenceOptions.find(option => option.value === interval && option.value !== 'custom')?.label.toLowerCase()
+  return frequency ? `Cykliczne · ${frequency}` : 'Cykliczne'
 }
 
-const handleToggleTask = async (task: TaskItem) => {
-  const willBeCompleted = !task.is_completed
-  if (willBeCompleted) {
-    completingTaskIds.value.add(task.id)
-    if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
-      navigator.vibrate(25)
+const route = useRoute()
+const countdownNow = ref(Date.now())
+const countdownUnits = [
+  { label: 'dni', seconds: 86400 },
+  { label: 'godz.', seconds: 3600 },
+  { label: 'min', seconds: 60 },
+  { label: 'sek.', seconds: 1 }
+]
+const countdowns = computed(() => {
+  const result = new Map<string, { label: string; value: string }[]>()
+  for (const { task, nextAt } of waitingTasks.value) {
+    if (!Number.isFinite(nextAt)) continue
+    let remaining = Math.max(0, Math.ceil((nextAt - countdownNow.value) / 1000))
+    result.set(task.id, countdownUnits.map(({ label, seconds }) => {
+      const value = Math.floor(remaining / seconds)
+      remaining %= seconds
+      return { label, value: String(value).padStart(2, '0') }
+    }))
+  }
+  return result
+})
+
+const countdownActive = computed(() => route.path === '/tabs/tasks' && route.query.view !== 'pet' &&
+  waitingTasks.value.some(({ nextAt }) => Number.isFinite(nextAt)))
+onMounted(() => {
+  watch(countdownActive, (active, _, onCleanup) => {
+    if (!active) return
+    let timer: ReturnType<typeof setInterval> | undefined
+    const tick = () => { countdownNow.value = Date.now() }
+    const updateVisibility = () => {
+      clearInterval(timer)
+      if (document.hidden) return
+      tick()
+      timer = setInterval(tick, 1000)
     }
-    await new Promise(resolve => setTimeout(resolve, 240))
+    document.addEventListener('visibilitychange', updateVisibility)
+    updateVisibility()
+    onCleanup(() => {
+      clearInterval(timer)
+      document.removeEventListener('visibilitychange', updateVisibility)
+    })
+  }, { immediate: true })
+})
+
+const handleToggleTask = async (task: TaskItem, completed: boolean, event?: CustomEvent) => {
+  if (busyTaskIds.value.has(task.id)) return
+  busyTaskIds.value.add(task.id)
+  const checkbox = event?.target as HTMLIonCheckboxElement | undefined
+  try {
+    if ('vibrate' in navigator) navigator.vibrate(completed ? 25 : 10)
+    if (completed) {
+      completingTaskIds.value.add(task.id)
+      await new Promise(resolve => setTimeout(resolve, 240))
+    }
+    if (!await toggleTask(task.id, completed) && checkbox) checkbox.checked = !completed
+  } finally {
     completingTaskIds.value.delete(task.id)
+    busyTaskIds.value.delete(task.id)
   }
-  await toggleTask(task.id)
 }
 
-const handleCreateTask = async () => {
+const openTaskForm = (task?: TaskItem) => {
+  if (showTaskModal.value || isSubmitting.value) return
+  const customMinutes = customTaskMinutes(task?.recurrence_interval)
+  const preset = recurrenceOptions.find(option => option.value === task?.recurrence_interval && option.value !== 'custom')
+  editingTaskId.value = task?.id ?? null
+  taskForm.title = task?.title ?? ''
+  taskForm.description = task?.description ?? ''
+  taskForm.assignedTo = task?.assigned_to ?? null
+  taskForm.isRecurring = task?.is_recurring ?? false
+  taskForm.interval = customMinutes !== undefined ? 'custom' : preset?.value ?? 'weekly'
+  taskForm.points = task ? taskRewardPoints(task.points) : 15
+  const minutes = Math.floor(customMinutes ?? 0)
+  customIntervalDays.value = Math.floor(minutes / 1440)
+  customIntervalHours.value = Math.floor((minutes % 1440) / 60)
+  customIntervalMinutes.value = minutes % 60
+  showTaskModal.value = true
+}
+
+const closeTaskForm = () => {
+  showTaskModal.value = false
+  editingTaskId.value = null
+}
+
+const handleSaveTask = async () => {
   if (isSubmitting.value) return
-  const cleanTitle = newTaskTitle.value.trim().slice(0, 100)
+  const cleanTitle = taskForm.title.trim().slice(0, 100)
   if (!cleanTitle) {
-    if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
-      navigator.vibrate(40)
-    }
+    if ('vibrate' in navigator) navigator.vibrate(40)
     triggerToast('Wpisz nazwę zadania przed zapisaniem', { type: 'warning' })
     return
   }
 
-  if (newTaskIsRecurring.value && newTaskInterval.value === 'custom' && !isCustomIntervalValid.value) {
-    if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
-      navigator.vibrate(40)
-    }
+  if (taskForm.isRecurring && taskForm.interval === 'custom' && !isCustomIntervalValid.value) {
+    if ('vibrate' in navigator) navigator.vibrate(40)
     triggerToast('Podaj poprawny czas dla niestandardowego powtarzania', { type: 'warning' })
     return
   }
 
+  const id = editingTaskId.value
+  const recurrenceInterval = taskForm.interval === 'custom'
+    ? `custom:${customIntervalTotalMinutes.value}`
+    : taskForm.interval
+  const details: TaskEdit = {
+    title: cleanTitle,
+    description: taskForm.description.trim().slice(0, 500) || null,
+    assigned_to: taskForm.assignedTo,
+    is_recurring: taskForm.isRecurring,
+    recurrence_interval: taskForm.isRecurring ? recurrenceInterval : 'none',
+    points: taskForm.points
+  }
   isSubmitting.value = true
+  let saved: boolean | TaskItem | null = false
   try {
-    const cleanDesc = newTaskDesc.value.trim().slice(0, 500)
-    const recurrenceInterval = newTaskInterval.value === 'custom'
-      ? `custom:${customIntervalTotalMinutes.value}`
-      : newTaskInterval.value
-
-    const saved = await addTask(
-      cleanTitle,
-      cleanDesc,
-      newTaskAssignee.value,
-      newTaskIsRecurring.value,
-      recurrenceInterval,
-      newTaskPoints.value
+    saved = id ? await editTask(id, details) : await addTask(
+      details.title, details.description ?? '', details.assigned_to,
+      details.is_recurring, recurrenceInterval, details.points
     )
-    if (!saved) return
-    showAddModal.value = false
-    newTaskTitle.value = ''
-    newTaskDesc.value = ''
-    newTaskAssignee.value = null
-    newTaskIsRecurring.value = false
-    newTaskInterval.value = 'weekly'
-    customIntervalDays.value = 0
-    customIntervalHours.value = 0
-    customIntervalMinutes.value = 0
-    newTaskPoints.value = 15
   } finally {
     isSubmitting.value = false
   }
-}
-
-const handleSwipeCompleteTask = async (task: TaskItem) => {
-  if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
-    navigator.vibrate(15)
-  }
-  await handleToggleTask(task)
-}
-
-const handleSwipeRestoreTask = async (task: TaskItem) => {
-  if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
-    navigator.vibrate(10)
-  }
-  await handleToggleTask(task)
+  if (!saved) return
+  if (id && !details.is_recurring && editingTask.value?.is_completed) showCompleted.value = true
+  showTaskModal.value = false
 }
 
 const handleSwipeDeleteTask = async (id: string) => {
@@ -658,12 +742,11 @@ const handleRefresh = async (event: any) => {
   letter-spacing: -0.02em;
 }
 
-.task-count,
-.points-badge {
+.task-count {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 3px;
+  min-width: 24px;
   min-height: 24px;
   padding-inline: 7px;
   border-radius: 999px;
@@ -671,92 +754,176 @@ const handleRefresh = async (event: any) => {
   color: var(--dn-accent-ink);
   font-size: 12px;
   font-weight: 700;
-  white-space: nowrap;
 }
 
-.task-count { min-width: 24px; }
-.points-badge { flex: none; }
-.completed-badge { background: var(--dn-soft); color: var(--dn-ink-soft); }
-
-.tasks-transition-container { display: grid; gap: 7px; }
+.tasks-transition-container { display: grid; gap: 8px; }
 .tasks-transition-container ion-item-sliding {
   width: 100%;
   border: 1px solid var(--dn-line);
-  border-radius: 19px;
+  border-radius: 16px;
   overflow: hidden;
 }
 
 .task-item {
   --background: var(--dn-bg);
-  --padding-start: 10px;
-  --inner-padding-end: 11px;
+  --padding-start: 12px;
+  --inner-padding-end: 14px;
   --min-height: 64px;
 }
-
 .task-item.completed { --background: var(--dn-canvas); }
+.task-item--waiting { --background: color-mix(in srgb, var(--dn-icon-mint) 6%, var(--dn-bg)); }
 
 .task-item ion-checkbox {
-  --size: 22px;
+  --size: 21px;
   --border-radius: 50%;
   --border-color: var(--dn-accent-press);
-  margin-inline: 0 10px;
-  min-width: 34px;
+  align-self: flex-start;
+  margin-block: 4px 0;
+  margin-inline: -7px 8px;
+  min-width: 44px;
   height: 44px;
   justify-content: center;
 }
+.task-item.completed ion-checkbox { align-self: center; margin-block: 0; }
 
-.task-item ion-label {
-  margin-block: 10px;
+.task-body {
+  display: grid;
+  align-content: center;
+  gap: 6px;
+  padding-block: 12px;
   min-width: 0;
-  white-space: normal !important;
+  width: 100%;
 }
 
-.task-title-row,
-.task-tags-row {
-  display: flex;
+.task-title-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 5px 8px;
+  gap: 8px;
 }
-
 .task-title {
-  flex: 1 1 115px;
-  font-size: 15px;
-  font-weight: 700;
-  line-height: 1.35;
+  color: var(--dn-ink);
+  font-size: 16px;
+  font-weight: 750;
+  line-height: 1.3;
   overflow-wrap: anywhere;
 }
-
 .task-title.strike { text-decoration: line-through; color: var(--dn-muted); }
+.task-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.task-points {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--dn-ink-soft);
+  font-size: 12px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.task-points ion-icon { font-size: 14px; }
+.task-edit {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  margin-block: -6px;
+  margin-inline-end: -6px;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--dn-ink-soft);
+  font-size: 17px;
+  cursor: pointer;
+}
+.task-edit:not(:disabled):hover { background: var(--dn-soft); color: var(--dn-ink); }
+.task-edit:focus-visible { outline: 2px solid var(--dn-accent-press); outline-offset: -2px; }
+.task-edit:disabled { opacity: 0.6; cursor: default; }
+@media (pointer: coarse) {
+  .task-edit { width: 44px; height: 44px; margin-block: -10px; }
+}
+
 .task-item .task-desc {
-  margin: 4px 0 0;
+  margin: 0;
   color: var(--dn-muted);
   font-size: 13px;
   line-height: 1.4;
   white-space: pre-line;
   overflow-wrap: anywhere;
 }
-.task-tags-row { margin-top: 6px; }
 
-.tag-pill {
+.task-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+}
+.task-assignee,
+.task-cycle {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 5px;
+  min-width: 0;
   max-width: 100%;
-  padding: 3px 7px;
-  border-radius: 7px;
-  background: color-mix(in srgb, var(--tag-color) var(--dn-tint-share), var(--dn-bg));
   color: var(--dn-ink-soft);
-  font-size: 11px;
-  font-weight: 600;
+  font-size: 12px;
+  font-weight: 650;
+  line-height: 1.25;
+  text-align: start;
+}
+.task-assignee span,
+.task-cycle span {
+  min-width: 0;
   overflow-wrap: anywhere;
 }
+.task-meta ion-icon { flex: none; font-size: 14px; }
+.task-cycle {
+  padding: 2px 6px;
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--dn-icon-lilac) 12%, var(--dn-bg));
+  font-size: 11px;
+}
+.task-meta .task-cycle ion-icon { font-size: 12px; }
 
-.tag-pill ion-icon { flex: none; color: color-mix(in srgb, var(--tag-color) 68%, var(--dn-ink)); }
-.tag-shared { --tag-color: var(--dn-icon-mint); }
-.tag-mine { --tag-color: var(--dn-icon-sky); }
-.tag-partner { --tag-color: var(--dn-icon-rose); }
-.recurring-pill { --tag-color: var(--dn-icon-lilac); }
+.task-countdown {
+  display: grid;
+  align-items: center;
+  gap: 8px 16px;
+  margin-top: 4px;
+  padding-top: 10px;
+  border-top: 1px solid var(--dn-line);
+}
+.task-countdown-label {
+  color: var(--dn-ink-soft);
+  font-size: 12px;
+  font-weight: 700;
+}
+.task-countdown-units {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  max-width: 252px;
+  font-variant-numeric: tabular-nums;
+}
+.task-countdown-unit {
+  display: grid;
+  gap: 3px;
+  color: var(--dn-ink-soft);
+  font-size: 11px;
+}
+.task-countdown-unit strong {
+  color: var(--dn-ink);
+  font-size: 20px;
+  font-weight: 750;
+  line-height: 1;
+}
+@media (min-width: 520px) {
+  .task-countdown { grid-template-columns: max-content minmax(0, 252px); }
+}
 
 .completed-tasks-wrapper,
 .empty-state {
@@ -822,7 +989,11 @@ const handleRefresh = async (event: any) => {
 }
 
 .toggle-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-.toggle-row ion-toggle { flex: none; }
+.toggle-row ion-toggle {
+  flex: none;
+  --track-background-checked: var(--dn-accent-ink);
+  --handle-background-checked: var(--dn-bg);
+}
 .toggle-row .form-label { margin-bottom: 3px; }
 .sub-label { display: block; color: var(--dn-muted); font-size: 12px; }
 .recurrence-options,

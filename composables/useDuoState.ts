@@ -83,7 +83,6 @@ import {
   currentUser,
   partnerUser,
   partnership,
-  shoppingItems,
   tasksList,
   eventsList,
   nudgesList,
@@ -276,7 +275,19 @@ export const useDuoState = () => {
     normalizePairingCode,
 
     // Zakupy
-    shoppingItems,
+    shoppingItems: shopping.items,
+    pendingShoppingIds: shopping.pendingIds,
+    pendingShoppingCount: shopping.pendingCount,
+    shoppingOffline: shopping.isOffline,
+    setShoppingConnection: shopping.setShoppingConnection,
+    suggestedShoppingCategory: shopping.suggestedShoppingCategory,
+    shoppingCategories: shopping.shoppingCategories,
+    definedShoppingCategories: shopping.definedShoppingCategories,
+    shoppingCategoryLabel: shopping.shoppingCategoryLabel,
+    addShoppingCategory: shopping.addShoppingCategory,
+    renameShoppingCategory: shopping.renameShoppingCategory,
+    moveShoppingCategory: shopping.moveShoppingCategory,
+    moveShoppingItem: shopping.moveShoppingItem,
     addShoppingItem: shopping.addShoppingItem,
     toggleShoppingItem: shopping.toggleShoppingItem,
     deleteShoppingItem: shopping.deleteShoppingItem,
@@ -287,6 +298,7 @@ export const useDuoState = () => {
     tasksList,
     addTask: tasks.addTask,
     toggleTask: tasks.toggleTask,
+    editTask: tasks.editTask,
     deleteTask: tasks.deleteTask,
 
     // Kalendarz

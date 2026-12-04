@@ -4,339 +4,169 @@
       <DuoSectionBack />
     </ion-header>
 
-    <ion-content class="shopping-content">
+    <ion-content class="shopping-content dn-refreshable">
       <!-- Native Pull-To-Refresh -->
-      <ion-refresher slot="fixed" @ionRefresh="handleRefresh($event)">
+      <ion-refresher slot="fixed" :disabled="Boolean(drag)" @ionRefresh="handleRefresh($event)">
         <ion-refresher-content pulling-text="Przeciągnij, aby odświeżyć..." refreshing-spinner="crescent" />
       </ion-refresher>
 
       <main class="shopping-page">
         <header class="shopping-overview">
-          <div class="shopping-overview-copy">
+          <div>
             <DuoNestIcon name="shopping" tile class="shopping-hero-icon" />
             <h1>Zakupy</h1>
             <p>Wspólna lista zakupów</p>
           </div>
-          <div
-            class="shopping-progress"
-            role="progressbar"
-            aria-label="Kupione produkty"
-            :aria-valuetext="`${boughtCount} z ${shoppingItems.length} kupionych`"
-            :aria-valuenow="boughtPercent"
-            :style="{ '--shopping-progress': boughtPercent + '%' }"
-          >
-            <span aria-hidden="true"><strong>{{ boughtCount }}/{{ shoppingItems.length }}</strong>Kupione</span>
+          <div class="shopping-tally">
+            <strong>{{ remainingCount }}</strong>
+            <span>Do kupienia</span>
           </div>
-          <button type="button" class="dn-button-primary shopping-add" @click="isAddSheetOpen = true">
-            <ion-icon :icon="ioniconsAddOutline" aria-hidden="true" />
-            Dodaj produkt
-          </button>
         </header>
 
-        <div class="shopping-controls" data-no-swipe>
-          <div class="shopping-search-row">
-            <ion-icon :icon="ioniconsSearchOutline" aria-hidden="true" />
-            <input
-              v-model="searchQuery"
-              type="search"
-              placeholder="Szukaj produktów..."
-              aria-label="Szukaj produktów na liście zakupów"
-            />
-            <button
-              v-if="searchQuery"
-              type="button"
-              class="search-clear-btn dn-input-clear"
-              aria-label="Wyczyść wyszukiwanie"
-              @click="searchQuery = ''"
-            >
-              <ion-icon :icon="ioniconsCloseOutline" />
+        <div class="shopping-quick" data-no-swipe>
+          <form class="shopping-quick-form" @submit.prevent="handleQuickAdd">
+            <div class="shopping-quick-field">
+              <input ref="quickInput" v-model="quickEntry" type="text" enterkeyhint="done" maxlength="135"
+                aria-label="Dodaj produkt" placeholder="Dodaj np. mleko 2 l" autocomplete="off" />
+              <button type="submit" class="shopping-quick-submit dn-local-button-colors"
+                aria-label="Dodaj do listy" :disabled="!quickEntry.trim()">
+                <ion-icon :icon="ioniconsAddOutline" aria-hidden="true" />
+              </button>
+            </div>
+            <button type="button" class="shopping-filter dn-local-button-colors" :aria-expanded="showFilters"
+              :aria-label="showFilters ? 'Ukryj wyszukiwanie i filtry' : 'Szukaj i filtruj produkty'"
+              @click="toggleFilters">
+              <ion-icon :icon="ioniconsSearchOutline" aria-hidden="true" />
+              <span v-if="hasFilters" class="shopping-filter-dot" aria-hidden="true" />
             </button>
+          </form>
+          <p v-if="shoppingOffline || pendingShoppingCount" class="shopping-sync" role="status">
+            <ion-icon :icon="shoppingOffline ? ioniconsCloudOfflineOutline : ioniconsSyncOutline" aria-hidden="true" />
+            <span v-if="shoppingOffline">Bez połączenia<span v-if="pendingShoppingCount"> · zmiany w kolejce: {{ pendingShoppingCount }}</span></span>
+            <span v-else>Synchronizowanie zmian: {{ pendingShoppingCount }}</span>
+          </p>
+          <div v-if="undo" class="shopping-undo">
+            <span role="status">Kupione: {{ undo.title }}</span>
+            <button type="button" class="dn-local-button-colors" @click="undoPurchase">Cofnij</button>
           </div>
-          <div class="category-select-scroll" role="group" aria-label="Filtr kategorii">
-            <button
-              v-for="cat in categories"
-              :key="cat.key"
-              type="button"
-              class="cat-chip"
-              :aria-pressed="activeFilter === cat.name"
-              @click="activeFilter = cat.name"
-            >
-              <DuoIcon :name="'cat-' + cat.key" :size="15" aria-hidden="true" />
-              {{ cat.name }}
-            </button>
-          </div>
+          <span class="shopping-announcement" role="status">{{ quickAnnouncement }}</span>
         </div>
 
-        <!-- ACTIVE SHOPPING LIST WITH SWIPE TO COMPLETE & DELETE -->
-        <div class="shopping-list-wrapper" v-if="filteredActiveItems.length > 0">
-          <h2 class="items-section-header">Do kupienia <span class="shopping-count">{{ filteredActiveItems.length }}</span></h2>
-          <TransitionGroup name="dn-list" tag="div" class="shopping-transition-container">
-            <ion-item-sliding
-              v-for="item in filteredActiveItems"
-              :key="item.id"
-              :class="{
-                'dn-completing': completingItemIds.has(item.id),
-                'dn-just-added': justAddedItemId === item.id
-              }"
-            >
-              <!-- Swipe RIGHT gesture (side="start"): Mark as bought -->
-              <ion-item-options side="start" @ionSwipe="handleSwipeComplete(item.id)">
-                <ion-item-option color="success" :expandable="true" @click="handleSwipeComplete(item.id)">
-                  <ion-icon slot="icon-only" :icon="ioniconsCheckmarkDoneOutline" />
-                </ion-item-option>
-              </ion-item-options>
+        <div class="shopping-list-actions" data-no-swipe>
+          <button type="button" class="cat-chip shopping-new-category" :aria-expanded="showNewCategory"
+            @click="toggleNewCategory">
+            <ion-icon :icon="showNewCategory ? ioniconsCloseOutline : ioniconsAddOutline" aria-hidden="true" />
+            {{ showNewCategory ? 'Anuluj' : 'Kategoria' }}
+          </button>
+          <form v-if="showNewCategory" class="shopping-category-form" @submit.prevent="saveNewCategory">
+            <input ref="categoryInput" v-model="categoryDraft" aria-label="Nazwa kategorii"
+              placeholder="Nazwa kategorii" maxlength="60" enterkeyhint="done" />
+            <button type="submit" class="cat-chip" :disabled="!categoryDraft.trim()">Dodaj</button>
+          </form>
+        </div>
 
-              <ion-item class="shopping-item" :class="{ completed: item.is_completed }" lines="none">
-                <!-- Custom Interactive Animated Checkbox -->
-                <button
-                  slot="start"
-                  type="button"
-                    class="dn-checkbox-btn dn-local-button-colors"
-                  :class="{ checked: item.is_completed || completingItemIds.has(item.id) }"
-                  :aria-label="item.is_completed ? 'Odznacz produkt' : 'Oznacz jako kupione'"
-                  @click.stop="animatedToggleShoppingItem(item.id, item.is_completed)"
-                >
-                  <ion-icon
-                    :icon="ioniconsCheckmarkOutline"
-                    class="dn-check-icon"
-                    :class="{ 'dn-check-pop': completingItemIds.has(item.id) }"
-                  />
+        <div v-if="showFilters || hasFilters" class="shopping-controls" data-no-swipe>
+          <div v-if="showFilters" class="shopping-search-row">
+            <ion-icon :icon="ioniconsSearchOutline" aria-hidden="true" />
+            <input ref="searchInput" v-model="searchQuery" type="search" placeholder="Szukaj na liście"
+              aria-label="Szukaj na liście zakupów" />
+            <button v-if="searchQuery" type="button" class="search-clear-btn dn-input-clear"
+              aria-label="Wyczyść wyszukiwanie" @click="searchQuery = ''">
+              <ion-icon :icon="ioniconsCloseOutline" aria-hidden="true" />
+            </button>
+          </div>
+          <div v-if="showFilters" class="category-select-scroll" role="group" aria-label="Filtr kategorii">
+            <button v-for="name in filterOptions" :key="name" type="button" class="cat-chip"
+              :aria-pressed="activeFilter === name" @click="activeFilter = name">{{ shoppingCategoryLabel(name) }}</button>
+          </div>
+          <button v-else type="button" class="cat-chip" @click="clearFilters">Wyczyść filtry</button>
+        </div>
+
+        <p id="shopping-drag-instructions" class="shopping-announcement">
+          Przeciągnij uchwyt lub użyj strzałek w górę i w dół.
+        </p>
+        <div v-if="activeSections.length" ref="activeList" data-shopping-list>
+          <TransitionGroup name="shopping-sections" tag="div" class="shopping-active-list">
+          <section v-for="section in activeSections" :key="section.name" class="shopping-section"
+            :class="sectionDragClasses(section.name)" :data-shopping-category="section.name">
+            <header class="shopping-section-header">
+              <form v-if="editingCategory === section.name" class="shopping-category-form" data-no-swipe
+                @submit.prevent="saveCategoryName" @keydown.esc.stop.prevent="closeCategoryRename">
+                <input v-model="renameDraft" data-shopping-category-name aria-label="Nowa nazwa kategorii"
+                  maxlength="60" enterkeyhint="done" />
+                <button type="submit" class="shopping-category-action dn-local-button-colors" aria-label="Zapisz nazwę"
+                  :disabled="!renameDraft.trim()">
+                  <ion-icon :icon="ioniconsCheckmarkOutline" aria-hidden="true" />
                 </button>
-
-                <div class="shopping-item-content" @click="openEditItem(item)">
-                  <div class="item-title-row">
-                    <span
-                      class="item-title"
-                      :class="{
-                        strike: item.is_completed,
-                        'dn-strike-animated': completingItemIds.has(item.id)
-                      }"
-                    >
-                      {{ item.title }}
-                    </span>
-                    <span class="item-qty-tag" v-if="item.quantity">
-                      {{ /^\d+$/.test(item.quantity) ? `×${item.quantity}` : item.quantity }}
-                    </span>
-                  </div>
-                  <div class="item-meta">
-                    <span class="item-category-tag" :data-tone="getCategory(item.category).tone">
-                      <DuoIcon :name="'cat-' + getCategory(item.category).key" :size="13" aria-hidden="true" />
-                      <span>{{ item.category }}</span>
-                    </span>
-                    <span
-                      class="item-author-badge"
-                      v-if="item.added_by"
-                    >
-                      {{ item.added_by === currentUser?.id ? 'Ty' : (partnerDisplayName) }}
-                    </span>
-                  </div>
-                </div>
-
-                <div slot="end" class="item-actions-cluster">
-                  <button
-                    type="button"
-                    class="item-action-btn edit-btn"
-                    :aria-label="`Edytuj ${item.title}`"
-                    @click.stop="openEditItem(item)"
-                  >
-                    <ion-icon :icon="ioniconsCreateOutline" />
+                <button type="button" class="shopping-category-action dn-local-button-colors" aria-label="Anuluj zmianę nazwy"
+                  @click="closeCategoryRename">
+                  <ion-icon :icon="ioniconsCloseOutline" aria-hidden="true" />
+                </button>
+              </form>
+              <template v-else>
+                <h2 class="items-section-header">
+                  {{ section.label }} <span class="shopping-count">{{ section.items.length }}</span>
+                </h2>
+                <div class="shopping-category-actions">
+                  <button type="button" class="shopping-category-action dn-local-button-colors" data-no-swipe
+                    data-shopping-category-rename :aria-label="`Zmień nazwę kategorii: ${section.label}`"
+                    @click="startCategoryRename(section.name, section.label)">
+                    <ion-icon :icon="ioniconsPencilOutline" aria-hidden="true" />
                   </button>
-                  <button
-                    type="button"
-                    class="item-action-btn delete-btn"
-                    :aria-label="`Usuń ${item.title}`"
-                    @click.stop="animatedDeleteShoppingItem(item.id)"
-                  >
-                    <ion-icon :icon="ioniconsTrashOutline" />
-                  </button>
+                  <DuoShoppingGrip :label="section.label" data-shopping-category-grip
+                    @pointerdown="startDrag($event, { kind: 'category', id: section.name, label: section.label })"
+                    @pointermove="moveDrag" @pointerup="endDrag" @pointercancel="cancelDrag" @lostpointercapture="cancelDrag"
+                    @keydown="keyboardCategoryMove($event, section.name)" />
                 </div>
-              </ion-item>
-
-              <!-- Swipe LEFT gesture (side="end"): Delete -->
-              <ion-item-options side="end" @ionSwipe="handleSwipeDelete(item.id)">
-                <ion-item-option color="danger" :expandable="true" @click="handleSwipeDelete(item.id)">
-                  <ion-icon slot="icon-only" :icon="ioniconsTrashOutline" />
-                </ion-item-option>
-              </ion-item-options>
-            </ion-item-sliding>
+              </template>
+            </header>
+            <TransitionGroup v-if="section.items.length" name="dn-list" tag="div" class="shopping-section-list"
+              @before-leave="setLeavingShoppingRow($event, true)" @leave-cancelled="setLeavingShoppingRow($event, false)">
+              <DuoShoppingRow v-for="item in section.items" :key="item.id" :item="item"
+                :data-shopping-item="item.id" :class="itemDragClasses(item.id)"
+                :pending="pendingShoppingIds.has(item.id)" @toggle="changePurchased(item)" @edit="openEditItem(item)"
+                @remove="removeItem(item.id)">
+                <template #grip>
+                  <DuoShoppingGrip slot="end" :label="item.title" data-shopping-item-grip
+                    @pointerdown="startDrag($event, { kind: 'item', id: item.id, label: item.title })"
+                    @pointermove="moveDrag" @pointerup="endDrag" @pointercancel="cancelDrag" @lostpointercapture="cancelDrag"
+                    @keydown="keyboardItemMove($event, item.id, section.name)" />
+                </template>
+              </DuoShoppingRow>
+            </TransitionGroup>
+            <p v-else class="shopping-empty-category">Przenieś tutaj produkt</p>
+          </section>
           </TransitionGroup>
         </div>
 
-        <div class="empty-state" v-else-if="filteredCompletedItems.length === 0">
+        <Teleport to="body">
+          <div v-if="drag?.active" class="shopping-drag-preview section-page section-page--shopping" aria-hidden="true"
+            :style="{ top: `${drag.y}px`, right: `max(8px, calc(100vw - ${drag.x}px + 24px))` }">{{ drag.label }}</div>
+        </Teleport>
+
+        <div v-if="!activeSections.length && !filteredCompletedItems.length" class="empty-state">
           <DuoNestIcon name="shopping" tile class="shopping-hero-icon" />
           <h2>{{ hasFilters ? 'Brak pasujących produktów' : 'Lista zakupów jest pusta' }}</h2>
-          <p>{{ hasFilters ? 'Zmień kategorię lub wpisz inną nazwę.' : 'Dodaj pierwszy produkt do wspólnej listy.' }}</p>
+          <p>{{ hasFilters ? 'Zmień kategorię lub wpisz inną nazwę.' : 'Dodaj pierwszy produkt w polu powyżej.' }}</p>
+          <button v-if="hasFilters" type="button" class="cat-chip" @click="clearFilters">Wyczyść filtry</button>
         </div>
 
-        <!-- COMPLETED SECTION -->
-        <DuoNestDisclosure v-if="filteredCompletedItems.length > 0" class="completed-wrapper">
+        <DuoNestDisclosure v-if="filteredCompletedItems.length" class="completed-wrapper">
           <template #summary>
-            <span class="shopping-icon" data-tone="mint">
-              <ion-icon :icon="ioniconsCheckmarkDoneOutline" aria-hidden="true" />
-            </span>
+            <ion-icon :icon="ioniconsCheckmarkDoneOutline" aria-hidden="true" />
             Kupione <span class="shopping-count">{{ filteredCompletedItems.length }}</span>
           </template>
-          <div class="completed-list-wrapper">
-            <button type="button" class="clear-btn" @click="handleClearCompleted">
-              Usuń widoczne
-            </button>
-            <TransitionGroup name="dn-list" tag="div" class="shopping-transition-container">
-              <ion-item-sliding
-                v-for="item in filteredCompletedItems"
-                :key="item.id"
-              >
-                <!-- Swipe RIGHT gesture (side="start"): Restore to active -->
-                <ion-item-options side="start" @ionSwipe="handleSwipeRestore(item.id)">
-                  <ion-item-option color="primary" :expandable="true" @click="handleSwipeRestore(item.id)">
-                    <ion-icon slot="icon-only" :icon="ioniconsArrowUndoOutline" />
-                  </ion-item-option>
-                </ion-item-options>
-
-                <ion-item class="shopping-item completed" lines="none">
-                  <button
-                    slot="start"
-                    type="button"
-                    class="dn-checkbox-btn dn-local-button-colors checked"
-                    aria-label="Przywróć produkt do listy"
-                    @click.stop="animatedToggleShoppingItem(item.id, true)"
-                  >
-                    <ion-icon :icon="ioniconsCheckmarkOutline" class="dn-check-icon" />
-                  </button>
-
-                  <div class="shopping-item-content" @click="animatedToggleShoppingItem(item.id, true)">
-                    <div class="item-title-row">
-                      <span class="item-title strike">{{ item.title }}</span>
-                      <span class="item-qty-tag strike" v-if="item.quantity">{{ /^\d+$/.test(item.quantity) ? `×${item.quantity}` : item.quantity }}</span>
-                    </div>
-                  </div>
-
-                  <div slot="end" class="item-actions-cluster">
-                    <button
-                      type="button"
-                      class="item-action-btn delete-btn"
-                      :aria-label="`Usuń ${item.title}`"
-                      @click.stop="animatedDeleteShoppingItem(item.id)"
-                    >
-                      <ion-icon :icon="ioniconsTrashOutline" />
-                    </button>
-                  </div>
-                </ion-item>
-
-                <!-- Swipe LEFT gesture (side="end"): Delete -->
-                <ion-item-options side="end" @ionSwipe="handleSwipeDelete(item.id)">
-                  <ion-item-option color="danger" :expandable="true" @click="handleSwipeDelete(item.id)">
-                    <ion-icon slot="icon-only" :icon="ioniconsTrashOutline" />
-                  </ion-item-option>
-                </ion-item-options>
-              </ion-item-sliding>
-            </TransitionGroup>
+          <button type="button" class="clear-btn dn-local-button-colors" @click="handleClearCompleted">
+            {{ hasFilters ? 'Usuń widoczne' : 'Wyczyść kupione' }}
+          </button>
+          <div class="shopping-section-list">
+            <DuoShoppingRow v-for="item in filteredCompletedItems" :key="item.id" :item="item"
+              :pending="pendingShoppingIds.has(item.id)" @toggle="changePurchased(item)" @edit="openEditItem(item)"
+              @remove="removeItem(item.id)" />
           </div>
         </DuoNestDisclosure>
       </main>
     </ion-content>
-
-    <!-- ADD ITEM SHEET (opened from the "+" in the header) -->
-    <ion-modal
-      :is-open="isAddSheetOpen"
-      @didDismiss="isAddSheetOpen = false"
-      class="dn-form-sheet-modal dn-pastel-sheet section-page section-page--shopping"
-      :expand-to-scroll="false"
-      :breakpoints="[0, 0.72, 0.92, 1]"
-      :initial-breakpoint="0.72"
-      :handle="true"
-      data-no-swipe="true"
-    >
-      <ion-header class="dn-form-sheet-header ion-no-border">
-        <div class="dn-form-sheet-handle-spacer" aria-hidden="true"></div>
-        <ion-toolbar>
-          <div class="dn-form-sheet-heading">
-            <div class="dn-form-sheet-title-row">
-              <DuoNestIcon name="shopping" tile class="shopping-sheet-icon" />
-              <div class="dn-form-sheet-title-text">
-                <h3 class="dn-form-sheet-title">Nowy produkt</h3>
-                <span class="dn-form-sheet-subtitle">Możesz dodać kilka produktów pod rząd</span>
-              </div>
-            </div>
-            <button type="button" class="dn-form-sheet-close" @click="isAddSheetOpen = false" aria-label="Zamknij">
-              <ion-icon :icon="ioniconsCloseOutline" />
-            </button>
-          </div>
-        </ion-toolbar>
-      </ion-header>
-
-      <ion-content class="ion-padding shopping-add-content">
-        <form @submit.prevent="handleAddItem" class="add-item-form">
-          <div class="input-row">
-            <ion-input label="Nazwa produktu"
-              label-placement="stacked"
-              v-model="newItemTitle"
-              maxlength="100"
-              placeholder="np. Mleko"
-              class="custom-ion-input"
-              :clear-input="true"
-            />
-            <ion-input label="Ilość"
-              label-placement="stacked"
-              v-model="newItemQty"
-              type="text"
-              maxlength="30"
-              placeholder="np. 2 l"
-              class="custom-ion-input"
-            />
-          </div>
-
-          <div class="category-select-scroll" role="group" aria-label="Kategoria produktu">
-            <button
-              type="button"
-              v-for="cat in categories.slice(1)"
-              :key="cat.name"
-              class="cat-chip"
-              :aria-pressed="selectedCategory === cat.name"
-              @click="selectedCategory = cat.name"
-            >
-              <DuoIcon :name="'cat-' + cat.key" :size="14" aria-hidden="true" />
-              <span>{{ cat.name }}</span>
-            </button>
-          </div>
-
-          <div class="smart-quick-row" v-if="quickQtyPresets.length > 0">
-            <span class="quick-label">Szybkie ilości</span>
-            <div class="quick-pills">
-              <button
-                v-for="preset in quickQtyPresets"
-                :key="preset"
-                type="button"
-                class="quick-pill"
-                @click="newItemQty = preset"
-              >
-                {{ preset }}
-              </button>
-            </div>
-          </div>
-
-          <div class="smart-quick-row" v-if="recentShoppingSuggestions.length > 0">
-            <span class="quick-label">Ostatnio kupowane</span>
-            <div class="quick-pills">
-              <button
-                v-for="suggestion in recentShoppingSuggestions"
-                :key="`${suggestion.title}-${suggestion.category}`"
-                type="button"
-                class="quick-pill subtle"
-                @click="applyRecentSuggestion(suggestion)"
-              >
-                {{ suggestion.title }}
-              </button>
-            </div>
-          </div>
-
-          <button type="submit" class="dn-button-primary add-btn" :disabled="isSubmitting">
-            <ion-spinner v-if="isSubmitting" name="crescent" style="width: 18px; height: 18px;" />
-            <ion-icon v-else :icon="ioniconsAddOutline" />
-            <span>Dodaj do koszyka</span>
-          </button>
-        </form>
-      </ion-content>
-    </ion-modal>
 
     <ion-modal
       :is-open="isEditModalOpen"
@@ -395,15 +225,15 @@
             <span class="form-label">Kategoria</span>
             <div class="category-select-scroll" role="group" aria-label="Kategoria produktu">
               <button
-                v-for="cat in categories.slice(1)"
+                v-for="cat in categories"
                 :key="cat.name"
                 type="button"
                 class="cat-chip"
                 :aria-pressed="editItemCategory === cat.name"
-                @click="editItemCategory = cat.name"
+                @click="editItemCategory = cat.name; editCategoryChosen = true"
               >
                 <DuoIcon :name="'cat-' + cat.key" :size="14" aria-hidden="true" />
-                <span>{{ cat.name }}</span>
+                <span>{{ shoppingCategoryLabel(cat.name) }}</span>
               </button>
             </div>
           </div>
@@ -413,6 +243,9 @@
             <ion-icon v-else :icon="ioniconsCheckmarkOutline" />
             <span>Zapisz zmiany</span>
           </button>
+          <button type="button" class="shopping-remove-product dn-local-button-colors" @click="removeEditedItem">
+            Usuń produkt
+          </button>
         </form>
       </ion-content>
     </ion-modal>
@@ -420,266 +253,290 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, nextTick, onMounted, onUnmounted } from 'vue'
 import { useDuoState } from '~/composables/useDuoState'
 import type { ShoppingItem } from '~/types/duo'
 import { useConfirm } from '~/composables/useConfirm'
+import { compareShoppingPosition, normalizeShoppingText, parseShoppingEntry, shoppingDepartments, uncategorizedShopping } from '~/utils/shoppingList'
+import { useShoppingDrag, type ShoppingDrop } from '~/composables/useShoppingDrag'
 import DuoIcon from '~/components/DuoIcon.vue'
 
 const {
-  shoppingItems,
-  currentUser,
-  partnerDisplayName,
-  addShoppingItem,
-  updateShoppingItem,
-  toggleShoppingItem,
-  deleteShoppingItem,
-  clearCompletedShopping,
-  initFirebaseSync,
-  triggerToast
+  shoppingItems, pendingShoppingCount, pendingShoppingIds, shoppingOffline, addShoppingItem, updateShoppingItem,
+  toggleShoppingItem, deleteShoppingItem, clearCompletedShopping, initFirebaseSync, triggerToast, suggestedShoppingCategory,
+  shoppingCategories, definedShoppingCategories, shoppingCategoryLabel, addShoppingCategory, renameShoppingCategory,
+  moveShoppingCategory, moveShoppingItem
 } = useDuoState()
 
 const { confirm } = useConfirm()
-
-const newItemTitle = ref('')
-const newItemQty = ref('')
-const selectedCategory = ref('Spożywcze')
-const activeFilter = ref('Wszystkie')
+const categories = computed(() => shoppingCategories.value.map(name =>
+  shoppingDepartments.find(category => category.name === name) ?? { name, key: 'other', tone: 'sky' }))
+const quickEntry = ref('')
+const quickInput = ref<HTMLInputElement>()
+const quickAnnouncement = ref('')
+const showFilters = ref(false)
+const searchInput = ref<HTMLInputElement>()
 const searchQuery = ref('')
+const activeFilter = ref('Wszystkie')
+const activeList = ref<HTMLElement>()
+const categoryInput = ref<HTMLInputElement>()
+const showNewCategory = ref(false)
+const categoryDraft = ref('')
+const editingCategory = ref<string>()
+const renameDraft = ref('')
 const isEditModalOpen = ref(false)
-const isAddSheetOpen = ref(false)
-const isUpdatingItem = ref(false)
 const editingItemId = ref<string | null>(null)
 const editItemTitle = ref('')
 const editItemQuantity = ref('')
-const editItemCategory = ref('Spożywcze')
-const quickQtyPresets = ['1', '2', '3', '500 g', '1 l', '1 opak.']
-const recentShoppingSuggestions = ref<Array<{ title: string, category: string }>>([])
+const editItemCategory = ref<string>(uncategorizedShopping)
+const editCategoryChosen = ref(false)
+const isUpdatingItem = ref(false)
+const undo = ref<{ id: string; title: string; update?: string }>()
+let undoTimer: ReturnType<typeof setTimeout> | undefined
 
-const loadRecentShoppingSuggestions = () => {
-  if (typeof window === 'undefined') return
-
-  try {
-    const raw = localStorage.getItem('duonest_recent_shopping')
-    if (!raw) {
-      recentShoppingSuggestions.value = []
-      return
-    }
-
-    const parsed = JSON.parse(raw)
-    recentShoppingSuggestions.value = Array.isArray(parsed)
-      ? parsed.filter(item => item && typeof item.title === 'string' && typeof item.category === 'string').slice(0, 6)
-      : []
-  } catch (_) {
-    recentShoppingSuggestions.value = []
-  }
-}
-
-const saveRecentShoppingSuggestion = (title: string, category: string) => {
-  if (typeof window === 'undefined') return
-
-  const cleanTitle = title.trim().replace(/\s+/g, ' ')
-  if (!cleanTitle) return
-
-  const next = [{ title: cleanTitle, category: category || 'Spożywcze' }]
-    .concat((recentShoppingSuggestions.value || []).filter(item => !(item.title.toLocaleLowerCase('pl-PL') === cleanTitle.toLocaleLowerCase('pl-PL') && item.category === category)))
-    .slice(0, 6)
-
-  recentShoppingSuggestions.value = next
-  localStorage.setItem('duonest_recent_shopping', JSON.stringify(next))
-}
-
-const applyRecentSuggestion = (suggestion: { title: string, category: string }) => {
-  newItemTitle.value = suggestion.title
-  selectedCategory.value = suggestion.category
-  if (!newItemQty.value.trim()) {
-    const defaultQty = suggestion.title.toLowerCase().includes('mleko') ? '1 l' : suggestion.title.toLowerCase().includes('chleb') ? '1 bochenek' : ''
-    if (defaultQty) {
-      newItemQty.value = defaultQty
-    }
-  }
-}
-
-onMounted(async () => {
-  loadRecentShoppingSuggestions()
-  try {
-    await initFirebaseSync()
-  } catch (_) {}
+onMounted(() => {
+  if (!shoppingOffline.value) void initFirebaseSync().catch(() => {})
 })
+onUnmounted(() => clearTimeout(undoTimer))
 
-const otherCategory = { name: 'Inne', key: 'other', tone: 'peach' }
-const categories = [
-  { name: 'Wszystkie', key: 'all', tone: 'rose' },
-  { name: 'Spożywcze', key: 'groceries', tone: 'mint' },
-  { name: 'Dom & Chemia', key: 'home', tone: 'lilac' },
-  { name: 'Kosmetyki', key: 'cosmetics', tone: 'rose' },
-  { name: 'Przekąski', key: 'snacks', tone: 'honey' },
-  { name: 'Napoje', key: 'drinks', tone: 'sky' },
-  otherCategory
-]
-
-const completingItemIds = ref<Set<string>>(new Set())
+const departmentFor = (item: ShoppingItem) => item.category || uncategorizedShopping
 const hasFilters = computed(() => Boolean(searchQuery.value.trim()) || activeFilter.value !== 'Wszystkie')
-const boughtCount = computed(() => shoppingItems.value.filter(item => item.is_completed).length)
-const boughtPercent = computed(() => shoppingItems.value.length ? Math.round(boughtCount.value / shoppingItems.value.length * 100) : 0)
-
-const filteredActiveItems = computed(() => {
-  const query = searchQuery.value.trim().toLocaleLowerCase()
-  return shoppingItems.value.filter(item => {
-    if (item.is_completed && !completingItemIds.value.has(item.id)) return false
-    if (activeFilter.value === 'Wszystkie') return true
-    return item.category === activeFilter.value
-  }).filter(item => matchesSearch(item, query))
+const remainingCount = computed(() => shoppingItems.value.filter(item => !item.is_completed).length)
+const filterOptions = computed(() => {
+  const names = new Set([...shoppingItems.value.map(departmentFor), ...definedShoppingCategories.value])
+  if (activeFilter.value !== 'Wszystkie') names.add(activeFilter.value)
+  return ['Wszystkie', ...shoppingCategories.value.filter(name => names.delete(name)), ...names]
 })
 
-const filteredCompletedItems = computed(() => {
-  const query = searchQuery.value.trim().toLocaleLowerCase()
+const visibleItems = computed(() => {
+  const search = normalizeShoppingText(searchQuery.value)
   return shoppingItems.value.filter(item => {
-    if (!item.is_completed || completingItemIds.value.has(item.id)) return false
-    if (activeFilter.value !== 'Wszystkie' && item.category !== activeFilter.value) return false
-    return matchesSearch(item, query)
+    const department = departmentFor(item)
+    return (activeFilter.value === 'Wszystkie' || activeFilter.value === department) &&
+      (!search || normalizeShoppingText(`${item.title} ${shoppingCategoryLabel(department)} ${item.quantity || ''}`).includes(search))
   })
 })
+const activeSections = computed(() => {
+  const sections = new Map<string, ShoppingItem[]>()
+  for (const item of visibleItems.value) {
+    if (item.is_completed) continue
+    const name = departmentFor(item)
+    const group = sections.get(name)
+    if (group) group.push(item)
+    else sections.set(name, [item])
+  }
+  return shoppingCategories.value.flatMap(name => {
+    const items = sections.get(name)
+    const showEmpty = !searchQuery.value.trim() && (activeFilter.value === name ||
+      activeFilter.value === 'Wszystkie' && definedShoppingCategories.value.includes(name))
+    return items || showEmpty ? [{ name, label: shoppingCategoryLabel(name), items: items?.sort(compareShoppingPosition) ?? [] }] : []
+  })
+})
+const filteredCompletedItems = computed(() => visibleItems.value.filter(item => item.is_completed))
 
-const matchesSearch = (item: ShoppingItem, query: string) => {
-  if (!query) return true
-  return `${item.title} ${item.category} ${item.quantity || ''}`.toLocaleLowerCase().includes(query)
+const toggleNewCategory = async () => {
+  showNewCategory.value = !showNewCategory.value
+  if (showNewCategory.value) {
+    await nextTick()
+    categoryInput.value?.focus()
+  }
 }
 
-const isSubmitting = ref(false)
-const justAddedItemId = ref<string | null>(null)
-
-const getCategory = (name: string) => categories.find(category => category.name === name) ?? otherCategory
-
-const animatedToggleShoppingItem = (id: string, currentlyCompleted?: boolean) => {
-  if (completingItemIds.value.has(id)) return
-
-  if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
-    navigator.vibrate(currentlyCompleted ? 15 : 30)
-  }
-  completingItemIds.value.add(id)
-  toggleShoppingItem(id)
-  setTimeout(() => {
-    completingItemIds.value.delete(id)
-  }, 320)
+const saveNewCategory = () => {
+  if (!addShoppingCategory(categoryDraft.value)) return
+  categoryDraft.value = ''
+  showNewCategory.value = false
+  clearFilters()
 }
 
-const animatedDeleteShoppingItem = (id: string) => {
-  if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
-    navigator.vibrate([15, 30, 15])
-  }
-  deleteShoppingItem(id)
+const startCategoryRename = async (category: string, label: string) => {
+  editingCategory.value = category
+  renameDraft.value = label
+  await nextTick()
+  const field = activeList.value?.querySelector<HTMLInputElement>('[data-shopping-category-name]')
+  field?.focus()
+  field?.select()
 }
 
-const handleAddItem = async () => {
-  if (isSubmitting.value) return
-  const cleanTitle = newItemTitle.value.trim().slice(0, 100)
-  if (!cleanTitle) {
-    if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
-      navigator.vibrate([20, 30, 20])
-    }
-    triggerToast('Wpisz nazwę produktu przed dodaniem do koszyka', { type: 'warning' })
-    return
+const closeCategoryRename = () => {
+  const category = editingCategory.value
+  editingCategory.value = undefined
+  renameDraft.value = ''
+  if (category) void nextTick(() => activeList.value?.querySelector<HTMLElement>(
+    `[data-shopping-category="${CSS.escape(category)}"] [data-shopping-category-rename]`)?.focus())
+}
+
+const saveCategoryName = () => {
+  if (editingCategory.value && renameShoppingCategory(editingCategory.value, renameDraft.value)) closeCategoryRename()
+}
+
+function dropItem(id: string, drop: ShoppingDrop) {
+  const first = activeSections.value.find(section => section.name === drop.category)?.items[0]
+  return moveShoppingItem(id, drop.category, drop.item ?? first?.id, drop.after)
+}
+
+const { drag, start: startDrag, move: moveDrag, end: endDrag, cancel: cancelDrag } = useShoppingDrag((source, drop) => {
+  if (source.kind === 'category') moveShoppingCategory(source.id, drop.category, drop.after)
+  else dropItem(source.id, drop)
+})
+
+const sectionDragClasses = (name: string) => {
+  const current = drag.value
+  const target = current?.active && current.drop?.category === name && !current.drop.item
+  return {
+    'shopping-drag-source': current?.active && current.kind === 'category' && current.id === name,
+    'shopping-drop-before': target && !current.drop?.after,
+    'shopping-drop-after': target && current.drop?.after
   }
+}
 
-  isSubmitting.value = true
-  try {
-    const cleanQty = newItemQty.value.trim().slice(0, 30)
-    const addedId = await addShoppingItem(cleanTitle, selectedCategory.value, cleanQty)
-    if (!addedId) return
-    saveRecentShoppingSuggestion(cleanTitle, selectedCategory.value)
-    newItemTitle.value = ''
-    newItemQty.value = ''
-
-    if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
-      navigator.vibrate([15, 25])
-    }
-
-    if (addedId) {
-      justAddedItemId.value = addedId
-      setTimeout(() => {
-        if (justAddedItemId.value === addedId) {
-          justAddedItemId.value = null
-        }
-      }, 2200)
-    }
-
-    triggerToast(`Dodano "${cleanTitle}" do listy zakupów`, { type: 'shopping' })
-  } finally {
-    isSubmitting.value = false
+const itemDragClasses = (id: string) => {
+  const current = drag.value
+  const target = current?.active && current.drop?.item === id
+  return {
+    'shopping-drag-source': current?.active && current.kind === 'item' && current.id === id,
+    'shopping-drop-before': target && !current.drop?.after,
+    'shopping-drop-after': target && current.drop?.after
   }
+}
+
+const setLeavingShoppingRow = (element: Element, leaving: boolean) => {
+  element.toggleAttribute('inert', leaving)
+  if (leaving) element.setAttribute('aria-hidden', 'true')
+  else element.removeAttribute('aria-hidden')
+}
+
+const keyboardDirection = (event: KeyboardEvent) => {
+  if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return 0
+  event.preventDefault()
+  return event.key === 'ArrowUp' ? -1 : 1
+}
+
+const keyboardCategoryMove = (event: KeyboardEvent, name: string) => {
+  const direction = keyboardDirection(event)
+  if (!direction) return
+  const index = activeSections.value.findIndex(section => section.name === name)
+  const target = activeSections.value[index + direction]
+  if (!target || !moveShoppingCategory(name, target.name, direction > 0)) return
+  void nextTick(() => activeList.value?.querySelector<HTMLElement>(
+    `[data-shopping-category="${CSS.escape(name)}"] [data-shopping-category-grip]`)?.focus())
+}
+
+const keyboardItemMove = (event: KeyboardEvent, id: string, name: string) => {
+  const direction = keyboardDirection(event)
+  if (!direction) return
+  const sectionIndex = activeSections.value.findIndex(section => section.name === name)
+  const section = activeSections.value[sectionIndex]
+  const itemIndex = section?.items.findIndex(item => item.id === id) ?? -1
+  const neighbor = section?.items[itemIndex + direction]
+  const nextSection = activeSections.value[sectionIndex + direction]
+  const edgeItem = direction > 0 ? nextSection?.items[0] : nextSection?.items.at(-1)
+  const moved = neighbor ? moveShoppingItem(id, name, neighbor.id, direction > 0)
+    : nextSection && moveShoppingItem(id, nextSection.name, edgeItem?.id, direction < 0)
+  if (moved) void nextTick(() => activeList.value?.querySelector<HTMLElement>(
+    `[data-shopping-item="${CSS.escape(id)}"]:not([inert]) [data-shopping-item-grip]`)?.focus())
+}
+
+const toggleFilters = async () => {
+  showFilters.value = !showFilters.value
+  if (showFilters.value) {
+    await nextTick()
+    searchInput.value?.focus({ preventScroll: true })
+  }
+}
+const clearFilters = () => {
+  searchQuery.value = ''
+  activeFilter.value = 'Wszystkie'
+}
+
+const handleQuickAdd = () => {
+  const { title, quantity } = parseShoppingEntry(quickEntry.value)
+  if (!title) return
+  const department = suggestedShoppingCategory(title)
+  if (!addShoppingItem(title, quantity)) return
+  if (activeFilter.value !== 'Wszystkie' && activeFilter.value !== department) activeFilter.value = 'Wszystkie'
+  if (searchQuery.value && !normalizeShoppingText(`${title} ${shoppingCategoryLabel(department)} ${quantity}`).includes(normalizeShoppingText(searchQuery.value))) {
+    searchQuery.value = ''
+  }
+  quickAnnouncement.value = `Dodano ${title}`
+  quickEntry.value = ''
+  quickInput.value?.focus({ preventScroll: true })
 }
 
 const openEditItem = (item: ShoppingItem) => {
   editingItemId.value = item.id
   editItemTitle.value = item.title
   editItemQuantity.value = item.quantity || ''
-  editItemCategory.value = item.category
+  editItemCategory.value = departmentFor(item)
+  editCategoryChosen.value = false
   isEditModalOpen.value = true
 }
+const closeEditModal = () => { isEditModalOpen.value = false }
 
-const closeEditModal = () => {
-  isEditModalOpen.value = false
-}
-
-const handleUpdateItem = async () => {
-  if (!editingItemId.value || isUpdatingItem.value) return
-  const cleanTitle = editItemTitle.value.trim()
+const handleUpdateItem = () => {
+  const id = editingItemId.value
+  if (!id || isUpdatingItem.value) return
+  const cleanTitle = editItemTitle.value.trim().slice(0, 100)
   if (!cleanTitle) {
-    triggerToast('Wpisz nazwę produktu przed zapisaniem zmian', { type: 'warning' })
+    triggerToast('Wpisz nazwę produktu', { type: 'warning' })
     return
   }
-
   isUpdatingItem.value = true
   try {
-    const saved = await updateShoppingItem(editingItemId.value, {
-      title: cleanTitle,
-      quantity: editItemQuantity.value.trim() || null,
-      category: editItemCategory.value
-    })
-    if (saved) {
-      triggerToast('Zaktualizowano produkt', { type: 'shopping' })
-      closeEditModal()
-    }
+    if (updateShoppingItem(id, {
+      title: cleanTitle, quantity: editItemQuantity.value.trim().slice(0, 30) || null, category: editItemCategory.value
+    }, editCategoryChosen.value)) closeEditModal()
   } finally {
     isUpdatingItem.value = false
   }
 }
 
-const handleSwipeComplete = (id: string) => {
-  animatedToggleShoppingItem(id, false)
+const changePurchased = (item: ShoppingItem) => {
+  if (!toggleShoppingItem(item.id, !item.is_completed)) return
+  if (typeof navigator !== 'undefined' && 'vibrate' in navigator) navigator.vibrate(15)
+  if (item.is_completed) {
+    if (undo.value?.id === item.id) undo.value = undefined
+    return
+  }
+  clearTimeout(undoTimer)
+  undo.value = { id: item.id, title: item.title, update: shoppingItems.value.find(row => row.id === item.id)?.updated_at }
+  undoTimer = setTimeout(() => { undo.value = undefined }, 7000)
 }
-
-const handleSwipeRestore = (id: string) => {
-  animatedToggleShoppingItem(id, true)
+const undoPurchase = () => {
+  if (undo.value) toggleShoppingItem(undo.value.id, false, undo.value.update)
+  clearTimeout(undoTimer)
+  undo.value = undefined
 }
-
-const handleSwipeDelete = (id: string) => {
-  animatedDeleteShoppingItem(id)
+const removeItem = (id: string) => {
+  if (!deleteShoppingItem(id)) return
+  if (undo.value?.id === id) undo.value = undefined
+  triggerToast('Usunięto produkt', { type: 'shopping' })
 }
-
+const removeEditedItem = async () => {
+  const id = editingItemId.value
+  if (!id || !await confirm({
+    title: 'Usunąć produkt?', message: 'Produkt zniknie ze wspólnej listy zakupów.', itemHighlight: editItemTitle.value,
+    type: 'danger', confirmText: 'Usuń'
+  })) return
+  removeItem(id)
+  closeEditModal()
+}
 const handleClearCompleted = async () => {
-  const count = filteredCompletedItems.value.length
-  if (count === 0) return
-  const confirmed = await confirm({
-    title: 'Wyczyść kupione produkty',
-    message: `Czy na pewno chcesz usunąć ${count} widocznych kupionych produktów z listy zakupów?`,
-    confirmText: 'Usuń widoczne',
-    cancelText: 'Anuluj',
-    type: 'danger',
-    icon: 'trash'
-  })
-  if (confirmed) {
-    clearCompletedShopping(filteredCompletedItems.value.map(item => item.id))
+  const ids = filteredCompletedItems.value.map(item => item.id)
+  if (!ids.length || !await confirm({
+    title: 'Wyczyścić kupione produkty?',
+    message: `Z listy zniknie ${ids.length} wybranych pozycji.`, type: 'danger', confirmText: 'Usuń'
+  })) return
+  if (clearCompletedShopping(ids)) {
+    if (undo.value && ids.includes(undo.value.id)) undo.value = undefined
+    triggerToast('Usunięto wybrane produkty', { type: 'shopping' })
   }
 }
-
-const handleRefresh = async (event: any) => {
+const handleRefresh = async (event: CustomEvent) => {
   try {
-    await initFirebaseSync()
-  } catch (_) {}
-  finally {
-    event.target.complete()
+    if (!shoppingOffline.value) await initFirebaseSync()
+  } finally {
+    (event.target as HTMLIonRefresherElement | null)?.complete()
   }
 }
 </script>
@@ -694,87 +551,113 @@ const handleRefresh = async (event: any) => {
   margin-inline: auto;
   padding: 14px clamp(12px, 4vw, 24px) 18px;
 }
-
 .shopping-overview {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   gap: 16px;
   padding: clamp(16px, 5vw, 24px);
-  background: linear-gradient(135deg, var(--dn-accent-deep), var(--dn-canvas));
-  border: 1px solid var(--dn-accent-deep);
+  border: 1px solid var(--dn-line);
   border-radius: 30px 30px 22px 30px;
+  background: linear-gradient(135deg, var(--dn-section-tile), var(--dn-bg));
 }
-
-.shopping-hero-icon {
-  font-size: 23px;
-  background: var(--dn-bg);
-}
-
 .shopping-overview h1 {
   margin: 7px 0 3px;
+  color: var(--dn-ink);
   font: 600 clamp(32px, 8vw, 42px)/1.02 var(--dn-serif);
   letter-spacing: -0.035em;
 }
-
 .shopping-overview p {
   margin: 0;
   color: var(--dn-muted);
   font-size: 13px;
 }
-
-.shopping-progress {
+.shopping-overview .shopping-hero-icon { background: var(--dn-bg); }
+.shopping-tally {
   display: grid;
-  place-items: center;
-  width: clamp(83px, 25vw, 104px);
-  aspect-ratio: 1;
-  padding: 6px;
-  border-radius: 50%;
-  background: conic-gradient(var(--dn-icon-sky) var(--shopping-progress), var(--dn-accent-deep) 0);
-}
-
-.shopping-progress > span {
-  display: grid;
-  align-content: center;
   justify-items: center;
-  gap: 2px;
-  width: 100%;
-  height: 100%;
-  border-radius: inherit;
+  gap: 4px;
+  min-width: 80px;
+  padding: 12px 8px;
+  border: 1px solid var(--dn-line);
+  border-radius: 18px;
   background: var(--dn-bg);
   color: var(--dn-muted);
-  font-size: 11px;
+  font-size: 12px;
 }
-
-.shopping-progress strong {
+.shopping-tally strong {
   color: var(--dn-ink);
-  font-size: clamp(15px, 4vw, 21px);
+  font-size: 27px;
+  line-height: 1;
   font-variant-numeric: tabular-nums;
 }
-
-.shopping-add {
-  grid-column: 1 / -1;
-  justify-self: start;
-  margin: 0;
+.shopping-filter,
+.shopping-quick-submit {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 1px solid var(--dn-line);
+  border-radius: 12px;
+  background: var(--dn-bg);
+  color: var(--dn-ink);
+  font-size: 19px;
+  cursor: pointer;
 }
-
-.shopping-controls { display: grid; gap: 9px; min-width: 0; }
-
+.shopping-filter[aria-expanded="true"] { background: var(--dn-accent); }
+.shopping-filter-dot {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--dn-accent-ink);
+}
+.shopping-quick {
+  position: sticky;
+  z-index: 3;
+  top: 0;
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  padding-block: 4px 8px;
+  background: var(--dn-canvas);
+}
+.shopping-quick-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 44px;
+  align-items: center;
+  gap: 8px;
+}
+.shopping-announcement {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.shopping-quick-field,
 .shopping-search-row {
   display: flex;
   align-items: center;
-  gap: 9px;
-  min-height: 48px;
-  padding-inline: 14px 5px;
+  min-width: 0;
+  min-height: 52px;
+  padding-inline: 12px 4px;
   border: 1px solid var(--dn-field-line);
-  border-radius: 999px;
+  border-radius: 14px;
   background: var(--dn-bg);
-  color: var(--dn-muted);
+  color: var(--dn-ink-soft);
 }
-
-.shopping-search-row > ion-icon { flex: none; font-size: 19px; }
+.shopping-search-row { gap: 8px; }
+.shopping-quick-field input,
 .shopping-search-row input {
   flex: 1;
+  width: 100%;
   min-width: 0;
   min-height: 44px;
   padding: 0;
@@ -785,37 +668,72 @@ const handleRefresh = async (event: any) => {
   font: inherit;
   font-size: 16px;
 }
+.shopping-quick-submit {
+  border: 0;
+  background: var(--dn-accent-ink);
+  color: var(--dn-bg);
+}
+.shopping-quick-submit:disabled { background: var(--dn-accent); color: var(--dn-accent-ink); cursor: default; }
+.shopping-quick-field:focus-within,
+.shopping-search-row:focus-within,
+.custom-ion-input:focus-within { border-color: var(--dn-accent-ink); }
 .shopping-search-row input::-webkit-search-cancel-button { display: none; }
-
-.search-clear-btn,
-.item-action-btn {
-  --dn-button-ink: var(--dn-muted);
-  display: inline-grid;
-  place-items: center;
-  flex: none;
-  width: 38px;
-  height: 44px;
-  padding: 0;
-  border-radius: 14px;
+.shopping-sync {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 2px;
+  color: var(--dn-ink-soft);
+  font-size: 12px;
+  font-weight: 650;
+}
+.shopping-undo {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 6px 0 12px;
+  border: 1px solid var(--dn-line);
+  border-radius: 12px;
+  background: var(--dn-bg);
+  color: var(--dn-ink);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.shopping-undo button,
+.shopping-remove-product {
+  min-height: 44px;
+  padding: 0 8px;
+  border-radius: 8px;
   background: transparent;
-  color: var(--dn-muted);
-  font-size: 18px;
+  color: var(--dn-accent-ink);
+  font: inherit;
+  font-weight: 750;
   cursor: pointer;
 }
-.item-action-btn { --dn-button-surface: var(--dn-button-state, transparent); }
-.item-action-btn:active { background: var(--dn-accent); }
-.delete-btn:active { --dn-button-ink: var(--dn-danger); }
+.shopping-remove-product { color: var(--dn-danger); }
 
+.shopping-controls { display: grid; gap: 6px; min-width: 0; justify-items: start; }
+.shopping-search-row { width: 100%; }
+.search-clear-btn {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border-radius: 10px;
+  font-size: 17px;
+  cursor: pointer;
+}
 .category-select-scroll {
   display: flex;
   gap: 6px;
+  width: 100%;
   min-width: 0;
   overflow-x: auto;
-  padding: 3px 3px 10px;
+  padding: 3px 3px 7px;
 }
-
-.cat-chip,
-.quick-pill {
+.cat-chip {
   --dn-button-surface: var(--dn-button-state, var(--dn-bg));
   display: inline-flex;
   align-items: center;
@@ -824,196 +742,136 @@ const handleRefresh = async (event: any) => {
   padding: 5px 11px;
   border: 1px solid var(--dn-line);
   border-radius: 999px;
-  background: var(--dn-bg);
-  color: var(--dn-ink);
   font-size: 13px;
-  font-weight: 600;
+  font-weight: 650;
   white-space: nowrap;
   cursor: pointer;
 }
-.cat-chip[aria-pressed="true"],
-.quick-pill:active {
-  border-color: var(--dn-accent-press);
-  background: var(--dn-accent);
-  color: var(--dn-accent-ink);
-}
-
-[data-tone="mint"] { --shopping-tone: var(--dn-icon-mint); }
-[data-tone="lilac"] { --shopping-tone: var(--dn-icon-lilac); }
-[data-tone="honey"] { --shopping-tone: var(--dn-icon-honey); }
-[data-tone="sky"] { --shopping-tone: var(--dn-icon-sky); }
-[data-tone="peach"] { --shopping-tone: var(--dn-icon-peach); }
-.item-category-tag,
-.shopping-icon { --shopping-tint: color-mix(in srgb, var(--shopping-tone, var(--dn-icon-rose)) var(--dn-tint-share), var(--dn-bg)); }
-.cat-chip > .duo-icon,
-.shopping-search-row > ion-icon {
-  color: var(--dn-accent-ink);
-}
-
-.item-category-tag > .duo-icon,
-.shopping-icon > ion-icon {
-  color: color-mix(in srgb, var(--shopping-tone, var(--dn-icon-rose)) 68%, var(--dn-ink));
-}
-.shopping-icon {
-  display: inline-grid;
-  place-items: center;
-  width: 34px;
-  height: 34px;
-  flex: none;
+.cat-chip[aria-pressed="true"] { border-color: var(--dn-accent-ink); }
+.cat-chip > .duo-icon { color: var(--dn-accent-ink); }
+.shopping-list-actions { display: grid; justify-items: start; gap: 8px; min-width: 0; }
+.shopping-category-form { display: flex; width: 100%; gap: 6px; }
+.shopping-category-form input {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--dn-field-line);
   border-radius: 12px;
-  background: var(--shopping-tint);
+  background: var(--dn-bg);
+  color: var(--dn-ink);
+  font: inherit;
+  font-size: 16px;
 }
-
-.items-section-header {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 0 0 10px 4px;
-  font-size: 18px;
-  font-weight: 750;
-  letter-spacing: -0.02em;
-}
-.shopping-count {
-  display: inline-grid;
-  place-items: center;
-  min-width: 24px;
-  min-height: 24px;
-  padding-inline: 6px;
-  border-radius: 999px;
-  background: var(--dn-accent);
-  color: var(--dn-accent-ink);
-  font-size: 12px;
-  font-weight: 700;
-}
-
-.shopping-list-wrapper,
-.completed-list-wrapper { min-width: 0; }
-
-.shopping-transition-container {
-  position: relative;
+.shopping-new-category, .shopping-category-form > button { min-height: 44px; }
+.shopping-active-list { display: grid; gap: 12px; min-width: 0; }
+.shopping-section-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.shopping-category-actions { display: flex; flex: none; align-items: center; }
+.shopping-category-action {
   display: grid;
-  gap: 7px;
-}
-.shopping-transition-container ion-item-sliding {
-  width: 100%;
-  border: 1px solid var(--dn-line);
-  border-radius: 19px;
-  overflow: hidden;
-}
-.shopping-item {
-  --background: var(--dn-bg);
-  --padding-start: 5px;
-  --inner-padding-end: 5px;
-  --min-height: 65px;
-}
-.shopping-item.completed { --background: var(--dn-canvas); }
-
-.dn-checkbox-btn {
-  display: grid;
+  flex: none;
   place-items: center;
   width: 44px;
   height: 44px;
-  margin-inline: 0 2px;
   padding: 0;
-  border-radius: 50%;
+  border: 0;
+  border-radius: 10px;
   background: transparent;
-  color: transparent;
+  color: var(--dn-accent-ink);
+  font-size: 17px;
   cursor: pointer;
 }
-.dn-check-icon {
-  width: 22px;
-  height: 22px;
-  box-sizing: border-box;
-  padding: 2px;
-  border: 1.5px solid var(--dn-accent-press);
-  border-radius: 50%;
-  background: var(--dn-canvas);
+.shopping-category-action[type='submit'] { background: var(--dn-accent); }
+.shopping-category-action:disabled { opacity: 0.5; cursor: default; }
+.items-section-header {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0 0 0 3px;
+  min-width: 0;
+  color: var(--dn-ink);
+  font-size: 16px;
+  font-weight: 750;
+  overflow-wrap: anywhere;
 }
-.dn-checkbox-btn.checked .dn-check-icon {
+.shopping-count {
+  min-width: 22px;
+  padding: 1px 5px;
+  border-radius: 999px;
   background: var(--dn-accent);
   color: var(--dn-accent-ink);
-}
-
-.shopping-item-content {
-  flex: 1;
-  min-width: 0;
-  cursor: pointer;
-  padding-block: 10px;
-}
-.item-title-row,
-.item-meta {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 4px 7px;
-  min-width: 0;
-}
-.item-title {
-  min-width: 0;
-  font-size: 15px;
-  font-weight: 700;
-  line-height: 1.3;
-  overflow-wrap: anywhere;
-}
-.item-title.strike {
-  color: var(--dn-muted);
-  text-decoration: line-through;
-}
-.item-qty-tag {
-  max-width: 100%;
-  padding: 2px 7px;
-  border-radius: 999px;
-  background: var(--dn-soft);
-  color: var(--dn-ink-soft);
   font-size: 12px;
-  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
 }
-.item-meta { margin-top: 4px; }
-.item-category-tag {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 3px 6px;
-  border-radius: 7px;
-  background: var(--shopping-tint);
-  color: var(--dn-ink-soft);
-  font-size: 11px;
-  font-weight: 600;
-}
-.item-author-badge {
-  color: var(--dn-muted);
-  font-size: 11px;
-  overflow-wrap: anywhere;
-}
-.item-actions-cluster {
-  display: flex;
-  flex: none;
-  margin-inline: 2px 0;
-}
-
-.completed-wrapper {
-  padding-inline: 10px;
+.shopping-section-list {
+  position: relative;
+  overflow: hidden;
   border: 1px solid var(--dn-line);
-  border-radius: 22px;
+  border-radius: 15px;
+  background: var(--dn-bg);
+}
+.shopping-empty-category {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px dashed var(--dn-field-line);
+  border-radius: 12px;
+  color: var(--dn-ink-soft);
+  font-size: 13px;
+}
+.shopping-section, .shopping-drop-before, .shopping-drop-after { position: relative; }
+.shopping-drag-source { opacity: 0.48; }
+.shopping-drop-before::after, .shopping-drop-after::after {
+  position: absolute;
+  z-index: 3;
+  inset-inline: 5px;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--dn-accent-ink);
+  pointer-events: none;
+  content: '';
+}
+.shopping-drop-before::after { top: 0; }
+.shopping-drop-after::after { bottom: 0; }
+.shopping-drag-preview {
+  position: fixed;
+  z-index: 1100;
+  transform: translateY(-50%);
+  max-width: min(60vw, 300px);
+  padding: 8px 12px;
+  overflow: hidden;
+  border: 1px solid var(--dn-accent-ink);
+  border-radius: 10px;
+  box-shadow: 0 6px 16px color-mix(in srgb, var(--dn-accent-ink) 18%, transparent);
+  background: var(--dn-bg);
+  color: var(--dn-ink);
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.completed-wrapper {
+  padding: 0 10px;
+  border: 1px solid var(--dn-line);
+  border-radius: 15px;
   background: var(--dn-bg);
 }
 .completed-wrapper :deep(.nest-disclosure-trigger) {
-  min-height: 54px;
-  padding-inline: 0 4px;
+  min-height: 48px;
+  color: var(--dn-ink);
   font-size: 15px;
   font-weight: 700;
 }
-.completed-list-wrapper { padding-bottom: 10px; }
+.completed-wrapper .shopping-section-list { margin-bottom: 10px; }
 .clear-btn {
   display: block;
-  margin: 0 0 6px auto;
-  min-height: 38px;
-  padding: 4px 10px;
-  border-radius: 999px;
-  background: var(--dn-accent);
-  color: var(--dn-accent-ink);
-  font-size: 12px;
-  font-weight: 700;
+  min-height: 44px;
+  margin-inline-start: auto;
+  padding: 0 8px;
+  background: transparent;
+  color: var(--dn-ink-soft);
+  font: inherit;
+  font-size: 13px;
   cursor: pointer;
 }
 
@@ -1021,26 +879,16 @@ const handleRefresh = async (event: any) => {
   display: grid;
   justify-items: center;
   gap: 8px;
-  padding: 26px 16px;
-  border: 1px solid var(--dn-line);
-  border-radius: 24px;
-  background: var(--dn-bg);
+  padding: 24px 12px;
   text-align: center;
 }
-.empty-state .shopping-hero-icon { background: color-mix(in srgb, var(--dn-icon-sky) var(--dn-tint-share), var(--dn-bg)); }
+.shopping-hero-icon { font-size: 24px; }
 .empty-state h2 { margin: 2px 0 0; font-size: 17px; }
-.empty-state p { margin: 0; color: var(--dn-muted); font-size: 13px; }
+.empty-state p { margin: 0; color: var(--dn-ink-soft); font-size: 13px; }
 
 .shopping-sheet-icon { font-size: 21px; }
-.shopping-add-content,
 .shopping-edit-content { --background: var(--dn-canvas); }
-.add-item-form,
 .shopping-edit-form { display: grid; gap: 14px; }
-.input-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1.75fr) minmax(0, 1fr);
-  gap: 8px;
-}
 .custom-ion-input {
   --background: var(--dn-bg);
   --padding-start: 12px;
@@ -1057,23 +905,18 @@ const handleRefresh = async (event: any) => {
   border-color: var(--dn-accent-ink);
   box-shadow: 0 0 0 2px var(--dn-accent);
 }
-.smart-quick-row {
-  display: grid;
-  gap: 7px;
-  padding: 10px;
-  border: 1px solid var(--dn-line);
-  border-radius: 16px;
-  background: var(--dn-bg);
-}
-.quick-label { color: var(--dn-muted); font-size: 13px; font-weight: 650; }
-.quick-pills { display: flex; flex-wrap: wrap; gap: 6px; }
-.quick-pill { --dn-button-surface: var(--dn-button-state, var(--dn-canvas)); min-height: 34px; }
-.add-btn { width: 100%; margin: 0; }
-
 button:focus-visible { outline: 2px solid var(--dn-accent-ink); outline-offset: 1px; }
 
 @media (prefers-reduced-motion: no-preference) {
+  .shopping-section,
+  :deep(.shopping-list-row:not(.dn-list-move, .dn-list-enter-active, .dn-list-leave-active)) { transition: opacity 0.16s ease; }
+  .shopping-sections-move { transition: transform 0.24s cubic-bezier(0.2, 0.75, 0.3, 1), opacity 0.16s ease; }
+  .shopping-drag-preview { animation: shopping-lift 0.16s cubic-bezier(0.2, 0.75, 0.3, 1); }
   .dn-completing,
   .dn-check-pop { animation-duration: 0.32s; }
+}
+@keyframes shopping-lift {
+  from { opacity: 0; transform: translateY(-50%) scale(0.94); }
+  to { opacity: 1; transform: translateY(-50%) scale(1); }
 }
 </style>

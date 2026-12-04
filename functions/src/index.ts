@@ -26,13 +26,13 @@ import { handleMealsCategories, handleMealsSearch, handleMealsLookup, handleMeal
 import { recipeImportFailure } from './recipeImportMessages'
 import { requireDuoClient } from './clientAccess'
 import { rateLimit } from './rateLimit'
-import { readWidgetDoodle, readWidgetLocation, readWidgetPet, updateWidgetAccess } from './widgetAccess'
+import { readWidgetDoodle, readWidgetLocation, readWidgetPet, removeWidgetAccess, scheduleWidgetLocationRequests, updateWidgetAccess } from './widgetAccess'
 import { MAX_PET_WIDGET_REQUEST_BYTES, publishPetWidgetPortrait } from './petWidget'
 import { storeNativeDiagnosticReports } from './nativeDiagnostics'
 import { createAdminRouter } from './adminAccess'
 import { PET_WARDROBE_LIMITS, type PetWardrobeSnapshot } from './petWardrobe'
 import { legacyPetWardrobeCatalog, legacyPetWardrobeItems } from './petWardrobeAssets'
-import { locationSession, revokeDuoLocation, publishDuoLocation, requestDuoLocation } from './duoLocation'
+import { claimDuoLocation, locationSession, revokeDuoLocation, publishDuoLocation, requestDuoLocation } from './duoLocation'
 import { requestPasswordReset, sendVerificationEmail } from './authEmails'
 import { LAST_FM_CALLBACK_PATH } from './lastFmHandoff'
 import { forwardEmailAction, returnFromLastFm } from './webHandoffs'
@@ -102,6 +102,11 @@ export const completeDuoDisconnection = region('europe-west1').runWith({ failure
     await disconnectPartnership(db, rtdb, { uid }, context.params.pid)
   })
 
+export const clearShoppingCategoryMemory = region('europe-west1').runWith({ failurePolicy: true })
+  .firestore.document('partnerships/{pid}').onDelete(async snapshot => {
+    await db.recursiveDelete(snapshot.ref.collection('shopping_categories'))
+  })
+
 export const syncPartnerProfile = region('europe-west1').runWith({ failurePolicy: true })
   .firestore.document('profiles/{id}').onWrite(async (_, context) => {
     await refreshPartnerProfile(db, context.params.id)
@@ -139,12 +144,33 @@ export const refreshDailyDoodleWidgets = region('europe-west1')
       typeof sharedAt === 'string' && sharedAt === after.get('updated_at') && sharedAt !== before.get('shared_at'))
   })
 
-// Updates and revocations both invalidate the partner's iOS widget. No coordinates in pushes.
+// Widgets refresh their last read on writes and early revocations.
 export const refreshPartnerLocationWidgets = region('europe-west1')
   .runWith({ secrets: ['APNS_KEY_PRODUCTION', 'APNS_KEY_SANDBOX'], failurePolicy: true })
-  .firestore.document('partnership_locations/{pid}/location_fixes/{profileId}').onWrite(async (_, context) => {
-    if (Date.now() - Date.parse(context.timestamp) > 5 * 60_000) return
+  .firestore.document('partnership_locations/{pid}/location_fixes/{profileId}').onWrite(async ({ before, after }, context) => {
+    const now = Date.now()
+    const occurred = Date.parse(context.timestamp)
+    if (now - occurred > 5 * 60_000) return
+    const deadline = (after.exists ? after : before).get('expires_at')?.toMillis?.()
+    if (deadline !== undefined && deadline <= (after.exists ? now : occurred)) return
     await notifyLocationWidgets(db, getMessaging(), context.params.pid, context.params.profileId)
+  })
+
+export const pollPartnerLocationWidgets = region('europe-west1')
+  .runWith({ secrets: ['APNS_KEY_PRODUCTION', 'APNS_KEY_SANDBOX'], timeoutSeconds: 120, maxInstances: 1 })
+  .pubsub.schedule('every 1 minutes').timeZone('Etc/UTC').onRun(async () => {
+    if (process.env.FUNCTIONS_EMULATOR !== 'true') await scheduleWidgetLocationRequests(db, auth, getMessaging())
+  })
+
+export const refreshPartnerLocationWidgetFailures = region('europe-west1')
+  .runWith({ secrets: ['APNS_KEY_PRODUCTION', 'APNS_KEY_SANDBOX'], failurePolicy: true })
+  .firestore.document('partnership_locations/{pid}/location_requests/{profileId}').onWrite(async ({ before, after }, context) => {
+    if (Date.now() - Date.parse(context.timestamp) > 5 * 60_000) return
+    const status = after.get('status')
+    if (!after.exists && before.exists && before.get('status') !== 'completed' ||
+        ['permission-denied', 'services-disabled', 'unavailable'].includes(status)) {
+      await notifyLocationWidgets(db, getMessaging(), context.params.pid, context.params.profileId)
+    }
   })
 
 export const refreshPetWidgets = region('europe-west1')
@@ -177,7 +203,16 @@ const app = express()
 app.use(cors({ origin: true }))
 app.get(['/auth/action', '/verified', '/reset-password'], forwardEmailAction)
 app.get(LAST_FM_CALLBACK_PATH, returnFromLastFm)
-// Native background updates authenticate with the location-only grant, not the WebView.
+app.post('/api/location/claim', express.json({ limit: '1kb' }), async (req, res) => {
+  res.set('Cache-Control', 'no-store')
+  if (((req as { rawBody?: Buffer }).rawBody?.length ?? 0) > 1024) return res.sendStatus(413)
+  try {
+    res.json(await claimDuoLocation(db, auth, req.get('Authorization') || '', req.body || {}))
+  } catch (error) {
+    respondToDataError(res, error)
+  }
+})
+// Native background updates authenticate with a one-use location credential.
 app.post('/api/location/update', express.json({ limit: '3kb' }), async (req, res) => {
   if (((req as { rawBody?: Buffer }).rawBody?.length ?? 0) > 3 * 1024) {
     return res.status(413).json({ error: 'Dane żądania są za duże.' })
@@ -191,6 +226,7 @@ app.post('/api/location/update', express.json({ limit: '3kb' }), async (req, res
 })
 // A stopped installation may reconnect after signing out. Its random grant can only revoke itself.
 app.post('/api/location/revoke-device', express.json({ limit: '1kb' }), async (req, res) => {
+  if (((req as { rawBody?: Buffer }).rawBody?.length ?? 0) > 1024) return res.sendStatus(413)
   const grant = /^Bearer ([a-f0-9]{32})$/.exec(req.get('Authorization') || '')?.[1]
   const uid = req.body?.uid
   if (!grant || typeof uid !== 'string' || !uid || uid.length > 128 || uid.includes('/')) return res.sendStatus(400)
@@ -469,8 +505,10 @@ app.post('/api/wishlist/preview', requireAuth, limit('scrape', 15, 'Zbyt wiele z
 // 4b. KONTO, CZŁONKOSTWO I PAROWANIE (wymaga uprawnień administratora)
 // -----------------------------------------------------------------------------
 app.post('/api/widget/session', requireAuth, updateWidgetAccess(db))
+app.delete('/api/widget/session', removeWidgetAccess(db, 'session'))
 app.get('/api/widget/doodle', readWidgetDoodle(db, auth))
-app.get('/api/widget/location', readWidgetLocation(db, auth))
+app.get('/api/widget/location', readWidgetLocation(db, auth, process.env.FUNCTIONS_EMULATOR === 'true' ? undefined : getMessaging()))
+app.post('/api/widget/location/subscription', removeWidgetAccess(db, 'location'))
 app.get('/api/widget/pet', readWidgetPet(db, auth))
 app.post('/api/widget/pet/portrait', requireAuth, publishPetWidgetPortrait(db))
 
@@ -485,8 +523,8 @@ app.post('/api/location/session', requireAuth, async (req: any, res) => {
     }
     const client = platform ? { platform, version: req.get('X-DuoNest-Version') ?? '', build: req.get('X-DuoNest-Build') ?? '' } : undefined
     res.json(await locationSession(db, req.user.uid, req.user.auth_time * 1000, req.body?.action, req.body?.partnershipId, client, req.body?.pushToken, {
-      grantId: req.body?.grantId, deviceBound: req.body?.deviceBound, movement: req.body?.movement, sessionVersion: req.body?.sessionVersion, locationPushToken: req.body?.locationPushToken,
-      retryInitialFix: req.body?.retryInitialFix
+      grantId: req.body?.grantId, deviceBound: req.body?.deviceBound, sessionVersion: req.body?.sessionVersion, locationPushToken: req.body?.locationPushToken,
+      retryInitialFix: req.body?.retryInitialFix, sharingMode: req.body?.sharingMode, deviceSecret: req.body?.deviceSecret
     }))
   } catch (error) {
     respondToDataError(res, error)
@@ -496,7 +534,8 @@ app.post('/api/location/session', requireAuth, async (req: any, res) => {
 app.post('/api/location/request', requireAuth, async (req: any, res) => {
   res.set('Cache-Control', 'no-store')
   try {
-    res.json(await requestDuoLocation(db, getMessaging(), req.user.uid, req.body?.partnershipId))
+    const source = req.body?.source === 'map' ? 'map' : 'manual'
+    res.json(await requestDuoLocation(db, getMessaging(), req.user.uid, req.body?.partnershipId, source))
   } catch (error) {
     respondToDataError(res, error)
   }

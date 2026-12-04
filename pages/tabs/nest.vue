@@ -66,7 +66,7 @@
       </ion-toolbar>
     </ion-header>
 
-    <ion-content :fullscreen="true" class="nest-content">
+    <ion-content :fullscreen="true" class="nest-content dn-refreshable">
       <!-- Native Pull-To-Refresh -->
       <ion-refresher slot="fixed" @ionRefresh="handleRefresh($event)">
         <ion-refresher-content pulling-text="Przeciągnij, aby odświeżyć..." refreshing-spinner="crescent" />
@@ -626,6 +626,7 @@
 import { useDuoAvatars } from '~/composables/useDuoAvatars'
 import { ref, computed, onMounted, onUnmounted, watch, nextTick } from 'vue'
 import { useDuoState } from '~/composables/useDuoState'
+import { isTaskPending } from '~/functions/src/taskSchedule'
 import { useMusic } from '~/composables/useMusic'
 import { useConfirm } from '~/composables/useConfirm'
 import DuoNestIcon from '~/components/DuoNestIcon.vue'
@@ -859,7 +860,7 @@ const getStageIcon = (level: number) => {
 }
 
 const pendingChores = computed(() => {
-  return tasksList.value.filter(t => !t.is_completed)
+  return tasksList.value.filter(task => isTaskPending(task, liveNowMs.value))
 })
 
 const todayKey = computed(() => new Date(liveNowMs.value).toDateString())

@@ -1,11 +1,18 @@
 package com.belka.duonest;
 
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 import org.junit.Test;
 
 public class DuoLocationWorkerTest {
+    @Test public void resumeCannotExtendThePersistedConsentDeadline() {
+        assertEquals(1_000L, DuoLocationWorker.acceptedSessionDeadline(true, 1_000, 2_000));
+        assertEquals(500L, DuoLocationWorker.acceptedSessionDeadline(true, 1_000, 500));
+        assertEquals(2_000L, DuoLocationWorker.acceptedSessionDeadline(false, 1_000, 2_000));
+    }
+
     @Test public void retriesTransientFailuresAtMostOnceWithTimeForAnotherFix() {
         assertTrue(DuoLocationWorker.shouldRetry(0, 30_000, 0));
         assertTrue(DuoLocationWorker.shouldRetry(0, 30_000, 408));

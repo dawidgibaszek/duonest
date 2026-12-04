@@ -35,6 +35,9 @@ interface DuoWidgetPlugin {
 export const DuoWidget = registerPlugin<DuoWidgetPlugin>('DuoWidget')
 export const IOS_WIDGET_CREDENTIAL_KEY = 'duonest_widget_read_credential'
 export const UPLOADED_WIDGET_PUSH_KEY = 'duonest_widget_push_token'
+const WIDGET_REVOCATION_PREFIX = 'duonest_widget_revoke:'
+const WIDGET_SESSION_LIFETIME = 14 * 24 * 60 * 60_000
+let revocationsInFlight: Promise<PromiseSettledResult<void>[]> | undefined
 
 export function getWidgetCredential(uid: string): string {
   const stored = localStorage.getItem(IOS_WIDGET_CREDENTIAL_KEY)?.split(':')
@@ -43,6 +46,14 @@ export function getWidgetCredential(uid: string): string {
     byte.toString(16).padStart(2, '0')).join('')
   localStorage.setItem(IOS_WIDGET_CREDENTIAL_KEY, `${uid}:${token}`)
   return token
+}
+
+export function queueWidgetRevocation(token: string) {
+  if (/^[a-f0-9]{64}$/.test(token)) {
+    const key = WIDGET_REVOCATION_PREFIX + token
+    localStorage.setItem(key, String(Math.max(Date.now(), Number(localStorage.getItem(key)) + 1)))
+  }
+  return revocationsInFlight ? revocationsInFlight.then(() => retryWidgetRevocations()) : retryWidgetRevocations()
 }
 
 export async function revokeWidgetAccess() {
@@ -54,10 +65,28 @@ export async function revokeWidgetAccess() {
   const clear = DuoWidget.setSession({})
   const remote = async () => {
     await Promise.allSettled([
-      token ? bridge.callApi('/api/widget/session', { token, revoke: true }) : null,
+      token ? queueWidgetRevocation(token) : retryWidgetRevocations(),
       Capacitor.getPlatform() === 'ios' ? DuoWidget.getPushToken().then(({ token: widgetPushToken }) =>
         widgetPushToken ? bridge.callApi('/api/push/unsubscribe', { widgetPushToken }) : null) : null
     ])
   }
   await Promise.allSettled([clear, remote()])
+}
+
+export function retryWidgetRevocations() {
+  if (revocationsInFlight) return revocationsInFlight
+  const keys = Object.keys(localStorage).filter(key => key.startsWith(WIDGET_REVOCATION_PREFIX))
+  revocationsInFlight = Promise.allSettled(keys.map(async key => {
+    const queuedAt = localStorage.getItem(key)
+    if (Date.now() - Number(queuedAt) <= WIDGET_SESSION_LIFETIME) {
+      const token = key.slice(WIDGET_REVOCATION_PREFIX.length)
+      const response = await fetch('/api/widget/session', {
+        method: 'DELETE', headers: { Authorization: `Bearer ${token}` },
+        redirect: 'error', signal: AbortSignal.timeout(8_000)
+      })
+      if (response.status !== 204) return
+    }
+    if (localStorage.getItem(key) === queuedAt) localStorage.removeItem(key)
+  })).finally(() => { revocationsInFlight = undefined })
+  return revocationsInFlight
 }

@@ -8,14 +8,15 @@ import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.graphics.Bitmap;
+import android.os.Build;
 import android.os.Bundle;
 import android.text.format.DateFormat;
 import android.util.Log;
 import android.util.SparseArray;
 import android.view.View;
 import android.widget.RemoteViews;
-import androidx.work.WorkManager;
 import com.belka.duonest.R;
+import java.text.NumberFormat;
 import java.util.Date;
 
 public class PartnerLocationWidgetProvider extends AppWidgetProvider {
@@ -24,7 +25,12 @@ public class PartnerLocationWidgetProvider extends AppWidgetProvider {
     private static final SparseArray<Display> displayed = new SparseArray<>();
     private static long scheduledExpiry = -1;
 
-    private record Display(int squareSide, String name, String address, String time, boolean located, Bitmap map) {}
+    private record Display(int squareSide, String name, String address, String time, String distance, boolean located, Bitmap map) {}
+
+    @Override
+    public void onEnabled(Context context) {
+        PartnerLocationRefreshWorker.heartbeat(context);
+    }
 
     @Override
     public void onUpdate(Context context, AppWidgetManager manager, int[] appWidgetIds) {
@@ -44,11 +50,18 @@ public class PartnerLocationWidgetProvider extends AppWidgetProvider {
 
     @Override
     public void onReceive(Context context, Intent intent) {
-        if (ACTION_EXPIRE.equals(intent.getAction())) {
+        String action = intent.getAction();
+        if (ACTION_EXPIRE.equals(action)) {
             synchronized (PartnerLocationWidgetProvider.class) {
                 scheduledExpiry = -1;
                 render(context);
             }
+            return;
+        }
+        if (Intent.ACTION_BOOT_COMPLETED.equals(action) || Intent.ACTION_MY_PACKAGE_REPLACED.equals(action)) {
+            restore(context);
+            PartnerLocationRefreshWorker.schedulePeriodic(context);
+            PartnerLocationRefreshWorker.heartbeat(context);
             return;
         }
         super.onReceive(context, intent);
@@ -68,12 +81,14 @@ public class PartnerLocationWidgetProvider extends AppWidgetProvider {
 
     @Override
     public void onDisabled(Context context) {
-        WorkManager.getInstance(context).cancelUniqueWork(PartnerLocationRefreshWorker.WORK_NAME);
-        WorkManager.getInstance(context).cancelUniqueWork(PartnerLocationRefreshWorker.PERIODIC_WORK_NAME);
+        PartnerLocationRefreshWorker.cancel(context);
         scheduleExpiry(context, 0);
         DoodleWidgetStore store = DoodleWidgetStore.get(context);
         DoodleWidgetStore.Session session = store.session();
-        if (session != null) store.setPartnerLocation(session, null, false, null);
+        if (session != null) {
+            store.setPartnerLocation(session, null);
+            PartnerLocationRefreshWorker.deactivate(context, session);
+        }
     }
 
     static boolean hasWidgets(Context context) {
@@ -87,29 +102,47 @@ public class PartnerLocationWidgetProvider extends AppWidgetProvider {
 
         DoodleWidgetStore store = DoodleWidgetStore.get(context);
         PartnerLocation location;
+        PartnerLocation.Request request;
         Bitmap map;
         String name;
         boolean connected;
         synchronized (store) {
-            connected = store.session() != null;
-            location = store.partnerLocation();
-            map = store.partnerLocationMap();
+            DoodleWidgetStore.Session session = store.session();
+            connected = session != null && !session.credential.isEmpty();
+            location = connected ? store.partnerLocation() : null;
+            request = connected ? store.locationRequest() : null;
+            map = location == null ? null : store.partnerLocationMap();
             name = store.partnerName();
         }
         String title = connected && !name.isEmpty() ? name : context.getString(R.string.widget_location_title);
+        long now = System.currentTimeMillis();
         String address;
         String timeLabel = "";
+        String distanceLabel = "";
+        long expiresAt = 0;
         if (location != null) {
             address = location.address.isEmpty() ? context.getString(R.string.widget_location_no_address) : location.address;
             Date time = new Date(location.capturedAt);
             String readAt = DateFormat.getDateFormat(context).format(time) + " · " + DateFormat.getTimeFormat(context).format(time);
             timeLabel = context.getString(R.string.widget_location_read_at, readAt);
+            expiresAt = location.expiresAt;
+            if (location.distanceExpiresAt > now) {
+                distanceLabel = formatDistance(context, location.distanceMeters);
+                expiresAt = Math.min(expiresAt, location.distanceExpiresAt);
+            }
         } else {
             address = context.getString(connected ? R.string.widget_location_unavailable : R.string.widget_location_signed_out);
         }
+        if (request != null) {
+            int label = request.label(now);
+            address = context.getString(label);
+            if (label == R.string.widget_location_pending) {
+                expiresAt = expiresAt == 0 ? request.expiresAt() : Math.min(expiresAt, request.expiresAt());
+            }
+        }
         for (int id : ids) {
             Bundle options = manager.getAppWidgetOptions(id);
-            Display next = new Display(WidgetSquare.side(options), title, address, timeLabel, location != null, map);
+            Display next = new Display(WidgetSquare.side(options), title, address, timeLabel, distanceLabel, location != null, map);
             Display previous = displayed.get(id);
             if (next.equals(previous)) continue;
             try {
@@ -119,7 +152,16 @@ public class PartnerLocationWidgetProvider extends AppWidgetProvider {
                 Log.w("DuoWidget", "Location widget update failed", error);
             }
         }
-        scheduleExpiry(context, location == null ? 0 : location.expiresAt);
+        scheduleExpiry(context, expiresAt);
+    }
+
+    private static String formatDistance(Context context, double meters) {
+        NumberFormat number = NumberFormat.getNumberInstance();
+        if (meters < 1000) {
+            return context.getString(R.string.widget_location_distance_meters, number.format(Math.round(meters)));
+        }
+        number.setMaximumFractionDigits(1);
+        return context.getString(R.string.widget_location_distance_kilometers, number.format(meters / 1000));
     }
 
     private static void update(Context context, AppWidgetManager manager, int id, Display previous, Display next) {
@@ -134,6 +176,10 @@ public class PartnerLocationWidgetProvider extends AppWidgetProvider {
         if (full || !next.time.equals(previous.time)) {
             views.setTextViewText(R.id.widget_location_time, next.time);
             views.setViewVisibility(R.id.widget_location_time, located ? View.VISIBLE : View.GONE);
+        }
+        if (full || !next.distance.equals(previous.distance)) {
+            views.setTextViewText(R.id.widget_location_distance, next.distance);
+            views.setViewVisibility(R.id.widget_location_distance, next.distance.isEmpty() ? View.GONE : View.VISIBLE);
         }
         if (full || next.map != previous.map) {
             views.setImageViewBitmap(R.id.widget_location_map_image, next.map);
@@ -154,8 +200,19 @@ public class PartnerLocationWidgetProvider extends AppWidgetProvider {
         if (alarms == null) return;
         PendingIntent pending = PendingIntent.getBroadcast(context, EXPIRE_LOCATION,
             new Intent(context, PartnerLocationWidgetProvider.class).setAction(ACTION_EXPIRE), PendingIntent.FLAG_IMMUTABLE);
-        if (expiresAt == 0) alarms.cancel(pending);
-        else alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, expiresAt, pending);
+        if (expiresAt == 0) {
+            alarms.cancel(pending);
+        } else {
+            try {
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || alarms.canScheduleExactAlarms()) {
+                    alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, expiresAt, pending);
+                } else {
+                    alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, expiresAt, pending);
+                }
+            } catch (SecurityException ignored) {
+                alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, expiresAt, pending);
+            }
+        }
         scheduledExpiry = expiresAt;
     }
 

@@ -136,12 +136,12 @@ import TabLeisure from '~/pages/tabs/leisure.vue'
 import TabDrawing from '~/pages/tabs/drawing.vue'
 import TabWishlist from '~/pages/tabs/wishlist.vue'
 import TabMovies from '~/pages/tabs/movies.vue'
+import { usePendingTasks } from '~/composables/duo/usePendingTasks'
 
 const router = useRouter()
 const route = router.currentRoute
 const {
   shoppingItems,
-  tasksList,
   eventsList,
   wishlistItems,
   moviesList
@@ -151,9 +151,8 @@ const pendingShoppingCount = computed(() => {
   return shoppingItems.value.filter(i => !i.is_completed).length
 })
 
-const pendingTasksCount = computed(() => {
-  return tasksList.value.filter(t => !t.is_completed).length
-})
+const pendingTasks = usePendingTasks()
+const pendingTasksCount = computed(() => pendingTasks.value.length)
 
 const todayEventsCount = computed(() => {
   const todayStr = new Date().toISOString().split('T')[0]
