@@ -1,0 +1,147 @@
+﻿name: Android release APK
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: android-release
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    outputs:
+      artifact_id: ${{ steps.unsigned.outputs.artifact-id }}
+      apk_sha256: ${{ steps.checksum.outputs.apk_sha256 }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install Android SDK
+        run: sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+      - name: Build web assets and sync Android
+        run: |
+          npm ci
+          npm run android:build
+      - name: Build and test the unsigned APK
+        env:
+          MAPS_API_KEY: ${{ secrets.DUONEST_ANDROID_MAPS_API_KEY }}
+        run: |
+          : "${MAPS_API_KEY:?DUONEST_ANDROID_MAPS_API_KEY is missing}"
+          bash android/gradlew -p android --no-daemon :app:testDebugUnitTest :app:assembleRelease
+      - name: Record APK checksum
+        id: checksum
+        run: |
+          apk=android/app/build/outputs/apk/release/app-release-unsigned.apk
+          echo "apk_sha256=$(sha256sum "$apk" | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+      - name: Upload unsigned artifact
+        id: unsigned
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: android-unsigned
+          path: android/app/build/outputs/apk/release/app-release-unsigned.apk
+          if-no-files-found: error
+          retention-days: 2
+
+  sign:
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: android-release
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
+        with:
+          artifact-ids: ${{ needs.build.outputs.artifact_id }}
+          path: unsigned
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install Android signing tools
+        run: sdkmanager 'build-tools;36.0.0'
+      - name: Authenticate to Google Cloud
+        id: cloud
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
+        with:
+          workload_identity_provider: projects/273218538953/locations/global/workloadIdentityPools/duonest-android-release/providers/github
+          create_credentials_file: false
+          export_environment_variables: false
+      - name: Sign and verify the release APK
+        shell: bash
+        env:
+          CLOUD_AUTH_TOKEN: ${{ steps.cloud.outputs.auth_token }}
+          EXPECTED_APK_SHA256: ${{ needs.build.outputs.apk_sha256 }}
+          EXPECTED_CERT_SHA256: 6d534d61fb58c2121c2ac9e55d4c8457d81ce29cae89279ad882ddb9e82d1cab
+        run: |
+          set -euo pipefail
+          umask 077
+          export SIGNING_DIR="$(mktemp -d "$RUNNER_TEMP/duonest-sign.XXXXXX")"
+          trap 'rm -f -- "$SIGNING_DIR/key.p12" "$SIGNING_DIR/password"; rmdir -- "$SIGNING_DIR"' EXIT
+
+          apk=unsigned/app-release-unsigned.apk
+          sdk="$ANDROID_HOME/build-tools/36.0.0"
+          [[ "$(sha256sum "$apk" | cut -d ' ' -f 1)" == "$EXPECTED_APK_SHA256" ]]
+          "$sdk/zipalign" -c -P 16 4 "$apk"
+          manifest="$("$sdk/aapt" dump badging "$apk")"
+          apk_pattern="^package: name='com\.belka\.duonest' versionCode='([1-9][0-9]*)' versionName='([0-9]+(\.[0-9]+)+)'"
+          [[ "$manifest" =~ $apk_pattern ]]
+          output="release/DuoNest-${BASH_REMATCH[2]}-${BASH_REMATCH[1]}.apk"
+          if grep -q '^application-debuggable' <<< "$manifest"; then
+            echo 'Refusing to sign a debuggable APK' >&2
+            exit 1
+          fi
+
+          node --input-type=module <<'JS'
+          import { writeFile } from 'node:fs/promises'
+          import { join } from 'node:path'
+
+          const endpoint = 'https://secretmanager.googleapis.com/v1/projects/duonest-38dc2/secrets/duonest-android-release-signing/versions/1:access'
+          const response = await fetch(endpoint, {
+            headers: { Authorization: 'Bearer ' + process.env.CLOUD_AUTH_TOKEN },
+            redirect: 'error',
+            signal: AbortSignal.timeout(15000)
+          })
+          if (!response.ok) throw new Error('Secret Manager HTTP ' + response.status)
+          const envelope = await response.json()
+          const key = JSON.parse(Buffer.from(envelope.payload.data, 'base64').toString('utf8'))
+          if (key.alias !== 'duonest-release' || !/^[0-9a-f]{64}$/.test(key.password) || typeof key.pkcs12 !== 'string') {
+            throw new Error('Unexpected Android signing secret format')
+          }
+          const directory = process.env.SIGNING_DIR
+          const options = { mode: 0o600, flag: 'wx' }
+          await writeFile(join(directory, 'key.p12'), Buffer.from(key.pkcs12, 'base64'), options)
+          await writeFile(join(directory, 'password'), key.password + '\n', options)
+          JS
+          unset CLOUD_AUTH_TOKEN
+
+          mkdir release
+          "$sdk/apksigner" sign --ks "$SIGNING_DIR/key.p12" --ks-type PKCS12 --ks-key-alias duonest-release \
+            --ks-pass "file:$SIGNING_DIR/password" --key-pass "file:$SIGNING_DIR/password" --out "$output" "$apk"
+          result="$("$sdk/apksigner" verify --verbose --print-certs "$output")"
+          actual="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' <<< "$result")"
+          [[ "$actual" == "$EXPECTED_CERT_SHA256" ]]
+          sha256sum "$output"
+      - name: Upload verified release APK
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: duonest-android-signed
+          path: release/DuoNest-*.apk
+          if-no-files-found: error
+          retention-days: 14

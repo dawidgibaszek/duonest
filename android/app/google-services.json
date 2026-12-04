@@ -39,6 +39,14 @@
           }
         },
         {
+          "client_id": "273218538953-v81rahv4pokk97ggv871kaqftc66rhgu.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.belka.duonest",
+            "certificate_hash": "c8487c71920021c31a141c1f9d0342125577f48e"
+          }
+        },
+        {
           "client_id": "273218538953-ajj1k0ncea6c1hbcvkikg7obg4429itv.apps.googleusercontent.com",
           "client_type": 3
         }

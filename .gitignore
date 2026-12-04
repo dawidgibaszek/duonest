@@ -24,6 +24,12 @@ logs
 # Misc
 /.codex/cache/
 /.codex/local/
+
+# Release signing material
+*.jks
+*.keystore
+*.p12
+*.pfx
 .DS_Store
 .fleet
 .idea
