@@ -12,6 +12,13 @@ DuoNest hosts a signed Android APK on `duonestapp.pl`. Start **Android release A
 
 The shared release key is held in Secret Manager in project `duonest-38dc2`. The signing job uses short-lived federation scoped to this repository, workflow, manual dispatches on `main` and the `android-release` environment. The build job uses the Android Maps configuration without access to the release key. Keep the signing job and its secret version pinned. Use this same key on every release and keep any recovery copy encrypted and outside the repository. Treat a rotation as a separate user-approved release decision.
 
+If GitHub Actions is unavailable, an authorized release operator can sign on any workstation using the same secret. Install the Android SDK Build Tools 36.0.0 and Java 21, set `ANDROID_HOME` and `JAVA_HOME`, and authenticate the Google Cloud CLI. Build the unsigned APK with `npm run android:build` followed by Gradle `:app:assembleRelease`. Use a direct pipe to the signer so the secret is kept out of the terminal output.
+
+```bash
+gcloud secrets versions access 1 --secret=duonest-android-release-signing --project=duonest-38dc2 \
+  | node scripts/sign-android-release.mjs android/app/build/outputs/apk/release/app-release-unsigned.apk .codex/local/release
+```
+
 ## Publish a new APK
 
 1. Increase `versionCode` in [Gradle](../../android/app/build.gradle) and decide whether to increase `versionName`. Verify the intended build is newer than the live APK.
