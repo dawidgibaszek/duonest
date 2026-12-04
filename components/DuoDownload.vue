@@ -12,12 +12,12 @@
             <ion-icon :icon="logoApple" aria-hidden="true" />
             <span><small>Download on the</small><strong>App Store</strong></span>
           </button>
-          <a class="download-badge dn-button-preview" href="/downloads/DuoNest-1.0.7-9.apk" download>
+          <a class="download-badge dn-button-preview" :href="`/downloads/DuoNest-${androidVersion}-${androidBuild}.apk`" download>
             <ion-icon :icon="logoAndroid" aria-hidden="true" />
             <span><small>Pobierz APK</small><strong>Android</strong></span>
           </a>
         </div>
-        <p class="download-availability">Android · wersja 1.0.6 (build 8)</p>
+        <p class="download-availability">Android · wersja {{ androidVersion }} (build {{ androidBuild }})</p>
       </div>
     </main>
   </ion-content>
@@ -25,6 +25,9 @@
 
 <script setup lang="ts">
 import { logoApple, logoAndroid } from 'ionicons/icons'
+
+const androidVersion = '1.0.7'
+const androidBuild = 9
 </script>
 
 <style scoped>
