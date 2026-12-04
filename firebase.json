@@ -28,6 +28,11 @@
         "source": "/downloads/DuoNest-1.0.4-6.apk",
         "destination": "https://firebasestorage.googleapis.com/v0/b/duonest-38dc2.firebasestorage.app/o/releases%2Fandroid%2FDuoNest-1.0.4-6.apk?alt=media",
         "type": 302
+      },
+      {
+        "source": "/downloads/DuoNest-1.0.5-7.apk",
+        "destination": "https://firebasestorage.googleapis.com/v0/b/duonest-38dc2.firebasestorage.app/o/releases%2Fandroid%2FDuoNest-1.0.5-7.apk?alt=media",
+        "type": 302
       }
     ],
     "rewrites": [

@@ -9,7 +9,7 @@ tags:
 
 # Mapa systemu DuoNest
 
-DuoNest udostępnia parze wspólną przestrzeń do organizacji domu i relacji. Klient Nuxt działa jako SPA w przeglądarce deweloperskiej oraz w aplikacjach Capacitor. Publiczny Firebase Hosting buduje osobną stronę pobrania i obsługuje panel administracyjny oraz linki akcji konta. [Konfiguracja Nuxt](../../nuxt.config.ts), [konfiguracja Capacitor](../../capacitor.config.ts), [Hosting](../../firebase.json), [opis publicznej domeny](../../README.md#panel-administratora).
+DuoNest udostępnia parze wspólną przestrzeń do organizacji domu i relacji. Klient Nuxt działa jako SPA w przeglądarce deweloperskiej oraz w aplikacjach Capacitor. Publiczny Firebase Hosting buduje osobną stronę pobrania i obsługuje panel administracyjny oraz linki akcji konta. Wersjonowany adres pobrania APK przekierowuje do Firebase Storage. [Konfiguracja Nuxt](../../nuxt.config.ts), [konfiguracja Capacitor](../../capacitor.config.ts), [Hosting](../../firebase.json), [[ANDROID_RELEASE]].
 
 ```mermaid
 flowchart LR

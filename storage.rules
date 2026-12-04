@@ -3,7 +3,7 @@ rules_version = '2';
 service firebase.storage {
   match /b/{bucket}/o {
     match /releases/android/{file} {
-      allow get: if file == 'DuoNest-1.0.4-6.apk';
+      allow get: if file in ['DuoNest-1.0.4-6.apk', 'DuoNest-1.0.5-7.apk'];
     }
     match /pet-wardrobe/rig/{object} {
       allow get: if object in ['bunny-v1.riv', 'bunny-v2.riv', 'bunny-v3.riv', 'bunny-v4.riv', 'bunny-v5.riv', 'bunny-v6.riv', 'bunny-v7.riv', 'bunny-v8.riv', 'bunny-v9.riv', 'bunny-v10.riv', 'bunny-v11.riv', 'bunny-v12.riv', 'bunny-v13.riv', 'duonest-cat.riv', 'duonest-dog.riv'];
@@ -11,10 +11,21 @@ service firebase.storage {
     match /pet-wardrobe/previews/{object} {
       allow get: if object.matches('^[a-z][a-z0-9_]{0,47}-v1[.]png$');
     }
+    match /pet-wardrobe/runtime/manifest.json {
+      allow get: if true;
+    }
+    match /pet-wardrobe/runtime/{version}/{object} {
+      allow get: if version.matches('^v[1-9][0-9]{0,7}$')
+        && object.matches('^(rabbit|cat|dog)([.]riv|(-head)?[.]webp)$');
+    }
+    match /pet-wardrobe/runtime/{version}/fur/{object} {
+      allow get: if version.matches('^v[1-9][0-9]{0,7}$')
+        && object.matches('^(rabbit|cat|dog)-[a-z][a-z0-9_]{0,47}[.]webp$');
+    }
     match /pet-wardrobe/items/{id}/{revision}/{object} {
       allow get: if id.matches('^[a-z][a-z0-9_]{0,47}$')
         && revision.matches('^[a-f0-9-]{36}$')
-        && object in ['drawing.json', 'image.png', 'animation.gif'];
+        && object in ['drawing.json', 'image.png', 'animation.gif', 'palette.json'];
     }
     match /{path=**} {
       // The avatar API authorizes the active pair and serves bytes without a download token.
