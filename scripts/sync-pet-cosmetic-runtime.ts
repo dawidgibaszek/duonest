@@ -8,7 +8,7 @@ import { PET_SPECIES } from '../functions/src/petSpecies'
 import { DUONEST_EMULATOR_PROJECT_ID } from '../utils/firebaseEmulatorProject'
 import { productionToken } from './import-dev-pet-catalogs'
 
-export async function syncPetCosmeticRuntime(apply: boolean, production = false, version = 'v1') {
+export async function syncPetCosmeticRuntime(apply: boolean, production = false, version = 'v2') {
   assert.match(version, /^v[1-9]\d{0,7}$/)
   const project = production ? DUONEST_PROJECT_ID : DUONEST_EMULATOR_PROJECT_ID
   const storageHost = process.env.FIREBASE_STORAGE_EMULATOR_HOST ?? ''

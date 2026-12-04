@@ -9,8 +9,23 @@ if (!source) throw new Error('Usage: node scripts/build-pet-wardrobe-runtime.mjs
 const projects = { rabbit: 'duonest-pets', cat: 'duonest-cat', dog: 'duonest-dog' }
 const output = new URL('../assets/pet-wardrobe-runtime/', import.meta.url)
 const slotCount = 31
+// Species-specific artwork shares the existing palette slots. Keep the
+// 31-color contract so already released clients can use an updated rig.
+const additionalFurColors = {
+  rabbit: {},
+  cat: {
+    12000: 18, 12001: 18, 12002: 18, // Forehead stripes
+    12003: 10, 12004: 11, 12005: 10, 12006: 11, // Pointed ears
+    12007: 10, 12008: 11 // Curled tail
+  },
+  dog: {
+    12000: 12, // Eye patch
+    12001: 2, 12002: 18, 12003: 11, // Right folded ear
+    12004: 2, 12005: 18, 12006: 11 // Left folded ear
+  }
+}
 
-function runtimeScene(original) {
+function runtimeScene(original, species) {
   const scene = original.replace(/\r\n/g, '\n')
   const layer = scene.match(/^[ \t]*<StateMachineLayer name="Fur palette">[\s\S]*?<\/StateMachineLayer>\n/m)?.[0]
   if (!layer) throw new Error('The original fur palette state machine layer is missing.')
@@ -27,15 +42,21 @@ function runtimeScene(original) {
     runtime = runtime.replace(animation, '')
   }
 
+  function bindFurColor(colorId, slot) {
+    const shape = new RegExp(`(<SolidColor[^>]* id="0:${colorId}"[^>]*?)\\s*/>`)
+    if (!shape.test(runtime)) throw new Error(`The fur color shape 0:${colorId} is missing in ${species}.`)
+    runtime = runtime.replace(shape, `$1><DataBindContext sourcePathIds="0:400-0:${26000 + slot}" propertyKey="37" /></SolidColor>`)
+  }
+
   const properties = []
   for (let slot = 0; slot < slotCount; slot++) {
-    const colorId = 6000 + slot
     const propertyId = `0:${26000 + slot}`
     if (runtime.includes(propertyId)) throw new Error(`Fur property ID ${propertyId} is already in use.`)
-    const shape = new RegExp(`(<SolidColor[^>]* id="0:${colorId}"[^>]*?)\\s*/>`)
-    if (!shape.test(runtime)) throw new Error(`The fur color shape 0:${colorId} is missing.`)
-    runtime = runtime.replace(shape, `$1><DataBindContext sourcePathIds="0:400-${propertyId}" propertyKey="37" /></SolidColor>`)
+    bindFurColor(6000 + slot, slot)
     properties.push(`        <ViewModelPropertyColor name="furColor${slot}" id="${propertyId}" />`)
+  }
+  for (const [colorId, slot] of Object.entries(additionalFurColors[species])) {
+    bindFurColor(colorId, slot)
   }
   const oldProperty = /^[ \t]*<ViewModelPropertyNumber name="furPalette" id="0:421"\s*\/>/m
   const oldDefault = /^[ \t]*<ViewModelInstanceNumber viewModelPropertyId="0:421" propertyValue="(\d+)"\s*\/>/gm
@@ -59,12 +80,12 @@ function runRive(project, operation) {
 const temp = resolve(tmpdir())
 const workspace = mkdtempSync(join(temp, 'duonest-rive-'))
 try {
-  for (const project of Object.values(projects)) {
+  for (const [species, project] of Object.entries(projects)) {
     const input = join(source, project)
     const build = join(workspace, project)
     mkdirSync(build)
     copyFileSync(join(input, 'rive.yaml'), join(build, 'rive.yaml'))
-    writeFileSync(join(build, 'scene.rml'), runtimeScene(readFileSync(join(input, 'scene.rml'), 'utf8')))
+    writeFileSync(join(build, 'scene.rml'), runtimeScene(readFileSync(join(input, 'scene.rml'), 'utf8'), species))
     runRive(build, '--verify')
     runRive(build, '--publish=local')
   }
