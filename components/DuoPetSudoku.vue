@@ -1,16 +1,20 @@
 <template>
   <div class="pet-game pet-sudoku">
     <section v-if="outcome" class="pet-game-result" aria-labelledby="pet-sudoku-result-title">
-      <div class="pet-game-result-icon" :class="{ 'is-win': outcome.kind === 'finished' }" aria-hidden="true">
-        <ion-icon :icon="resultCopy[outcome.kind].icon" />
-      </div>
-      <h2 id="pet-sudoku-result-title">{{ resultCopy[outcome.kind].title }}</h2>
-      <p>{{ outcome.detail || resultCopy[outcome.kind].detail }}</p>
-      <p v-if="outcome.kind === 'finished'" class="pet-sudoku-result-time">
-        Czas rozwiązania <strong>{{ formatTime(outcome.seconds) }}</strong>
-        <span v-if="outcome.penalty"> (w tym +{{ outcome.penalty }} s za pomyłki)</span>
-      </p>
-      <dl class="pet-sudoku-rewards" aria-label="Nagrody">
+      <header class="pet-game-result-heading">
+        <div class="pet-game-result-icon" :class="{ 'is-win': outcome.kind === 'finished' }" aria-hidden="true">
+          <ion-icon :icon="resultCopy[outcome.kind].icon" />
+        </div>
+        <div>
+          <h2 id="pet-sudoku-result-title">{{ resultCopy[outcome.kind].title }}</h2>
+          <p>{{ outcome.detail || resultCopy[outcome.kind].detail }}</p>
+        </div>
+      </header>
+      <dl v-if="outcome.kind === 'finished'" class="pet-game-result-stats">
+        <div><dt>Czas rozwiązania</dt><dd>{{ formatTime(outcome.seconds) }}</dd></div>
+        <div v-if="outcome.penalty"><dt>Kara za pomyłki</dt><dd>+{{ outcome.penalty }} s</dd></div>
+      </dl>
+      <dl class="pet-game-result-rewards" aria-label="Nagrody">
         <div>
           <dt><img src="/pet-currencies/coin.webp" alt="" width="24" height="24">Monety</dt>
           <dd>{{ rewardCount(outcome.coins) }}</dd>
@@ -361,29 +365,7 @@ function handleBoardKey(event: KeyboardEvent) {
 <style scoped src="~/assets/css/pet-minigame.css"></style>
 
 <style scoped>
-.pet-game-result .dn-button-primary { width: 100%; }
-.pet-sudoku-rewards {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
-  width: 100%;
-  margin: 0 0 6px;
-}
-.pet-sudoku-rewards > div {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  align-items: center;
-  gap: 2px 6px;
-  padding: 6px 8px;
-  border: 1px solid var(--dn-line);
-  border-radius: 12px;
-  background: var(--dn-cream);
-  font-size: .82rem;
-}
-.pet-sudoku-rewards dt { display: flex; align-items: center; gap: 4px; }
-.pet-sudoku-rewards dd { margin: 0; font-weight: 850; }
-.pet-game-stats img, .pet-sudoku-rewards img { flex: none; object-fit: contain; }
+.pet-game-stats img { flex: none; object-fit: contain; }
 .pet-game-lobby-heading { --pet-game-cover: url('~/assets/pet-sudoku-cover.webp'); }
 .pet-sudoku {
   --sudoku-self: var(--dn-glyph-lilac);
@@ -403,7 +385,6 @@ function handleBoardKey(event: KeyboardEvent) {
   font-weight: 750;
 }
 .pet-sudoku-stats { flex-wrap: wrap; }
-.pet-sudoku-result-time { font-variant-numeric: tabular-nums; }
 .pet-sudoku-penalty {
   padding: 1px 5px;
   border-radius: 6px;

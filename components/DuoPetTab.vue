@@ -1534,13 +1534,19 @@ async function savePet() {
   --border-radius: 0;
 }
 .briar-game-screen[data-result] {
-  --width: min(340px, calc(100% - 32px));
-  --height: min(340px, calc(100% - 32px));
+  --width: min(380px, calc(100% - 32px));
+  --height: 350px;
+  --max-height: calc(100% - max(16px, env(safe-area-inset-top)) - max(16px, env(safe-area-inset-bottom)));
   --border-radius: 24px;
   --background: var(--dn-bg);
 }
+.briar-game-screen[data-result]:not(:has(.pet-game-result-stats)) { --height: 270px; }
+.briar-game-screen[data-result]:not(:has(.pet-game-result-rewards)) { --height: 240px; }
 .briar-game-screen[data-result] ion-content { --background: var(--dn-bg); }
-.briar-game-screen[data-result] ion-content::part(scroll) { display: grid; align-items: center; }
+.briar-game-screen[data-result] ion-content::part(scroll) {
+  display: grid;
+  align-items: safe center;
+}
 .briar-game-screen :is(ion-header, ion-toolbar) {
   --background: transparent;
   background: transparent;

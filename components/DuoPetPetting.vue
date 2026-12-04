@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { handLeft, heart, playOutline, speedometerOutline, timeOutline, trophyOutline } from 'ionicons/icons'
+import { handLeft, heart, informationCircleOutline, playOutline, speedometerOutline, timeOutline, trophyOutline } from 'ionicons/icons'
 import bombImage from '~/assets/pet-petting-bomb.svg'
 import poopImage from '~/assets/pet-petting-poop.svg'
 import rabbitHead from '~/assets/pet-previews/rabbit-head.webp'
@@ -153,17 +153,22 @@ function startHiding(element: Element) {
 <template>
   <div class="pet-game petting-game">
     <section v-if="result" class="pet-game-result" aria-labelledby="pet-petting-result-title">
-      <div class="pet-game-result-icon is-win" aria-hidden="true"><ion-icon :icon="trophyOutline" /></div>
-      <h2 id="pet-petting-result-title">Wynik Głaskanki</h2>
-      <p>{{ resultDetail[result.reason] }}</p>
-      <dl class="petting-result-scores">
+      <header class="pet-game-result-heading">
+        <div class="pet-game-result-icon" :class="{ 'is-win': result.reason === 'time' }" aria-hidden="true">
+          <ion-icon :icon="result.reason === 'time' ? trophyOutline : informationCircleOutline" />
+        </div>
+        <div>
+          <h2 id="pet-petting-result-title">Wynik Głaskanki</h2>
+          <p v-if="resultDetail[result.reason]">{{ resultDetail[result.reason] }}</p>
+        </div>
+      </header>
+      <dl class="pet-game-result-stats">
         <div><dt>Punkty</dt><dd>{{ result.score }}</dd></div>
         <div v-if="result.reason !== 'access'"><dt>Twój rekord</dt><dd>{{ result.personalBest }}</dd></div>
       </dl>
-      <dl v-if="result.reason !== 'access' && result.coinsEarned !== undefined" class="petting-result-scores petting-payout" aria-label="Nagroda dla Gniazdka">
-        <div><dt><img src="/pet-currencies/coin.webp" alt="" /> Monety</dt><dd>+{{ result.coinsEarned }}</dd></div>
-        <div><dt><img src="/pet-currencies/diamond.webp" alt="" /> Diamenty</dt><dd>+{{ result.diamondsEarned }}</dd>
-        </div>
+      <dl v-if="result.reason !== 'access' && result.coinsEarned !== undefined" class="pet-game-result-rewards" aria-label="Nagroda dla Gniazdka">
+        <div><dt><img src="/pet-currencies/coin.webp" alt="" width="24" height="24">Monety</dt><dd>+{{ result.coinsEarned }}</dd></div>
+        <div><dt><img src="/pet-currencies/diamond.webp" alt="" width="24" height="24">Diamenty</dt><dd>+{{ result.diamondsEarned }}</dd></div>
       </dl>
       <button ref="closeResult" type="button" class="dn-button-primary" @click="emit('exit')">Zamknij</button>
     </section>
@@ -297,7 +302,7 @@ function startHiding(element: Element) {
 .petting-tip, .petting-pace, .petting-start { display: flex; align-items: center; gap: 8px; }
 .petting-tip { margin: 0; padding: 2px 6px; color: var(--dn-ink-soft); font-size: .84rem; }
 .petting-tip ion-icon, .petting-pace ion-icon { flex: none; font-size: 20px; }
-.petting-intro button, .petting-game .pet-game-result button { width: 100%; }
+.petting-intro button { width: 100%; }
 .petting-start { justify-content: center; min-height: 48px; }
 .petting-stats {
   display: grid;
@@ -324,7 +329,7 @@ function startHiding(element: Element) {
 .petting-stats .is-low { color: var(--dn-glyph-coral); }
 .petting-stats .is-low ion-icon { color: currentColor; }
 .petting-stats > div > span { display: grid; min-width: 0; gap: 2px; line-height: 1.1; }
-.petting-stats small, .petting-result-scores dt { color: var(--dn-ink-soft); font-size: .72rem; }
+.petting-stats small { color: var(--dn-ink-soft); font-size: .72rem; }
 .petting-stats strong { font-size: clamp(1.05rem, 4vw, 1.35rem); }
 .petting-field {
   overflow: hidden;
@@ -449,18 +454,6 @@ function startHiding(element: Element) {
   animation: petting-feedback 430ms ease-out both;
 }
 .petting-feedback.is-penalty { background: var(--dn-icon-coral); }
-.petting-result-scores {
-  display: grid;
-  grid-auto-flow: column;
-  grid-auto-columns: minmax(0, 1fr);
-  gap: 8px;
-  width: 100%;
-  margin: 0;
-}
-.petting-result-scores div { padding: 7px; border: 1px solid var(--dn-line); border-radius: 12px; background: var(--dn-cream); }
-.petting-result-scores dd { margin: 0; font-size: 1.3rem; font-weight: 850; }
-.petting-payout dt { display: flex; align-items: center; gap: 5px; }
-.petting-payout img { width: 19px; height: 19px; object-fit: contain; }
 .petting-prize-rule { margin: 0; padding: 8px; color: var(--dn-ink-soft); font-size: .84rem; }
 .petting-capture { position: fixed; inset: 0 auto auto -1000px; width: 208px; visibility: hidden; pointer-events: none; }
 @keyframes petting-pop {

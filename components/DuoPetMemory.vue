@@ -2,16 +2,20 @@
   <div class="pet-game pet-memory-game" :class="{ 'has-portraits': difficulty === 'hard', 'has-board': boardVisible }"
     :style="{ '--reward-gain-duration': `${coinAnimationMs}ms`, '--memory-columns': (state?.cardCount ?? DEFAULT_MEMORY_CARD_COUNT) / 4 }">
     <section v-if="outcome" class="pet-game-result" aria-labelledby="pet-memory-result-title">
-      <div class="pet-game-result-icon" :class="{ 'is-win': outcome.won }" aria-hidden="true">
-        <ion-icon :icon="outcome.won ? trophyOutline : timeOutline" />
-      </div>
-      <h2 id="pet-memory-result-title">{{ outcome.won ? 'Wygrana!' : 'Przegrana' }}</h2>
-      <p>{{ outcome.detail }}</p>
-      <dl class="pet-memory-scores" aria-label="Znalezione pary">
+      <header class="pet-game-result-heading">
+        <div class="pet-game-result-icon" :class="{ 'is-win': outcome.won }" aria-hidden="true">
+          <ion-icon :icon="outcome.won ? trophyOutline : timeOutline" />
+        </div>
+        <div>
+          <h2 id="pet-memory-result-title">{{ outcome.won ? 'Wygrana!' : 'Przegrana' }}</h2>
+          <p>{{ outcome.detail }}</p>
+        </div>
+      </header>
+      <dl class="pet-game-result-stats" aria-label="Znalezione pary">
         <div><dt>Ty</dt><dd>{{ pairCount(outcome.ownPairs) }}</dd></div>
         <div><dt>{{ partnerDisplayName }}</dt><dd>{{ pairCount(outcome.partnerPairs) }}</dd></div>
       </dl>
-      <dl class="pet-memory-rewards" aria-label="Nagrody Gniazdka">
+      <dl class="pet-game-result-rewards" aria-label="Nagrody Gniazdka">
         <div>
           <dt><img src="/pet-currencies/coin.webp" alt="" width="24" height="24">Monety</dt>
           <dd>{{ rewardCount(outcome.coins) }}</dd>
@@ -454,39 +458,6 @@ function cardLabel(card: Card, index: number) {
 
 <style scoped>
 .pet-game-lobby-heading { --pet-game-cover: url('~/assets/pet-memory-cover.webp'); }
-.pet-memory-scores {
-  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px;
-  width: 100%; margin: 6px 0;
-}
-.pet-memory-scores > div {
-  display: grid; gap: 3px; padding: 9px 5px;
-  border: 1px solid var(--dn-line); border-radius: 14px; background: var(--dn-bg);
-}
-.pet-memory-scores dt { overflow-wrap: anywhere; color: var(--dn-ink-soft); font-size: .82rem; }
-.pet-memory-scores dd { margin: 0; font-weight: 800; }
-.pet-memory-result .dn-button-primary { width: 100%; }
-.pet-memory-rewards {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
-  width: 100%;
-  margin: 0 0 6px;
-}
-.pet-memory-rewards > div {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 2px 6px;
-  padding: 6px 8px;
-  border: 1px solid var(--dn-line);
-  border-radius: 12px;
-  background: var(--dn-cream);
-  font-size: .82rem;
-}
-.pet-memory-rewards dt { display: flex; align-items: center; gap: 4px; }
-.pet-memory-rewards dd { margin: 0; font-weight: 850; }
-.pet-memory-rewards img { flex: none; object-fit: contain; }
 .pet-memory-game { max-width: 580px; }
 .pet-memory-game.has-board {
   box-sizing: border-box;
