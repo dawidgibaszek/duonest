@@ -19,6 +19,7 @@ import {
 import { Capacitor } from '@capacitor/core'
 import { trackDuoSignup } from '~/composables/useDuoAnalytics'
 import { getDuoFirebase } from '~/utils/firebaseInstance'
+import { PRESENCE_RENEW_MS, PRESENCE_SESSION_PREFIX } from '~/utils/duoPresence'
 import { createFirebaseOAuthProvider } from '~/utils/firebaseOAuth'
 import type { User as FirebaseUser } from 'firebase/auth'
 import {
@@ -764,7 +765,8 @@ export class FirebaseBridge {
     const presenceKeyOption: string | null = channelOptions?.config?.presence?.key || null
     const presenceCallbacks: Record<string, Array<(p: any) => void>> = { sync: [], join: [], leave: [] }
     let presenceListening = false
-    let trackedPresence: { ref: DatabaseReference; stop: () => void } | null = null
+    let stopTracking: (() => Promise<void>) | null = null
+    let presenceServerOffset = 0
     let closed = false
     let lastCleanupAt = 0
 
@@ -781,7 +783,7 @@ export class FirebaseBridge {
     const ch: any = {
       _name: channelName,
       _broadcastCallbacks: new Map<string, Array<(envelope: any) => void>>(),
-      _presenceState: {} as Record<string, any>,
+      _presenceState: null as Record<string, any> | null,
 
       on(type: string, filterOrEvent: any, callback: any) {
         if (type === 'broadcast') {
@@ -803,32 +805,64 @@ export class FirebaseBridge {
         return ch._presenceState
       },
 
-      track() {
-        if (!self.rtdb || !presenceKeyOption || trackedPresence || closed) return
-        const session = rtdbPush(rtdbRef(self.rtdb, `live/presence_v2/${channelName}/${presenceKeyOption}`))
-        const tracking = { ref: session, stop: () => {} }
-        trackedPresence = tracking
-        tracking.stop = onValue(rtdbRef(self.rtdb, '.info/connected'), async snapshot => {
-          if (snapshot.val() !== true || trackedPresence !== tracking) return
-          try {
-            await onDisconnect(session).remove()
-            if (trackedPresence !== tracking || closed) return
-            await rtdbSet(session, { updated_at: rtdbServerTimestamp() })
-          } catch (error) {
-            if (process.dev) console.warn('[RTDB] Presence registration failed', (error as any)?.code)
-          }
-        })
+      presenceServerNow() {
+        return Date.now() + presenceServerOffset
       },
 
-      async untrack() {
-        const tracked = trackedPresence
-        if (!tracked) return
-        trackedPresence = null
-        tracked.stop()
-        try {
-          await rtdbRemove(tracked.ref)
-          await onDisconnect(tracked.ref).cancel()
-        } catch {}
+      track() {
+        if (!self.rtdb || !presenceKeyOption || stopTracking || closed) return
+        let session: DatabaseReference | null = null
+        let renewal: ReturnType<typeof setTimeout> | undefined
+        let stopped = false
+        const path = `live/presence_v2/${channelName}/${presenceKeyOption}`
+        const stop = onValue(rtdbRef(self.rtdb, '.info/connected'), snapshot => {
+          clearTimeout(renewal)
+          const previous = session
+          session = null
+          if (stopped) return
+          if (snapshot.val() !== true) {
+            // A write awaiting acknowledgment can be replayed by the SDK on reconnect.
+            if (previous) void rtdbRemove(previous).catch(() => {})
+            return
+          }
+          const key = rtdbPush(rtdbRef(self.rtdb, path)).key
+          const activeSession = rtdbRef(self.rtdb, `${path}/${PRESENCE_SESSION_PREFIX}${key}`)
+          session = activeSession
+          let registered = false
+          const renew = async () => {
+            if (session !== activeSession) return
+            try {
+              if (!registered) {
+                await onDisconnect(activeSession).remove()
+                if (session !== activeSession) return
+                registered = true
+              }
+              await rtdbSet(activeSession, { updated_at: rtdbServerTimestamp() })
+            } catch (error) {
+              if (process.dev) console.warn('[RTDB] Presence renewal failed', (error as any)?.code)
+            }
+            if (session === activeSession) renewal = setTimeout(renew, PRESENCE_RENEW_MS)
+          }
+          void renew()
+        })
+        stopTracking = async () => {
+          stopped = true
+          stop()
+          clearTimeout(renewal)
+          const previous = session
+          session = null
+          if (!previous) return
+          try {
+            await rtdbRemove(previous)
+            await onDisconnect(previous).cancel()
+          } catch {}
+        }
+      },
+
+      untrack() {
+        const stop = stopTracking
+        stopTracking = null
+        return stop?.()
       },
 
       async httpSend(event: string, payload: any) {
@@ -905,26 +939,45 @@ export class FirebaseBridge {
       if (presenceListening || !self.rtdb) return
       presenceListening = true
       const presenceRef = rtdbRef(self.rtdb, `live/presence_v2/${channelName}`)
-      const unsub = onValue(presenceRef, (snapshot) => {
-        const next = (snapshot.val() || {}) as Record<string, any>
-        const prev = ch._presenceState as Record<string, any>
+      function applyPresence(next: Record<string, any> | null) {
+        const prev = ch._presenceState as Record<string, any> | null
         ch._presenceState = next
 
-        for (const key of Object.keys(next)) {
-          if (!(key in prev)) {
-            presenceCallbacks.join.forEach(cb => cb({ event: 'join', key, newPresences: [next[key]] }))
+        for (const [key, presences] of Object.entries(next || {})) {
+          if (!prev?.[key]) {
+            presenceCallbacks.join.forEach(cb => cb({ event: 'join', key, newPresences: [presences] }))
           }
         }
-        for (const key of Object.keys(prev)) {
-          if (!(key in next)) {
-            presenceCallbacks.leave.forEach(cb => cb({ event: 'leave', key, leftPresences: [prev[key]] }))
+        for (const [key, presences] of Object.entries(prev || {})) {
+          if (!next?.[key]) {
+            presenceCallbacks.leave.forEach(cb => cb({ event: 'leave', key, leftPresences: [presences] }))
           }
         }
         presenceCallbacks.sync.forEach(cb => cb({ event: 'sync' }))
-      }, (err) => {
-        if (process.dev) console.warn(`RTDB presence on [${channelName}]:`, err?.message)
+      }
+
+      let stopPresence: (() => void) | undefined
+      listeners.push(onValue(rtdbRef(self.rtdb, '.info/serverTimeOffset'), snapshot => {
+        presenceServerOffset = Number(snapshot.val()) || 0
+      }))
+      const stopConnection = onValue(rtdbRef(self.rtdb, '.info/connected'), snapshot => {
+        stopPresence?.()
+        stopPresence = undefined
+        if (snapshot.val() !== true) {
+          applyPresence(null)
+          return
+        }
+        stopPresence = onValue(presenceRef, snapshot => {
+          applyPresence(snapshot.val() || {})
+        }, err => {
+          applyPresence(null)
+          if (process.dev) console.warn(`RTDB presence on [${channelName}]:`, err?.message)
+        })
       })
-      listeners.push(unsub)
+      listeners.push(() => {
+        stopConnection()
+        stopPresence?.()
+      })
     }
 
     return ch

@@ -1,3 +1,4 @@
+import { ref, watch } from 'vue'
 import { needsPairingOnboarding } from '~/composables/useDuoPersonalization'
 import { getFirebaseBridge } from '../useFirebaseBridge'
 import {
@@ -39,11 +40,13 @@ import { isMinigameRoomId, MINIGAME_INVITE_MAX_AGE_MS, MINIGAME_LABELS, minigame
 import { combineWishlist, readWishlist, wishlistFilters } from './useWishlist'
 import { getPartnerNoun, conjugateVerbPast3rd, resolveGrammaticalGender } from './useGrammar'
 import { doodleDayKey } from '~/utils/duoDoodle'
+import { readPartnerPresence } from '~/utils/duoPresence'
 
 let activePartnershipChannel: any = null
 let activePartnershipId: string | null = null
 let activePartnershipUid: string | null = null
 let nativeRealtimeSuspended = false
+const nativeAppForeground = ref(true)
 let partnershipDisposers: Array<() => void> = []
 let activeSecurityChannel: any = null
 let activeSecurityUserId: string | null = null
@@ -345,9 +348,14 @@ export function useRealtimeSync(options?: {
     let stopPartner: (() => void) | undefined
     let stopPartnerDoodle: (() => void) | undefined
     let observedPartnerId: string | null = null
+    let profileHeartbeat = 0
+    let receivedPartnerProfile = false
+    let presenceBaseline = false
+    let presenceExpiry: ReturnType<typeof setTimeout> | undefined
     partnershipDisposers.push(() => {
       stopPartner?.()
       stopPartnerDoodle?.()
+      clearTimeout(presenceExpiry)
     })
     partnershipDisposers.push(bridge.observeDocument('partnerships', pid, row => {
       if (!isCurrent() || !row) return
@@ -357,7 +365,11 @@ export function useRealtimeSync(options?: {
       const partnerId = (row.partner1_id === profileId ? row.partner2_id : row.partner1_id) || null
       if (observedPartnerId === partnerId) return
       observedPartnerId = partnerId
-      syncPresence()
+      profileHeartbeat = 0
+      receivedPartnerProfile = false
+      presenceBaseline = false
+      partnerLastSeenAt.value = null
+      syncPresence(false)
       stopPartner?.()
       stopPartnerDoodle?.()
       if (partnerDoodle.value?.author_id !== partnerId || partnerDoodle.value?.partnership_id !== pid) {
@@ -371,10 +383,9 @@ export function useRealtimeSync(options?: {
         const previousMood = partnerUser.value?.mood_updated_at
         partnerUser.value = { ...createInitialProfile(), ...profile, points: Number(profile.points) || 0 }
         saveToStorage('duonest_partner_user', partnerUser.value)
-        if (!isPartnerOnline.value && profile.last_seen_at && (!partnerLastSeenAt.value || profile.last_seen_at > partnerLastSeenAt.value)) {
-          partnerLastSeenAt.value = profile.last_seen_at
-          saveToStorage('duonest_partner_last_seen', partnerLastSeenAt.value)
-        }
+        profileHeartbeat = Date.parse(profile.last_seen_at) || 0
+        receivedPartnerProfile = true
+        syncPresence()
         if (previousMood && profile.mood_updated_at && previousMood !== profile.mood_updated_at &&
             (typeof document === 'undefined' || document.visibilityState === 'visible')) {
           const partnerGrammar = resolveGrammaticalGender(profile)
@@ -446,28 +457,40 @@ export function useRealtimeSync(options?: {
 
     const channel = bridge.channel(`duonest_channel_${pid}`, { config: { presence: { key: profileId } } })
     activePartnershipChannel = channel
-    function syncPresence() {
+    function syncPresence(announce = true) {
       if (!isCurrent()) return
+      clearTimeout(presenceExpiry)
+
       const wasOnline = isPartnerOnline.value
-      const sessions = observedPartnerId && channel.presenceState()[observedPartnerId]
-      isPartnerOnline.value = Boolean(sessions && Object.keys(sessions).length)
-      if (isPartnerOnline.value || wasOnline) {
-        partnerLastSeenAt.value = new Date().toISOString()
+      const state = channel.presenceState()
+      const serverNow = channel.presenceServerNow()
+      const sessions = (observedPartnerId && state?.[observedPartnerId]) || {}
+      const { lastActiveAt, expiresAt } = readPartnerPresence(sessions, serverNow, profileHeartbeat)
+      if (lastActiveAt > (Date.parse(partnerLastSeenAt.value || '') || 0)) {
+        partnerLastSeenAt.value = new Date(lastActiveAt).toISOString()
         saveToStorage('duonest_partner_last_seen', partnerLastSeenAt.value)
       }
-      if (isPartnerOnline.value && !wasOnline && (typeof document === 'undefined' || document.visibilityState === 'visible')) {
+
+      const online = expiresAt > serverNow
+      isPartnerOnline.value = online
+      if (online) presenceExpiry = setTimeout(() => syncPresence(false), expiresAt - serverNow)
+      if (announce && presenceBaseline && online && !wasOnline &&
+          !isLoggingOut.value && nativeAppForeground.value && document.visibilityState === 'visible') {
         const profile = partnerUser.value
         triggerToast(`${profile?.name || getPartnerNoun('mianownik', resolveGrammaticalGender(profile))} jest online`)
       }
+      presenceBaseline = Boolean(state && observedPartnerId && receivedPartnerProfile)
     }
+
     // Account sync has published membership before the presence listener is attached.
-    channel.on('presence', { event: 'sync' }, syncPresence)
-    const trackPresence = (active: boolean) => {
+    channel.on('presence', { event: 'sync' }, () => syncPresence())
+    const syncVisibility = () => {
       if (!isCurrent()) return
-      if (active) channel.track()
+      if (!isLoggingOut.value && nativeAppForeground.value && document.visibilityState === 'visible') channel.track()
       else void channel.untrack()
+      syncPresence(false)
     }
-    const syncVisibility = () => trackPresence(document.visibilityState === 'visible')
+    partnershipDisposers.push(watch([nativeAppForeground, isLoggingOut], syncVisibility, { flush: 'sync' }))
     document.addEventListener('visibilitychange', syncVisibility)
     partnershipDisposers.push(() => document.removeEventListener('visibilitychange', syncVisibility))
     syncVisibility()
@@ -478,7 +501,8 @@ export function useRealtimeSync(options?: {
     })
   }
 
-  const setNativeRealtimeActive = (isActive: boolean) => {
+  const setNativeRealtimeActive = (isActive: boolean, isForeground: boolean) => {
+    nativeAppForeground.value = isForeground
     const suspended = !isActive
     if (nativeRealtimeSuspended === suspended) return
     nativeRealtimeSuspended = suspended
@@ -580,6 +604,7 @@ export function useRealtimeSync(options?: {
 
   const sendHeartbeat = async (force: boolean = false) => {
     if (typeof window === 'undefined') return
+    if (!nativeAppForeground.value || document.visibilityState !== 'visible') return
     if (isAuthLoading.value || isLoggingOut.value || needsPairingOnboarding.value || !currentUser.value?.id || !authUser.value?.id) return
     const now = Date.now()
     if (!force && now - lastHeartbeatSentAt < 30000) return

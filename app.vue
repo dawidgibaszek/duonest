@@ -101,7 +101,7 @@ const isIosNative = Capacitor.getPlatform() === 'ios'
 
 watch([offline, foreground], ([disconnected, active], [wasDisconnected]) => {
   if (!appRuntime) return
-  setNativeRealtimeActive(isIosNative ? (active && !disconnected) : !disconnected)
+  setNativeRealtimeActive(isIosNative ? (active && !disconnected) : !disconnected, active)
   if (wasDisconnected && !disconnected) {
     checkForUpdate()
     if (authUser.value && isAuthLoading.value) {
@@ -114,7 +114,7 @@ watch([offline, foreground], ([disconnected, active], [wasDisconnected]) => {
 onMounted(() => {
   if (!appRuntime) return
   checkForUpdate()
-  if (offline.value) setNativeRealtimeActive(false)
+  if (offline.value) setNativeRealtimeActive(false, foreground.value)
   if (Capacitor.isNativePlatform()) {
     void App.addListener('appStateChange', ({ isActive }) => {
       foreground.value = isActive
