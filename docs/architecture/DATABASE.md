@@ -20,7 +20,7 @@ tags:
 | Widżety lokalizacji | `widget_read_sessions` przechowuje uprawnienie odczytu i termin kolejnej próby odświeżenia. Subskrypcja wygasa po 24 godzinach bez potwierdzenia. [[ios-location-widget]]. |
 | Prywatna historia lokalizacji | `location_history_v3_consents/{uid}/location_history_trips/{tripId}` zawiera pomiary, wersję, czas przyjęcia i TTL. Klient korzysta z API Functions, które sprawdza aktualny dostęp. Dokument zgody zawiera hash sekretu instalacji i zakres sesji. [[lokalizacja-e2ee|Lokalizacja]]. |
 | RTDB | `members`, `live/transient`, `live/presence_v2`, `live/music` i `live/pet` obsługują członkostwo, powiadomienia i stan interakcji. Reguły odwołują się do unieważnionych par. `live/pet/{pid}/{room}` przechowuje tylko ostatni gest każdego profilu oraz ostatni stan każdego przedmiotu w danym pokoju. |
-| Storage | Jawny odczyt obejmuje wskazane bieżące i poprzednie APK w `releases/android/` oraz wybrane katalogi `pet-wardrobe/`. Do pozostałych obiektów stosowana jest reguła domyślna. |
+| Storage | Publiczny odczyt obejmuje aktualne APK pod `releases/android/DuoNest.apk` oraz wybrane katalogi `pet-wardrobe/`. Do pozostałych obiektów, w tym archiwalnych APK, stosowana jest reguła domyślna. |
 | Katalogi i rozliczenia | Katalogi pet, uprawnienia do zasobów i portfel są rozdzielone w modułach `petWardrobe*`, `petCare*`, `petWallet.ts` i `minigames/gameResults.mjs`. |
 
 Źródła to [reguły Firestore](../../firestore.rules), [reguły RTDB](../../database.rules.json), [Storage](../../storage.rules), [projekcja partnera](../../functions/src/partnerProfile.ts), [lokalizacja](../../functions/src/duoLocation.ts), [szafa pet](../../functions/src/petWardrobe.ts) i [wyniki gier](../../minigames/gameResults.mjs).

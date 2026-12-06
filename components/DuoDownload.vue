@@ -12,7 +12,7 @@
             <ion-icon :icon="logoApple" aria-hidden="true" />
             <span><small>Download on the</small><strong>App Store</strong></span>
           </button>
-          <a class="download-badge dn-button-preview" :href="`/downloads/DuoNest-${androidVersion}-${androidBuild}.apk`" download>
+          <a class="download-badge dn-button-preview" href="/downloads/DuoNest.apk" download>
             <ion-icon :icon="logoAndroid" aria-hidden="true" />
             <span><small>Pobierz APK</small><strong>Android</strong></span>
           </a>
