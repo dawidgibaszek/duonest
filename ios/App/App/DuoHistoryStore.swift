@@ -175,10 +175,20 @@ enum DuoHistoryStore {
         let files = try fileManager.contentsOfDirectory(at: folder(grant),
                                                        includingPropertiesForKeys: [.creationDateKey],
                                                        options: [.skipsHiddenFiles])
-        return files.filter { $0.lastPathComponent.hasPrefix(tripFilePrefix) && $0.pathExtension == tripFileExtension }
-            .map { file in (file, (try? file.resourceValues(forKeys: [.creationDateKey]).creationDate) ?? .distantPast) }
-            .sorted { $0.1 == $1.1 ? $0.0.lastPathComponent < $1.0.lastPathComponent : $0.1 < $1.1 }
-            .map { $0.0 }
+        let tripFiles = files.filter { file in
+            file.lastPathComponent.hasPrefix(tripFilePrefix) && file.pathExtension == tripFileExtension
+        }
+        let datedFiles: [(url: URL, createdAt: Date)] = tripFiles.map { file in
+            let values = try? file.resourceValues(forKeys: [.creationDateKey])
+            return (file, values?.creationDate ?? Date.distantPast)
+        }
+        let sortedFiles = datedFiles.sorted { left, right in
+            if left.createdAt == right.createdAt {
+                return left.url.lastPathComponent < right.url.lastPathComponent
+            }
+            return left.createdAt < right.createdAt
+        }
+        return sortedFiles.map { $0.url }
     }
 
     static func hasQueued(_ tripId: String, grant: DuoHistoryGrant) -> Bool {
