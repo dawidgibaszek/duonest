@@ -524,6 +524,30 @@ test('map and widget reuse fresh fixes while a manual request always asks for a 
   assert.equal((await f.request('nest', 'map')).status, 'requested')
 })
 
+test('only widget claims allow reuse of a recent system fix', async t => {
+  const now = Date.now()
+  t.mock.timers.enable({ apis: ['Date'], now })
+  for (const source of ['widget', 'map', 'manual']) {
+    t.mock.timers.setTime(now)
+    const f = fixture('android')
+    const sharing = await f.session('start', continuous)
+    const requestedAt = now + 3 * 60_000
+    t.mock.timers.setTime(requestedAt)
+    assert.equal((await f.request('nest', source)).status, 'requested')
+    const { credential, lowPower } = await f.claim(sharing.deviceSecret)
+    assert.equal(lowPower, source === 'widget' ? true : undefined)
+
+    const uploadedAt = requestedAt + 5_000
+    t.mock.timers.setTime(uploadedAt)
+    await assert.rejects(f.submit(credential, uploadedAt - 120_001), { status: 400 })
+    const cachedAt = requestedAt - 45_000
+    if (source !== 'widget') await assert.rejects(f.submit(credential, cachedAt), { status: 400 })
+    const capturedAt = source === 'widget' ? cachedAt : uploadedAt
+    assert.equal((await f.submit(credential, capturedAt)).outcome, 'saved')
+    assert.equal(f.records.get(target).captured_at, capturedAt)
+  }
+})
+
 test('recipient cadence coalesces widget attempts and retains a separate manual allowance', async t => {
   const now = Date.now()
   const firstAttemptAt = now + 40_000

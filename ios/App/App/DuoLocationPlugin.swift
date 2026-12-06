@@ -18,6 +18,7 @@ final class DuoLocationPlugin: CAPPlugin, CAPBridgedPlugin, CLLocationManagerDel
         let credential: String
         let expiry: Date
         let kind: FixKind
+        let lowPower: Bool
         let complete: (UIBackgroundFetchResult) -> Void
         var retried = false
         var checkingFailure = false
@@ -413,7 +414,7 @@ final class DuoLocationPlugin: CAPPlugin, CAPBridgedPlugin, CLLocationManagerDel
                 self.finishRequest(.noData)
                 self.requestFix(grant: grant, credential: claim.credential,
                                 expiry: min(deadline.timeIntervalSince1970 * 1000, claim.expiresAt),
-                                kind: .requested) { result in
+                                kind: .requested, lowPower: claim.lowPower == true) { result in
                     self.requestLock = nil
                     completion(result)
                 }
@@ -433,7 +434,7 @@ final class DuoLocationPlugin: CAPPlugin, CAPBridgedPlugin, CLLocationManagerDel
             (manager.authorizationStatus == .authorizedWhenInUse && UIApplication.shared.applicationState != .background)
     }
 
-    private func requestFix(grant: LocationSharingGrant, credential: String, expiry: Double, kind: FixKind,
+    private func requestFix(grant: LocationSharingGrant, credential: String, expiry: Double, kind: FixKind, lowPower: Bool = false,
                             completion: @escaping (UIBackgroundFetchResult) -> Void) {
         guard grant.isCurrent, let expiration = LocationPushRequest.futureDate(expiry),
               !credential.isEmpty, pending == nil, kind == .requested || canRequestLocation else {
@@ -445,7 +446,7 @@ final class DuoLocationPlugin: CAPPlugin, CAPBridgedPlugin, CLLocationManagerDel
         let fixManager = CLLocationManager()
         fixManager.desiredAccuracy = kCLLocationAccuracyHundredMeters
         pending = PendingFix(manager: fixManager, grant: grant, credential: credential, expiry: deadline,
-                             kind: kind, complete: completion)
+                             kind: kind, lowPower: lowPower, complete: completion)
         if kind == .initial {
             fixManager.delegate = self
             fixManager.requestLocation()
@@ -457,13 +458,17 @@ final class DuoLocationPlugin: CAPPlugin, CAPBridgedPlugin, CLLocationManagerDel
                     self.sendFailure(enabled ? .permissionDenied : .servicesDisabled, pending: pending)
                     return
                 }
+                if lowPower, let cached = fixManager.location, LocationUpload.isUsableFix(cached, since: nil) {
+                    self.completeFix(cached, pending: pending)
+                    return
+                }
                 fixManager.allowsBackgroundLocationUpdates = self.manager.authorizationStatus == .authorizedAlways
                 fixManager.delegate = self
                 self.pending?.measurementStartedAt = Date()
                 fixManager.startUpdatingLocation()
             }
             // Leave time to send a terminal status before the credential expires.
-            DispatchQueue.main.asyncAfter(deadline: .now() + max(0, deadline.timeIntervalSinceNow - 5)) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + LocationUpload.samplingBudget(until: deadline, lowPower: lowPower)) {
                 guard let pending = self.pending, pending.manager === fixManager, !pending.receivedFix, self.upload == nil else { return }
                 self.reportFailure(pending)
             }
@@ -528,15 +533,20 @@ final class DuoLocationPlugin: CAPPlugin, CAPBridgedPlugin, CLLocationManagerDel
         guard let pending, pending.manager === manager, upload == nil, !pending.checkingFailure, !pending.receivedFix else { return }
         guard isCurrent(pending) else { finishRequest(.noData); return }
         guard canRequestLocation else { reportFailure(pending); return }
-        guard let fix = locations.last(where: { LocationUpload.isUsableFix($0, since: pending.measurementStartedAt) }) else {
+        let since = pending.lowPower ? nil : pending.measurementStartedAt
+        guard let fix = locations.last(where: { LocationUpload.isUsableFix($0, since: since) }) else {
             if pending.kind == .requested || retryInitialFix(pending) { return }
             reportFailure(pending)
             return
         }
+        completeFix(fix, pending: pending)
+    }
+
+    private func completeFix(_ fix: CLLocation, pending: PendingFix) {
         self.pending?.receivedFix = true
-        manager.delegate = nil
-        manager.stopUpdatingLocation()
-        manager.allowsBackgroundLocationUpdates = false
+        pending.manager.delegate = nil
+        pending.manager.stopUpdatingLocation()
+        pending.manager.allowsBackgroundLocationUpdates = false
         geocoder.reverseGeocodeLocation(fix, preferredLocale: Locale(identifier: "pl_PL")) { [weak self] places, _ in
             DispatchQueue.main.async { self?.send(fix, place: places?.first, pending: pending) }
         }

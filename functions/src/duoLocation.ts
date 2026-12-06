@@ -16,6 +16,7 @@ const requestCooldownMs = Number.isInteger(configuredCooldownSeconds) && configu
 const requestLifetimeMs = 90_000
 const mapFreshnessMs = 5 * 60_000
 const widgetFreshnessMs = 14 * 60_000
+const widgetFixMaxAgeMs = 2 * 60_000
 const captureClockToleranceMs = 30_000
 const initialFixLifetimeMs = 5 * 60_000
 const initialFixRetryDelayMs = 40_000
@@ -48,6 +49,7 @@ interface LocationRequest {
   expiresAt: number
   sentAt: number
   status: RequestStatus
+  source?: LocationRequestSource
   tokenHash?: string
 }
 
@@ -292,7 +294,7 @@ export async function requestDuoLocation(
     }
 
     const expiresAt = Math.min(now + requestLifetimeMs, sessionEnd)
-    const request: LocationRequest = { requestId, sentAt: now, expiresAt, status: 'pending' }
+    const request: LocationRequest = { requestId, sentAt: now, expiresAt, source, status: 'pending' }
     const statusRef = requestStatusRef(db, member.pid, partnerId)
     history.push({ requestId, sentAt: now, source })
     tx.update(ref, { request, requestBudget: history, ...(source === 'widget' ? { widgetRequestAttemptedAt: now } : {}) })
@@ -407,15 +409,18 @@ export async function claimDuoLocation(db: Firestore, auth: Auth, header: string
       return null
     }
     if (!request.tokenHash) tx.update(ref, { 'request.tokenHash': hash(credential) })
-    return { credential, expiresAt: request.expiresAt }
+    return {
+      credential,
+      expiresAt: request.expiresAt,
+      ...(request.source === 'widget' ? { lowPower: true } : {})
+    }
   })
   if (!result) throw invalidLocationSession()
   return result
 }
 
-function position(body: Record<string, unknown>, now: number, requestedAt?: number) {
+function position(body: Record<string, unknown>, now: number, earliest: number) {
   const { latitude, longitude, accuracy, captured_at } = body
-  const earliest = requestedAt === undefined ? now - initialFixLifetimeMs : requestedAt - captureClockToleranceMs
   if (typeof latitude !== 'number' || !Number.isFinite(latitude) || Math.abs(latitude) > 90 ||
       typeof longitude !== 'number' || !Number.isFinite(longitude) || Math.abs(longitude) > 180 ||
       typeof accuracy !== 'number' || !Number.isFinite(accuracy) || accuracy < 0 || accuracy > 50_000 ||
@@ -467,7 +472,11 @@ export async function publishDuoLocation(db: Firestore, auth: Auth, header: stri
       finishRequest(tx, db, ref, grant, failure)
       return { type, outcome: 'saved' as const }
     }
-    const data = position(body, now, continuousRequest ? grant.request.sentAt : undefined)
+    const request: LocationRequest | undefined = continuousRequest ? grant.request : undefined
+    const earliest = request?.source === 'widget'
+      ? now - widgetFixMaxAgeMs
+      : request ? request.sentAt - captureClockToleranceMs : now - initialFixLifetimeMs
+    const data = position(body, now, earliest)
     const hasVisibleFix = previous && locationFixExpiresAt(grant, previous) > now
     if (hasVisibleFix && (previous.captured_at >= data.captured_at ||
         (!continuousRequest && now - previous.updated_at.toMillis() < 12_000))) {

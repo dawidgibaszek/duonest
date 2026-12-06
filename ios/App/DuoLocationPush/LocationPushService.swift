@@ -17,6 +17,7 @@ final class LocationPushService: NSObject, CLLocationPushServiceExtension, CLLoc
     private var credential: String?
     private var expiry = Date.distantPast
     private var measurementStartedAt: Date?
+    private var lowPower = false
     private var grantChanges: DispatchSourceFileSystemObject?
     private var terminating = false
     private var checkingFailure = false
@@ -51,6 +52,7 @@ final class LocationPushService: NSObject, CLLocationPushServiceExtension, CLLoc
                       let expiry = LocationPushRequest.futureDate(claim.expiresAt) else { self.finish(); return }
                 self.credential = claim.credential
                 self.expiry = min(self.expiry, expiry)
+                self.lowPower = claim.lowPower == true
                 self.scheduleFinish(attempt)
                 self.requestFix(attempt)
             }
@@ -77,6 +79,10 @@ final class LocationPushService: NSObject, CLLocationPushServiceExtension, CLLoc
                 self.sendFailure(enabled ? .permissionDenied : .servicesDisabled)
                 return
             }
+            if self.lowPower, let cached = manager.location, LocationUpload.isUsableFix(cached, since: nil) {
+                self.completeFix(cached, manager: manager, attempt: attempt)
+                return
+            }
             if #available(iOS 18.0, *) {
                 let session = CLServiceSession(authorization: .always)
                 self.endServiceSession = { session.invalidate() }
@@ -87,7 +93,7 @@ final class LocationPushService: NSObject, CLLocationPushServiceExtension, CLLoc
             self.measurementStartedAt = Date()
             manager.startUpdatingLocation()
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + max(0, expiry.timeIntervalSinceNow - 5)) { [weak self] in
+        DispatchQueue.main.asyncAfter(deadline: .now() + LocationUpload.samplingBudget(until: expiry, lowPower: lowPower)) { [weak self] in
             guard let self, self.attempt == attempt, self.geocoder == nil else { return }
             self.reportFailure(attempt)
         }
@@ -101,7 +107,11 @@ final class LocationPushService: NSObject, CLLocationPushServiceExtension, CLLoc
             return
         }
         guard let since = measurementStartedAt,
-              let fix = locations.last(where: { LocationUpload.isUsableFix($0, since: since) }) else { return }
+              let fix = locations.last(where: { LocationUpload.isUsableFix($0, since: lowPower ? nil : since) }) else { return }
+        completeFix(fix, manager: manager, attempt: attempt)
+    }
+
+    private func completeFix(_ fix: CLLocation, manager: CLLocationManager, attempt: UUID) {
         manager.stopUpdatingLocation()
         let geocoder = CLGeocoder()
         self.geocoder = geocoder
@@ -193,6 +203,7 @@ final class LocationPushService: NSObject, CLLocationPushServiceExtension, CLLoc
         requestLock = nil
         credential = nil
         measurementStartedAt = nil
+        lowPower = false
         checkingFailure = false
         grant = nil
         let done = completion

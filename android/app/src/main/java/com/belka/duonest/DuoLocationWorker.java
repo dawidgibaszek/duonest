@@ -69,6 +69,9 @@ public final class DuoLocationWorker extends Worker {
     private static final String SEALED_SECRET = "sealedDeviceSecret";
     private static final long RETRY_DELAY_MS = WorkRequest.MIN_BACKOFF_MILLIS;
     private static final long MIN_RETRY_BUDGET_MS = RETRY_DELAY_MS + 5_000;
+    private static final long MAX_FIX_AGE_MS = 60_000;
+    private static final long WIDGET_LOOKUP_MS = 8_000;
+    private static final long BALANCED_LOOKUP_MS = 6_000;
     private static final int NO_RESPONSE = 0;
     private static final int EXPIRED = -1;
     private static final Constraints NETWORK = new Constraints.Builder()
@@ -205,6 +208,7 @@ public final class DuoLocationWorker extends Worker {
         long credentialExpiresAt = getInputData().getLong(EXPIRY, 0);
         try {
             boolean initial = getInputData().getBoolean(INITIAL, false);
+            boolean lowPower = false;
             String phase = initial ? "initial" : "requested";
             long expires = workDeadline(context, grant, credentialExpiresAt);
             if (isStopped() || expires <= System.currentTimeMillis()) {
@@ -217,10 +221,11 @@ public final class DuoLocationWorker extends Worker {
                 Response claim = post(grant, Uri.encode(device.uid()) + "." + device.secret(),
                     new JSONObject().put(GRANT, grant).put(REQUEST, request), credentialExpiresAt, true);
                 if (claim.status() != HttpURLConnection.HTTP_OK) {
-                    return finishAttempt(workDeadline(context, grant, credentialExpiresAt), claim.status());
+                    return finishAttempt(workDeadline(context, grant, credentialExpiresAt), claim.status(), true);
                 }
                 credential = claim.body().optString(CREDENTIAL, "");
                 credentialExpiresAt = Math.min(credentialExpiresAt, claim.body().optLong(EXPIRY));
+                lowPower = claim.body().optBoolean("lowPower");
             } else if (credential == null || credential.isEmpty()) {
                 return Result.success();
             }
@@ -229,11 +234,12 @@ public final class DuoLocationWorker extends Worker {
             LocationManager manager = context.getSystemService(LocationManager.class);
             String unavailable = locationUnavailable(context, manager);
             if (initial && unavailable != null && !"services-disabled".equals(unavailable)) return Result.failure();
-            long freshAfter = initial ? 0 : SystemClock.elapsedRealtimeNanos();
+            long freshAfter = initial || lowPower ? 0 : SystemClock.elapsedRealtimeNanos();
             Location fix = null;
             if (unavailable == null) {
-                long lookupUntil = Math.min(expires - 5_000, System.currentTimeMillis() + 20_000);
-                fix = findFix(context, manager, lookupUntil, initial, freshAfter);
+                long lookupBudget = lowPower ? WIDGET_LOOKUP_MS : 20_000;
+                long lookupUntil = Math.min(expires - 5_000, System.currentTimeMillis() + lookupBudget);
+                fix = findFix(context, manager, lookupUntil, initial, freshAfter, lowPower);
                 unavailable = locationUnavailable(context, manager);
             }
             expires = workDeadline(context, grant, credentialExpiresAt);
@@ -244,11 +250,11 @@ public final class DuoLocationWorker extends Worker {
             } else if (!initial) {
                 body = new JSONObject().put("locationStatus", unavailable == null ? "unavailable" : unavailable);
             } else {
-                return finishAttempt(expires, NO_RESPONSE);
+                return finishAttempt(expires, NO_RESPONSE, true);
             }
             int status = post(grant, credential, body, credentialExpiresAt, false).status();
             Log.d(TAG, phase + " location upload finished (status " + status + ")");
-            return finishAttempt(workDeadline(context, grant, credentialExpiresAt), status);
+            return finishAttempt(workDeadline(context, grant, credentialExpiresAt), status, !lowPower);
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
         } catch (JSONException ignored) {
@@ -268,19 +274,27 @@ public final class DuoLocationWorker extends Worker {
         }
     }
 
-    private Location findFix(Context context, LocationManager manager, long until, boolean initial, long freshAfter)
+    private Location findFix(Context context, LocationManager manager, long until, boolean initial, long freshAfter, boolean lowPower)
             throws InterruptedException {
-        boolean precise = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION)
-            == PackageManager.PERMISSION_GRANTED;
+        long maxUpdateAge = freshAfter > 0 ? 0 : 30_000;
+        if (lowPower) {
+            Location cached = findCachedFix(manager);
+            if (cached != null) return cached;
+            maxUpdateAge = MAX_FIX_AGE_MS - 1;
+        }
         boolean googleLocation = GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(context)
             == ConnectionResult.SUCCESS;
-        Location fix = googleLocation ? locateFused(context, until, false, freshAfter > 0, 6_000) : null;
+        Location fix = googleLocation ? locateFused(context, until, false, maxUpdateAge, BALANCED_LOOKUP_MS) : null;
         if (!usable(fix, freshAfter)) {
-            fix = locate(manager, LocationManager.NETWORK_PROVIDER, until, freshAfter, 4_000);
+            long widgetNetworkLookup = googleLocation ? WIDGET_LOOKUP_MS - BALANCED_LOOKUP_MS : WIDGET_LOOKUP_MS;
+            fix = locate(manager, LocationManager.NETWORK_PROVIDER, until, freshAfter, lowPower ? widgetNetworkLookup : 4_000);
         }
+        if (lowPower) return fix;
+        boolean precise = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION)
+            == PackageManager.PERMISSION_GRANTED;
         if (precise && (!usable(fix, freshAfter) || (!initial && fix.getAccuracy() > 200))) {
             if (googleLocation) {
-                Location accurate = locateFused(context, until, true, freshAfter > 0, 10_000);
+                Location accurate = locateFused(context, until, true, 0, 10_000);
                 if (usable(accurate, freshAfter) && (!usable(fix, freshAfter) || accurate.getAccuracy() < fix.getAccuracy())) {
                     return accurate;
                 }
@@ -293,18 +307,34 @@ public final class DuoLocationWorker extends Worker {
         return fix;
     }
 
-    private Result finishAttempt(long expires, int status) {
+    @SuppressWarnings("MissingPermission")
+    private static Location findCachedFix(LocationManager manager) {
+        Location newest = null;
+        for (String provider : manager.getProviders(true)) {
+            try {
+                Location fix = manager.getLastKnownLocation(provider);
+                if (usable(fix, 0) && (newest == null || fix.getElapsedRealtimeNanos() > newest.getElapsedRealtimeNanos())) {
+                    newest = fix;
+                }
+            } catch (IllegalArgumentException | SecurityException ignored) {
+                // Other providers may be accessible with the current permission.
+            }
+        }
+        return newest;
+    }
+
+    private Result finishAttempt(long expires, int status, boolean allowRetry) {
         if (status == HttpURLConnection.HTTP_OK || status == EXPIRED) return Result.success();
-        if (!isStopped() && shouldRetry(getRunAttemptCount(), expires - System.currentTimeMillis(), status)) {
+        if (!isStopped() && shouldRetry(getRunAttemptCount(), expires - System.currentTimeMillis(), status, allowRetry)) {
             return Result.retry();
         }
         return Result.failure();
     }
 
-    static boolean shouldRetry(int attempt, long remaining, int status) {
+    static boolean shouldRetry(int attempt, long remaining, int status, boolean allowRetry) {
         boolean transientFailure = status == NO_RESPONSE || status == HttpURLConnection.HTTP_CLIENT_TIMEOUT
             || status == 429 || (status >= 500 && status <= 599);
-        return attempt == 0 && remaining > MIN_RETRY_BUDGET_MS && transientFailure;
+        return allowRetry && attempt == 0 && remaining > MIN_RETRY_BUDGET_MS && transientFailure;
     }
 
     static boolean usable(Location fix, long freshAfter) {
@@ -314,7 +344,7 @@ public final class DuoLocationWorker extends Worker {
                 !Double.isFinite(fix.getLongitude()) || Math.abs(fix.getLongitude()) > 180 ||
                 fix.getElapsedRealtimeNanos() < freshAfter) return false;
         long age = SystemClock.elapsedRealtimeNanos() - fix.getElapsedRealtimeNanos();
-        return age >= 0 && age < TimeUnit.SECONDS.toNanos(60);
+        return age >= 0 && age < TimeUnit.MILLISECONDS.toNanos(MAX_FIX_AGE_MS);
     }
 
     @Override public void onStopped() {
@@ -325,7 +355,8 @@ public final class DuoLocationWorker extends Worker {
     }
 
     @SuppressWarnings("MissingPermission")
-    private Location locateFused(Context context, long expires, boolean precise, boolean fresh, long timeout) throws InterruptedException {
+    private Location locateFused(Context context, long expires, boolean precise, long maxUpdateAge, long timeout)
+            throws InterruptedException {
         long duration = Math.min(timeout, expires - System.currentTimeMillis());
         if (isStopped() || duration <= 0) return null;
         CancellationTokenSource cancellation = new CancellationTokenSource();
@@ -335,7 +366,7 @@ public final class DuoLocationWorker extends Worker {
             CurrentLocationRequest request = new CurrentLocationRequest.Builder()
                 .setPriority(precise ? Priority.PRIORITY_HIGH_ACCURACY : Priority.PRIORITY_BALANCED_POWER_ACCURACY)
                 .setGranularity(Granularity.GRANULARITY_PERMISSION_LEVEL)
-                .setMaxUpdateAgeMillis(precise || fresh ? 0 : 30_000)
+                .setMaxUpdateAgeMillis(maxUpdateAge)
                 .setDurationMillis(duration)
                 .build();
             return Tasks.await(LocationServices.getFusedLocationProviderClient(context)

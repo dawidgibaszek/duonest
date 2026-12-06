@@ -158,6 +158,7 @@ enum LocationUpload {
     struct Claim: Decodable {
         let credential: String
         let expiresAt: Double
+        let lowPower: Bool?
     }
 
     static func claim(_ push: LocationPushRequest, grant: LocationSharingGrant,
@@ -192,6 +193,11 @@ enum LocationUpload {
     static func isUsableFix(_ fix: CLLocation, since: Date?) -> Bool {
         CLLocationCoordinate2DIsValid(fix.coordinate) && (0...50_000).contains(fix.horizontalAccuracy) &&
             (-60...30).contains(fix.timestamp.timeIntervalSinceNow) && (since.map { fix.timestamp >= $0 } ?? true)
+    }
+
+    static func samplingBudget(until expiry: Date, lowPower: Bool) -> TimeInterval {
+        let remaining = max(0, expiry.timeIntervalSinceNow - 5)
+        return lowPower ? min(8, remaining) : remaining
     }
 
     static func logResult(data: Data?, response: URLResponse?, error: Error?, kind: String, logger: Logger) -> Outcome {

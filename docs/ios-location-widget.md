@@ -39,6 +39,13 @@ ostatni punkt pod warunkiem aktywnej zgody. Widżet ogranicza lokalną ważnoś�
 odczytu do godziny od autoryzowanego odczytu z serwera. Ponowne pobranie
 serwerowej kopii utrzymuje pierwotny czas pomiaru.
 
+Żądanie z widżetu oznacza krótką próbę. Telefon może wykorzystać systemową
+pozycję młodszą niż minuta. Gdy jej brakuje, aktywne ustalanie położenia
+otrzymuje do 8 sekund. Android kończy próbę na dostawcach o zrównoważonym koszcie
+energetycznym i po problemie z wysyłką czeka na kolejne zaplanowane odświeżenie.
+Przy żądaniu z widżetu serwer może przyjąć pomiar wykonany przed wysłaniem
+prośby. Odczyt w chwili zapisu może mieć najwyżej dwie minuty.
+
 Widżet ekranu głównego i tekstowy widżet blokady korzystają z tej samej sesji
 i subskrypcji. Podgląd mapy powstaje na potrzeby widżetu ekranu głównego.
 Android wykrywa usunięcie ostatniego widżetu lokalizacji. Na iOS aplikacja sprawdza

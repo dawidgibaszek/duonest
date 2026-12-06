@@ -157,7 +157,7 @@ test('installed widget and scheduler deduplicate attempts and removal stops futu
   const { randomUUID, createHash } = require('node:crypto')
   const { initializeApp, deleteApp } = require('firebase-admin/app')
   const { getFirestore } = require('firebase-admin/firestore')
-  const { locationSession } = require('../lib/duoLocation')
+  const { claimDuoLocation, locationSession } = require('../lib/duoLocation')
   const id = randomUUID()
   const projectId = 'demo-duonest-location-audit'
   const app = initializeApp({ projectId }, id)
@@ -194,7 +194,7 @@ test('installed widget and scheduler deduplicate attempts and removal stops futu
   }
   try {
     await Promise.all([...fixtures].map(([ref, data]) => ref.set(data)))
-    await locationSession(db, owner, Date.now(), 'start', pid, { platform: 'android', version: '1.0.5', build: '7' },
+    const sharing = await locationSession(db, owner, Date.now(), 'start', pid, { platform: 'android', version: '1.0.5', build: '7' },
       'synthetic-fcm-token-1234567', { deviceBound: true, sharingMode: 'continuous' })
     await grant.update({ initialFixIssuedAt: Date.now() - 41_000 })
     await widgetRef.update({ widgetLocationDueAt: Date.now() - 1000, widgetLocationActiveUntil: Date.now() + 60_000 })
@@ -214,6 +214,11 @@ test('installed widget and scheduler deduplicate attempts and removal stops futu
     assert.equal(pushes.length, 1)
     assert.equal(pushes[0].android.priority, 'normal')
     assert.equal(pushes[0].data.credential, undefined)
+    const claim = await claimDuoLocation(db, auth, `Bearer ${owner}.${sharing.deviceSecret}`, {
+      grantId: sharing.grantId,
+      requestId: pushes[0].data.requestId
+    })
+    assert.equal(claim.lowPower, true)
     assert.ok((await widgetRef.get()).get('widgetLocationActiveUntil') > Date.now())
 
     await widgetRef.update({ widgetLocationDueAt: Date.now() - 1000 })
