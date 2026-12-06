@@ -25,7 +25,7 @@
               class="subtab-fill-container section-view"
               :inert="activeDailySubTab !== feature"
             >
-              <component :is="dailySections[feature]" />
+              <component :is="dailySections[feature]" v-if="visitedSections.has(feature)" />
             </div>
           </Transition>
         </div>
@@ -44,7 +44,7 @@
               class="subtab-fill-container section-view"
               :inert="activeLeisureSubTab !== feature"
             >
-              <component :is="leisureSections[feature]" />
+              <component :is="leisureSections[feature]" v-if="visitedSections.has(feature)" />
             </div>
           </Transition>
         </div>
@@ -121,8 +121,8 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted, watch, type Component } from 'vue'
-import { DAILY_FEATURES, LEISURE_FEATURES, featurePath } from '~/utils/duoPersonalization'
+import { ref, computed, onMounted, onUnmounted, reactive, watch, type Component } from 'vue'
+import { DAILY_FEATURES, LEISURE_FEATURES, featurePath, type DuoFeature } from '~/utils/duoPersonalization'
 import { useDuoState } from '~/composables/useDuoState'
 
 import TabNest from '~/pages/tabs/nest.vue'
@@ -192,6 +192,12 @@ const dailyRouteFeature = computed(() => {
 const activeDailySubTab = computed(() => dailyFeatures.value.find(feature => feature === dailyRouteFeature.value))
 const leisureRouteFeature = computed(() => LEISURE_FEATURES.find(feature => featurePath(feature) === tabPath.value))
 const activeLeisureSubTab = computed(() => leisureFeatures.value.find(feature => feature === leisureRouteFeature.value))
+const visitedSections = reactive(new Set<DuoFeature>())
+watch([activeDailySubTab, activeLeisureSubTab], ([daily, leisure]) => {
+  const section = daily ?? leisure
+  if (section) visitedSections.add(section)
+}, { immediate: true })
+
 const animateOrganization = ref(false)
 const animateLeisure = ref(false)
 const dailyBadge = computed(() => (isFeatureEnabled('shopping') ? pendingShoppingCount.value : 0)
@@ -232,7 +238,7 @@ const getContainerWidth = () => {
   return typeof window !== 'undefined' ? window.innerWidth : 375
 }
 
-// Direct DOM manipulation & gesture tracking (zero Vue ref updates during gesture -> solid 120 FPS)
+// Update the track directly while the gesture is in progress.
 let touchStartX = 0
 let touchStartY = 0
 let isDragging = false
@@ -307,8 +313,7 @@ const onTouchStart = (e: TouchEvent) => {
     target?.closest('ion-popover') ||
     target?.closest('ion-action-sheet') ||
     target?.closest('.duo-action-sheet-overlay') ||
-    target?.closest('ion-range') ||
-    hasHorizontalScroll(target)
+    target?.closest('ion-range')
   ) {
     isTouchIgnored = true
     return
@@ -345,6 +350,10 @@ const onTouchMove = (e: TouchEvent) => {
 
     // Lock to horizontal swipe
     if (absDx > absDy * 1.25) {
+      if (hasHorizontalScroll(e.target as HTMLElement | null)) {
+        isTouchIgnored = true
+        return
+      }
       gestureDirection = 'horizontal'
       isDragging = true
       gestureWidth = getContainerWidth()
@@ -384,7 +393,7 @@ const onTouchMove = (e: TouchEvent) => {
 
     currentTrackX = gestureStartTrackX + effectiveDx
 
-    // Direct GPU transform update batched with requestAnimationFrame for 120Hz display refresh
+    // Apply at most one transform per frame.
     if (rAFId === null) {
       rAFId = requestAnimationFrame(() => {
         if (trackRef.value) {
@@ -431,16 +440,7 @@ const onTouchEnd = (e: TouchEvent) => {
     const isSnapBack = targetIndex === activeTabIndex.value
     const speed = Math.abs(velocityX)
 
-    let animDuration = 400
-    if (isSnapBack) {
-      animDuration = 340
-    } else if (speed > 1.2) {
-      animDuration = 340
-    } else if (speed > 0.6) {
-      animDuration = 380
-    } else {
-      animDuration = 420
-    }
+    const animDuration = isSnapBack || speed > 1.2 ? 220 : speed > 0.6 ? 250 : 280
 
     if (trackRef.value) {
       // Transition from the last painted drag frame.
@@ -479,7 +479,7 @@ const onTouchCancel = () => {
   const width = getContainerWidth()
   const targetX = -tabPosition(activeTabIndex.value) * width
   if (trackRef.value) {
-    trackRef.value.style.transition = 'transform 340ms cubic-bezier(0.25, 0.9, 0.3, 1)'
+    trackRef.value.style.transition = 'transform 220ms cubic-bezier(0.25, 0.9, 0.3, 1)'
     trackRef.value.style.transform = `translate3d(${targetX}px, 0, 0)`
   }
   if (containerRef.value && containerRef.value.scrollLeft !== 0) {
@@ -499,8 +499,8 @@ const goToTab = (index: number, updateUrl = true) => {
 
   const width = getContainerWidth()
   const targetX = -tabPosition(index) * width
-  const dist = Math.abs(index - oldIndex)
-  const duration = dist > 1 ? 440 : 380
+  const dist = Math.abs(tabPosition(index) - tabPosition(oldIndex))
+  const duration = dist > 1 ? 300 : 260
 
   if (trackRef.value) {
     trackRef.value.style.transition = `transform ${duration}ms cubic-bezier(0.25, 0.9, 0.3, 1)`
@@ -679,7 +679,7 @@ watch(enabledFeatures, () => {
 .section-menu-leave-active,
 .section-view-enter-active,
 .section-view-leave-active {
-  transition: transform 340ms cubic-bezier(0.25, 0.9, 0.3, 1);
+  transition: transform 260ms cubic-bezier(0.25, 0.9, 0.3, 1);
 }
 
 .section-menu-enter-from,
@@ -758,7 +758,7 @@ watch(enabledFeatures, () => {
   background: var(--dn-accent-deep);
   box-shadow: inset 0 1px 2px var(--dn-canvas), inset 0 0 0 1px var(--dn-accent-press), 0 2px 5px color-mix(in srgb, var(--dn-accent-ink) 12%, transparent);
   transform: translateX(calc(var(--tab-position) * 100%));
-  transition: transform 300ms cubic-bezier(.22, .75, .25, 1), width 300ms ease;
+  transition: transform 260ms cubic-bezier(.22, .75, .25, 1), width 260ms ease;
   pointer-events: none;
 }
 
@@ -789,6 +789,11 @@ watch(enabledFeatures, () => {
 .duo-tab-btn:focus-visible {
   outline: 2px solid var(--dn-ink);
   outline-offset: -2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .duo-native-tab-bar::before,
+  .duo-tab-btn { transition: none; }
 }
 
 .tab-icon-wrap {

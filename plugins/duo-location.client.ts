@@ -4,11 +4,13 @@ import { FirebaseMessaging } from '@capacitor-firebase/messaging'
 import { computed, ref, watch, watchEffect } from 'vue'
 import { isAuthLoading, isLoggingOut } from '~/composables/duo/state'
 import { observeDuoLocation, retryLocationStop, stopDuoLocation, useDuoLocation } from '~/composables/useDuoLocation'
-import { needsPairingOnboarding } from '~/composables/useDuoPersonalization'
+import { needsPairingOnboarding, useDuoPersonalization } from '~/composables/useDuoPersonalization'
 
 export default defineNuxtPlugin(() => {
   const native = Capacitor.isNativePlatform()
   const foreground = ref(!native && !document.hidden)
+  const route = useRouter().currentRoute
+  const { nestCards } = useDuoPersonalization()
   const {
     mapVisible, nextMapRequestAt, mapRequestBusy, mapRequestPending, refreshAttempt, activePair, deviceKey, clock, resumeSharing,
     sessionExpiresAt, nextLocationExpiry, localSharing, updatingSharing, theirPosition, requestPartnerLocation, partnerLocationRequest,
@@ -16,7 +18,7 @@ export default defineNuxtPlugin(() => {
   } = useDuoLocation()
   const pairKey = computed(() => {
     const pair = activePair.value
-    return !needsPairingOnboarding.value && pair?.pid && pair.own && pair.partner
+    return !isAuthLoading.value && !isLoggingOut.value && !needsPairingOnboarding.value && pair?.pid && pair.own && pair.partner
       ? `${pair.uid}:${pair.pid}:${pair.own}:${pair.partner}` : ''
   })
   let partnerSession: string | undefined
@@ -29,9 +31,15 @@ export default defineNuxtPlugin(() => {
     if (partnerSession && version !== partnerSession) nextMapRequestAt.value = 0
     partnerSession = version
   })
-  const followPosition = computed(() => foreground.value && (mapVisible.value || localSharing.value || updatingSharing.value))
-  watch([pairKey, followPosition, mapVisible], ([key, follow, map], _, onCleanup) => {
-    const stop = observeDuoLocation(key && follow ? activePair.value : null, map)
+  const previewVisible = computed(() => foreground.value && nestCards.value.includes('location') &&
+    (route.value.path === '/tabs/nest' || route.value.path === '/tabs/nest/'))
+  const followRequests = computed(() => foreground.value && mapVisible.value)
+  const followOwn = computed(() => foreground.value && (mapVisible.value || localSharing.value || updatingSharing.value))
+  const followPartner = computed(() => followRequests.value || previewVisible.value)
+  watch([pairKey, () => followOwn.value || followPartner.value], ([key, follow], _, onCleanup) => {
+    const stop = observeDuoLocation(key && follow ? activePair.value : null, {
+      own: followOwn, partner: followPartner, requests: followRequests
+    })
     if (stop) onCleanup(stop)
   }, { immediate: true })
 
@@ -144,11 +152,11 @@ export default defineNuxtPlugin(() => {
   }
   window.addEventListener('online', refresh)
   let tick: ReturnType<typeof setInterval> | undefined
-  watch(() => foreground.value && mapVisible.value, active => {
+  watch(() => followRequests.value ? 5_000 : previewVisible.value && theirPosition.value ? 60_000 : 0, interval => {
     clearInterval(tick)
-    if (active) {
+    if (interval) {
       clock.value = Date.now()
-      tick = setInterval(() => { clock.value = Date.now() }, 5_000)
+      tick = setInterval(() => { clock.value = Date.now() }, interval)
     }
   }, { immediate: true })
   watch(nextLocationExpiry, (expiry, _, onCleanup) => {

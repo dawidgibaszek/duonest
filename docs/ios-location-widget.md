@@ -20,6 +20,7 @@ sesje godzinne zachowują swój termin i wymagają osobnego włączenia nowej zg
 | Źródło | Zachowanie |
 | --- | --- |
 | Przycisk odświeżania | Inicjuje próbę pojedynczego pomiaru. Gdy prośba trwa, obie osoby korzystają z wyniku tego samego pomiaru. Serwer ogranicza częstotliwość żądań. |
+| Karta lokalizacji w Gniazdku | Gdy karta jest włączona i aplikacja wyświetla Gniazdko na pierwszym planie, nasłuchuje ostatniego ważnego odczytu drugiej osoby w Firestore. Wiek odczytu aktualizuje co minutę. Automatyczne prośby o pomiar uruchamia otwarta mapa. |
 | Otwarta mapa | Nasłuchuje ostatniego odczytu i stanu żądania w Firestore. Próbuje odświeżyć przy wejściu i sprawdza aktualność co minutę, gdy mapa jest aktywna. Korzysta z odczytu młodszego niż pięć minut. |
 | Zainstalowany widżet | Odczyt z `refresh=1` odnawia subskrypcję instalacji. Odczyty świeższe niż około 15 minut są współdzielone przez widżety. Android planuje zadanie w WorkManager, iOS prosi WidgetKit o kolejną linię czasu po około 15 minutach. |
 | Harmonogram Firebase | `pollPartnerLocationWidgets` co minutę pobiera subskrypcje, dla których wypada termin. Każda rezerwuje kolejną próbę za około 15 minut. Firestore deduplikuje prośby z harmonogramu, mapy i urządzeń. |

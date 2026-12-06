@@ -34,7 +34,7 @@ final class DuoWidgetPlugin: CAPPlugin, CAPBridgedPlugin {
             hasReloadedDoodle = true
             WidgetReloader.reload(DoodleWidgetConfig.kind)
         }
-        if changes.accountChanged { WidgetReloader.reload(PetWidgetConfig.kind) }
+        if changes.accountChanged || changes.sessionChanged { WidgetReloader.reload(PetWidgetConfig.kind) }
         if changes.sessionChanged || changes.locationChanged {
             WidgetReloader.reload(LocationWidgetConfig.kind)
         }

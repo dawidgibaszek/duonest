@@ -1,4 +1,5 @@
 import { Capacitor, registerPlugin } from '@capacitor/core'
+import { shallowRef } from 'vue'
 import { getFirebaseBridge } from '~/composables/useFirebaseBridge'
 import type { DuoDoodle } from '~/types/duo'
 import type { PetSpecies } from '~/functions/src/petSpecies'
@@ -33,6 +34,7 @@ interface DuoWidgetPlugin {
 }
 
 export const DuoWidget = registerPlugin<DuoWidgetPlugin>('DuoWidget')
+export const nativeWidgetSession = shallowRef<string | null>(null)
 export const IOS_WIDGET_CREDENTIAL_KEY = 'duonest_widget_read_credential'
 export const UPLOADED_WIDGET_PUSH_KEY = 'duonest_widget_push_token'
 const WIDGET_REVOCATION_PREFIX = 'duonest_widget_revoke:'

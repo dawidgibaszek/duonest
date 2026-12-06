@@ -4,8 +4,6 @@
     :can-dismiss="canDismissDoodle"
     :aria-labelledby="titleId"
     class="duo-doodle-modal"
-    @willPresent="handleModalWillPresent"
-    @didPresent="handleModalPresented"
     @didDismiss="emit('close')"
   >
     <div class="doodle-studio">
@@ -131,7 +129,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch, onMounted, onUnmounted, nextTick, useId } from 'vue'
+import { computed, ref, watch, onMounted, onUnmounted, useId } from 'vue'
 import { useDuoState } from '~/composables/useDuoState'
 import type { DuoDoodleStroke } from '~/types/duo'
 import { newDocumentId } from '~/composables/duo/utils'
@@ -327,15 +325,11 @@ const loadOwnStrokes = async () => {
     strokes.value = JSON.parse(lastSavedStrokesJson)
     editorLoadFailed.value = false
     editorReady.value = true
-    void nextTick(redrawFullCanvas)
+    scheduleRedraw()
   } catch {
     if (generation === loadGeneration) editorLoadFailed.value = true
   }
 }
-
-const handleModalWillPresent = () => { void nextTick(redrawFullCanvas) }
-
-const handleModalPresented = () => { redrawFullCanvas() }
 
 watch(() => props.isOpen, (open) => {
   resetContacts()
@@ -370,7 +364,6 @@ const setupResizeObserver = (el: HTMLElement) => {
     const { width, height } = entry.contentRect
     boardWidth.value = Math.min(width, height * DOODLE_WIDTH / DOODLE_HEIGHT)
     pixelRatio.value = Math.min(window.devicePixelRatio || 1, 3)
-    void nextTick(redrawFullCanvas)
   })
   resizeObserver.observe(el)
 }
@@ -380,9 +373,9 @@ watch(containerRef, (el) => {
   resizeObserver = null
   if (el) {
     setupResizeObserver(el)
-    redrawFullCanvas()
   }
 }, { flush: 'post' })
+watch([canvasRef, canvasWidth, canvasHeight], scheduleRedraw, { flush: 'post' })
 
 const bumpDrawingIdleTimer = () => {
   if (hasLocalChanges.value && !isDrawingActive) scheduleAutoSave()

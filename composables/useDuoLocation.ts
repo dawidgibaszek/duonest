@@ -1,7 +1,7 @@
 import { translateAppError } from '~/utils/errorTranslator'
 import { Capacitor, registerPlugin } from '@capacitor/core'
 import { FirebaseMessaging } from '@capacitor-firebase/messaging'
-import { computed, ref, watch } from 'vue'
+import { computed, ref, watch, type Ref } from 'vue'
 import { authUser, currentUser, isAuthLoading, isPaired, partnerUser, partnership } from '~/composables/duo/state'
 import { useConfirm } from '~/composables/useConfirm'
 import { getFirebaseBridge } from '~/composables/useFirebaseBridge'
@@ -508,7 +508,9 @@ async function resumeSharing(newPushToken?: string) {
   return startSharing('resume', newPushToken)
 }
 
-export function observeDuoLocation(pair: typeof activePair.value, includePartner: boolean) {
+export function observeDuoLocation(
+  pair: typeof activePair.value, scope: Record<'own' | 'partner' | 'requests', Readonly<Ref<boolean>>>
+) {
   ownShared.value = partnerPosition.value = null
   partnerLocationRequest.value = null
   ownLocationLoaded.value = false
@@ -542,7 +544,7 @@ export function observeDuoLocation(pair: typeof activePair.value, includePartner
         target.value = null
         if (target === partnerPosition) partnerLocationReadFailed.value = error.code !== 'permission-denied'
         if (target === ownShared) ownLocationLoaded.value = true
-        if (error.code !== 'permission-denied' && mapVisible.value) {
+        if (error.code !== 'permission-denied' && (target === partnerPosition || mapVisible.value)) {
           retry = setTimeout(connect, delay)
           delay = Math.min(delay * 2, 120_000)
         }
@@ -554,12 +556,27 @@ export function observeDuoLocation(pair: typeof activePair.value, includePartner
       stop: () => { clearTimeout(retry); unsubscribe?.() }
     }
   }
-  const mine = listen(pair.own, ownShared)
-  const theirs = includePartner ? listen(pair.partner, partnerPosition) : undefined
+  const fixListeners = new Set<ReturnType<typeof listen>>()
+  function followFix(active: Readonly<Ref<boolean>>, profileId: string, target: typeof ownShared) {
+    return watch(active, (enabled, _, onCleanup) => {
+      target.value = null
+      if (target === ownShared) ownLocationLoaded.value = false
+      else partnerLocationReadFailed.value = false
+      if (!enabled) return
+      const listener = listen(profileId, target)
+      fixListeners.add(listener)
+      onCleanup(() => {
+        fixListeners.delete(listener)
+        listener.stop()
+      })
+    }, { immediate: true })
+  }
+  const stopOwn = followFix(scope.own, pair.own, ownShared)
+  const stopPartner = followFix(scope.partner, pair.partner, partnerPosition)
   let stopRequest: (() => void) | undefined
   let requestDisconnected = true
   const connectRequest = () => {
-    if (!includePartner || !requestDisconnected) return
+    if (!scope.requests.value || !requestDisconnected) return
     requestDisconnected = false
     stopRequest?.()
     stopRequest = bridge.observeDocument(`partnership_locations/${pair.pid}/location_requests`, pair.partner!, data => {
@@ -569,8 +586,19 @@ export function observeDuoLocation(pair: typeof activePair.value, includePartner
       partnerLocationRequest.value = null
     })
   }
-  connectRequest()
-  const reconnect = () => { mine.reconnect(); theirs?.reconnect(); connectRequest() }
+  const stopRequests = watch(scope.requests, (enabled, _, onCleanup) => {
+    if (!enabled) return
+    connectRequest()
+    onCleanup(() => {
+      stopRequest?.()
+      requestDisconnected = true
+      partnerLocationRequest.value = null
+    })
+  }, { immediate: true })
+  const reconnect = () => {
+    for (const listener of fixListeners) listener.reconnect()
+    connectRequest()
+  }
   let revision: number | undefined
   const stopRevision = bridge.observeDocument('partnership_locations', pair.pid, data => {
     if (data?.initial_fix_revision === revision) return
@@ -583,9 +611,9 @@ export function observeDuoLocation(pair: typeof activePair.value, includePartner
     stopManualRetry()
     window.removeEventListener('online', reconnect)
     stopRevision()
-    stopRequest?.()
-    mine.stop()
-    theirs?.stop()
+    stopRequests()
+    stopOwn()
+    stopPartner()
   }
 }
 

@@ -50,7 +50,7 @@ struct PetWidgetPose: Codable, Equatable {
     var wardrobeRevision: Int? {
         if key.hasPrefix("remote:") {
             let parts = key.split(separator: ":")
-            return parts.count == 4 ? Int(parts[2]) : nil
+            return (4...5).contains(parts.count) ? Int(parts[2]) : nil
         }
         guard let fields = (try? JSONSerialization.jsonObject(with: Data(key.utf8))) as? [Any],
               fields.count > 3 else { return nil }

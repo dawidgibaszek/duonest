@@ -8,7 +8,7 @@ import { needsPairingOnboarding, useDuoPersonalization } from '~/composables/use
 import { calculatePetCare, getPetStatus } from '~/functions/src/petCare'
 import { PET_SPECIES, resolvePetSpecies } from '~/functions/src/petSpecies'
 import { featurePath } from '~/utils/duoPersonalization'
-import { DuoWidget, getWidgetCredential, queueWidgetRevocation, retryWidgetRevocations, UPLOADED_WIDGET_PUSH_KEY, type DuoWidgetSession } from '~/utils/iosWidgetAccess'
+import { DuoWidget, getWidgetCredential, nativeWidgetSession, queueWidgetRevocation, retryWidgetRevocations, UPLOADED_WIDGET_PUSH_KEY, type DuoWidgetSession } from '~/utils/iosWidgetAccess'
 
 const ignore = () => {}
 
@@ -20,12 +20,11 @@ export default defineNuxtPlugin(() => {
   void App.addListener('appStateChange', ({ isActive }) => { if (isActive) flushRevocations() }).catch(ignore)
   flushRevocations()
   if (import.meta.hot) import.meta.hot.dispose(() => window.removeEventListener('online', flushRevocations))
-  const { theirPosition } = useDuoLocation()
+  const { theirPosition, mapVisible } = useDuoLocation()
   const bridge = getFirebaseBridge()
   const { isFeatureEnabled } = useDuoPersonalization()
   const router = useRouter()
   let active = true
-  let installedSession: string | null = null
   let confirmedAccess: { key: string; credential: string; renewedAt: number } | null = null
   let accessInFlight = false
   let sessionQueue: Promise<void> = Promise.resolve()
@@ -45,7 +44,7 @@ export default defineNuxtPlugin(() => {
     sessionQueue = sessionQueue.catch(ignore).then(async () => {
       if (!sessionMatches(key)) return
       await DuoWidget.setSession(session)
-      installedSession = key
+      nativeWidgetSession.value = key
       if (key) {
         await pushDoodle()
         await pushPet()
@@ -85,7 +84,9 @@ export default defineNuxtPlugin(() => {
     const user = bridge.auth.currentUser
     const nest = partnership.value
     if (!activeWidgetSession() || !user || !nest) return
-    const state = isFeatureEnabled('pet') ? nest.pet_care : undefined
+    const enabled = isFeatureEnabled('pet')
+    const state = enabled ? nest.pet_care : undefined
+    if (enabled && !state) return
     const status = state && getPetStatus(calculatePetCare(state, Date.now()).stats, state.sleeping)
     return DuoWidget.setPet({
       ...sessionIdentity(user, nest.id),
@@ -210,9 +211,9 @@ export default defineNuxtPlugin(() => {
   }
 
   let lastLocationRead = ''
-  watch(() => theirPosition.value?.captured_at, capturedAt => {
-    if (!capturedAt || !active || !activeWidgetSession()) return
-    const key = `${installedSession}:${capturedAt}`
+  watch([() => theirPosition.value?.captured_at, mapVisible], ([capturedAt, mapOpen]) => {
+    if (!mapOpen || !capturedAt || !active || !activeWidgetSession()) return
+    const key = `${nativeWidgetSession.value}:${capturedAt}`
     if (key === lastLocationRead) return
     lastLocationRead = key
     void DuoWidget.refreshLocation().catch(ignore)
@@ -223,6 +224,6 @@ export default defineNuxtPlugin(() => {
   })
 
   function activeWidgetSession() {
-    return installedSession && sessionMatches(installedSession)
+    return nativeWidgetSession.value && sessionMatches(nativeWidgetSession.value)
   }
 })

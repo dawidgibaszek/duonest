@@ -14,7 +14,7 @@ import { getFirebaseBridge } from '~/composables/useFirebaseBridge'
 import { calculatePetCare, getPetStatus, PET_STATUSES } from '~/functions/src/petCare'
 import { resolvePetSpecies, PET_SPECIES } from '~/functions/src/petSpecies'
 import { petDirtPatches, petDirtSpots } from '~/utils/petDirt'
-import { DuoWidget } from '~/utils/iosWidgetAccess'
+import { DuoWidget, nativeWidgetSession } from '~/utils/iosWidgetAccess'
 import { capturePetWidgetMotion, iosPetWidgetPoseKey } from '~/utils/petWidgetMotion'
 
 const { isFeatureEnabled } = useDuoPersonalization()
@@ -28,8 +28,16 @@ const failedSleepKey = ref('')
 const surface = ref<HTMLElement>()
 const character = ref<InstanceType<typeof DuoPetCharacter>>()
 const state = computed(() => partnership.value?.pet_care)
-const enabled = computed(() => !isAuthLoading.value && !isLoggingOut.value &&
-  !!authUser.value?.id && !!currentUser.value.id && !!state.value && isFeatureEnabled('pet'))
+const accountKey = computed(() => {
+  const uid = authUser.value?.id
+  const pid = partnership.value?.id
+  const profileId = currentUser.value.id
+  if (isAuthLoading.value || isLoggingOut.value || !uid || !pid || !profileId) return null
+  const key = `${uid}:${pid}:${profileId}`
+  return nativeWidgetSession.value === key ? key : null
+})
+const petEnabled = computed(() => isFeatureEnabled('pet'))
+const enabled = computed(() => !!accountKey.value && !!state.value && petEnabled.value)
 const { outfit, items, ready, revision, catalogRevision } = useDuoPetWardrobe(enabled, ref(false))
 const stats = computed(() => state.value && calculatePetCare(state.value, Date.now()).stats)
 const sleeping = computed(() => Boolean(state.value?.sleeping))
@@ -75,8 +83,9 @@ const renderMood = computed(() => pendingAwake.value ? status.value.mood : sleep
 const renderKey = computed(() => pendingAwake.value || pendingSleep.value)
 let recording = ''
 
-watch(() => partnership.value?.id, async (_, __, onCleanup) => {
+watch(accountKey, async (key, _, onCleanup) => {
   installed.value = false
+  if (!key) return
   let current = true
   onCleanup(() => { current = false })
   const result = await DuoWidget.hasPetWidget().catch(() => null)
@@ -89,6 +98,12 @@ watch(() => partnership.value?.id, async (_, __, onCleanup) => {
   }
 }, { immediate: true })
 
+watch([installed, accountKey, state, petEnabled], ([hasWidget, session, pet, enabled]) => {
+  const id = partnership.value?.id
+  if (!hasWidget || !session || !id || pet || !enabled) return
+  void getFirebaseBridge().callApi('/api/duo/mutate', { action: 'pet/read', id }).catch(() => {})
+})
+
 async function onStatus(rendererStatus: 'loading' | 'ready' | 'error') {
   const key = renderKey.value
   if (!key) return
@@ -97,13 +112,14 @@ async function onStatus(rendererStatus: 'loading' | 'ready' | 'error') {
   const failed = preparingSleep ? failedSleepKey : failedKey
   if (rendererStatus === 'error') failed.value = key
   if (rendererStatus !== 'ready' || recording === key) return
+  const session = accountKey.value
   const uid = authUser.value?.id
   const profileId = currentUser.value.id
   const nest = partnership.value
-  if (!uid || !profileId || !nest) return
+  if (!session || !uid || !profileId || !nest) return
   recording = key
-  const account = { uid, profileId, partnershipId: nest.id }
-  const current = () => key === renderKey.value
+  const owner = { uid, profileId, partnershipId: nest.id }
+  const current = () => session === accountKey.value && key === renderKey.value
   const visible = () => current() && !document.hidden
   try {
     await nextTick()
@@ -146,7 +162,7 @@ async function onStatus(rendererStatus: 'loading' | 'ready' | 'error') {
     if (!portraitOnly && !motion) return
     if (!portraitOnly && !preparingSleep) {
       await DuoWidget.setPet({
-        ...account, pet: { name: nest.pet_name?.trim() || PET_SPECIES[species.value].label,
+        ...owner, pet: { name: nest.pet_name?.trim() || PET_SPECIES[species.value].label,
           mood: status.value.label, animation, sleeping: false,
           species: species.value, revision: nest.pet_wardrobe_revision ?? 0 }
       })
@@ -156,7 +172,7 @@ async function onStatus(rendererStatus: 'loading' | 'ready' | 'error') {
     for (let offset = 0; offset < frames.length; offset += 12) {
       if (!current()) return
       const result = await DuoWidget.setPetPortrait({
-        ...account, frames: frames.slice(offset, offset + 12), animation, motionKey: key, offset, total: frames.length
+        ...owner, frames: frames.slice(offset, offset + 12), animation, motionKey: key, offset, total: frames.length
       })
       if (!result.saved) {
         if (current()) failed.value = key
