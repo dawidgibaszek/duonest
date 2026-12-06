@@ -51,6 +51,13 @@ public class DuoHistoryStoreTest {
     }
 
     @Test public void sealsPartnerEnvelopeOnceAndKeepsOwnerHistoryWhenKeyIsRemoved() throws Exception {
+        // Inspect the fixture queue before WorkManager can process it with the application context.
+        synchronized (DuoHistoryStore.class) {
+            checkPartnerEnvelope();
+        }
+    }
+
+    private void checkPartnerEnvelope() throws Exception {
         Context app = InstrumentationRegistry.getInstrumentation().getTargetContext();
         File scope = new File(app.getNoBackupFilesDir(), "synthetic-shared-history-" + UUID.randomUUID());
         Context isolated = new ContextWrapper(app) {
@@ -133,6 +140,12 @@ public class DuoHistoryStoreTest {
     }
 
     @Test public void protectsQueueAndRetainsOwnerKeyAfterStopping() throws Exception {
+        synchronized (DuoHistoryStore.class) {
+            checkQueueAndOwnerKey();
+        }
+    }
+
+    private void checkQueueAndOwnerKey() throws Exception {
         Context app = InstrumentationRegistry.getInstrumentation().getTargetContext();
         File scope = new File(app.getNoBackupFilesDir(), "synthetic-history-" + UUID.randomUUID());
         Context isolated = new ContextWrapper(app) {
