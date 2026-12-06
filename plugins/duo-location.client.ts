@@ -39,9 +39,10 @@ export default defineNuxtPlugin(() => {
   })
   const previewVisible = computed(() => foreground.value && nestCards.value.includes('location') &&
     (route.value.path === '/tabs/nest' || route.value.path === '/tabs/nest/'))
-  const followRequests = computed(() => foreground.value && mapVisible.value)
+  const mapInForeground = computed(() => foreground.value && mapVisible.value)
+  const followRequests = computed(() => native && mapInForeground.value)
   const followOwn = computed(() => foreground.value && (mapVisible.value || localSharing.value || updatingSharing.value))
-  const followPartner = computed(() => followRequests.value || (previewVisible.value))
+  const followPartner = computed(() => mapInForeground.value || previewVisible.value)
   watch([pairKey, () => followOwn.value || followPartner.value], ([key, follow], _, onCleanup) => {
     const stop = observeDuoLocation(key && follow ? activePair.value : null, {
       own: followOwn, partner: followPartner, requests: followRequests
@@ -172,7 +173,7 @@ export default defineNuxtPlugin(() => {
   }
   window.addEventListener('online', refresh)
   let tick: ReturnType<typeof setInterval> | undefined
-  watch(() => followRequests.value ? 5_000 : previewVisible.value && theirPosition.value ? 60_000 : 0, interval => {
+  watch(() => mapInForeground.value ? 5_000 : previewVisible.value && theirPosition.value ? 60_000 : 0, interval => {
     clearInterval(tick)
     if (interval) {
       clock.value = Date.now()

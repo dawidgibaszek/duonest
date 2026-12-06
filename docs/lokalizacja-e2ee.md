@@ -15,7 +15,11 @@ tags:
 
 Gniazdko i szczegóły podróży dobierają podkład według platformy. Przeglądarka korzysta z Leaflet i kafelków OpenStreetMap, Android z Google Maps, a iOS z MapKit. Podgląd testowy może używać lokalnego podkładu Warszawy z syntetycznymi odczytami. Kamera podkładu mapy korzysta z przybliżenia i oglądanego obszaru. Dane o tym obszarze mogą trafić do dostawcy mapy. [Komponent mapy](../components/DuoLocationMap.vue).
 
-Mapa zachowuje ostatni dostępny pomiar wraz z wiekiem i dokładnością. W historii geometria jest renderowana z pomiarów, a przerwy w rejestrowaniu pozostają widoczne. Lokalne zapisane miejsca pozostają w pamięci aplikacji.
+Pod mapą jeden przewijany panel zawiera ostatnie odczyty obu osób, ustawienia udostępniania, historię podróży i zapisane miejsca na telefonie. Sekcje można rozwijać w panelu. Mapa zachowuje ostatni dostępny pomiar wraz z wiekiem i dokładnością. W historii geometria jest renderowana z pomiarów, a przerwy w rejestrowaniu pozostają widoczne. Na iOS mapa podróży osadzona w panelu korzysta z Leaflet i kafelków OpenStreetMap, aby mapa bieżących pozycji mogła nadal działać w MapKit. Lokalne zapisane miejsca pozostają w pamięci aplikacji.
+
+Nowe miejsce można zapisać z bieżącej pozycji lub wybrać z wyników wyszukiwania adresu. Wpisany tekst trafia do systemowej usługi geokodowania po użyciu przycisku „Szukaj”. Wybrany adres jest opcjonalnym polem w istniejącym magazynie zapisanych miejsc na telefonie.
+
+W przeglądarce panel służy do przeglądania ostatnich odczytów i zsynchronizowanej historii. Nowe odczyty na żądanie, zmiany udostępniania i historii oraz zapisane miejsca są dostępne w panelu aplikacji mobilnej.
 
 ## Zgody i dane
 

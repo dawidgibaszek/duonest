@@ -4,6 +4,8 @@ import android.Manifest;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.graphics.RectF;
+import android.location.Address;
+import android.location.Geocoder;
 import android.location.Location;
 import android.net.Uri;
 import android.os.Build;
@@ -13,6 +15,7 @@ import android.os.Looper;
 import android.os.ResultReceiver;
 import android.os.SystemClock;
 import android.provider.Settings;
+import android.text.TextUtils;
 import android.webkit.WebView;
 import androidx.core.content.ContextCompat;
 import androidx.lifecycle.Lifecycle;
@@ -32,7 +35,13 @@ import com.google.android.gms.location.Priority;
 import com.google.android.gms.tasks.CancellationTokenSource;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
+import java.util.concurrent.Future;
+import java.util.concurrent.SynchronousQueue;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 import org.json.JSONObject;
 
 @CapacitorPlugin(name = "DuoLocation", permissions = {
@@ -43,17 +52,25 @@ import org.json.JSONObject;
 })
 public final class DuoLocationPlugin extends Plugin {
     private static final long SHARING_FIX_TIMEOUT = 20_000;
+    private static final long ADDRESS_SEARCH_TIMEOUT = 12_000;
+    private static final int ADDRESS_MATCH_LIMIT = 5;
     private PluginCall pendingPermission;
     private PluginCall pendingHistory;
     private boolean resumingHistory;
-    private final Handler sharingMain = new Handler(Looper.getMainLooper());
+    private final Handler main = new Handler(Looper.getMainLooper());
     private final Runnable sharingTimeout = () -> failSharingFix("Nie udało się uzyskać świeżej pozycji.", "SHARING_FIX_TIMEOUT");
     private PluginCall pendingSharingFix;
     private boolean sharingPermissionSettled;
     private CancellationTokenSource sharingLookup;
+    private PluginCall pendingAddressSearch;
+    private Future<?> legacyAddressSearch;
+    private final ThreadPoolExecutor addressExecutor = new ThreadPoolExecutor(
+        1, 1, 0, TimeUnit.MILLISECONDS, new SynchronousQueue<>());
+    private final Runnable addressTimeout = () -> failAddressSearch(
+        "Wyszukiwanie adresu trwało zbyt długo. Spróbuj ponownie.", "ADDRESS_SEARCH_TIMEOUT");
 
     @PluginMethod public void captureSharingFix(PluginCall call) {
-        sharingMain.post(() -> {
+        main.post(() -> {
             if (!sharingForeground()) {
                 call.reject("Otwórz DuoNest, aby pobrać pozycję.", "SHARING_FOREGROUND_REQUIRED");
                 return;
@@ -72,14 +89,14 @@ public final class DuoLocationPlugin extends Plugin {
     }
 
     @PermissionCallback private void sharingFixPermission(PluginCall call) {
-        sharingMain.post(() -> {
+        main.post(() -> {
             if (pendingSharingFix != call) return;
             if (getPermissionState("approximate") != PermissionState.GRANTED) {
                 failSharingFix("DuoNest potrzebuje dostępu do lokalizacji.", "SHARING_PERMISSION_REQUIRED");
                 return;
             }
             sharingPermissionSettled = true;
-            sharingMain.postDelayed(sharingTimeout, SHARING_FIX_TIMEOUT);
+            main.postDelayed(sharingTimeout, SHARING_FIX_TIMEOUT);
             beginSharingFix();
         });
     }
@@ -132,7 +149,7 @@ public final class DuoLocationPlugin extends Plugin {
         PluginCall call = pendingSharingFix;
         pendingSharingFix = null;
         sharingPermissionSettled = false;
-        sharingMain.removeCallbacks(sharingTimeout);
+        main.removeCallbacks(sharingTimeout);
         CancellationTokenSource source = sharingLookup;
         sharingLookup = null;
         if (source != null) source.cancel();
@@ -145,15 +162,141 @@ public final class DuoLocationPlugin extends Plugin {
     }
 
     @Override protected void handleOnResume() {
-        sharingMain.post(this::beginSharingFix);
+        main.post(this::beginSharingFix);
     }
 
     @Override protected void handleOnPause() {
         if (sharingLookup != null) failSharingFix("Otwórz DuoNest, aby pobrać pozycję.", "SHARING_FOREGROUND_REQUIRED");
+        cancelAddressSearch();
     }
 
     @Override protected void handleOnDestroy() {
         failSharingFix("Pobieranie pozycji zostało zatrzymane.", "SHARING_FIX_CANCELLED");
+        cancelAddressSearch();
+        addressExecutor.shutdownNow();
+    }
+
+    @PluginMethod public void searchLocationAddresses(PluginCall call) {
+        String query = normalizedAddressQuery(call.getString("query"));
+        if (query == null) {
+            call.reject("Wpisz adres o długości od 3 do 180 znaków.", "ADDRESS_QUERY_INVALID");
+            return;
+        }
+        main.post(() -> beginAddressSearch(call, query));
+    }
+
+    static String normalizedAddressQuery(String query) {
+        if (query == null) return null;
+        String trimmed = query.trim();
+        return trimmed.length() >= 3 && trimmed.length() <= 180 ? trimmed : null;
+    }
+
+    private void beginAddressSearch(PluginCall call, String query) {
+        if (!sharingForeground()) {
+            call.reject("Otwórz DuoNest, aby wyszukać adres.", "ADDRESS_SEARCH_FOREGROUND_REQUIRED");
+            return;
+        }
+        if (pendingAddressSearch != null) {
+            call.reject("Trwa wyszukiwanie adresu.", "ADDRESS_SEARCH_BUSY");
+            return;
+        }
+        pendingAddressSearch = call;
+        main.postDelayed(addressTimeout, ADDRESS_SEARCH_TIMEOUT);
+        try {
+            if (!Geocoder.isPresent()) {
+                failAddressSearch("Wyszukiwanie adresów jest niedostępne na tym urządzeniu.", "ADDRESS_SEARCH_FAILED");
+                return;
+            }
+            Geocoder geocoder = new Geocoder(getContext().getApplicationContext(), Locale.forLanguageTag("pl-PL"));
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                geocoder.getFromLocationName(query, ADDRESS_MATCH_LIMIT, new Geocoder.GeocodeListener() {
+                    @Override public void onGeocode(List<Address> addresses) {
+                        finishAddressSearch(call, addresses);
+                    }
+
+                    @Override public void onError(String message) {
+                        finishAddressSearch(call, null);
+                    }
+                });
+            } else {
+                legacyAddressSearch = addressExecutor.submit(() -> {
+                    try {
+                        List<Address> addresses = geocoder.getFromLocationName(query, ADDRESS_MATCH_LIMIT);
+                        finishAddressSearch(call, addresses == null ? Collections.emptyList() : addresses);
+                    } catch (IOException | RuntimeException ignored) {
+                        finishAddressSearch(call, null);
+                    }
+                });
+            }
+        } catch (RuntimeException ignored) {
+            finishAddressSearch(call, null);
+        }
+    }
+
+    private void finishAddressSearch(PluginCall call, List<Address> addresses) {
+        main.post(() -> {
+            if (pendingAddressSearch != call) return;
+            if (addresses == null) {
+                failAddressSearch("Nie udało się wyszukać adresu. Spróbuj ponownie.", "ADDRESS_SEARCH_FAILED");
+                return;
+            }
+            clearAddressSearch();
+            call.resolve(new JSObject().put("matches", addressMatches(addresses)));
+        });
+    }
+
+    static JSArray addressMatches(List<Address> addresses) {
+        JSArray matches = new JSArray();
+        if (addresses == null) return matches;
+        for (Address address : addresses) {
+            if (address == null || !address.hasLatitude() || !address.hasLongitude()) continue;
+            double latitude = address.getLatitude();
+            double longitude = address.getLongitude();
+            if (!Double.isFinite(latitude) || !Double.isFinite(longitude) ||
+                    Math.abs(latitude) > 90 || Math.abs(longitude) > 180) continue;
+            List<String> parts = new ArrayList<>();
+            for (int line = 0; line <= address.getMaxAddressLineIndex(); line++) {
+                addAddressPart(parts, address.getAddressLine(line));
+            }
+            if (parts.isEmpty()) {
+                addAddressPart(parts, address.getThoroughfare());
+                addAddressPart(parts, address.getSubThoroughfare());
+                if (parts.isEmpty()) addAddressPart(parts, address.getFeatureName());
+                addAddressPart(parts, address.getLocality());
+                addAddressPart(parts, address.getCountryName());
+            }
+            if (parts.isEmpty()) continue;
+            matches.put(new JSObject().put("label", TextUtils.join(", ", parts))
+                .put("latitude", latitude).put("longitude", longitude));
+            if (matches.length() == ADDRESS_MATCH_LIMIT) break;
+        }
+        return matches;
+    }
+
+    private static void addAddressPart(List<String> parts, String value) {
+        if (value == null) return;
+        String part = value.trim();
+        if (!part.isEmpty() && !parts.contains(part)) parts.add(part);
+    }
+
+    private void clearAddressSearch() {
+        pendingAddressSearch = null;
+        main.removeCallbacks(addressTimeout);
+        if (legacyAddressSearch != null) {
+            legacyAddressSearch.cancel(true);
+            legacyAddressSearch = null;
+        }
+    }
+
+    private void failAddressSearch(String message, String code) {
+        PluginCall call = pendingAddressSearch;
+        if (call == null) return;
+        clearAddressSearch();
+        call.reject(message, code);
+    }
+
+    private void cancelAddressSearch() {
+        failAddressSearch("Wyszukiwanie adresu zostało przerwane.", "ADDRESS_SEARCH_FOREGROUND_REQUIRED");
     }
 
     @PluginMethod public void readSavedLocationPlaces(PluginCall call) {

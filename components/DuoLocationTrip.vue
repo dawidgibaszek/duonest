@@ -8,6 +8,8 @@ const props = defineProps<{
   trip: LocationTrip
   person: Omit<DuoMapPin, 'latitude' | 'longitude'>
   labels: Record<HistoryActivity, string>
+  embedded?: boolean
+  visible: boolean
 }>()
 const formatNumber = new Intl.NumberFormat('pl-PL', { maximumFractionDigits: 1 })
 const time = ref(props.trip.startedAt)
@@ -101,13 +103,14 @@ function seekChart(event: MouseEvent) {
   const bounds = (event.currentTarget as SVGElement).getBoundingClientRect()
   if (bounds.width > 0) seek(props.trip.startedAt + (event.clientX - bounds.left) / bounds.width * totalDuration.value)
 }
+watch(() => props.visible, visible => { if (!visible) pause() })
 onBeforeUnmount(pause)
 </script>
 
 <template>
-  <div class="trip-layout dn-local-button-colors">
+  <div class="trip-layout dn-local-button-colors" :class="{ 'trip-layout--embedded': embedded }">
     <div class="trip-map">
-      <DuoLocationMap :mine="null" :partner="marker" :route-paths="paths" :route-stops="stopLabels" />
+      <DuoLocationMap v-if="visible" :mine="null" :partner="marker" :route-paths="paths" :route-stops="stopLabels" :embedded-route="embedded" />
     </div>
     <div class="trip-body">
       <section v-if="replayable" class="trip-replay" aria-label="Odtwarzanie trasy">
@@ -170,6 +173,9 @@ onBeforeUnmount(pause)
 .trip-map { min-height: 0; overflow: hidden; margin: 10px 12px 0; border-radius: 22px; border: 1px solid var(--dn-line); --location-controls-safe-top: 0px; }
 .trip-map :deep(.duo-map) { height: 100%; }
 .trip-body { overflow: auto; overscroll-behavior: contain; padding: 18px max(16px, calc((100% - 660px) / 2)) max(24px, env(safe-area-inset-bottom)); background: var(--dn-bg); }
+.trip-layout--embedded { display: block; }
+.trip-layout--embedded .trip-map { height: clamp(180px, 30dvh, 300px); margin: 0; border-radius: 14px; }
+.trip-layout--embedded .trip-body { overflow: visible; padding: 12px 0 0; }
 .trip-replay { display: grid; gap: 12px; padding: 14px; border: 1px solid var(--dn-line); border-radius: 21px; background: var(--dn-canvas); }
 .trip-replay-controls { display: flex; align-items: center; gap: 12px; }
 .trip-play { display: grid; place-items: center; min-width: 46px; min-height: 46px; padding: 0; border-radius: 50%; background: var(--dn-ink); color: var(--dn-bg); font-size: 19px; }

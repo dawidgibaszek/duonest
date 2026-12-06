@@ -36,6 +36,7 @@ final class DuoLocationPlugin: CAPPlugin, CAPBridgedPlugin, CLLocationManagerDel
         CAPPluginMethod(name: "stopHistory", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "historyStatus", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "captureSharingFix", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "searchLocationAddresses", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "readSavedLocationPlaces", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "writeSavedLocationPlaces", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "locationPushToken", returnType: CAPPluginReturnPromise),
@@ -48,6 +49,7 @@ final class DuoLocationPlugin: CAPPlugin, CAPBridgedPlugin, CLLocationManagerDel
         return manager
     }()
     private let geocoder = CLGeocoder()
+    private var addressGeocoder: CLGeocoder?
     private let legacyGrantKey = "duonest.location.on-demand-grant"
     private let logger = Logger(subsystem: "com.belka.duonest", category: "location")
     private var permissionCall: (call: CAPPluginCall, id: String, expiresAt: Double, device: LocationDevice)?
@@ -113,6 +115,69 @@ final class DuoLocationPlugin: CAPPlugin, CAPBridgedPlugin, CLLocationManagerDel
                 }
             }
         }
+    }
+
+    @objc func searchLocationAddresses(_ call: CAPPluginCall) {
+        guard let query = call.getString("query")?.trimmingCharacters(in: .whitespacesAndNewlines),
+              (3...180).contains(query.utf16.count) else {
+            call.reject("Wpisz adres o długości od 3 do 180 znaków.", "ADDRESS_QUERY_INVALID")
+            return
+        }
+        DispatchQueue.main.async {
+            guard UIApplication.shared.applicationState == .active else {
+                call.reject("Otwórz DuoNest, aby wyszukać adres.", "ADDRESS_SEARCH_FOREGROUND_REQUIRED")
+                return
+            }
+            guard self.addressGeocoder == nil else {
+                call.reject("Trwa wyszukiwanie adresu.", "ADDRESS_SEARCH_BUSY")
+                return
+            }
+            let geocoder = CLGeocoder()
+            let deadline = DispatchTime.now() + .seconds(12)
+            let timeoutMessage = "Wyszukiwanie adresu trwało zbyt długo. Spróbuj ponownie."
+            self.addressGeocoder = geocoder
+            geocoder.geocodeAddressString(query, in: nil, preferredLocale: Locale(identifier: "pl_PL")) { [weak self, weak geocoder] placemarks, error in
+                DispatchQueue.main.async {
+                    guard let self, let geocoder, self.addressGeocoder === geocoder else { return }
+                    self.addressGeocoder = nil
+                    guard DispatchTime.now() < deadline else {
+                        call.reject(timeoutMessage, "ADDRESS_SEARCH_TIMEOUT")
+                        return
+                    }
+                    guard UIApplication.shared.applicationState == .active else {
+                        call.reject("Otwórz DuoNest, aby wyszukać adres.", "ADDRESS_SEARCH_FOREGROUND_REQUIRED")
+                        return
+                    }
+                    let code = (error as? CLError)?.code
+                    if error != nil && code != .geocodeFoundNoResult && code != .geocodeFoundPartialResult {
+                        call.reject("Nie udało się wyszukać adresu. Spróbuj ponownie.", "ADDRESS_SEARCH_FAILED")
+                        return
+                    }
+                    let results = code == .geocodeFoundNoResult ? [] : (placemarks ?? [])
+                    let matches = Array(results.lazy.compactMap(Self.addressSearchMatch).prefix(5))
+                    call.resolve(["matches": matches])
+                }
+            }
+            DispatchQueue.main.asyncAfter(deadline: deadline) { [weak self, weak geocoder] in
+                guard let self, let geocoder, self.addressGeocoder === geocoder else { return }
+                self.addressGeocoder = nil
+                geocoder.cancelGeocode()
+                call.reject(timeoutMessage, "ADDRESS_SEARCH_TIMEOUT")
+            }
+        }
+    }
+
+    private static func addressSearchMatch(_ placemark: CLPlacemark) -> JSObject? {
+        guard let coordinate = placemark.location?.coordinate, CLLocationCoordinate2DIsValid(coordinate) else { return nil }
+        let street = [placemark.thoroughfare, placemark.subThoroughfare].compactMap { $0 }.joined(separator: " ")
+        let locality = placemark.locality ?? placemark.subAdministrativeArea
+        let parts = [street.isEmpty ? placemark.name : street, locality, placemark.administrativeArea, placemark.country]
+        let label = parts.reduce(into: [String]()) { result, part in
+            guard let part = part?.trimmingCharacters(in: .whitespacesAndNewlines), !part.isEmpty, !result.contains(part) else { return }
+            result.append(part)
+        }.joined(separator: ", ")
+        guard !label.isEmpty else { return nil }
+        return ["label": label, "latitude": coordinate.latitude, "longitude": coordinate.longitude]
     }
 
     @objc func readSavedLocationPlaces(_ call: CAPPluginCall) {

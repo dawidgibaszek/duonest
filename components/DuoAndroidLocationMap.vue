@@ -143,6 +143,8 @@ async function mountMap() {
     document.addEventListener('visibilitychange', placeRoute)
     observer = new ResizeObserver(placeRoute)
     observer.observe(host.value)
+    const sheetContent = host.value.closest('.location-details')
+    if (sheetContent) observer.observe(sheetContent)
     placeRoute()
     return
   }

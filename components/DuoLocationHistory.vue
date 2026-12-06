@@ -11,14 +11,20 @@ import { historyThumbnailPath } from '~/utils/duoHistoryReplay'
 import { locationPeriodBounds, summarizeLocationTrips, type LocationPeriod } from '../shared/locationSummary'
 import type { DuoMapPin } from '~/utils/duoMapPin'
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   person: Omit<DuoMapPin, 'latitude' | 'longitude'>
   partner?: Omit<DuoMapPin, 'latitude' | 'longitude'>
   scope: string
   titleId: string
-}>()
+  embedded?: boolean
+  visible?: boolean
+  readOnly?: boolean
+}>(), { visible: true })
 const emit = defineEmits<{ close: [] }>()
 const { confirm } = useConfirm()
+const recordingAvailabilityId = useId()
+const changesAvailabilityId = useId()
+const deleteAvailabilityId = useId()
 const labels: Record<HistoryActivity, string> = {
   stationary: 'Postój', walking: 'Spacer', running: 'Bieg', cycling: 'Rower', vehicle: 'Podróż pojazdem', unknown: 'Podróż'
 }
@@ -48,6 +54,10 @@ const detail = shallowRef<LocationTrip>()
 const selectedTrip = ref<string>()
 const settings = ref(false)
 const summaryOpen = ref(false)
+const historyRoot = ref<HTMLElement>()
+const embeddedBack = ref<HTMLButtonElement>()
+const subviewOpen = computed(() => Boolean(settings.value || summaryOpen.value || selectedTrip.value))
+const panelTitle = computed(() => settings.value ? 'Prywatność historii' : summaryOpen.value ? 'Podsumowanie' : detail.value ? labels[detail.value.activity] : 'Historia podróży')
 const period = ref<LocationPeriod>('week')
 const periodSummary = shallowRef<ReturnType<typeof summarizeLocationTrips>>()
 const viewing = ref<'self' | 'partner'>('self')
@@ -206,7 +216,7 @@ function back() {
 async function changeTripShare(shared: boolean) {
   const trip = detail.value
   const scope = props.scope
-  if (!canShareTrip.value || !trip || saving.value) return
+  if (props.readOnly || !canShareTrip.value || !trip || saving.value) return
   if (shared && !await confirm({
     title: 'Udostępnić tę podróż?',
     message: 'Druga osoba będzie mogła zobaczyć trasę, czasy przejazdu i statystyki tej podróży.',
@@ -264,7 +274,7 @@ function showSummary() {
 }
 
 async function save(action: 'start' | 'resume' | 'stop' | 'privacy') {
-  if (saving.value) return
+  if (props.readOnly || saving.value) return
   const scope = props.scope
   saving.value = true
   error.value = ''
@@ -320,7 +330,7 @@ function retainedWindow() {
 }
 
 async function confirmDelete(kind: 'trip' | 'day' | 'all') {
-  if (saving.value) return
+  if (props.readOnly || saving.value) return
   const scope = props.scope
   const tripId = detail.value?.tripId
   const date = day.value
@@ -434,6 +444,14 @@ watch(viewing, () => {
 })
 watch(day, () => { if (summaryOpen.value) void loadPeriod(); else void loadList() })
 watch(period, () => { if (summaryOpen.value) void loadPeriod() })
+watch(subviewOpen, (open) => {
+  if (!props.embedded || !props.visible) return
+  if (open) {
+    const showSettingsOrSummary = settings.value || summaryOpen.value
+    embeddedBack.value?.focus({ preventScroll: showSettingsOrSummary })
+    if (showSettingsOrSummary) embeddedBack.value?.parentElement?.scrollIntoView({ block: 'start' })
+  } else historyRoot.value?.focus()
+}, { flush: 'post' })
 watch(() => props.scope, () => {
   clearData()
   emit('close')
@@ -454,26 +472,35 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="history-screen">
-    <header class="history-header">
+  <div ref="historyRoot" class="history-screen" :class="{ 'history-screen--embedded': embedded }"
+    :tabindex="embedded ? -1 : undefined" :role="embedded ? 'region' : undefined" :aria-labelledby="embedded ? titleId : undefined">
+    <header v-if="!embedded" class="history-header">
       <button type="button" class="history-icon" :aria-label="settings || selectedTrip || summaryOpen ? 'Wróć do historii' : 'Wróć do mapy'" @click="back">
         <ion-icon :icon="chevronBackOutline" aria-hidden="true" />
       </button>
-      <h2 :id="titleId">{{ settings ? 'Prywatność historii' : summaryOpen ? 'Podsumowanie' : detail ? labels[detail.activity] : 'Historia podróży' }}</h2>
+      <h2 :id="titleId">{{ panelTitle }}</h2>
       <button v-if="!settings && !selectedTrip && !summaryOpen && viewing === 'self'" type="button" class="history-icon" aria-label="Prywatność historii" @click="showSettings">
         <ion-icon :icon="lockClosedOutline" aria-hidden="true" />
       </button>
+    </header>
+    <header v-else-if="subviewOpen" class="history-inline-header">
+      <button ref="embeddedBack" type="button" class="history-icon" aria-label="Wróć do listy podróży" @click="back">
+        <ion-icon :icon="chevronBackOutline" aria-hidden="true" />
+      </button>
+      <h4>{{ panelTitle }}</h4>
     </header>
     <div v-if="error || notice" class="history-message" role="status">
       {{ error || notice }}
       <button v-if="error && !settings && !detail" type="button" @click="summaryOpen ? loadPeriod() : loadList()">Odśwież</button>
     </div>
     <template v-if="detail">
-      <DuoLocationTrip :key="detail.tripId" :trip="detail" :person="displayPerson" :labels="labels" />
+      <DuoLocationTrip :key="detail.tripId" :trip="detail" :person="displayPerson" :labels="labels" :embedded="embedded" :visible="visible" />
       <div v-if="viewing === 'self'" class="detail-tools">
-        <button v-if="canShareTrip && !tripShared" type="button" class="dn-button-secondary" :disabled="saving" @click="changeTripShare(true)">Udostępnij podróż</button>
-        <button v-if="canShareTrip && tripShared" type="button" class="dn-button-secondary" :disabled="saving" @click="changeTripShare(false)">Cofnij dostęp</button>
-        <button type="button" class="history-danger" :disabled="saving" @click="confirmDelete('trip')">Usuń podróż</button>
+        <p v-if="readOnly" :id="changesAvailabilityId" class="history-availability">Dostęp do podróży zmienisz w aplikacji DuoNest na telefonie. Tam też możesz ją usunąć.</p>
+        <button v-if="canShareTrip" type="button" class="dn-button-secondary" :disabled="saving || readOnly"
+          :aria-describedby="readOnly ? changesAvailabilityId : undefined" @click="changeTripShare(!tripShared)">{{ tripShared ? 'Cofnij dostęp' : 'Udostępnij podróż' }}</button>
+        <button type="button" class="history-danger" :disabled="saving || readOnly"
+          :aria-describedby="readOnly ? changesAvailabilityId : undefined" @click="confirmDelete('trip')">Usuń podróż</button>
       </div>
     </template>
     <div v-else-if="summaryOpen" class="history-scroll period-summary" :aria-busy="loading">
@@ -487,7 +514,7 @@ onBeforeUnmount(() => {
       </div>
       <div v-if="loading" class="history-skeleton" role="status" aria-label="Obliczam podsumowanie"><span/><span/><span/></div>
       <template v-else-if="periodSummary">
-        <p v-if="!periodSummary.count">Brak dostępnych pomiarów z podróży rozpoczętych w tym okresie.</p>
+        <p v-if="!periodSummary.count" class="period-empty">Brak dostępnych pomiarów z podróży rozpoczętych w tym okresie.</p>
         <template v-else>
           <h3>Zarejestrowane podróże</h3>
           <dl class="period-totals">
@@ -513,55 +540,68 @@ onBeforeUnmount(() => {
         </template>
       </template>
     </div>
-    <div v-else-if="settings" class="history-scroll">
+    <div v-else-if="settings" class="history-scroll history-privacy">
       <div v-if="loading && !status" class="history-skeleton" role="status" aria-label="Wczytuję ustawienia"><span/><span/><span/></div>
       <template v-else-if="status">
-        <section v-if="canRecord" class="history-preferences">
+        <section v-if="canRecord || embedded" class="history-preferences">
           <div class="history-preference-title">
-            <h3>Rejestrowanie na tym urządzeniu</h3>
+            <h3>Rejestrowanie podróży</h3>
             <span v-if="deviceActive && status.recording && !device.suspended && device.state !== 'storageUnavailable'" class="history-recording">Włączone</span>
           </div>
-          <p>Po włączeniu DuoNest zapisuje Twoje podróże także w tle, przy wygaszonym ekranie.</p>
-          <p v-if="status.recording && device.state === 'storageUnavailable'" role="status">Rejestrowanie wstrzymane. Telefon spróbuje wznowić je, gdy będzie mógł zapisywać lub zsynchronizować dane.</p>
-          <p v-else-if="status.recording && device.suspended" role="status">Rejestrowanie wstrzymane. Sprawdź, czy telefon zezwala na lokalizację w tle.</p>
-          <p v-else-if="deviceActive && status.recording" role="status">Rejestrowanie jest włączone na tym urządzeniu.<template v-if="device.state === 'lowPower'"> Tryb oszczędzania energii ogranicza liczbę odczytów.</template></p>
-          <p v-else-if="canResume" role="status">Telefon przerwał rejestrowanie. Wznów zapisywanie, aby zachować oczekujące podróże.</p>
-          <p v-else-if="status.recording" role="status">Historia jest aktywna na innym urządzeniu lub ten telefon wymaga ponownego włączenia. Włączenie tutaj zakończy poprzednią sesję.</p>
-          <p v-if="!status.available">Nowe sesje rejestrowania są obecnie niedostępne.</p>
+          <p v-if="!canRecord" :id="recordingAvailabilityId" class="history-preference-note">Rejestrowanie wymaga dostępu do lokalizacji w tle. Włączysz je w aplikacji DuoNest na iOS lub Androidzie.</p>
+          <template v-else>
+            <p>Po włączeniu DuoNest zapisuje Twoje podróże także w tle, przy wygaszonym ekranie.</p>
+            <p v-if="status.recording && device.state === 'storageUnavailable'" role="status">Rejestrowanie wstrzymane. Telefon spróbuje wznowić je, gdy będzie mógł zapisywać lub zsynchronizować dane.</p>
+            <p v-else-if="status.recording && device.suspended" role="status">Rejestrowanie wstrzymane. Sprawdź, czy telefon zezwala na lokalizację w tle.</p>
+            <p v-else-if="deviceActive && status.recording" role="status">Rejestrowanie jest włączone na tym urządzeniu.<template v-if="device.state === 'lowPower'"> Tryb oszczędzania energii ogranicza liczbę odczytów.</template></p>
+            <p v-else-if="canResume" role="status">Telefon przerwał rejestrowanie. Wznów zapisywanie, aby zachować oczekujące podróże.</p>
+            <p v-else-if="status.recording" role="status">Historia jest aktywna na innym urządzeniu lub ten telefon wymaga ponownego włączenia. Włączenie tutaj zakończy poprzednią sesję.</p>
+            <p v-if="!status.available">Nowe sesje rejestrowania są obecnie niedostępne.</p>
+          </template>
           <label v-if="!deviceActive && !canResume">Dokładność rejestrowania
-            <select v-model="profile" :disabled="saving">
+            <select v-model="profile" :disabled="saving || !canRecord" :aria-describedby="!canRecord ? recordingAvailabilityId : undefined">
               <option value="economy">Oszczędna</option>
               <option value="balanced">Zrównoważona</option>
               <option value="precise">Wysoka</option>
             </select>
             <small>{{ { economy: 'Rzadsze odczyty oszczędzają energię i mogą pomijać krótkie odcinki.', balanced: 'Pomiar dostosowuje się do ruchu i dostępnej baterii.', precise: 'Częstsze odczyty mogą zwiększyć zużycie baterii.' }[profile] }}</small>
           </label>
-          <button v-if="canResume" type="button" class="dn-button-primary" :disabled="saving" @click="save('resume')">Wznów rejestrowanie</button>
-          <button v-else-if="status.available && !(deviceActive && status.recording)" type="button" class="dn-button-primary" :disabled="saving" @click="save('start')">Włącz rejestrowanie podróży</button>
-          <button v-if="status.recording || deviceActive" type="button" class="dn-button-secondary" :disabled="saving" @click="save('stop')">Zatrzymaj rejestrowanie</button>
-          <button type="button" class="dn-button-secondary" @click="nativeLocation.openSettings().catch(() => {})">Otwórz ustawienia telefonu</button>
+          <div class="history-preference-actions">
+            <button v-if="canResume" type="button" class="dn-button-primary" :disabled="saving" @click="save('resume')">Wznów rejestrowanie</button>
+            <button v-else-if="!canRecord || (status.available && !(deviceActive && status.recording))" type="button" class="dn-button-primary"
+              :disabled="saving || !canRecord" :aria-describedby="!canRecord ? recordingAvailabilityId : undefined" @click="save('start')">Włącz rejestrowanie podróży</button>
+            <button v-if="status.recording || deviceActive" type="button" class="dn-button-secondary" :disabled="saving || !canRecord"
+              :aria-describedby="!canRecord ? recordingAvailabilityId : undefined" @click="save('stop')">Zatrzymaj rejestrowanie</button>
+            <button type="button" class="dn-button-secondary" :disabled="!canRecord"
+              :aria-describedby="!canRecord ? recordingAvailabilityId : undefined" @click="nativeLocation.openSettings().catch(() => {})">Otwórz ustawienia telefonu</button>
+          </div>
           <small v-if="status.recording && status.expiresAt > 0">Sesja ważna do {{ new Date(status.expiresAt).toLocaleString('pl-PL') }}.</small>
         </section>
         <p v-else class="history-preferences">Rejestrowanie podróży możesz włączyć na telefonie.</p>
         <form class="history-preferences" @submit.prevent="save('privacy')">
           <h3>Dostęp i przechowywanie</h3>
-          <p>Zsynchronizowana historia jest dostępna po zalogowaniu się na konto.</p>
+          <p v-if="readOnly" :id="changesAvailabilityId" class="history-preference-note">Dostęp i okres przechowywania zmienisz w aplikacji DuoNest na telefonie.</p>
+          <p v-else>Zsynchronizowana historia jest dostępna po zalogowaniu się na konto.</p>
           <label v-if="partner" class="history-sharing-choice">
-            <input v-model="shareHistory" type="checkbox" :disabled="saving">
+            <input v-model="shareHistory" type="checkbox" :disabled="saving || readOnly" :aria-describedby="readOnly ? changesAvailabilityId : undefined">
             <span>Udostępniaj historię drugiej osobie<small>Obejmuje wszystkie zapisane trasy, czasy przejazdu i statystyki.</small></span>
           </label>
           <label>Przechowywanie historii
-            <select v-model.number="retentionDays" :disabled="saving">
+            <select v-model.number="retentionDays" :disabled="saving || readOnly" :aria-describedby="readOnly ? changesAvailabilityId : undefined">
               <option :value="7">7 dni</option><option :value="30">30 dni</option><option :value="90">90 dni</option>
             </select>
           </label>
-          <button type="submit" class="dn-button-primary" :disabled="saving">Zapisz ustawienia</button>
+          <button type="submit" class="dn-button-primary" :disabled="saving || readOnly" :aria-describedby="readOnly ? changesAvailabilityId : undefined">Zapisz ustawienia</button>
         </form>
         <section class="history-preferences">
           <h3>Twoje dane</h3>
           <p v-if="status.hasLegacyHistory">Podróże zapisane w poprzednim trybie nie są dostępne w tym widoku ani w eksporcie. Możesz je usunąć razem z pozostałą historią.</p>
-          <button type="button" class="dn-button-secondary" :disabled="saving" @click="exportHistory">{{ saving ? 'Przetwarzanie…' : 'Eksportuj moją historię' }}</button>
-          <button type="button" class="history-danger" :disabled="saving" @click="confirmDelete('all')">Usuń całą moją historię</button>
+          <p v-if="readOnly" :id="deleteAvailabilityId">Historię możesz usunąć w aplikacji DuoNest na telefonie.</p>
+          <div class="history-preference-actions">
+            <button type="button" class="dn-button-secondary" :disabled="saving" @click="exportHistory">{{ saving ? 'Przetwarzanie…' : 'Eksportuj moją historię' }}</button>
+            <button type="button" class="history-danger" :disabled="saving || readOnly"
+              :aria-describedby="readOnly ? deleteAvailabilityId : undefined" @click="confirmDelete('all')">Usuń całą moją historię</button>
+          </div>
         </section>
       </template>
     </div>
@@ -571,14 +611,23 @@ onBeforeUnmount(() => {
           <button type="button" :aria-pressed="viewing === 'self'" @click="viewing = 'self'">Moje podróże</button>
           <button type="button" :aria-pressed="viewing === 'partner'" @click="viewing = 'partner'">{{ partner.name }}</button>
         </div>
-        <button type="button" class="dn-button-secondary period-open" @click="showSummary">
-          <ion-icon :icon="barChartOutline" aria-hidden="true" />
-          <span>Zobacz podsumowanie</span>
-          <ion-icon :icon="chevronForwardOutline" aria-hidden="true" />
-        </button>
+        <div class="history-actions">
+          <button type="button" class="dn-button-secondary period-open" @click="showSummary">
+            <ion-icon :icon="barChartOutline" aria-hidden="true" />
+            <span>{{ embedded ? 'Podsumowanie' : 'Zobacz podsumowanie' }}</span>
+            <ion-icon v-if="!embedded" :icon="chevronForwardOutline" aria-hidden="true" />
+          </button>
+          <button v-if="embedded && viewing === 'self'" type="button" class="dn-button-secondary period-open" @click="showSettings">
+            <ion-icon :icon="lockClosedOutline" aria-hidden="true" />
+            <span>Prywatność historii</span>
+          </button>
+        </div>
         <div class="history-day">
           <button type="button" class="history-icon" aria-label="Poprzedni dzień" @click="setDay(-1)"><ion-icon :icon="chevronBackOutline" aria-hidden="true" /></button>
-          <label><span>{{ dayLabel }}</span><input v-model="day" type="date" :max="today" aria-label="Wybierz dzień" @change="day ||= today"></label>
+          <label>
+            <span v-if="!embedded">{{ dayLabel }}</span>
+            <input v-model="day" type="date" :max="today" aria-label="Wybierz dzień" @change="day ||= today">
+          </label>
           <button type="button" class="history-icon" aria-label="Następny dzień" :disabled="day >= today" @click="setDay(1)"><ion-icon :icon="chevronForwardOutline" aria-hidden="true" /></button>
         </div>
         <label class="history-activity">Aktywność
@@ -591,9 +640,10 @@ onBeforeUnmount(() => {
       <p v-if="viewing === 'self' && status?.hasLegacyHistory" class="history-message">Podróże zapisane w poprzednim trybie nie są wyświetlane.</p>
       <div v-if="loading && !trips.length || selectedTrip" class="history-skeleton" role="status" aria-label="Wczytuję podróże"><span/><span/><span/></div>
       <div v-else-if="!error && !trips.length" class="history-empty">
-        <DuoNestIcon name="location" tile />
+        <DuoNestIcon v-if="!embedded" name="location" tile />
         <h3>Brak zarejestrowanych podróży</h3>
-        <p>{{ viewing === 'partner' ? 'Brak udostępnionych podróży w tym dniu.' : 'Wybierz inny dzień lub włącz rejestrowanie podróży w ustawieniach.' }}</p>
+        <p v-if="viewing === 'partner'">Brak udostępnionych podróży w tym dniu.</p>
+        <p v-else>Wybierz inny dzień lub włącz rejestrowanie podróży {{ canRecord ? 'w ustawieniach' : 'w aplikacji na telefonie' }}.</p>
       </div>
       <template v-else>
         <div v-if="!cursor && trips.length" class="history-total">{{ trips.length }} · {{ km(dailyDistance) }} w zapisanych podróżach</div>
@@ -615,7 +665,11 @@ onBeforeUnmount(() => {
           </li>
         </ol>
         <button v-if="cursor" type="button" class="dn-button-secondary history-more" :disabled="loading" @click="loadList(true)">{{ loading ? 'Wczytuję…' : 'Wczytaj więcej' }}</button>
-        <button v-if="trips.length && viewing === 'self'" type="button" class="history-danger" :disabled="saving" @click="confirmDelete('day')">Usuń podróże z tego dnia</button>
+        <template v-if="trips.length && viewing === 'self'">
+          <p v-if="readOnly" :id="changesAvailabilityId" class="history-availability">Podróże z wybranego dnia usuniesz w aplikacji DuoNest na telefonie.</p>
+          <button type="button" class="history-danger" :disabled="saving || readOnly"
+            :aria-describedby="readOnly ? changesAvailabilityId : undefined" @click="confirmDelete('day')">Usuń podróże z tego dnia</button>
+        </template>
       </template>
     </div>
   </div>
@@ -623,6 +677,13 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .history-screen { position: absolute; inset: 0; z-index: 620; display: flex; flex-direction: column; isolation: isolate; background: var(--dn-bg); color: var(--dn-ink); }
+.history-screen--embedded { position: static; display: block; }
+.history-screen--embedded .history-scroll { overflow: visible; padding: 0; }
+.history-screen--embedded .history-message { border-radius: 12px; }
+.history-screen--embedded .detail-tools { padding: 10px 0 0; }
+.history-inline-header { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+.history-inline-header h4 { margin: 0; font-size: 1.125rem; font-weight: 750; }
+.history-inline-header .history-icon { border-radius: 12px; background: var(--dn-bg); }
 .history-screen .dn-button-primary { --dn-button-surface: var(--dn-ink); --dn-button-ink: var(--dn-bg); }
 .history-screen .dn-button-secondary { --dn-button-surface: var(--dn-bg); border: 1px solid var(--dn-line); }
 .history-header { display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px; align-items: center; gap: 8px; padding: calc(var(--location-controls-safe-top, env(safe-area-inset-top)) + 6px) max(env(safe-area-inset-right), 12px) 7px max(env(safe-area-inset-left), 12px); border-bottom: 1px solid var(--dn-line); background: var(--dn-bg); }
@@ -645,8 +706,7 @@ onBeforeUnmount(() => {
 .period-controls label { display: grid; gap: 4px; min-width: 0; }
 .period-controls :is(select, input) { min-height: 42px; padding: 4px 8px; }
 .period-summary h3 { margin: 20px 0 8px; font-size: 1rem; }
-.period-totals { display: grid; grid-template-columns: repeat(auto-fit, minmax(114px, 1fr)); gap: 8px 14px; }
-.period-totals { gap: 8px; }
+.period-totals { display: grid; grid-template-columns: repeat(auto-fit, minmax(114px, 1fr)); gap: 8px; }
 .period-totals div { padding: 10px 12px; border: 1px solid var(--dn-line); border-radius: 14px; }
 .period-totals .period-distance { grid-column: 1 / -1; padding: 14px; background: var(--dn-canvas); }
 .period-distance dd { font: 600 1.65rem/1.2 var(--dn-serif); }
@@ -688,6 +748,192 @@ select { min-height: 44px; padding: 5px 10px; }
 .history-preference-title { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .history-recording { padding: 4px 9px; border-radius: 999px; color: #295142; background: #e7f1ea; font-size: .75rem; font-weight: 650; }
 .history-preferences label { display: grid; gap: 4px; }
+.history-preference-actions { display: contents; }
 .detail-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; padding: 8px max(16px, calc((100% - 660px) / 2)) max(8px, env(safe-area-inset-bottom)); background: var(--dn-bg); border-top: 1px solid var(--dn-line); }
 .history-danger { --dn-button-surface: transparent; --dn-button-ink: var(--dn-danger); min-height: 44px; color: var(--dn-danger); padding: 2px 6px; border: 0; background: transparent; text-align: start; }
+.history-screen--embedded .history-filters { gap: 6px; }
+.history-screen--embedded .history-people {
+  gap: 3px;
+  padding: 3px;
+  border: 0;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--dn-cream) 55%, var(--dn-bg));
+}
+.history-screen--embedded .history-people button {
+  border: 1px solid transparent;
+  border-radius: 11px;
+  font-size: .875rem;
+  font-weight: 650;
+}
+.history-screen--embedded .history-people button[aria-pressed="true"] {
+  border-color: var(--dn-line);
+  background: var(--dn-bg);
+  color: var(--dn-ink);
+  font-weight: 750;
+}
+.history-screen--embedded .history-actions { display: flex; flex-wrap: wrap; gap: 0 6px; }
+.history-screen--embedded .history-actions .period-open {
+  width: auto;
+  min-height: 44px;
+  padding: 4px 8px;
+  gap: 6px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  font-size: .8125rem;
+}
+.history-screen--embedded .period-open ion-icon { font-size: 1rem; }
+.history-screen--embedded .history-day {
+  gap: 2px;
+  border: 1px solid var(--dn-line);
+  border-radius: 12px;
+}
+.history-screen--embedded .history-day .history-icon {
+  height: 44px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  font-size: 1rem;
+}
+.history-screen--embedded .history-day input {
+  width: min(100%, 10rem);
+  min-width: 0;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  font-size: .9375rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.history-screen--embedded .history-activity { gap: 8px; color: var(--dn-muted); font-size: .8125rem; }
+.history-screen--embedded .history-activity select {
+  min-width: 0;
+  max-width: 72%;
+  background: var(--dn-bg);
+  font-size: .875rem;
+}
+.history-screen--embedded :is(input[type="date"], select):focus-visible {
+  outline: 2px solid var(--dn-ink);
+  outline-offset: -2px;
+}
+@media (hover: hover) {
+  .history-screen--embedded .history-actions .period-open:hover,
+  .history-screen--embedded .history-day .history-icon:hover:not(:disabled),
+  .history-screen--embedded .history-people button[aria-pressed="false"]:hover { background: var(--dn-canvas); }
+}
+.history-screen--embedded .dn-button-primary { background: var(--dn-ink); color: var(--dn-bg); }
+.history-screen--embedded .dn-button-secondary { background: var(--dn-bg); }
+.history-screen--embedded .dn-button-secondary:hover:not(:disabled) { background: var(--dn-soft); }
+.history-screen--embedded :is(.dn-button-primary, .dn-button-secondary):disabled {
+  background: var(--dn-canvas);
+  color: var(--dn-muted);
+  opacity: 1;
+  cursor: default;
+}
+.history-screen--embedded .history-danger:disabled { color: var(--dn-muted); padding-inline: 0; cursor: default; }
+.history-availability { flex-basis: 100%; margin: 0; color: var(--dn-muted); font-size: .8125rem; line-height: 1.45; }
+.history-screen--embedded .history-empty {
+  gap: 4px;
+  margin: 12px 0 0;
+  padding: 12px 0 0;
+  border: 0;
+  border-top: 1px solid var(--dn-line);
+  border-radius: 0;
+  background: transparent;
+  color: var(--dn-muted);
+  font-size: .875rem;
+}
+.history-screen--embedded .history-empty h3 { color: var(--dn-ink); font: 750 .9375rem/1.35 var(--dn-sans, system-ui); }
+.history-screen--embedded .history-total { padding: 10px 0 4px; }
+.history-screen--embedded .history-timeline { gap: 0; margin-bottom: 4px; }
+.history-screen--embedded .history-timeline li + li { border-top: 1px solid var(--dn-line); }
+.history-screen--embedded .history-trip { min-height: 66px; padding: 8px 4px; border: 0; border-radius: 9px; background: transparent; }
+.history-screen--embedded .history-trip-route { flex-basis: 40px; height: 40px; }
+.history-screen--embedded .history-trip-icon { flex-basis: 36px; font-size: 18px; }
+@media (hover: hover) {
+  .history-screen--embedded .history-trip:hover { background: var(--dn-canvas); }
+}
+.history-screen--embedded .period-controls {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 116px), 1fr));
+  margin-bottom: 14px;
+}
+.history-screen--embedded .period-controls label,
+.history-screen--embedded .history-preferences label { font-size: .8125rem; font-weight: 650; }
+.history-screen--embedded .period-controls :is(select, input),
+.history-screen--embedded .history-preferences select {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  border: 1px solid var(--dn-line);
+  border-radius: 12px;
+  color: var(--dn-ink);
+  background: var(--dn-bg);
+  font-size: .875rem;
+  font-weight: 500;
+}
+.history-screen--embedded .period-summary h3 { margin: 16px 0 8px; font-size: .9375rem; font-weight: 750; }
+.history-screen--embedded .period-totals { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 12px; margin: 0; font-size: .875rem; }
+.history-screen--embedded .period-totals > div {
+  padding: 8px 2px;
+  border: 0;
+  border-bottom: 1px solid var(--dn-line);
+  border-radius: 0;
+}
+.history-screen--embedded .period-totals > .period-distance {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  padding: 12px;
+  border-bottom: 0;
+  border-radius: 12px;
+}
+.history-screen--embedded .period-distance dt { color: var(--dn-ink); font-weight: 700; }
+.history-screen--embedded .period-distance dd { margin: 0; font: 800 1.75rem/1.1 var(--dn-sans, system-ui); }
+.history-screen--embedded .period-summary :is(dd, .period-chart strong) { font-variant-numeric: tabular-nums; }
+.history-screen--embedded :is(.period-chart, .period-activities) { margin: 0; font-size: .8125rem; }
+.history-screen--embedded .period-chart li { grid-template-columns: 2.85rem minmax(0, 1fr) max-content; }
+.history-screen--embedded .period-chart li > span:first-child,
+.history-screen--embedded .period-empty { color: var(--dn-muted); }
+.history-screen--embedded .period-activities dd { text-align: end; }
+.history-screen--embedded .period-empty {
+  margin: 0;
+  padding: 10px 0 0;
+  border-top: 1px solid var(--dn-line);
+  font-size: .875rem;
+  line-height: 1.45;
+}
+.history-screen--embedded .history-preferences {
+  padding: 12px 0;
+  margin: 0;
+  border: 0;
+  border-top: 1px solid var(--dn-line);
+  border-radius: 0;
+  background: transparent;
+  gap: 8px;
+  font-size: .875rem;
+}
+.history-screen--embedded .history-preferences h3 { font: 750 .9375rem/1.35 var(--dn-sans, system-ui); }
+.history-screen--embedded .history-preference-note { padding: 8px 10px; border-radius: 10px; background: var(--dn-canvas); }
+.history-screen--embedded .history-preferences label { width: min(100%, 18rem); }
+.history-screen--embedded .history-preferences label small { font-size: .75rem; font-weight: 500; }
+.history-screen--embedded .history-sharing-choice {
+  width: 100%;
+  padding: 10px;
+  border: 1px solid var(--dn-line);
+  border-radius: 12px;
+}
+.history-screen--embedded .history-sharing-choice input { margin-top: 0; }
+.history-screen--embedded .history-preferences :is(button, .history-preference-actions) { max-width: 100%; }
+.history-screen--embedded .history-preferences button {
+  min-height: 44px;
+  padding-inline: 12px;
+  border-radius: 10px;
+  font-size: .8125rem;
+  line-height: 1.3;
+}
+.history-screen--embedded .history-preference-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.history-screen--embedded .history-privacy .history-danger:disabled { background: transparent; }
 </style>

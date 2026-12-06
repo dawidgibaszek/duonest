@@ -10,9 +10,10 @@ import { androidMapAvatars } from '~/utils/androidMapAvatar'
 import { useConfirm } from '~/composables/useConfirm'
 import 'leaflet/dist/leaflet.css'
 
-const props = defineProps<{ mine: DuoMapPin | null; partner: DuoMapPin | null; preview?: boolean; detailsTop?: number; sheet?: HTMLElement; controls?: HTMLElement; interactive?: boolean; focusRequest?: { role: 'mine' | 'partner'; token: number }; routePaths?: HistoryCoordinate[][]; routeStops?: MapRouteStop[] }>()
+const props = defineProps<{ mine: DuoMapPin | null; partner: DuoMapPin | null; preview?: boolean; detailsTop?: number; sheet?: HTMLElement; controls?: HTMLElement; interactive?: boolean; focusRequest?: { role: 'mine' | 'partner'; token: number }; routePaths?: HistoryCoordinate[][]; routeStops?: MapRouteStop[]; embeddedRoute?: boolean }>()
 const emit = defineEmits<{ open: [] }>()
-const apple = Capacitor.getPlatform() === 'ios' && Capacitor.isNativePlatform()
+// The MapKit bridge serves one live map at a time.
+const apple = Capacitor.getPlatform() === 'ios' && Capacitor.isNativePlatform() && !props.embeddedRoute
 const android = Capacitor.getPlatform() === 'android' && Capacitor.isNativePlatform()
 const native = apple || android
 const mounted = ref(false)
@@ -215,10 +216,10 @@ async function mountLeaflet() {
       preferCanvas: Boolean(demoBasemap),
       zoomControl: false,
       attributionControl: !props.preview && !localFallback.value && !demoBasemap,
-      dragging: !props.preview,
+      dragging: !props.preview && !props.embeddedRoute,
       touchZoom: !props.preview,
       doubleClickZoom: !props.preview,
-      scrollWheelZoom: !props.preview,
+      scrollWheelZoom: !props.preview && !props.embeddedRoute,
       boxZoom: !props.preview,
       keyboard: !props.preview,
       zoomSnap: route.value ? 0.25 : 1
