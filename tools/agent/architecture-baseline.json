@@ -21,7 +21,7 @@
       "MODULES",
       "SECURITY"
     ],
-    "sha256": "b9ebb0af0830ae3ee38e15f4560b48a5841d8831fa629a0bee50f07d2fc844d1"
+    "sha256": "2bb53bc86d186ef93cfc5436ea0d9fe248c21b7ae946f1484230fa20978ac628"
   },
   "firestore.rules": {
     "notes": [

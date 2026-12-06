@@ -542,6 +542,13 @@ app.post('/api/widget/location/subscription', removeWidgetAccess(db, 'location')
 app.get('/api/widget/pet', readWidgetPet(db, auth))
 app.post('/api/widget/pet/portrait', requireAuth, publishPetWidgetPortrait(db))
 
+// Older apps need this response to select the native map and current-location API.
+app.post('/api/location/sharing', requireAuth, limit('location_mode', 120, 'location_mode_rate'), (req, res) => {
+  res.set('Cache-Control', 'no-store')
+  if (req.body?.action !== 'status' || Object.keys(req.body).length !== 1) return res.sendStatus(404)
+  res.json({ available: false, e2eeOnly: false, incoming: null, outgoing: null })
+})
+
 app.post('/api/location/session', requireAuth, async (req: any, res) => {
   res.set('Cache-Control', 'no-store')
   try {
