@@ -42,7 +42,10 @@ enum DuoSavedLocationPlaces {
     }
 
     private static func query(_ uid: String) throws -> [String: Any] {
-        guard DuoLocationSharingScope.validIdentifier(uid) else { throw CocoaError(.coderInvalidValue) }
+        let validUid = (1...128).contains(uid.utf8.count) && uid != "." && uid != ".." && uid.utf8.allSatisfy {
+            (48...57).contains($0) || (65...90).contains($0) || (97...122).contains($0) || $0 == 45 || $0 == 46 || $0 == 95
+        }
+        guard validUid else { throw CocoaError(.coderInvalidValue) }
         return [kSecClass as String: kSecClassGenericPassword,
                 kSecAttrService as String: "com.belka.duonest.location-saved-places",
                 kSecAttrAccount as String: uid,

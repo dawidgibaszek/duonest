@@ -5,7 +5,6 @@ import { computed, ref, watch, watchEffect } from 'vue'
 import { isAuthLoading, isLoggingOut } from '~/composables/duo/state'
 import { observeDuoLocation, retryLocationStop, stopDuoLocation, useDuoLocation } from '~/composables/useDuoLocation'
 import { locationHistoryApi, nativeHistoryStatus, stopLocationHistory, type LocationHistoryStatus } from '~/composables/useDuoLocationHistory'
-import { legacyLocationConfirmed, locationSharingStatus } from '~/composables/useDuoLocationSharing'
 import { needsPairingOnboarding, useDuoPersonalization } from '~/composables/useDuoPersonalization'
 
 export default defineNuxtPlugin(() => {
@@ -40,15 +39,9 @@ export default defineNuxtPlugin(() => {
   })
   const previewVisible = computed(() => foreground.value && nestCards.value.includes('location') &&
     (route.value.path === '/tabs/nest' || route.value.path === '/tabs/nest/'))
-  const legacyMode = computed(() => legacyLocationConfirmed(activePair.value))
-  const checkLocationMode = () => {
-    const pair = activePair.value
-    if (foreground.value && pairKey.value && pair) void locationSharingStatus(pair).catch(() => {})
-  }
-  watch([pairKey, foreground], checkLocationMode, { immediate: true })
-  const followRequests = computed(() => legacyMode.value && foreground.value && mapVisible.value)
-  const followOwn = computed(() => legacyMode.value && foreground.value && (mapVisible.value || localSharing.value || updatingSharing.value))
-  const followPartner = computed(() => followRequests.value || (legacyMode.value && previewVisible.value))
+  const followRequests = computed(() => foreground.value && mapVisible.value)
+  const followOwn = computed(() => foreground.value && (mapVisible.value || localSharing.value || updatingSharing.value))
+  const followPartner = computed(() => followRequests.value || (previewVisible.value))
   watch([pairKey, () => followOwn.value || followPartner.value], ([key, follow], _, onCleanup) => {
     const stop = observeDuoLocation(key && follow ? activePair.value : null, {
       own: followOwn, partner: followPartner, requests: followRequests
@@ -164,7 +157,6 @@ export default defineNuxtPlugin(() => {
   const refresh = () => {
     void retryLocationStop().catch(() => {})
     clock.value = Date.now()
-    checkLocationMode()
     if (foreground.value) void refreshLocationStatus()
     if (!needsPairingOnboarding.value) void resumeSharing().finally(() => refreshSharingConsent().catch(() => {}))
     if (native && foreground.value && pairKey.value) {

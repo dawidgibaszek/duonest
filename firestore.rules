@@ -183,9 +183,8 @@ service cloud.firestore {
       allow get: if signedIn();
     }
 
-    function legacyLocationAllowed() {
-      let config = /databases/$(database)/documents/location_security/config;
-      return !exists(config) || get(config).data.get('e2eeOnly', null) == false;
+    function currentLocationSession(version) {
+      return version is string && version.matches('^v3-[a-f0-9]{32}$');
     }
 
     match /location_security/{docId} {
@@ -193,15 +192,18 @@ service cloud.firestore {
     }
 
     match /partnership_locations/{pid} {
-      allow get: if inPartnership(pid) && legacyLocationAllowed();
+      allow get: if inPartnership(pid);
 
       match /location_requests/{profileId} {
-        allow get: if inPartnership(pid) && legacyLocationAllowed()
+        allow get: if inPartnership(pid)
           && profileId in [
             get(/databases/$(database)/documents/partnerships/$(pid)).data.partner1_id,
             get(/databases/$(database)/documents/partnerships/$(pid)).data.partner2_id
           ]
-          && (resource == null || resource.data.keys().hasOnly(['requestId', 'status', 'expiresAt', 'sessionVersion']));
+          && (resource == null || (
+            currentLocationSession(resource.data.get('sessionVersion', null))
+            && resource.data.keys().hasOnly(['requestId', 'status', 'expiresAt', 'sessionVersion'])
+          ));
       }
     }
 
@@ -214,7 +216,7 @@ service cloud.firestore {
         && grant.data.pid == pid
         && grant.data.profileId == profileId
         && sessionEnd is int
-        && grant.data.sessionVersion is string
+        && currentLocationSession(grant.data.sessionVersion)
         && resource.data.sessionVersion == grant.data.sessionVersion
         && resource.data.sessionExpiresAt == sessionEnd
         && resource.data.expires_at <= grant.data.expires_at
@@ -233,7 +235,7 @@ service cloud.firestore {
     }
 
     match /partnership_locations/{pid}/location_fixes/{profileId} {
-      allow get: if inPartnership(pid) && legacyLocationAllowed()
+      allow get: if inPartnership(pid)
         && (resource == null || visibleLocationFix(pid, profileId));
     }
 
@@ -629,6 +631,10 @@ service cloud.firestore {
     }
 
     // History is served by Cloud Functions after live consent and membership checks.
+    match /location_history_v3_consents/{uid}/{path=**} {
+      allow read, write: if false;
+    }
+
     match /location_history_consents/{uid}/{path=**} {
       allow read, write: if false;
     }

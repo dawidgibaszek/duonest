@@ -69,6 +69,17 @@ struct DuoHistoryTrip: Codable {
     }
 }
 
+struct DuoHistoryUploadBody: Encodable {
+    let version = 3
+    let tripId: String
+    let payload: DuoHistoryTrip
+
+    init(payload: DuoHistoryTrip) {
+        tripId = payload.tripId
+        self.payload = payload
+    }
+}
+
 struct DuoHistoryTripDetector: Codable {
     private(set) var trip: DuoHistoryTrip?
     private(set) var anchor: DuoHistoryPoint?

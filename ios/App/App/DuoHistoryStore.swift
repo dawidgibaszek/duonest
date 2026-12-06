@@ -1,20 +1,6 @@
 import Foundation
 import Security
 
-struct DuoHistoryTripSharing: Codable, Equatable {
-    let pid: String
-    let senderUid: String
-    let recipientUid: String
-    let keyId: String
-
-    func scope(uid: String) -> DuoLocationSharingScope? {
-        guard DuoLocationSharingScope.validKeyId(keyId),
-              let scope = DuoLocationSharingScope(uid: uid, pid: pid, senderUid: senderUid, recipientUid: recipientUid),
-              scope.isSender else { return nil }
-        return scope
-    }
-}
-
 struct DuoHistoryGrant: Codable, Equatable {
     let id: UUID
     let uid: String
@@ -23,18 +9,13 @@ struct DuoHistoryGrant: Codable, Equatable {
     let expiresAt: Double
     let profile: String
     let beganAt: Int64
-    let ownerKeyId: String
-    let tripSharing: DuoHistoryTripSharing?
 
     var isValid: Bool { expiresAt > Date().timeIntervalSince1970 * 1000 }
 
-    init?(uid: String, token: String, endpoint: String, expiresAt: Double, profile: String,
-          ownerKeyId: String, tripSharing: DuoHistoryTripSharing? = nil) {
+    init?(uid: String, token: String, endpoint: String, expiresAt: Double, profile: String) {
         let currentTime = Date().timeIntervalSince1970 * 1000
         guard Self.validUid(uid),
               token.range(of: "^[A-Za-z0-9_-]{43}$", options: .regularExpression) != nil,
-              ownerKeyId.range(of: "^[A-Za-z0-9_-]{22}$", options: .regularExpression) != nil,
-              tripSharing == nil || tripSharing?.scope(uid: uid) != nil,
               expiresAt.isFinite, expiresAt > currentTime, expiresAt < currentTime + 8 * 86_400_000,
               ["economy", "balanced", "precise"].contains(profile),
               let components = URLComponents(string: endpoint),
@@ -47,8 +28,6 @@ struct DuoHistoryGrant: Codable, Equatable {
         self.endpoint = url
         self.expiresAt = expiresAt
         self.profile = profile
-        self.ownerKeyId = ownerKeyId
-        self.tripSharing = tripSharing
         beganAt = Int64(currentTime)
     }
 
@@ -76,19 +55,19 @@ struct DuoHistoryRetry: Codable {
 enum DuoHistoryStore {
     private static let keychain: [String: Any] = [
         kSecClass as String: kSecClassGenericPassword,
-        kSecAttrService as String: "com.belka.duonest.location-history",
+        kSecAttrService as String: "com.belka.duonest.location-history-v3",
         kSecAttrAccount as String: "active"
     ]
     private static let fileManager = FileManager.default
     private static let encoder = JSONEncoder()
     private static let decoder = JSONDecoder()
     private static let maxPendingTrips = 64
-    static let tripFilePrefix = "sealed-trip-"
+    static let tripFilePrefix = "trip-v3-"
     private static let tripFileExtension = "json"
 
     private static func root() throws -> URL {
         try fileManager.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
-            .appendingPathComponent("DuoLocationHistory", isDirectory: true)
+            .appendingPathComponent("DuoLocationHistoryV3", isDirectory: true)
     }
 
     private static func folder(_ grant: DuoHistoryGrant) throws -> URL {
@@ -129,20 +108,15 @@ enum DuoHistoryStore {
             try? fileManager.removeItem(at: folder)
             throw NSError(domain: NSOSStatusErrorDomain, code: Int(status))
         }
-        if let sharing = grant.tripSharing, let scope = sharing.scope(uid: grant.uid) {
-            try? DuoLocationSharingCrypto.prepareHistoryKey(scope: scope, keyId: sharing.keyId, lease: grant.id)
-        }
     }
 
     static func remove() throws {
-        let aliasCleanup = Result { try DuoLocationSharingCrypto.removeHistoryKeys() }
         let status = SecItemDelete(keychain as CFDictionary)
         let root = try root()
         if fileManager.fileExists(atPath: root.path) { try fileManager.removeItem(at: root) }
         guard status == errSecSuccess || status == errSecItemNotFound else {
             throw NSError(domain: NSOSStatusErrorDomain, code: Int(status))
         }
-        try aliasCleanup.get()
     }
 
     static func loadDetector(_ grant: DuoHistoryGrant) throws -> DuoHistoryTripDetector {
@@ -157,15 +131,7 @@ enum DuoHistoryStore {
             let file = tripFile(completed.tripId, directory: directory)
             if !fileManager.fileExists(atPath: file.path) {
                 guard try queued(grant).count < maxPendingTrips else { throw CocoaError(.fileWriteOutOfSpace) }
-                guard let key = try DuoHistoryKey.forAccount(grant.uid, create: false), key.ownerKeyId == grant.ownerKeyId else {
-                    throw CocoaError(.coderInvalidValue)
-                }
-                let envelope = try key.seal(completed, uid: grant.uid) { payload in
-                    guard let sharing = grant.tripSharing, let scope = sharing.scope(uid: grant.uid) else { return nil }
-                    return try? DuoLocationSharingCrypto.sealHistoryTrip(payload, tripId: completed.tripId, scope: scope,
-                                                                        keyId: sharing.keyId, lease: grant.id)
-                }
-                try write(envelope, to: file)
+                try write(DuoHistoryUploadBody(payload: completed), to: file)
             }
         }
         try write(detector, to: directory.appendingPathComponent("active.json"))

@@ -1,23 +1,31 @@
 <script setup lang="ts">
 import { Capacitor } from '@capacitor/core'
-import { locateOutline, lockClosedOutline, mapOutline } from 'ionicons/icons'
+import { locateOutline, mapOutline } from 'ionicons/icons'
 import { inject } from 'vue'
 import type { Circle, Marker, Map as LeafletMap } from 'leaflet'
 import type { DuoMapPin } from '~/utils/duoMapPin'
 import type { HistoryCoordinate } from '~/composables/useDuoLocationHistory'
+import { mapRoute, type MapRouteStop } from '~/utils/duoMapRoute'
 import { androidMapAvatars } from '~/utils/androidMapAvatar'
+import { useConfirm } from '~/composables/useConfirm'
 import 'leaflet/dist/leaflet.css'
 
-type LocationPin = DuoMapPin & { accuracy?: number }
-const props = defineProps<{ mine: LocationPin | null; partner: LocationPin | null; preview?: boolean; privateView?: boolean; detailsTop?: number; sheet?: HTMLElement; controls?: HTMLElement; interactive?: boolean; focusRequest?: { role: 'mine' | 'partner'; token: number }; routePaths?: HistoryCoordinate[][]; routeStops?: Array<{ lat: number; lng: number; label: string }> }>()
+const props = defineProps<{ mine: DuoMapPin | null; partner: DuoMapPin | null; preview?: boolean; detailsTop?: number; sheet?: HTMLElement; controls?: HTMLElement; interactive?: boolean; focusRequest?: { role: 'mine' | 'partner'; token: number }; routePaths?: HistoryCoordinate[][]; routeStops?: MapRouteStop[] }>()
 const emit = defineEmits<{ open: [] }>()
 const apple = Capacitor.getPlatform() === 'ios' && Capacitor.isNativePlatform()
 const android = Capacitor.getPlatform() === 'android' && Capacitor.isNativePlatform()
+const native = apple || android
+const mounted = ref(false)
+const nativeFailed = ref(false)
+const online = ref(true)
 const androidConfigured = ref(false)
 const surface = ref<HTMLElement>()
 const failed = ref(false)
-const localMap = computed(() => props.privateView || Boolean(props.routePaths))
 const demoBasemap = inject<import('geojson').FeatureCollection | null>('duonest-map-demo-basemap', null)
+const route = computed(() => props.routePaths ? mapRoute(props.routePaths, props.routeStops ?? []) : undefined)
+const { confirmState } = useConfirm()
+const localFallback = computed(() => native && !demoBasemap && (!online.value || nativeFailed.value))
+const useLeaflet = computed(() => !native || Boolean(demoBasemap) || localFallback.value)
 const bottomInset = computed(() => props.detailsTop === undefined ? 0 : Math.max(0, (surface.value?.getBoundingClientRect().bottom ?? 0) - props.detailsTop))
 let leaflet: typeof import('leaflet') | undefined
 let map: LeafletMap | undefined
@@ -32,8 +40,10 @@ let routeLayer: import('leaflet').Polyline | undefined
 let routeHalo: import('leaflet').Polyline | undefined
 let tiles: import('leaflet').TileLayer | undefined
 let landmarks: import('leaflet').LayerGroup | undefined
-let scale: import('leaflet').Control.Scale | undefined
 let routeCenterLng = 0
+let routeBounds: import('leaflet').LatLngBounds | undefined
+let mountVersion = 0
+let tileTimeout: ReturnType<typeof setTimeout> | undefined
 let fitInsetTimer: ReturnType<typeof setTimeout> | undefined
 let autoFitSheet = true
 
@@ -43,8 +53,13 @@ function routeLongitude(value: number) {
 
 function fit() {
   if (!map || !leaflet || !surface.value?.clientWidth || !surface.value.clientHeight) return
-  if (routeLayer?.getBounds().isValid()) {
-    map.fitBounds(routeLayer.getBounds(), { maxZoom: 17, paddingTopLeft: [28, 28], paddingBottomRight: [48, 52], animate: false })
+  if (routeBounds?.isValid()) {
+    map.fitBounds(routeBounds, {
+      maxZoom: 17,
+      paddingTopLeft: [28, 28],
+      paddingBottomRight: [Math.min(76, map.getSize().x / 4), Math.min(88, map.getSize().y / 3)],
+      animate: false
+    })
     needsFit = false
     return
   }
@@ -66,7 +81,7 @@ function focusPoint(point: DuoMapPin) {
   autoFitSheet = false
   const zoom = 16
   const center = map.unproject(
-    map.project(leaflet.latLng(point.latitude, point.longitude), zoom).add([0, bottomInset.value / 2]),
+    map.project(leaflet.latLng(point.latitude, props.routePaths ? routeLongitude(point.longitude) : point.longitude), zoom).add([0, bottomInset.value / 2]),
     zoom
   )
   map.flyTo(center, zoom, { duration: 0.6 })
@@ -146,13 +161,6 @@ function draw() {
     markerIdentities[index] = identity
   })
   const count = points.filter(Boolean).length
-  if (localMap.value && !props.preview && !props.routePaths) {
-    if (count && !scale) scale = library.control.scale({ imperial: false, position: 'bottomleft' }).addTo(instance)
-    if (!count && scale) {
-      scale.remove()
-      scale = undefined
-    }
-  }
   if (!props.routePaths && (props.preview || count !== visiblePoints)) {
     needsFit = true
     fit()
@@ -168,15 +176,15 @@ function drawRoute() {
   routeLayer = undefined
   routeHalo = undefined
   landmarks = undefined
-  if (!map || !leaflet || !props.routePaths?.length) return
-  const first = props.routePaths[0]?.[0]
-  if (!first) return
-  routeCenterLng = first[1]
-  const paths = props.routePaths.map(path => path.map(([lat, lng]): HistoryCoordinate => [lat, routeLongitude(lng)]))
+  routeBounds = undefined
+  if (!map || !leaflet || !route.value) return
+  const { paths: segments, landmarks: stops } = route.value
+  routeCenterLng = segments[0]?.[0]?.[1] ?? stops[0]?.lng ?? 0
+  const paths = segments.map(path => path.map(([lat, lng]): HistoryCoordinate => [lat, routeLongitude(lng)]))
   routeHalo = leaflet.polyline(paths, { color: '#fffaf2', weight: 9, interactive: false }).addTo(map)
   routeLayer = leaflet.polyline(paths, { color: '#553a50', weight: 5, interactive: false }).addTo(map)
+  routeBounds = routeLayer.getBounds()
   landmarks = leaflet.layerGroup().addTo(map)
-  const end = paths.at(-1)?.at(-1)
   const addLandmark = (position: HistoryCoordinate, label: string, kind: 'start' | 'finish' | 'stop') => {
     if (!landmarks || !leaflet) return
     const tooltip = document.createElement('span')
@@ -188,28 +196,32 @@ function drawRoute() {
     const icon = leaflet.divIcon({ html: badge, className: 'duo-route-landmark', iconSize: [24, 24] })
     leaflet.marker(position, { icon, title: label }).bindTooltip(tooltip, { direction: 'top' }).addTo(landmarks)
   }
-  addLandmark([first[0], routeCenterLng], 'Początek podróży', 'start')
-  if (end) addLandmark(end, 'Koniec podróży', 'finish')
-  for (const stop of props.routeStops ?? []) addLandmark([stop.lat, routeLongitude(stop.lng)], stop.label, 'stop')
+  for (const stop of stops) {
+    const position: HistoryCoordinate = [stop.lat, routeLongitude(stop.lng)]
+    routeBounds.extend(position)
+    addLandmark(position, stop.label, stop.badge === 'A' ? 'start' : stop.badge === 'B' ? 'finish' : 'stop')
+  }
+  draw()
   needsFit = true
   fit()
 }
 
 async function mountLeaflet() {
+  const version = ++mountVersion
   try {
     leaflet = await import('leaflet')
-    if (!surface.value) return
+    if (!surface.value || version !== mountVersion) return
     map = leaflet.map(surface.value, {
       preferCanvas: Boolean(demoBasemap),
       zoomControl: false,
-      attributionControl: !props.preview && !localMap.value,
+      attributionControl: !props.preview && !localFallback.value && !demoBasemap,
       dragging: !props.preview,
       touchZoom: !props.preview,
       doubleClickZoom: !props.preview,
       scrollWheelZoom: !props.preview,
       boxZoom: !props.preview,
       keyboard: !props.preview,
-      zoomSnap: localMap.value ? 0.25 : 1
+      zoomSnap: route.value ? 0.25 : 1
     })
     if (!props.preview) {
       map.attributionControl?.setPrefix(false)
@@ -231,29 +243,43 @@ async function mountLeaflet() {
       }).addTo(map)
       map.attributionControl?.remove()
     }
-    if (localMap.value || demoBasemap) {
-      if (!props.preview && props.routePaths) leaflet.control.scale({ imperial: false, position: 'bottomleft' }).addTo(map)
-      map.setMaxZoom(19)
-    } else {
+    if (!props.preview && route.value) leaflet.control.scale({ imperial: false, position: 'bottomleft' }).addTo(map)
+    map.setMaxZoom(19)
+    if (route.value) drawRoute()
+    else draw()
+    if (!localFallback.value && !demoBasemap) {
       tiles = leaflet.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
         maxZoom: 19,
         referrerPolicy: 'strict-origin-when-cross-origin',
         attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>'
-      }).addTo(map)
-      let loadedTiles = 0
-      tiles.on('loading', () => { loadedTiles = 0 })
-      tiles.on('tileload', () => { loadedTiles++ })
-      tiles.on('load', () => { failed.value = loadedTiles === 0 })
+      })
+      const hasTiles = () => {
+        const viewport = surface.value?.getBoundingClientRect()
+        if (!viewport) return false
+        return Array.from(tiles?.getContainer()?.querySelectorAll('.leaflet-tile-loaded') ?? []).some(tile => {
+          const box = tile.getBoundingClientRect()
+          return box.right > viewport.left && box.left < viewport.right && box.bottom > viewport.top && box.top < viewport.bottom
+        })
+      }
+      tiles.on('loading', () => {
+        clearTimeout(tileTimeout)
+        tileTimeout = setTimeout(() => { failed.value = !hasTiles() }, 8000)
+      })
+      tiles.on('tileload', () => { failed.value = false })
+      tiles.on('load', () => {
+        clearTimeout(tileTimeout)
+        // Leaflet may leave tiles from the previous zoom until its fade ends.
+        tileTimeout = setTimeout(() => { failed.value = !hasTiles() }, 300)
+      })
+      tiles.addTo(map)
     }
     observer = new ResizeObserver(() => {
       map?.invalidateSize({ pan: false })
       if (needsFit) fit()
     })
     observer.observe(surface.value)
-    drawRoute()
-    draw()
   } catch {
-    failed.value = true
+    if (version === mountVersion) failed.value = true
   }
 }
 
@@ -271,21 +297,58 @@ function startLeaflet() {
   visibilityObserver.observe(surface.value)
 }
 
+function checkAndroid() {
+  void androidMapAvatars.isConfigured().then(({ configured }) => {
+    androidConfigured.value = configured
+    nativeFailed.value = !configured
+  }).catch(() => { nativeFailed.value = true })
+}
+
+function retryNative() {
+  if (android) checkAndroid()
+  else nativeFailed.value = false
+}
+
+function syncConnection() {
+  online.value = navigator.onLine
+  if (online.value && nativeFailed.value) retryNative()
+}
+
+function stopLeaflet() {
+  ++mountVersion
+  clearTimeout(tileTimeout)
+  observer?.disconnect()
+  visibilityObserver?.disconnect()
+  map?.remove()
+  map = undefined
+  tiles = undefined
+  routeLayer = undefined
+  routeHalo = undefined
+  landmarks = undefined
+  routeBounds = undefined
+  markers = []
+  circles.length = 0
+  visiblePoints = 0
+  needsFit = autoFitSheet = true
+  failed.value = false
+}
+
 onMounted(() => {
-  if (localMap.value) {
-    startLeaflet()
-  } else if (android) {
-    void androidMapAvatars.isConfigured().then(({ configured }) => {
-      androidConfigured.value = configured
-      failed.value = !configured
-    }).catch(() => { failed.value = true })
-  } else if (!apple) {
-    startLeaflet()
+  syncConnection()
+  if (native && !demoBasemap) {
+    window.addEventListener('offline', syncConnection)
+    window.addEventListener('online', syncConnection)
+    if (android) checkAndroid()
   }
+  mounted.value = true
 })
 
+watch(() => mounted.value && useLeaflet.value, active => {
+  if (active) startLeaflet()
+  else stopLeaflet()
+}, { flush: 'post' })
 watch(() => [props.mine, props.partner], draw)
-watch(() => props.routePaths, drawRoute)
+watch(route, drawRoute)
 watch(bottomInset, inset => {
   if (!autoFitSheet || !props.sheet || !inset) return
   clearTimeout(fitInsetTimer)
@@ -294,45 +357,42 @@ watch(bottomInset, inset => {
   }, 100)
 })
 watch(() => props.focusRequest, request => {
-  if (!request || (apple || android) && !localMap.value) return
+  if (!request || !useLeaflet.value) return
   const point = request.role === 'mine' ? props.mine : props.partner
   if (point) focusPoint(point)
 })
 onBeforeUnmount(() => {
   clearTimeout(fitInsetTimer)
-  observer?.disconnect()
-  visibilityObserver?.disconnect()
-  map?.remove()
+  window.removeEventListener('offline', syncConnection)
+  window.removeEventListener('online', syncConnection)
+  stopLeaflet()
 })
 </script>
 
 <template>
-  <div class="duo-map dn-local-button-colors" :class="{ 'duo-map--preview': preview, 'duo-map--route': routePaths, 'duo-map--private': privateView, 'duo-map--demo': demoBasemap, 'duo-map--fallback': failed }"
+  <div class="duo-map dn-local-button-colors" :class="{ 'duo-map--preview': preview, 'duo-map--route': routePaths, 'duo-map--demo': demoBasemap, 'duo-map--fallback': failed || localFallback }"
     :style="{ '--duo-map-bottom-inset': `${bottomInset}px` }">
-    <DuoAppleLocationMap v-if="apple && !localMap" :mine="mine" :partner="partner" :preview="Boolean(preview)" :sheet="sheet" :details-top="detailsTop" :controls="controls" :interactive="interactive" :focus-request="focusRequest" />
-    <DuoAndroidMapPreview v-else-if="androidConfigured && preview && !localMap" :partner="partner" @ready="failed = false" @failed="failed = true" />
-    <DuoAndroidLocationMap v-else-if="androidConfigured && !localMap" :mine="mine" :partner="partner" :details-top="detailsTop" :controls="controls" :interactive="interactive" :focus-request="focusRequest" />
+    <DuoAppleLocationMap v-if="mounted && apple && !useLeaflet" :key="String(Boolean(route))" :mine="mine" :partner="partner" :preview="Boolean(preview)" :sheet="sheet" :details-top="detailsTop" :controls="controls" :interactive="interactive" :focus-request="focusRequest" :route="route" :covered="Boolean(route && confirmState.isOpen)" @failed="nativeFailed = true" />
+    <DuoAndroidMapPreview v-else-if="mounted && androidConfigured && preview && !useLeaflet" :partner="partner" @failed="nativeFailed = true" />
+    <DuoAndroidLocationMap v-else-if="mounted && androidConfigured && !useLeaflet" :key="String(Boolean(route))" :mine="mine" :partner="partner" :details-top="detailsTop" :controls="controls" :interactive="interactive" :focus-request="focusRequest" :route="route" :covered="Boolean(route && confirmState.isOpen)" @failed="nativeFailed = true" />
     <div v-else ref="surface" class="duo-map-surface" :role="preview ? undefined : 'region'"
       :aria-label="preview ? undefined : routePaths ? 'Mapa podróży' : 'Mapa Waszych pozycji'" :aria-hidden="preview || undefined" />
-    <button v-if="(!apple && !android || localMap) && !preview && (routePaths || mine || partner)" type="button" class="duo-map-center" :aria-label="routePaths ? 'Pokaż całą trasę' : 'Dopasuj mapę do pozycji'" @click="fit">
+    <button v-if="useLeaflet && !preview && (routePaths || mine || partner)" type="button" class="duo-map-center" :aria-label="routePaths ? 'Pokaż całą trasę' : 'Dopasuj mapę do pozycji'" @click="fit">
       <ion-icon :icon="locateOutline" aria-hidden="true" />
     </button>
-    <span v-if="localMap && !preview && !demoBasemap" class="duo-map-offline">
-      <ion-icon :icon="lockClosedOutline" aria-hidden="true" />
-      {{ routePaths ? 'Trasa offline' : 'Mapa prywatna' }}
-    </span>
     <button v-if="preview" type="button" class="duo-map-preview-link dn-button-preview" aria-label="Otwórz mapę lokalizacji" @click="emit('open')" />
-    <span v-if="demoBasemap || (preview && !apple && !android && !localMap)" class="duo-map-credit">
+    <span v-if="demoBasemap || (preview && !native)" class="duo-map-credit">
       <template v-if="demoBasemap">
         <a href="https://openfreemap.org/" target="_blank" rel="noopener">OpenFreeMap</a> ·
         <a href="https://openmaptiles.org/" target="_blank" rel="noopener">© OpenMapTiles</a> ·
       </template>
       <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap</a>
     </span>
-    <div v-if="failed" class="duo-map-unavailable" role="status">
+    <div v-if="failed || localFallback" class="duo-map-unavailable" role="status">
       <ion-icon :icon="mapOutline" aria-hidden="true" />
-      <span>{{ tiles ? 'Brak podkładu mapy' : 'Mapa chwilowo niedostępna' }}</span>
+      <span>{{ tiles || localFallback ? 'Brak podkładu mapy' : 'Mapa chwilowo niedostępna' }}</span>
       <button v-if="tiles && !preview" type="button" @click="tiles.redraw()">Ponów</button>
+      <button v-else-if="localFallback && online && !preview" type="button" @click="retryNative">Ponów</button>
     </div>
   </div>
 </template>
@@ -340,14 +400,13 @@ onBeforeUnmount(() => {
 <style scoped>
 .duo-map { height: clamp(260px, 43dvh, 520px); position: relative; isolation: isolate; overflow: hidden; background: var(--dn-cream); }
 .duo-map--preview { height: clamp(112px, 18vw, 148px); border-radius: 20px; }
-:is(.duo-map--private, .duo-map--route, .duo-map--fallback) .duo-map-surface {
+.duo-map--fallback .duo-map-surface {
   --map-dot: color-mix(in srgb, var(--dn-muted) 24%, transparent);
   background-color: color-mix(in srgb, var(--dn-bg) 75%, var(--dn-cream));
   background-image: radial-gradient(circle, var(--map-dot) 1px, transparent 1.25px);
   background-size: 15px 15px;
 }
 .duo-map--demo .duo-map-surface { background: #e9e3db; }
-.duo-map-offline { position: absolute; z-index: 500; bottom: calc(var(--duo-map-bottom-inset, 0px) + 12px); right: 14px; display: flex; align-items: center; gap: 5px; padding: 5px 9px; color: var(--dn-muted); background: var(--dn-bg); border: 1px solid var(--dn-line); border-radius: 999px; font-size: .72rem; pointer-events: none; }
 .duo-map-preview-link { position: absolute; inset: 0; z-index: 490; width: 100%; background: transparent; }
 .duo-map-preview-link:focus-visible { outline-offset: -3px; }
 .duo-map-credit { position: absolute; z-index: 500; right: 8px; bottom: calc(var(--duo-map-bottom-inset, 0px) + 5px); padding: 3px 7px; border-radius: 999px; background: var(--dn-bg); color: var(--dn-muted); font: 500 .65rem/1.2 var(--dn-sans, system-ui); }
@@ -370,6 +429,7 @@ onBeforeUnmount(() => {
 .duo-map :deep(.leaflet-control-scale-line) { color: var(--dn-ink); background: var(--dn-bg); border-color: var(--dn-muted); border-radius: 0 0 4px 4px; }
 .duo-map-center { position: absolute; z-index: 500; top: calc(var(--location-controls-safe-top, env(safe-area-inset-top)) + var(--duo-map-controls-offset, 12px)); right: 14px; display: grid; width: 44px; height: 44px; place-items: center; border: 1px solid var(--dn-line); border-radius: 50%; background: var(--dn-bg); color: var(--dn-ink); box-shadow: 0 4px 16px #241b2020; font-size: 21px; }
 .duo-map-center:hover { background: var(--dn-canvas); }
-.duo-map-unavailable { position: absolute; z-index: 500; bottom: calc(var(--duo-map-bottom-inset, 0px) + 34px); left: 14px; display: flex; align-items: center; gap: 6px; padding: 3px 9px; border: 1px solid var(--dn-line); border-radius: 999px; background: var(--dn-bg); color: var(--dn-muted); font-size: .75rem; }
+.duo-map-unavailable { position: absolute; z-index: 500; bottom: min(calc(var(--duo-map-bottom-inset, 0px) + 34px), calc(100% - 88px)); left: 14px; display: flex; align-items: center; gap: 6px; padding: 3px 9px; border: 1px solid var(--dn-line); border-radius: 999px; background: var(--dn-bg); color: var(--dn-muted); font-size: .75rem; }
 .duo-map-unavailable button { min-height: 44px; padding-inline: 5px; border: 0; background: transparent; color: var(--dn-ink); text-decoration: underline; }
+.duo-map--preview .duo-map-unavailable { bottom: 8px; pointer-events: none; }
 </style>

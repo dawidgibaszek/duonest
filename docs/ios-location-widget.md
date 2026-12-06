@@ -8,7 +8,7 @@ tags:
 
 # Lokalizacja partnerów na żądanie
 
-Ten dokument opisuje starszy protokół. Po włączeniu trybu E2EE serwer blokuje jego pomiary, odczyty i próby widgetów. Stan migracji widgetów opisuje [[lokalizacja-e2ee]].
+Widżet korzysta z ostatniej dostępnej pozycji i odczytów na żądanie. Po zmianie protokołu właściciel pozycji ponownie włącza udostępnianie. [[lokalizacja-e2ee|Lokalizacja]] opisuje przepływ i przełączenie.
 
 Udostępnianie jest domyślnie wyłączone. Każda osoba osobno włącza zgodę dla swojej
 pary. Wybrany telefon wykonuje pojedynczy pomiar po włączeniu, a następnie na

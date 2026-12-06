@@ -17,7 +17,7 @@ tags:
 - Feed kalendarza, odczyt widgetu i operacje urządzeń lokalizacji mają odrębne poświadczenia o zakresie ustalonym w handlerze. Sprawdź wygasanie i odwołanie możliwości po wylogowaniu lub odłączeniu pary. [Rejestr tras](../../functions/src/index.ts), [kalendarz](../../functions/src/calendarCore.ts), [widgety](../../functions/src/widgetAccess.ts), [lokalizacja](../../functions/src/duoLocation.ts).
 - Push lokalizacji zawiera identyfikator żądania i jego termin. Serwer wydaje poświadczenie pojedynczego wyniku po sprawdzeniu sekretu instalacji i członkostwa. Odczyt i zapis ponownie sprawdzają zgodę. [[ios-location-widget#Prywatność i autoryzacja]].
 - Odczyt położenia w Firestore i przez API widżetu wymaga aktualnego członkostwa oraz punktu powiązanego z ważną zgodą. Po upływie zgody reguły ukrywają pozycję także przed fizycznym sprzątaniem TTL. [[audyt-lokalizacji-sesje-czasowe]].
-- `location_security/config.e2eeOnly` wyłącza starszy protokół pozycji i widgetu. Nowa historia ma osobną zgodę oraz odwoływalny sekret uploadu. Klucz AES jest przechowywany na instalacji, a serwer autoryzuje wyłącznie dostęp do obwiedni. [[lokalizacja-e2ee]].
+- Udostępnianie pozycji i historii wymaga oddzielnych zgód. Funkcje sprawdzają konto, powiązanie z Gniazdkiem i zakres zgody. Nowa historia używa HTTPS, odwoływalnego sekretu instalacji i danych dostępnych wyłącznie przez API. [[lokalizacja-e2ee|Lokalizacja]].
 
 ## Granice dostępu
 

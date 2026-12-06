@@ -1,6 +1,5 @@
 import { stopDuoLocation } from '~/composables/useDuoLocation'
 import { isNativeHistory, nativeHistoryStatus, stopLocationHistory } from '~/composables/useDuoLocationHistory'
-import { removeLocationSharingKeys } from '~/composables/useDuoLocationSharing'
 import { trackDuoEmailVerified, trackDuoSignup } from '~/composables/useDuoAnalytics'
 import { needsPairingOnboarding } from '~/composables/useDuoPersonalization'
 import { getFirebaseBridge } from '../useFirebaseBridge'
@@ -375,13 +374,10 @@ export function useAuthSession(options: {
     isLoggingOut.value = true
     clearTimeout(restoreTimer)
     let pushTimeout: ReturnType<typeof setTimeout> | undefined
-    const uid = getDb().auth.currentUser?.uid
-    const pid = partnership.value?.id
     try {
       // Network cleanup must not prevent the local Firebase session from signing out.
       await Promise.race([
-        Promise.allSettled([unsubscribeDevicePush(), revokeWidgetAccess(), stopDuoLocation(true), stopLocationHistory(),
-          uid && pid ? removeLocationSharingKeys({ uid, pid }) : Promise.resolve()]),
+        Promise.allSettled([unsubscribeDevicePush(), revokeWidgetAccess(), stopDuoLocation(true), stopLocationHistory()]),
         new Promise<void>(resolve => { pushTimeout = setTimeout(resolve, 2500) })
       ])
       const bridge = getDb()

@@ -65,8 +65,8 @@ export const requireDuoClient: RequestHandler = async (req, res, next) => {
   if (req.method === 'POST' && req.path === '/api/widget/location/subscription') return next()
   if (req.method === 'DELETE' && req.path === '/api/widget/session') return next()
   const enforce = process.env.DUO_APP_CHECK_ENFORCE === 'true'
-  const encryptedLocation = req.method === 'POST' && /^\/api\/location\/(history|sharing)\/?$/i.test(req.path)
-  if (!enforce && !encryptedLocation && process.env.DUO_APP_CHECK_MONITOR !== 'true') return next()
+  const locationHistory = req.method === 'POST' && /^\/api\/location\/history\/?$/i.test(req.path)
+  if (!enforce && !locationHistory && process.env.DUO_APP_CHECK_MONITOR !== 'true') return next()
 
   const rejectClient = (error: string) => {
     if (enforce) return res.status(403).json({ error })

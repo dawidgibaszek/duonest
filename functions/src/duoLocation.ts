@@ -5,7 +5,6 @@ import type { Messaging } from 'firebase-admin/messaging'
 import { DuoDataError } from './partnershipAccess'
 import { sendLocationPush } from './pushCore'
 import { isNativeVersionAllowed } from './clientAccess'
-import { legacyLocationAllowed } from './locationSecurity'
 
 const sessionLifetimeMs = 60 * 60_000
 const continuousSessionEnd = 253402300799000
@@ -56,8 +55,13 @@ function setRequestStatus(tx: Transaction, ref: DocumentReference, request: Loca
   tx.set(ref, { requestId: request.requestId, status: request.status, expiresAt: request.expiresAt, sessionVersion })
 }
 
-function grantExpiresAt(grant: DocumentData | undefined): number {
-  if (!grant || !Number.isSafeInteger(grant.sessionExpiresAt) || typeof grant.sessionVersion !== 'string') return 0
+// An explicit start is required for grants that were dormant during the encrypted rollout.
+export function isCurrentLocationSession(version: unknown): version is string {
+  return typeof version === 'string' && /^v3-[a-f0-9]{32}$/.test(version)
+}
+
+export function grantExpiresAt(grant: DocumentData | undefined): number {
+  if (!grant || !Number.isSafeInteger(grant.sessionExpiresAt) || !isCurrentLocationSession(grant.sessionVersion)) return 0
   return Math.min(grant.sessionExpiresAt, grant.expires_at?.toMillis?.() ?? 0)
 }
 
@@ -115,7 +119,6 @@ export async function locationSession(
   if (action === 'stop') return revokeDuoLocation(db, uid, options.grantId, expectedPid, options.sessionVersion)
   if (action === 'status') {
     return db.runTransaction(async tx => {
-      if (!await legacyLocationAllowed(db, tx)) return { enabled: false }
       const member = await membership(db, tx, uid)
       if (!member || member.pid !== expectedPid) throw new DuoDataError(403, 'Brak aktywnej pary.')
       const grant = (await tx.get(grantRef(db, uid))).data()
@@ -130,7 +133,6 @@ export async function locationSession(
     if (client?.platform !== 'ios' || (token !== null && (typeof token !== 'string' || !/^[a-f0-9]{32,512}$/.test(token))) ||
         typeof options.grantId !== 'string') throw new DuoDataError(400, 'Nieprawidłowa sesja lokalizacji.')
     return db.runTransaction(async tx => {
-      if (!await legacyLocationAllowed(db, tx)) return { enabled: false }
       const member = await membership(db, tx, uid)
       const ref = grantRef(db, uid)
       const grant = (await tx.get(ref)).data()
@@ -155,7 +157,6 @@ export async function locationSession(
   const token = `${encodeURIComponent(uid)}.${randomBytes(32).toString('base64url')}`
   const deviceSecret = action === 'start' && options.sharingMode === 'continuous' ? randomBytes(32).toString('base64url') : undefined
   return db.runTransaction(async tx => {
-    if (!await legacyLocationAllowed(db, tx)) return { enabled: false }
     const member = await membership(db, tx, uid)
     if (!member || member.pid !== expectedPid) throw new DuoDataError(403, 'Brak aktywnej pary.')
     const ref = grantRef(db, uid)
@@ -182,7 +183,7 @@ export async function locationSession(
     const expiresAt = resumed ? grantExpiresAt(resumed) : mode === 'continuous' ? continuousSessionEnd : now + sessionLifetimeMs
     if (expiresAt <= now) return { enabled: false }
     const sessionExpiresAt = resumed?.sessionExpiresAt ?? expiresAt
-    const sessionVersion = resumed?.sessionVersion ?? randomBytes(16).toString('hex')
+    const sessionVersion = resumed?.sessionVersion ?? ('v3-' + randomBytes(16).toString('hex'))
     const issueInitialFix = action === 'start' || (retryInitialFix && locationFixExpiresAt(resumed, fix) <= now)
     const initialFixExpiresAt = issueInitialFix ? Math.min(now + initialFixLifetimeMs, expiresAt) : undefined
     const pendingInitialFix = resumed?.initialFixExpiresAt > now && resumed.tokenHash
@@ -195,7 +196,8 @@ export async function locationSession(
       tx.delete(target)
       tx.delete(requestStatusRef(db, member.pid, member.profileId))
     }
-    const requestHistory = mode === 'continuous' && samePair && sharingMode(previous) === 'continuous' ? previous : resumed
+    const requestHistory = mode === 'continuous' && samePair && isCurrentLocationSession(previous.sessionVersion) &&
+      sharingMode(previous) === 'continuous' ? previous : resumed
     tx.set(ref, {
       ...member,
       ...(grantId && deviceBound ? { deviceBound: true } : {}),
@@ -226,7 +228,6 @@ export async function requestDuoLocation(
   if (source !== 'manual' && source !== 'map' && source !== 'widget') throw new DuoDataError(400, 'Nieprawidłowe źródło żądania lokalizacji.')
   const requestId = randomBytes(16).toString('hex')
   const delivery = await db.runTransaction(async tx => {
-    if (!await legacyLocationAllowed(db, tx)) return { status: 'unavailable' } as const
     const member = await membership(db, tx, uid)
     if (!member || member.pid !== expectedPid) throw new DuoDataError(403, 'Brak aktywnej pary.')
     const pair = await tx.get(db.collection('partnerships').doc(member.pid))
@@ -246,7 +247,7 @@ export async function requestDuoLocation(
     ])
     const now = Date.now()
     const widget = widgetDoc?.data()
-    if (widgetAccessRef && (!widget || widget.uid !== uid || widget.partnershipId !== member.pid ||
+    if (widgetAccessRef && (!widget || widget.uid !== uid || widget.partnershipId !== member.pid || widget.locationConsentVersion !== 3 ||
         !Number.isSafeInteger(widget.widgetLocationActiveUntil) || widget.widgetLocationActiveUntil <= now ||
         (widget.expires_at?.toMillis?.() ?? 0) <= now)) return { status: 'unavailable' } as const
 
@@ -304,14 +305,13 @@ export async function requestDuoLocation(
   const requested = { status: 'requested', requestId, expiresAt, retryAt } as const
   const data = { action: 'duo_location_request', requestId, expiresAt: String(expiresAt) }
   try {
-    if (!await legacyLocationAllowed(db)) return { status: 'unavailable' } as const
     if (delivery.locationPushToken && expiresAt > Date.now() &&
         await sendLocationPush(delivery.locationPushToken, data).catch(() => false)) {
       console.info('[location] request accepted by APNs')
       return requested
     }
     const ttl = expiresAt - Date.now()
-    if (delivery.token && ttl > 0 && (!delivery.locationPushToken || await legacyLocationAllowed(db))) {
+    if (delivery.token && ttl > 0) {
       await messaging.send(delivery.platform === 'ios' ? {
         token: delivery.token, data,
         apns: { headers: { 'apns-push-type': 'background', 'apns-priority': '5',
@@ -328,7 +328,6 @@ export async function requestDuoLocation(
     console.warn('[location] request delivery failed', code)
   }
   const claimed = await db.runTransaction(async tx => {
-    if (!await legacyLocationAllowed(db, tx)) return false
     const grant = (await tx.get(delivery.ref)).data()
     if (!grant || grant.grantId !== grantId || grant.request?.requestId !== requestId) return false
     // A claim or response confirms delivery even if the provider reports failure.
@@ -395,7 +394,6 @@ export async function claimDuoLocation(db: Firestore, auth: Auth, header: string
   const credential = `${encodeURIComponent(uid)}.${createHmac('sha256', secret)
     .update(JSON.stringify(['duo-location-upload', uid, grantId, requestId])).digest('base64url')}`
   const result = await db.runTransaction(async tx => {
-    if (!await legacyLocationAllowed(db, tx)) throw invalidLocationSession()
     const grant = (await tx.get(ref)).data()
     if (!grant || !canClaim(grant) || grant.sessionVersion !== currentGrant.sessionVersion ||
         tokensValidAfter > grant.authenticatedAt) throw invalidLocationSession()
@@ -449,7 +447,6 @@ export async function publishDuoLocation(db: Firestore, auth: Auth, header: stri
   const tokensValidAfter = await locationIdentity(auth, uid, currentGrant)
 
   const result = await db.runTransaction(async tx => {
-    if (!await legacyLocationAllowed(db, tx)) throw invalidLocationSession()
     const grant = (await tx.get(ref)).data()
     if (!grant || grant.sessionVersion !== currentGrant.sessionVersion || tokensValidAfter > grant.authenticatedAt) throw invalidLocationSession()
     const member = await membership(db, tx, uid)

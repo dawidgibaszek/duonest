@@ -105,7 +105,7 @@ final class DuoHistorySync: NSObject, URLSessionTaskDelegate, @unchecked Sendabl
         var request = makeRequest(url: grant.endpoint, grant: grant)
         request.timeoutInterval = 30
         let task = session.uploadTask(with: request, fromFile: file)
-        task.taskDescription = grant.id.uuidString + ":" + id
+        task.taskDescription = grant.id.uuidString + ":v3:" + id
         inFlight = id
         task.resume()
     }
@@ -119,7 +119,8 @@ final class DuoHistorySync: NSObject, URLSessionTaskDelegate, @unchecked Sendabl
     }
 
     private func tripId(for task: URLSessionTask, grant: DuoHistoryGrant) -> String? {
-        let prefix = grant.id.uuidString + ":"
+        // Only resume tasks staged with the current upload body.
+        let prefix = grant.id.uuidString + ":v3:"
         guard let description = task.taskDescription, description.hasPrefix(prefix) else { return nil }
         let id = String(description.dropFirst(prefix.count))
         return UUID(uuidString: id) == nil ? nil : id

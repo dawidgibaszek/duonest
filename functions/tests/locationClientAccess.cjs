@@ -14,12 +14,12 @@ test('location verifies native App Check with global enforcement and monitoring 
 
   const verifyToken = t.mock.fn(async () => ({ appId: '1:273218538953:android:a3688a7d49847f3a66ec18' }))
   t.mock.method(appCheck, 'getAppCheck', () => ({ verifyToken }))
-  for (const path of ['/api/location/history', '/api/location/sharing', '/api/account/sync']) {
+  for (const path of ['/api/location/history', '/api/account/sync']) {
     const res = { locals: {} }
     const next = t.mock.fn()
     await requireDuoClient({ method: 'POST', path, get: () => 'synthetic-attestation' }, res, next)
     assert.equal(next.mock.callCount(), 1)
     assert.equal(res.locals.duoPlatform, path.startsWith('/api/location/') ? 'android' : undefined)
   }
-  assert.equal(verifyToken.mock.callCount(), 2)
+  assert.equal(verifyToken.mock.callCount(), 1)
 })

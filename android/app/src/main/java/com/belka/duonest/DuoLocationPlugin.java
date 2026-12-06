@@ -13,7 +13,6 @@ import android.os.Looper;
 import android.os.ResultReceiver;
 import android.os.SystemClock;
 import android.provider.Settings;
-import android.util.Base64;
 import android.webkit.WebView;
 import androidx.core.content.ContextCompat;
 import androidx.lifecycle.Lifecycle;
@@ -32,12 +31,8 @@ import com.google.android.gms.location.LocationServices;
 import com.google.android.gms.location.Priority;
 import com.google.android.gms.tasks.CancellationTokenSource;
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
-import java.security.GeneralSecurityException;
-import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.List;
-import org.json.JSONException;
 import org.json.JSONObject;
 
 @CapacitorPlugin(name = "DuoLocation", permissions = {
@@ -47,67 +42,6 @@ import org.json.JSONObject;
     @Permission(alias = "historyMotion", strings = {Manifest.permission.ACTIVITY_RECOGNITION})
 })
 public final class DuoLocationPlugin extends Plugin {
-    private static final int RECOVERY_BASE64 = Base64.URL_SAFE | Base64.NO_WRAP | Base64.NO_PADDING;
-
-    @PluginMethod public void newRecoveryRequest(PluginCall call) {
-        try {
-            String secret = Base64.encodeToString(DuoHistoryCipher.random(32), RECOVERY_BASE64);
-            byte[] proof = MessageDigest.getInstance("SHA-256").digest(secret.getBytes(StandardCharsets.US_ASCII));
-            call.resolve(new JSObject().put("secret", secret).put("proof", Base64.encodeToString(proof, RECOVERY_BASE64)));
-        } catch (GeneralSecurityException error) {
-            call.reject("Nie udało się przygotować prośby.", "RECOVERY_REQUEST_FAILED");
-        }
-    }
-
-    @PluginMethod public void hasHistoryKey(PluginCall call) {
-        boolean available;
-        try {
-            available = DuoHistoryStore.ownerKey(getContext(), call.getString("uid"), false) != null;
-        } catch (IOException error) {
-            available = false;
-        }
-        call.resolve(new JSObject().put("available", available));
-    }
-
-    private String recoveryContext(PluginCall call, String keyId) {
-        return "duonest.location.recovery.v1|" + call.getString("uid") + "|" + call.getString("pid") +
-            "|" + call.getString("id") + "|" + keyId;
-    }
-
-    @PluginMethod public void prepareHistoryRecovery(PluginCall call) {
-        try {
-            String uid = call.getString("uid");
-            var key = DuoHistoryStore.ownerKey(getContext(), uid, true);
-            byte[] code = DuoHistoryCipher.random(32);
-            var sealed = DuoHistoryCipher.seal(key.value().getBytes(StandardCharsets.UTF_8), code, recoveryContext(call, key.id()));
-            String inner = new JSONObject().put("keyId", key.id())
-                .put("nonce", Base64.encodeToString(sealed.nonce(), RECOVERY_BASE64))
-                .put("ciphertext", Base64.encodeToString(sealed.ciphertext(), RECOVERY_BASE64)).toString();
-            var outer = DuoLocationSharing.seal(getContext(), sharingScope(call), "recovery", call.getString("id"), call.getString("keyId"), inner);
-            call.resolve(new JSObject().put("code", Base64.encodeToString(code, RECOVERY_BASE64)).put("envelope",
-                new JSObject().put("keyId", outer.keyId()).put("nonce", outer.nonce()).put("ciphertext", outer.ciphertext())));
-        } catch (IOException | GeneralSecurityException | JSONException | IllegalArgumentException error) {
-            call.reject("Nie udało się przygotować kodu odzyskiwania.", "RECOVERY_SETUP_FAILED");
-        }
-    }
-
-    @PluginMethod public void restoreHistoryRecovery(PluginCall call) {
-        try {
-            var inner = call.getObject("envelope");
-            String code = call.getString("code", "");
-            if (inner == null || !code.matches("[A-Za-z0-9_-]{43}")) throw new GeneralSecurityException();
-            String keyId = inner.getString("keyId");
-            var sealed = new DuoHistoryCipher.Envelope(Base64.decode(inner.getString("nonce"), RECOVERY_BASE64),
-                Base64.decode(inner.getString("ciphertext"), RECOVERY_BASE64));
-            byte[] plain = DuoHistoryCipher.open(sealed, Base64.decode(code, RECOVERY_BASE64), recoveryContext(call, keyId));
-            var key = DuoHistoryStore.OwnerKey.from(new String(plain, StandardCharsets.UTF_8), keyId);
-            if (key == null) throw new GeneralSecurityException();
-            DuoHistoryStore.restoreOwnerKey(getContext(), call.getString("uid"), key);
-            call.resolve();
-        } catch (IOException | GeneralSecurityException | JSONException | IllegalArgumentException error) {
-            call.reject("Nie udało się odzyskać klucza historii.", "RECOVERY_RESTORE_FAILED");
-        }
-    }
     private static final long SHARING_FIX_TIMEOUT = 20_000;
     private PluginCall pendingPermission;
     private PluginCall pendingHistory;
@@ -117,68 +51,6 @@ public final class DuoLocationPlugin extends Plugin {
     private PluginCall pendingSharingFix;
     private boolean sharingPermissionSettled;
     private CancellationTokenSource sharingLookup;
-
-    private DuoLocationSharing.Scope sharingScope(PluginCall call) {
-        return new DuoLocationSharing.Scope(call.getString("uid"), call.getString("pid"),
-            call.getString("senderUid"), call.getString("recipientUid"));
-    }
-
-    @PluginMethod public void createSharingKey(PluginCall call) {
-        try {
-            var transfer = DuoLocationSharing.create(getContext(), sharingScope(call));
-            call.resolve(new JSObject().put("keyId", transfer.keyId()).put("transferCode", transfer.transferCode()));
-        } catch (IOException | GeneralSecurityException | IllegalArgumentException error) {
-            call.reject("Nie udało się utworzyć klucza udostępniania.", "SHARING_KEY_UNAVAILABLE");
-        }
-    }
-
-    @PluginMethod public void importSharingKey(PluginCall call) {
-        try {
-            DuoLocationSharing.importKey(getContext(), sharingScope(call),
-                call.getString("keyId"), call.getString("transferCode"));
-            call.resolve();
-        } catch (IOException | GeneralSecurityException | IllegalArgumentException error) {
-            call.reject("Nie udało się zapisać klucza udostępniania.", "SHARING_KEY_INVALID");
-        }
-    }
-
-    @PluginMethod public void sealSharing(PluginCall call) {
-        try {
-            var envelope = DuoLocationSharing.seal(getContext(), sharingScope(call),
-                call.getString("kind"), call.getString("id"), call.getString("keyId"), call.getString("payload"));
-            call.resolve(new JSObject().put("keyId", envelope.keyId()).put("nonce", envelope.nonce()).put("ciphertext", envelope.ciphertext()));
-        } catch (IOException | GeneralSecurityException | IllegalArgumentException error) {
-            call.reject("Nie udało się zaszyfrować lokalizacji.", "SHARING_SEAL_FAILED");
-        }
-    }
-
-    @PluginMethod public void openSharing(PluginCall call) {
-        try {
-            String payload = DuoLocationSharing.open(getContext(), sharingScope(call),
-                call.getString("kind"), call.getString("id"), call.getObject("envelope"));
-            call.resolve(new JSObject().put("payload", payload));
-        } catch (IOException | GeneralSecurityException | IllegalArgumentException | JSONException error) {
-            call.reject("Nie udało się odszyfrować lokalizacji na tym urządzeniu.", "SHARING_OPEN_FAILED");
-        }
-    }
-
-    @PluginMethod public void removeSharingKeys(PluginCall call) {
-        try {
-            DuoLocationSharing.remove(getContext(), call.getString("uid"), call.getString("pid"));
-            call.resolve();
-        } catch (IOException | GeneralSecurityException | IllegalArgumentException error) {
-            call.reject("Nie udało się usunąć kluczy udostępniania.", "SHARING_KEY_UNAVAILABLE");
-        }
-    }
-
-    @PluginMethod public void removeSharingKey(PluginCall call) {
-        try {
-            DuoLocationSharing.removeKey(getContext(), sharingScope(call), call.getString("keyId"));
-            call.resolve();
-        } catch (IOException | GeneralSecurityException | IllegalArgumentException error) {
-            call.reject("Nie udało się usunąć klucza udostępniania.", "SHARING_KEY_UNAVAILABLE");
-        }
-    }
 
     @PluginMethod public void captureSharingFix(PluginCall call) {
         sharingMain.post(() -> {
@@ -284,15 +156,6 @@ public final class DuoLocationPlugin extends Plugin {
         failSharingFix("Pobieranie pozycji zostało zatrzymane.", "SHARING_FIX_CANCELLED");
     }
 
-    @PluginMethod public void historyKey(PluginCall call) {
-        try {
-            var key = DuoHistoryStore.ownerKey(getContext(), call.getString("uid"), Boolean.TRUE.equals(call.getBoolean("create")));
-            call.resolve(new JSObject().put("ownerKeyId", key.id()));
-        } catch (IOException error) {
-            call.reject("Nie udało się otworzyć klucza historii.", "HISTORY_KEY_UNAVAILABLE");
-        }
-    }
-
     @PluginMethod public void readSavedLocationPlaces(PluginCall call) {
         try {
             String payload = DuoHistoryStore.readSavedPlaces(getContext(), call.getString("uid"));
@@ -308,16 +171,6 @@ public final class DuoLocationPlugin extends Plugin {
             call.resolve();
         } catch (IOException error) {
             call.reject("Nie udało się zapisać miejsc.", "SAVED_LOCATION_PLACES_UNAVAILABLE");
-        }
-    }
-
-    @PluginMethod public void openHistoryTrip(PluginCall call) {
-        try {
-            String payload = DuoHistoryStore.openTrip(getContext(), call.getString("uid"),
-                call.getString("tripId"), call.getObject("owner"));
-            call.resolve(new JSObject().put("payload", payload));
-        } catch (IOException error) {
-            call.reject("Nie udało się odszyfrować podróży na tym urządzeniu.", "HISTORY_KEY_UNAVAILABLE");
         }
     }
 
@@ -451,14 +304,11 @@ public final class DuoLocationPlugin extends Plugin {
         if (resume) {
             return DuoHistoryStore.resumeGrant(getContext(), uid, expectedExpiry);
         }
-        String keyId = call.getString("ownerKeyId");
-        if (!DuoHistoryStore.validKeyId(keyId)) return null;
         String endpoint = call.getString("endpoint");
         if (!DuoHistoryStore.allowedEndpoint(getContext(), endpoint)) return null;
         try {
             return DuoHistoryStore.Grant.from(uid, call.getString("token"), endpoint,
-                expectedExpiry, call.getString("profile"), keyId,
-                DuoHistoryStore.TripSharing.decode(uid, call.getObject("tripSharing")));
+                expectedExpiry, call.getString("profile"));
         } catch (IllegalArgumentException error) {
             return null;
         }

@@ -24,7 +24,7 @@ import { handleMusicAction, isMusicAction } from './musicCore'
 import { handleMoviesTrending, handleMoviesSearch, handleMoviesRandom } from './moviesCore'
 import { handleMealsCategories, handleMealsSearch, handleMealsLookup, handleMealsImport } from './mealsCore'
 import { recipeImportFailure } from './recipeImportMessages'
-import { isNativeVersionAllowed, requireDuoClient } from './clientAccess'
+import { requireDuoClient } from './clientAccess'
 import { rateLimit } from './rateLimit'
 import { readWidgetDoodle, readWidgetLocation, readWidgetPet, removeWidgetAccess, scheduleWidgetLocationRequests, updateWidgetAccess } from './widgetAccess'
 import { MAX_PET_WIDGET_REQUEST_BYTES, publishPetWidgetPortrait } from './petWidget'
@@ -32,10 +32,8 @@ import { storeNativeDiagnosticReports } from './nativeDiagnostics'
 import { createAdminRouter } from './adminAccess'
 import { PET_WARDROBE_LIMITS, type PetWardrobeSnapshot } from './petWardrobe'
 import { legacyPetWardrobeCatalog, legacyPetWardrobeItems } from './petWardrobeAssets'
-import { claimDuoLocation, locationSession, revokeDuoLocation, publishDuoLocation, requestDuoLocation } from './duoLocation'
+import { isCurrentLocationSession, claimDuoLocation, locationSession, revokeDuoLocation, publishDuoLocation, requestDuoLocation } from './duoLocation'
 import { manageLocationHistory, revokeHistoryDevice, uploadLocationHistory } from './locationHistory'
-import { manageLocationSharing } from './locationSharing'
-import { legacyLocationAllowed } from './locationSecurity'
 import { requestPasswordReset, sendVerificationEmail } from './authEmails'
 import { LAST_FM_CALLBACK_PATH } from './lastFmHandoff'
 import { forwardEmailAction, returnFromLastFm } from './webHandoffs'
@@ -151,7 +149,7 @@ export const refreshDailyDoodleWidgets = region('europe-west1')
 export const refreshPartnerLocationWidgets = region('europe-west1')
   .runWith({ secrets: ['APNS_KEY_PRODUCTION', 'APNS_KEY_SANDBOX'], failurePolicy: true })
   .firestore.document('partnership_locations/{pid}/location_fixes/{profileId}').onWrite(async ({ before, after }, context) => {
-    if (!await legacyLocationAllowed(db)) return
+    if (!isCurrentLocationSession((after.exists ? after : before).get('sessionVersion'))) return
     const now = Date.now()
     const occurred = Date.parse(context.timestamp)
     if (now - occurred > 5 * 60_000) return
@@ -169,7 +167,7 @@ export const pollPartnerLocationWidgets = region('europe-west1')
 export const refreshPartnerLocationWidgetFailures = region('europe-west1')
   .runWith({ secrets: ['APNS_KEY_PRODUCTION', 'APNS_KEY_SANDBOX'], failurePolicy: true })
   .firestore.document('partnership_locations/{pid}/location_requests/{profileId}').onWrite(async ({ before, after }, context) => {
-    if (!await legacyLocationAllowed(db)) return
+    if (!isCurrentLocationSession((after.exists ? after : before).get('sessionVersion'))) return
     if (Date.now() - Date.parse(context.timestamp) > 5 * 60_000) return
     const status = after.get('status')
     if (!after.exists && before.exists && before.get('status') !== 'completed' ||
@@ -242,7 +240,6 @@ app.post('/api/location/revoke-device', express.json({ limit: '1kb' }), async (r
   } catch (error) { respondToDataError(res, error) }
 })
 // An attested app exchanges its authenticated session for a scoped native recording lease.
-const parseLocationEnvelope = express.json({ limit: '192kb' })
 const parseHistoryUpload = express.json({ limit: '384kb' })
 app.post('/api/location/history/upload', limit('location_history_upload_ip', 240, 'location_history_upload_limit'), (req, res, next) => {
   res.set('Cache-Control', 'no-store')
@@ -270,29 +267,6 @@ app.post('/api/location/history/revoke', limit('location_history_revoke_ip', 120
   }
 })
 app.use(requireDuoClient)
-app.post('/api/location/sharing', requireAuth, limit('location_sharing', 120, 'location_sharing_rate'), (req, res, next) => {
-  res.set('Cache-Control', 'private, no-store')
-  if (((req as { rawBody?: Buffer }).rawBody?.length ?? 0) > 192 * 1024) return res.sendStatus(413)
-  parseLocationEnvelope(req, res, error => {
-    if (error) return res.sendStatus(error.status === 413 ? 413 : 400)
-    next()
-  })
-}, async (req: any, res) => {
-  try {
-    if (req.body?.action !== 'status' && req.body?.action !== 'revoke' && process.env.FUNCTIONS_EMULATOR !== 'true') {
-      const platform = res.locals.duoPlatform
-      if (platform !== 'ios' && platform !== 'android') {
-        return res.status(403).json({ error: 'native_app_required' })
-      }
-      if (!await isNativeVersionAllowed(platform, req.get('X-DuoNest-Version') ?? '', req.get('X-DuoNest-Build') ?? '')) {
-        return res.status(426).json({ error: 'update_required' })
-      }
-    }
-    res.json(await manageLocationSharing(db, auth, req.user.uid, req.body ?? {}))
-  } catch (error) {
-    respondToDataError(res, error)
-  }
-})
 const maxJsonBytes = 100 * 1024
 const parseJson = express.json({ limit: maxJsonBytes })
 const parseWardrobeJson = express.json({ limit: PET_WARDROBE_LIMITS.maxRequestBytes })
@@ -604,7 +578,7 @@ app.post('/api/location/history', requireAuth, limit('location_history', 180, 'O
     ? { platform, version: req.get('X-DuoNest-Version') ?? '', build: req.get('X-DuoNest-Build') ?? '' }
     : undefined
   try {
-    res.json(await manageLocationHistory(db, req.user.uid, req.user.auth_time * 1000, req.body ?? {}, client))
+    res.json(await manageLocationHistory(db, auth, req.user.uid, req.user.auth_time * 1000, req.body ?? {}, client))
   } catch (error) {
     respondToDataError(res, error)
   }

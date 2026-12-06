@@ -1,6 +1,23 @@
 {
   "indexes": [
     {
+      "collectionGroup": "location_history_trips",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "partnershipId", "order": "ASCENDING" },
+        { "fieldPath": "receivedAt", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "location_history_trips",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "partnershipId", "order": "ASCENDING" },
+        { "fieldPath": "shared", "order": "ASCENDING" },
+        { "fieldPath": "receivedAt", "order": "DESCENDING" }
+      ]
+    },
+    {
       "collectionGroup": "tasks",
       "queryScope": "COLLECTION",
       "fields": [
@@ -114,6 +131,7 @@
     { "collectionGroup": "location_shared_fixes", "fieldPath": "envelope", "indexes": [] },
     { "collectionGroup": "location_shared_trips", "fieldPath": "expiresAt", "ttl": true, "indexes": [] },
     { "collectionGroup": "location_shared_trips", "fieldPath": "envelope", "indexes": [] },
+    { "collectionGroup": "location_history_trips", "fieldPath": "payloadJson", "indexes": [] },
     {
       "collectionGroup": "location_history_trips",
       "fieldPath": "owner",

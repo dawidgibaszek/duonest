@@ -31,6 +31,8 @@ final class DuoAppleMapsPlugin: CAPPlugin, CAPBridgedPlugin, MKMapViewDelegate {
 
     private let mineColor = UIColor(red: 0.32, green: 0.26, blue: 0.17, alpha: 1)
     private let partnerColor = UIColor(red: 0.14, green: 0.15, blue: 0.18, alpha: 1)
+    private let routeColor = UIColor(red: 85 / 255, green: 58 / 255, blue: 80 / 255, alpha: 1)
+    private let routeCream = UIColor(red: 1, green: 250 / 255, blue: 242 / 255, alpha: 1)
     private var mapId: String?
     private var container: MapSurface?
     private var map: MKMapView?
@@ -38,6 +40,13 @@ final class DuoAppleMapsPlugin: CAPPlugin, CAPBridgedPlugin, MKMapViewDelegate {
     private var fitButton: UIButton?
     private var bottomOcclusion: CGFloat = 0
     private var annotations: [String: PersonAnnotation] = [:]
+    private var accuracyCircles: [String: MKCircle] = [:]
+    private var inlineRoute = false
+    private var routeBounds = MKMapRect.null
+    private var routeOverlays: [MKPolyline] = []
+    private var routeHalos: Set<ObjectIdentifier> = []
+    private var routeLandmarks: [RouteLandmark] = []
+    private var mapLoadFailure: DispatchWorkItem?
 
     private final class MapSurface: UIView {
         private var coveredArea: CGRect?
@@ -87,6 +96,10 @@ final class DuoAppleMapsPlugin: CAPPlugin, CAPBridgedPlugin, MKMapViewDelegate {
         override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
             bounds.insetBy(dx: -18, dy: -18).contains(point)
         }
+    }
+
+    private final class RouteLandmark: MKPointAnnotation {
+        var badge = ""
     }
 
     @objc func snapshot(_ call: CAPPluginCall) {
@@ -150,30 +163,41 @@ final class DuoAppleMapsPlugin: CAPPlugin, CAPBridgedPlugin, MKMapViewDelegate {
             }
             let visible = frame.intersection(clip).intersection(webView.bounds)
             guard !visible.isEmpty else {
-                if self.mapId == id { self.container?.isHidden = true }
+                if self.mapId == id {
+                    self.container?.isHidden = true
+                    self.mapLoadFailure?.cancel()
+                }
                 call.resolve()
                 return
             }
 
-            if self.mapId != id { self.installMap(id: id, webView: webView) }
+            if self.mapId != id { self.installMap(id: id, webView: webView, inline: call.getBool("inline") == true) }
             let cover = self.rect(call.getObject("cover"))
             let sheet = self.rect(call.getObject("sheet"))
             // Sheet movement changes touch routing and fit padding only.
-            let surface = frame.intersection(webView.bounds)
+            let surface = self.inlineRoute ? visible : frame.intersection(webView.bounds)
             self.container?.frame = surface
             self.container?.updateTouchArea(visible, controls: cover, sheet: sheet)
             self.container?.isUserInteractionEnabled = call.getBool("interactive") ?? true
             self.container?.isHidden = false
             self.map?.frame = frame.offsetBy(dx: -surface.minX, dy: -surface.minY)
             self.bottomOcclusion = max(0, frame.maxY - min(sheet?.minY ?? visible.maxY, visible.maxY))
-            let controlsTop = max(12, (cover?.minY ?? 12) - visible.minY)
-            self.fitButton?.frame = CGRect(x: max(0, visible.width - 56), y: controlsTop + 2, width: 44, height: 44)
+            let controlsTop = self.inlineRoute ? 12 : max(12, (cover?.minY ?? 12) - visible.minY) + 2
+            self.fitButton?.frame = CGRect(x: max(0, visible.maxX - surface.minX - 56), y: controlsTop, width: 44, height: 44)
             if let pins = call.getObject("pins") {
                 let previousCount = self.annotations.count
                 self.setPoint("mine", pins["mine"] as? JSObject)
                 self.setPoint("partner", pins["partner"] as? JSObject)
-                if self.annotations.count != previousCount { self.fitPoints() }
+                if !self.inlineRoute && self.annotations.count != previousCount { self.fitPoints() }
             }
+            if let positions = call.getObject("positions") {
+                for (role, value) in positions {
+                    if let position = self.coordinate(value as? JSObject) {
+                        self.annotations[role]?.coordinate = position
+                    }
+                }
+            }
+            if let route = call.getObject("route") { self.setRoute(route) }
             call.resolve()
         }
     }
@@ -237,11 +261,15 @@ final class DuoAppleMapsPlugin: CAPPlugin, CAPBridgedPlugin, MKMapViewDelegate {
     }
 
     private func clearMap() {
-        if let web = webView as? DuoMapWebView, let appearance = webAppearance {
+        mapLoadFailure?.cancel()
+        mapLoadFailure = nil
+        if let web = webView as? DuoMapWebView {
             web.mapSurface = nil
-            web.isOpaque = appearance.opaque
-            web.backgroundColor = appearance.background
-            web.scrollView.backgroundColor = appearance.scrollBackground
+            if let appearance = webAppearance {
+                web.isOpaque = appearance.opaque
+                web.backgroundColor = appearance.background
+                web.scrollView.backgroundColor = appearance.scrollBackground
+            }
         }
         webAppearance = nil
         container?.removeFromSuperview()
@@ -251,19 +279,26 @@ final class DuoAppleMapsPlugin: CAPPlugin, CAPBridgedPlugin, MKMapViewDelegate {
         mapId = nil
         bottomOcclusion = 0
         annotations.removeAll()
+        accuracyCircles.removeAll()
+        inlineRoute = false
+        routeBounds = .null
+        routeOverlays.removeAll()
+        routeHalos.removeAll()
+        routeLandmarks.removeAll()
     }
 
-    private func installMap(id: String, webView: DuoMapWebView) {
+    private func installMap(id: String, webView: DuoMapWebView, inline: Bool) {
         clearMap()
         let wrapper = MapSurface()
         wrapper.clipsToBounds = true
+        if inline { wrapper.layer.cornerRadius = 20 }
         let mapView = MKMapView()
         mapView.delegate = self
         mapView.overrideUserInterfaceStyle = .light
         mapView.isPitchEnabled = false
         mapView.isRotateEnabled = false
         mapView.pointOfInterestFilter = .excludingAll
-        mapView.accessibilityLabel = "Mapa Waszych pozycji"
+        mapView.accessibilityLabel = inline ? "Mapa podróży" : "Mapa Waszych pozycji"
         wrapper.addSubview(mapView)
 
         let button = UIButton(type: .system)
@@ -275,24 +310,106 @@ final class DuoAppleMapsPlugin: CAPPlugin, CAPBridgedPlugin, MKMapViewDelegate {
         button.layer.shadowOpacity = 0.14
         button.layer.shadowOffset = CGSize(width: 0, height: 3)
         button.layer.shadowRadius = 8
-        button.accessibilityLabel = "Dopasuj mapę do pozycji"
+        button.accessibilityLabel = inline ? "Pokaż całą trasę" : "Dopasuj mapę do pozycji"
+        button.isHidden = inline
         button.addTarget(self, action: #selector(fitPoints), for: .touchUpInside)
         wrapper.addSubview(button)
-        webAppearance = (webView.isOpaque, webView.backgroundColor, webView.scrollView.backgroundColor)
-        webView.isOpaque = false
-        webView.backgroundColor = .clear
-        webView.scrollView.backgroundColor = .clear
-        webView.insertSubview(wrapper, belowSubview: webView.scrollView)
+        if inline {
+            webView.insertSubview(wrapper, aboveSubview: webView.scrollView)
+        } else {
+            webAppearance = (webView.isOpaque, webView.backgroundColor, webView.scrollView.backgroundColor)
+            webView.isOpaque = false
+            webView.backgroundColor = .clear
+            webView.scrollView.backgroundColor = .clear
+            webView.insertSubview(wrapper, belowSubview: webView.scrollView)
+        }
         webView.mapSurface = wrapper
         mapId = id
         container = wrapper
         map = mapView
         fitButton = button
+        inlineRoute = inline
+    }
+
+    private func setRoute(_ input: JSObject) {
+        guard let map else { return }
+        map.removeOverlays(routeOverlays)
+        map.removeAnnotations(routeLandmarks)
+        routeOverlays.removeAll()
+        routeHalos.removeAll()
+        routeLandmarks.removeAll()
+        routeBounds = .null
+
+        let paths = (input["paths"] as? [JSArray] ?? []).map { path in
+            path.compactMap { value -> CLLocationCoordinate2D? in
+                guard let point = value as? JSArray, point.count == 2 else { return nil }
+                return coordinate(["latitude": point[0], "longitude": point[1]])
+            }
+        }
+        for input in input["landmarks"] as? [JSObject] ?? [] {
+            guard let position = coordinate(["latitude": input["lat"] ?? NSNull(), "longitude": input["lng"] ?? NSNull()]) else { continue }
+            let landmark = RouteLandmark()
+            landmark.coordinate = position
+            landmark.title = input["label"] as? String
+            landmark.badge = input["badge"] as? String ?? ""
+            routeLandmarks.append(landmark)
+        }
+        let positions = paths.flatMap { $0 } + routeLandmarks.map(\.coordinate)
+        guard let first = positions.first else {
+            fitButton?.isHidden = true
+            return
+        }
+        let origin = MKMapPoint(first).x
+        let world = MKMapRect.world.size.width
+        for position in positions {
+            let point = MKMapPoint(position)
+            let x = point.x - ((point.x - origin) / world).rounded() * world
+            routeBounds = routeBounds.union(MKMapRect(x: x, y: point.y, width: 1, height: 1))
+        }
+        let minimum = 250 * MKMapPointsPerMeterAtLatitude(first.latitude)
+        routeBounds = routeBounds.insetBy(dx: -max(0, minimum - routeBounds.size.width) / 2,
+                                         dy: -max(0, minimum - routeBounds.size.height) / 2)
+
+        // Split at the world edge so MapKit never draws a line between opposite map edges.
+        let segments = paths.flatMap(splitAtAntimeridian).filter { $0.count > 1 }
+        let halos = segments.map { MKPolyline(coordinates: $0, count: $0.count) }
+        let lines = segments.map { MKPolyline(coordinates: $0, count: $0.count) }
+        routeHalos = Set(halos.map { ObjectIdentifier($0) })
+        routeOverlays = halos + lines
+        map.addOverlays(routeOverlays, level: .aboveRoads)
+        map.addAnnotations(routeLandmarks)
+        fitButton?.isHidden = false
+        fitPoints()
+    }
+
+    private func splitAtAntimeridian(_ path: [CLLocationCoordinate2D]) -> [[CLLocationCoordinate2D]] {
+        guard let first = path.first else { return [] }
+        var segments: [[CLLocationCoordinate2D]] = []
+        var segment = [first]
+        var previous = first
+        for next in path.dropFirst() {
+            let delta = next.longitude - previous.longitude
+            if abs(delta) > 180 {
+                let edge = delta > 0 ? -180.0 : 180.0
+                let unwrapped = next.longitude + 2 * edge
+                let span = unwrapped - previous.longitude
+                let fraction = span == 0 ? 0 : (edge - previous.longitude) / span
+                let latitude = previous.latitude + fraction * (next.latitude - previous.latitude)
+                segment.append(CLLocationCoordinate2D(latitude: latitude, longitude: edge))
+                segments.append(segment)
+                segment = [CLLocationCoordinate2D(latitude: latitude, longitude: -edge)]
+            }
+            segment.append(next)
+            previous = next
+        }
+        segments.append(segment)
+        return segments
     }
 
     private func setPoint(_ role: String, _ input: JSObject?) {
         guard let input, let coordinate = coordinate(input) else {
             if let existing = annotations.removeValue(forKey: role) { map?.removeAnnotation(existing) }
+            if let circle = accuracyCircles.removeValue(forKey: role) { map?.removeOverlay(circle) }
             return
         }
         let mine = role == "mine"
@@ -312,6 +429,19 @@ final class DuoAppleMapsPlugin: CAPPlugin, CAPBridgedPlugin, MKMapViewDelegate {
             annotations[role] = point
             map?.addAnnotation(point)
         }
+        if !inlineRoute { updateAccuracy(role, coordinate: coordinate, radius: input["accuracy"] as? Double) }
+    }
+
+    private func updateAccuracy(_ role: String, coordinate: CLLocationCoordinate2D, radius: Double?) {
+        let current = accuracyCircles[role]
+        if let current { map?.removeOverlay(current) }
+        guard let radius, radius.isFinite, radius > 0 else {
+            accuracyCircles.removeValue(forKey: role)
+            return
+        }
+        let circle = MKCircle(center: coordinate, radius: radius)
+        accuracyCircles[role] = circle
+        map?.addOverlay(circle, level: .aboveRoads)
     }
 
     private func loadAvatar(_ image: String?, completion: (UIImage?) -> Void) {
@@ -387,7 +517,15 @@ final class DuoAppleMapsPlugin: CAPPlugin, CAPBridgedPlugin, MKMapViewDelegate {
     }
 
     @objc private func fitPoints() {
-        guard let map, let first = annotations.values.first else { return }
+        guard let map else { return }
+        if inlineRoute {
+            guard !routeBounds.isNull else { return }
+            let padding = min(36, min(map.bounds.width, map.bounds.height) / 4)
+            let top = min(66, map.bounds.height / 3)
+            map.setVisibleMapRect(routeBounds, edgePadding: UIEdgeInsets(top: top, left: padding, bottom: padding, right: padding), animated: false)
+            return
+        }
+        guard let first = annotations.values.first else { return }
         let positions = annotations.values.map { MKMapPoint($0.coordinate) }
         var bounds = positions.reduce(MKMapRect.null) { rect, point in
             rect.union(MKMapRect(x: point.x, y: point.y, width: 1, height: 1))
@@ -416,6 +554,18 @@ final class DuoAppleMapsPlugin: CAPPlugin, CAPBridgedPlugin, MKMapViewDelegate {
     }
 
     func mapView(_ mapView: MKMapView, viewFor annotation: MKAnnotation) -> MKAnnotationView? {
+        if let stop = annotation as? RouteLandmark {
+            let marker = mapView.dequeueReusableAnnotationView(withIdentifier: "DuoRouteLandmark") as? MKMarkerAnnotationView
+                ?? MKMarkerAnnotationView(annotation: stop, reuseIdentifier: "DuoRouteLandmark")
+            marker.annotation = stop
+            marker.markerTintColor = stop.badge == "A" ? UIColor(red: 53 / 255, green: 99 / 255, blue: 82 / 255, alpha: 1) : routeColor
+            marker.glyphText = stop.badge
+            marker.titleVisibility = .hidden
+            marker.canShowCallout = true
+            marker.accessibilityLabel = stop.title
+            marker.displayPriority = .required
+            return marker
+        }
         guard let point = annotation as? PersonAnnotation else { return nil }
         let pin = mapView.dequeueReusableAnnotationView(withIdentifier: "DuoLocation")
             ?? PersonPinView(annotation: point, reuseIdentifier: "DuoLocation")
@@ -423,5 +573,45 @@ final class DuoAppleMapsPlugin: CAPPlugin, CAPBridgedPlugin, MKMapViewDelegate {
         pin.displayPriority = .required
         configure(pin, for: point)
         return pin
+    }
+
+    func mapView(_ mapView: MKMapView, rendererFor overlay: MKOverlay) -> MKOverlayRenderer {
+        if let circle = overlay as? MKCircle {
+            let role = accuracyCircles.first { $0.value === circle }?.key
+            let point = role.flatMap { annotations[$0] }
+            let color = avatarColor(point?.identity.color, fallback: point?.fallbackColor ?? partnerColor)
+            let renderer = MKCircleRenderer(circle: circle)
+            renderer.lineWidth = 1
+            renderer.strokeColor = color.withAlphaComponent(0.65)
+            renderer.fillColor = color.withAlphaComponent(0.12)
+            return renderer
+        }
+        guard let line = overlay as? MKPolyline else { return MKOverlayRenderer(overlay: overlay) }
+        let renderer = MKPolylineRenderer(polyline: line)
+        let halo = routeHalos.contains(ObjectIdentifier(line))
+        renderer.strokeColor = halo ? routeCream : routeColor
+        renderer.lineWidth = halo ? 9 : 5
+        renderer.lineCap = .round
+        renderer.lineJoin = .round
+        return renderer
+    }
+
+    func mapViewDidFailLoadingMap(_ mapView: MKMapView, withError error: Error) {
+        guard mapView === map, let mapId, container?.isHidden == false else { return }
+        let failure = error as NSError
+        if failure.domain == NSURLErrorDomain && failure.code == NSURLErrorCancelled { return }
+        mapLoadFailure?.cancel()
+        let timer = DispatchWorkItem { [weak self] in
+            guard let self, self.mapId == mapId, self.container?.isHidden == false else { return }
+            self.notifyListeners("mapFailed", data: ["id": mapId])
+        }
+        mapLoadFailure = timer
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3, execute: timer)
+    }
+
+    func mapViewDidFinishLoadingMap(_ mapView: MKMapView) {
+        guard mapView === map else { return }
+        mapLoadFailure?.cancel()
+        mapLoadFailure = nil
     }
 }

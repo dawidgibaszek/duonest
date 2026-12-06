@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { App } from '@capacitor/app'
 import { briefcaseOutline, heartOutline, homeOutline, schoolOutline, barbellOutline } from 'ionicons/icons'
-import { capturePrivateLocation, readPrivateLocationPlaces, writePrivateLocationPlaces } from '~/composables/useDuoLocationSharing'
+import { captureLocation, readLocationPlaces, writeLocationPlaces } from '~/composables/useDuoLocationPlaces'
 import { locationPlaceKinds, maxSavedLocationPlaces, type LocationPlace, type LocationPlaceKind } from '../shared/locationPlaces'
 import { useConfirm } from '~/composables/useConfirm'
 
@@ -36,7 +36,7 @@ async function load() {
   const current = generation
   busy.value = true
   try {
-    const saved = await readPrivateLocationPlaces(props.uid)
+    const saved = await readLocationPlaces(props.uid)
     if (alive && current === generation) places.value = saved
   } catch {
     if (alive && current === generation) error.value = 'Nie udało się otworzyć zapisanych miejsc.'
@@ -66,7 +66,7 @@ async function persist(remove = false) {
   try {
     let next = places.value.filter(place => place.id !== previous?.id)
     if (!remove) {
-      const location = previous ?? await capturePrivateLocation(uid)
+      const location = previous ?? await captureLocation(uid)
       if (!alive || !active.value || current !== generation) return
       if ('accuracy' in location && location.accuracy > radius.value) {
         error.value = 'Dokładność aktualnego pomiaru jest mniejsza niż wybrany obszar. Zmierz ponownie na otwartej przestrzeni lub zwiększ promień.'
@@ -78,7 +78,7 @@ async function persist(remove = false) {
       }
       next = [...next, place]
     }
-    await writePrivateLocationPlaces(uid, next)
+    await writeLocationPlaces(uid, next)
     if (alive && current === generation) {
       places.value = next
       editing.value = false

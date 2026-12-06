@@ -41,8 +41,6 @@
 		DA1D0E000000000000000073 /* DuoHistoryStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA1D0E000000000000000072 /* DuoHistoryStore.swift */; };
 		DA1D0E000000000000000075 /* DuoHistorySync.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA1D0E000000000000000074 /* DuoHistorySync.swift */; };
 		DA1D0E000000000000000077 /* DuoLocationHistory.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA1D0E000000000000000076 /* DuoLocationHistory.swift */; };
-		DA1D0E000000000000000079 /* DuoHistoryCrypto.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA1D0E000000000000000078 /* DuoHistoryCrypto.swift */; };
-		DA1D0E000000000000000081 /* DuoLocationSharingCrypto.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA1D0E000000000000000080 /* DuoLocationSharingCrypto.swift */; };
 		DA1D0E000000000000000083 /* DuoForegroundLocation.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA1D0E000000000000000082 /* DuoForegroundLocation.swift */; };
 		DA1D0E000000000000000085 /* DuoSavedLocationPlaces.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA1D0E000000000000000084 /* DuoSavedLocationPlaces.swift */; };
 		DA1D0E000000000000000039 /* DuoAppleMapsPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA1D0E000000000000000038 /* DuoAppleMapsPlugin.swift */; };
@@ -122,8 +120,6 @@
 		DA1D0E000000000000000072 /* DuoHistoryStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DuoHistoryStore.swift; sourceTree = "<group>"; };
 		DA1D0E000000000000000074 /* DuoHistorySync.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DuoHistorySync.swift; sourceTree = "<group>"; };
 		DA1D0E000000000000000076 /* DuoLocationHistory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DuoLocationHistory.swift; sourceTree = "<group>"; };
-		DA1D0E000000000000000078 /* DuoHistoryCrypto.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DuoHistoryCrypto.swift; sourceTree = "<group>"; };
-		DA1D0E000000000000000080 /* DuoLocationSharingCrypto.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DuoLocationSharingCrypto.swift; sourceTree = "<group>"; };
 		DA1D0E000000000000000082 /* DuoForegroundLocation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DuoForegroundLocation.swift; sourceTree = "<group>"; };
 		DA1D0E000000000000000084 /* DuoSavedLocationPlaces.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DuoSavedLocationPlaces.swift; sourceTree = "<group>"; };
 		DA1D0E000000000000000038 /* DuoAppleMapsPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DuoAppleMapsPlugin.swift; sourceTree = "<group>"; };
@@ -191,8 +187,6 @@
 				DA1D0E000000000000000072 /* DuoHistoryStore.swift */,
 				DA1D0E000000000000000074 /* DuoHistorySync.swift */,
 				DA1D0E000000000000000076 /* DuoLocationHistory.swift */,
-				DA1D0E000000000000000078 /* DuoHistoryCrypto.swift */,
-				DA1D0E000000000000000080 /* DuoLocationSharingCrypto.swift */,
 				DA1D0E000000000000000082 /* DuoForegroundLocation.swift */,
 				DA1D0E000000000000000084 /* DuoSavedLocationPlaces.swift */,
 				DA1D0E000000000000000038 /* DuoAppleMapsPlugin.swift */,
@@ -406,8 +400,6 @@
 				DA1D0E000000000000000073 /* DuoHistoryStore.swift in Sources */,
 				DA1D0E000000000000000075 /* DuoHistorySync.swift in Sources */,
 				DA1D0E000000000000000077 /* DuoLocationHistory.swift in Sources */,
-				DA1D0E000000000000000079 /* DuoHistoryCrypto.swift in Sources */,
-				DA1D0E000000000000000081 /* DuoLocationSharingCrypto.swift in Sources */,
 				DA1D0E000000000000000083 /* DuoForegroundLocation.swift in Sources */,
 				DA1D0E000000000000000085 /* DuoSavedLocationPlaces.swift in Sources */,
 				DA1D0E000000000000000039 /* DuoAppleMapsPlugin.swift in Sources */,

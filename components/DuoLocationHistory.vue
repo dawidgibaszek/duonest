@@ -3,18 +3,17 @@ import { App } from '@capacitor/app'
 import { Capacitor } from '@capacitor/core'
 import { barChartOutline, bicycleOutline, carOutline, chevronBackOutline, chevronForwardOutline, ellipseOutline, footstepsOutline, helpCircleOutline, lockClosedOutline, walkOutline } from 'ionicons/icons'
 import { getFirebaseBridge } from '~/composables/useFirebaseBridge'
-import { locationHistoryApi, nativeHistoryKey, nativeHistoryStatus, openNativeHistoryTrip, resumeLocationHistory, startLocationHistory, stopLocationHistory, type EncryptedLocationTrip, type HistoryActivity, type HistoryProfile, type LocationHistoryStatus, type LocationTrip, type LocationTripSummary, type NativeHistoryStatus } from '~/composables/useDuoLocationHistory'
+import { isNativeHistory, locationHistoryApi, nativeHistoryStatus, resumeLocationHistory, startLocationHistory, stopLocationHistory, type StoredLocationTrip, type HistoryActivity, type HistoryProfile, type LocationHistoryStatus, type LocationTrip, type LocationTripSummary, type NativeHistoryStatus } from '~/composables/useDuoLocationHistory'
 import { nativeLocation } from '~/composables/useDuoLocation'
 import { useConfirm } from '~/composables/useConfirm'
-import { processDecryptedHistoryTrip } from '~/utils/locationHistoryCrypto'
+import { parseTripUpload, processLocationTrip } from '../shared/locationTrip'
 import { historyThumbnailPath } from '~/utils/duoHistoryReplay'
-import { locationSharingStatus, publishSharedTrip, unpublishSharedTrip } from '~/composables/useDuoLocationSharing'
-import { currentUser, partnership } from '~/composables/duo/state'
 import { locationPeriodBounds, summarizeLocationTrips, type LocationPeriod } from '../shared/locationSummary'
 import type { DuoMapPin } from '~/utils/duoMapPin'
 
 const props = defineProps<{
   person: Omit<DuoMapPin, 'latitude' | 'longitude'>
+  partner?: Omit<DuoMapPin, 'latitude' | 'longitude'>
   scope: string
   titleId: string
 }>()
@@ -51,12 +50,20 @@ const settings = ref(false)
 const summaryOpen = ref(false)
 const period = ref<LocationPeriod>('week')
 const periodSummary = shallowRef<ReturnType<typeof summarizeLocationTrips>>()
-const canShareTrip = ref(false)
+const viewing = ref<'self' | 'partner'>('self')
+const displayPerson = computed(() => viewing.value === 'partner' && props.partner ? props.partner : props.person)
+const canRecord = isNativeHistory()
+const shareHistory = ref(false)
+const tripShared = ref(false)
+const canShareTrip = computed(() => viewing.value === 'self' && !!props.partner && !status.value?.shareHistory)
+const historyAction = (action: 'list' | 'detail', parameters: object) =>
+  locationHistoryApi<{ trips: StoredLocationTrip[]; nextCursor?: string; trip?: StoredLocationTrip }>({
+    action, scope: viewing.value, ...parameters
+  })
 const loading = ref(false)
 const saving = ref(false)
 const error = ref('')
 const notice = ref('')
-const unreadable = ref(false)
 const profile = ref<HistoryProfile>('balanced')
 const retentionDays = ref<7 | 30 | 90>(30)
 const filteredTrips = computed(() => trips.value.filter(trip => !activity.value || trip.activity === activity.value))
@@ -86,20 +93,20 @@ function setDay(delta: number) {
 function clearDetail() {
   detail.value = undefined
   selectedTrip.value = undefined
-  canShareTrip.value = false
+  tripShared.value = false
 }
 function clearData() {
   generation++
   clearDetail()
   trips.value = []
   periodSummary.value = undefined
-  unreadable.value = false
   cursor.value = undefined
   loading.value = false
 }
 function setStatus(value: LocationHistoryStatus) {
   status.value = value
   retentionDays.value = value.retentionDays
+  shareHistory.value = value.shareHistory
 }
 
 async function loadStatus() {
@@ -113,18 +120,12 @@ async function loadStatus() {
   device.value = nativeStatus
 }
 
-async function localKey() {
-  const uid = String(getFirebaseBridge().auth.currentUser?.uid || '')
-  if (!uid) throw new Error('history_account_required')
-  const key = await nativeHistoryKey(uid).catch(() => undefined)
-  return { uid, key }
-}
-
-async function decryptTrip(context: Awaited<ReturnType<typeof localKey>>, encrypted: EncryptedLocationTrip) {
-  if (context.key?.ownerKeyId !== encrypted.owner.keyId) throw new Error('history_key_unavailable')
-  const { payload } = await openNativeHistoryTrip(context.uid, encrypted)
-  const trip = processDecryptedHistoryTrip(encrypted.tripId, payload)
-  return trip ? { ...trip, tripId: encrypted.tripId } as LocationTrip : null
+function readTrip(stored: StoredLocationTrip | undefined): LocationTrip | null {
+  if (!stored) return null
+  const { tripId, points } = parseTripUpload(stored.payload, Date.now())
+  if (tripId !== stored.tripId) throw new Error('location_history_invalid_trip')
+  const trip = processLocationTrip(points)
+  return trip ? { ...trip, tripId } : null
 }
 
 function summary(trip: LocationTrip): LocationTripSummary {
@@ -143,18 +144,14 @@ async function loadList(append = false) {
   loading.value = true
   error.value = ''
   try {
-    const key = await localKey()
     const matches: HistoryRow[] = []
     do {
-      const result: { trips: EncryptedLocationTrip[]; nextCursor?: string } = await locationHistoryApi({
-        action: 'list', owner: 'self', from, to: Math.min(Date.now() + 60_000, to + syncWindowMs), cursor: next
-      })
+      const result = await historyAction('list', { from, to: Math.min(Date.now() + 60_000, to + syncWindowMs), cursor: next })
       if (!alive || request !== generation) return
-      for (const encrypted of result.trips) {
-        const trip = await decryptTrip(key, encrypted).catch(() => undefined)
+      for (const item of result.trips) {
+        const trip = readTrip(item)
         if (!alive || request !== generation) return
-        if (trip === undefined) unreadable.value = true
-        else if (trip && trip.startedAt < to && trip.endedAt >= from) {
+        if (trip && trip.startedAt < to && trip.endedAt >= from) {
           matches.push({ ...summary(trip), thumbnail: historyThumbnailPath(trip) })
         }
       }
@@ -177,19 +174,18 @@ async function openTrip(tripId: string) {
   loading.value = true
   error.value = ''
   try {
-    const [context, result] = await Promise.all([
-      localKey(),
-      locationHistoryApi<{ trip: EncryptedLocationTrip }>({ action: 'detail', owner: 'self', tripId })
+    const [{ trip }, ownerStatus] = await Promise.all([
+      historyAction('detail', { tripId }),
+      viewing.value === 'self' && props.partner
+        ? locationHistoryApi<LocationHistoryStatus>({ action: 'status' })
+        : undefined
     ])
-    const decoded = await decryptTrip(context, result.trip)
+    const decoded = readTrip(trip)
     if (!alive || request !== generation) return
-    if (!decoded) throw new Error('history_key_unavailable')
+    if (!decoded) throw new Error('history_trip_unavailable')
+    if (ownerStatus) setStatus(ownerStatus)
     detail.value = decoded
-    const pair = sharingPair()
-    if (pair) {
-      const state = await locationSharingStatus(pair).catch(() => undefined)
-      if (alive && request === generation) canShareTrip.value = !!(state?.outgoing?.accepted && state.outgoing.shareHistory)
-    }
+    tripShared.value = trip?.shared === true
   } catch {
     if (request !== generation) return
     clearDetail()
@@ -207,31 +203,27 @@ function back() {
   } else emit('close')
 }
 
-function sharingPair() {
-  const uid = getFirebaseBridge().auth.currentUser?.uid
-  const pid = partnership.value?.id
-  return uid && pid && currentUser.value.partnership_id === pid ? { uid, pid } : null
-}
-
-async function changeTripShare(send: boolean) {
-  const pair = sharingPair()
+async function changeTripShare(shared: boolean) {
   const trip = detail.value
-  if (!pair || !trip || saving.value) return
-  if (send && !await confirm({
+  const scope = props.scope
+  if (!canShareTrip.value || !trip || saving.value) return
+  if (shared && !await confirm({
     title: 'Udostępnić tę podróż?',
-    message: 'Druga osoba otrzyma zaszyfrowaną trasę, czasy pomiarów oraz dane potrzebne do obliczenia prędkości.',
+    message: 'Druga osoba będzie mogła zobaczyć trasę, czasy przejazdu i statystyki tej podróży.',
     type: 'primary', confirmText: 'Udostępnij'
   })) return
-  if (!alive || !active || detail.value?.tripId !== trip.tripId || sharingPair()?.pid !== pair.pid) return
+  if (!alive || !active || scope !== props.scope || detail.value?.tripId !== trip.tripId || !canShareTrip.value) return
   saving.value = true
   notice.value = ''
   error.value = ''
   try {
-    if (send) await publishSharedTrip(pair, trip)
-    else await unpublishSharedTrip(pair, trip.tripId)
-    if (alive && active) notice.value = send ? 'Podróż została zaszyfrowana i udostępniona.' : 'Dostęp do tej podróży został cofnięty.'
+    await locationHistoryApi({ action: 'shareTrip', tripId: trip.tripId, shared })
+    if (alive && scope === props.scope && detail.value?.tripId === trip.tripId) {
+      tripShared.value = shared
+      notice.value = shared ? 'Podróż została udostępniona.' : 'Dostęp do tej podróży został cofnięty.'
+    }
   } catch {
-    if (alive && active) error.value = 'Nie udało się zmienić dostępu do podróży.'
+    if (alive && active && scope === props.scope) error.value = 'Nie udało się zmienić dostępu do podróży.'
   } finally { saving.value = false }
 }
 
@@ -245,19 +237,15 @@ async function loadPeriod() {
   loading.value = true
   error.value = ''
   try {
-    const context = await localKey()
     let next: string | undefined
     do {
       if (!alive || request !== generation) return
       if (through <= range.from) break
-      const page: { trips: EncryptedLocationTrip[]; nextCursor?: string } = await locationHistoryApi({
-        action: 'list', owner: 'self', from: range.from, to: through, cursor: next
-      })
-      for (const encrypted of page.trips) {
+      const page = await historyAction('list', { from: range.from, to: through, cursor: next })
+      for (const item of page.trips) {
         if (!alive || request !== generation) return
-        const trip = await decryptTrip(context, encrypted).catch(() => undefined)
+        const trip = readTrip(item)
         if (!alive || request !== generation) return
-        if (trip === undefined) unreadable.value = true
         if (trip) measured.push({ ...summary(trip), segments: trip.segments })
       }
       next = page.nextCursor && page.nextCursor !== next ? page.nextCursor : undefined
@@ -291,7 +279,7 @@ async function save(action: 'start' | 'resume' | 'stop' | 'privacy') {
       : action === 'stop'
         ? await stopLocationHistory({ revoke: true })
         : await locationHistoryApi<LocationHistoryStatus>({
-            action, shareHistory: false, shareSpeed: false, retentionDays: retentionDays.value
+            action, shareHistory: shareHistory.value, retentionDays: retentionDays.value
           })
     if (!alive || scope !== props.scope) return
     if (value) setStatus(value)
@@ -301,11 +289,9 @@ async function save(action: 'start' | 'resume' | 'stop' | 'privacy') {
     notice.value = action === 'start' ? 'Rejestrowanie włączone.'
       : action === 'resume' ? 'Rejestrowanie wznowione.'
         : action === 'stop' ? 'Rejestrowanie zatrzymane.' : 'Ustawienia zapisane.'
-  } catch (reason) {
+  } catch {
     if (scope !== props.scope) return
-    error.value = reason instanceof Error && reason.message === 'history_restore_required'
-      ? 'Najpierw odzyskaj klucz w widoku Lokalizacja, w sekcji Kod i odzyskiwanie historii.'
-      : action === 'start' || action === 'resume'
+    error.value = action === 'start' || action === 'resume'
       ? 'Nie udało się włączyć rejestrowania. Sprawdź dokładną lokalizację i dostęp w tle w ustawieniach telefonu.'
       : action === 'stop'
         ? 'Nie udało się potwierdzić zatrzymania na serwerze. Po odzyskaniu połączenia spróbuj ponownie.'
@@ -359,26 +345,20 @@ async function confirmDelete(kind: 'trip' | 'day' | 'all') {
       if (kind === 'all') {
         if (!alive || scope !== props.scope) return
         await locationHistoryApi({ action: 'deleteAll' })
+        await loadStatus().catch(() => {})
       } else {
         const range = dayWindow(date)
-        // The server can query only upload dates. Decrypt and verify capture dates first.
-        const context = await localKey()
         const matchingIds: string[] = []
-        let missingKey = false
         let next: string | undefined
         do {
-          const page: { trips: EncryptedLocationTrip[]; nextCursor?: string } = await locationHistoryApi({
-            action: 'list', owner: 'self', from: range.from, to: Math.min(Date.now() + 60_000, range.to + syncWindowMs), cursor: next
-          })
-          for (const encrypted of page.trips) {
-            const trip = await decryptTrip(context, encrypted).catch(() => undefined)
+          const page = await historyAction('list', { from: range.from, to: Math.min(Date.now() + 60_000, range.to + syncWindowMs), cursor: next })
+          for (const item of page.trips) {
+            const trip = readTrip(item)
             if (!alive || scope !== props.scope) return
-            if (trip === undefined) missingKey = true
-            else if (trip && trip.startedAt < range.to && trip.endedAt >= range.from) matchingIds.push(trip.tripId)
+            if (trip && trip.startedAt < range.to && trip.endedAt >= range.from) matchingIds.push(trip.tripId)
           }
           next = page.nextCursor ?? undefined
         } while (next)
-        if (missingKey) throw new Error('history_key_unavailable')
         for (const tripId of matchingIds) {
           if (!alive || scope !== props.scope) return
           await locationHistoryApi({ action: 'delete', tripId })
@@ -402,24 +382,16 @@ async function exportHistory() {
   error.value = ''
   notice.value = ''
   try {
-    const context = await localKey()
     const fileParts = ['{"version":1,"trips":[']
     let estimatedBytes = 0
     let first = true
-    let unavailable = false
     const range = retainedWindow()
     let next: string | undefined
     do {
-      const result: { trips: EncryptedLocationTrip[]; nextCursor?: string } = await locationHistoryApi({
-        action: 'list', owner: 'self', ...range, cursor: next
-      })
-      for (const encrypted of result.trips) {
+      const result = await historyAction('list', { ...range, cursor: next })
+      for (const item of result.trips) {
         if (!alive || !active || scope !== props.scope || document.hidden) return
-        const trip = await decryptTrip(context, encrypted).catch(() => undefined)
-        if (trip === undefined) {
-          unavailable = true
-          continue
-        }
+        const trip = readTrip(item)
         if (!trip) continue
         const encoded = JSON.stringify(trip)
         estimatedBytes += encoded.length * 2
@@ -441,7 +413,6 @@ async function exportHistory() {
       link.click()
       setTimeout(() => URL.revokeObjectURL(url), 10_000)
     }
-    if (unavailable) notice.value = 'Eksport obejmuje podróże dostępne dla klucza na tym telefonie.'
   } catch (reason) {
     if (scope === props.scope && (reason as Error).name !== 'AbortError') error.value = 'Nie udało się wyeksportować historii.'
   } finally {
@@ -456,6 +427,11 @@ function activeChanged(isActive: boolean) {
   else if (summaryOpen.value) void loadPeriod()
   else void loadList()
 }
+watch(viewing, () => {
+  notice.value = ''
+  activity.value = ''
+  void loadList()
+})
 watch(day, () => { if (summaryOpen.value) void loadPeriod(); else void loadList() })
 watch(period, () => { if (summaryOpen.value) void loadPeriod() })
 watch(() => props.scope, () => {
@@ -463,6 +439,7 @@ watch(() => props.scope, () => {
   emit('close')
 }, { flush: 'sync' })
 onMounted(() => {
+  void loadStatus().catch(() => {})
   void loadList()
   void App.addListener('appStateChange', ({ isActive }) => activeChanged(isActive)).then(handle => {
     if (!alive) void handle.remove()
@@ -483,7 +460,7 @@ onBeforeUnmount(() => {
         <ion-icon :icon="chevronBackOutline" aria-hidden="true" />
       </button>
       <h2 :id="titleId">{{ settings ? 'Prywatność historii' : summaryOpen ? 'Podsumowanie' : detail ? labels[detail.activity] : 'Historia podróży' }}</h2>
-      <button v-if="!settings && !selectedTrip && !summaryOpen" type="button" class="history-icon" aria-label="Prywatność historii" @click="showSettings">
+      <button v-if="!settings && !selectedTrip && !summaryOpen && viewing === 'self'" type="button" class="history-icon" aria-label="Prywatność historii" @click="showSettings">
         <ion-icon :icon="lockClosedOutline" aria-hidden="true" />
       </button>
     </header>
@@ -492,10 +469,10 @@ onBeforeUnmount(() => {
       <button v-if="error && !settings && !detail" type="button" @click="summaryOpen ? loadPeriod() : loadList()">Odśwież</button>
     </div>
     <template v-if="detail">
-      <DuoLocationTrip :key="detail.tripId" :trip="detail" :person="person" :labels="labels" />
-      <div class="detail-tools">
-        <button v-if="canShareTrip" type="button" class="dn-button-secondary" :disabled="saving" @click="changeTripShare(true)">Udostępnij podróż</button>
-        <button v-if="canShareTrip" type="button" class="dn-button-secondary" :disabled="saving" @click="changeTripShare(false)">Cofnij dostęp</button>
+      <DuoLocationTrip :key="detail.tripId" :trip="detail" :person="displayPerson" :labels="labels" />
+      <div v-if="viewing === 'self'" class="detail-tools">
+        <button v-if="canShareTrip && !tripShared" type="button" class="dn-button-secondary" :disabled="saving" @click="changeTripShare(true)">Udostępnij podróż</button>
+        <button v-if="canShareTrip && tripShared" type="button" class="dn-button-secondary" :disabled="saving" @click="changeTripShare(false)">Cofnij dostęp</button>
         <button type="button" class="history-danger" :disabled="saving" @click="confirmDelete('trip')">Usuń podróż</button>
       </div>
     </template>
@@ -510,7 +487,6 @@ onBeforeUnmount(() => {
       </div>
       <div v-if="loading" class="history-skeleton" role="status" aria-label="Obliczam podsumowanie"><span/><span/><span/></div>
       <template v-else-if="periodSummary">
-        <p v-if="unreadable" role="status">Część podróży wymaga klucza z innego telefonu.</p>
         <p v-if="!periodSummary.count">Brak dostępnych pomiarów z podróży rozpoczętych w tym okresie.</p>
         <template v-else>
           <h3>Zarejestrowane podróże</h3>
@@ -540,12 +516,12 @@ onBeforeUnmount(() => {
     <div v-else-if="settings" class="history-scroll">
       <div v-if="loading && !status" class="history-skeleton" role="status" aria-label="Wczytuję ustawienia"><span/><span/><span/></div>
       <template v-else-if="status">
-        <section class="history-preferences">
+        <section v-if="canRecord" class="history-preferences">
           <div class="history-preference-title">
             <h3>Rejestrowanie na tym urządzeniu</h3>
             <span v-if="deviceActive && status.recording && !device.suspended && device.state !== 'storageUnavailable'" class="history-recording">Włączone</span>
           </div>
-          <p>Po włączeniu DuoNest zapisuje Twoje podróże także w tle, przy wygaszonym ekranie. Podróże są szyfrowane na tym telefonie przed wysłaniem.</p>
+          <p>Po włączeniu DuoNest zapisuje Twoje podróże także w tle, przy wygaszonym ekranie.</p>
           <p v-if="status.recording && device.state === 'storageUnavailable'" role="status">Rejestrowanie wstrzymane. Telefon spróbuje wznowić je, gdy będzie mógł zapisywać lub zsynchronizować dane.</p>
           <p v-else-if="status.recording && device.suspended" role="status">Rejestrowanie wstrzymane. Sprawdź, czy telefon zezwala na lokalizację w tle.</p>
           <p v-else-if="deviceActive && status.recording" role="status">Rejestrowanie jest włączone na tym urządzeniu.<template v-if="device.state === 'lowPower'"> Tryb oszczędzania energii ogranicza liczbę odczytów.</template></p>
@@ -566,9 +542,14 @@ onBeforeUnmount(() => {
           <button type="button" class="dn-button-secondary" @click="nativeLocation.openSettings().catch(() => {})">Otwórz ustawienia telefonu</button>
           <small v-if="status.recording && status.expiresAt > 0">Sesja ważna do {{ new Date(status.expiresAt).toLocaleString('pl-PL') }}.</small>
         </section>
+        <p v-else class="history-preferences">Rejestrowanie podróży możesz włączyć na telefonie.</p>
         <form class="history-preferences" @submit.prevent="save('privacy')">
           <h3>Dostęp i przechowywanie</h3>
-          <p>Historię odczytasz na telefonie, na którym masz klucz. Okres przechowywania dotyczy zsynchronizowanych podróży.</p>
+          <p>Zsynchronizowana historia jest dostępna po zalogowaniu się na konto.</p>
+          <label v-if="partner" class="history-sharing-choice">
+            <input v-model="shareHistory" type="checkbox" :disabled="saving">
+            <span>Udostępniaj historię drugiej osobie<small>Obejmuje wszystkie zapisane trasy, czasy przejazdu i statystyki.</small></span>
+          </label>
           <label>Przechowywanie historii
             <select v-model.number="retentionDays" :disabled="saving">
               <option :value="7">7 dni</option><option :value="30">30 dni</option><option :value="90">90 dni</option>
@@ -578,6 +559,7 @@ onBeforeUnmount(() => {
         </form>
         <section class="history-preferences">
           <h3>Twoje dane</h3>
+          <p v-if="status.hasLegacyHistory">Podróże zapisane w poprzednim trybie nie są dostępne w tym widoku ani w eksporcie. Możesz je usunąć razem z pozostałą historią.</p>
           <button type="button" class="dn-button-secondary" :disabled="saving" @click="exportHistory">{{ saving ? 'Przetwarzanie…' : 'Eksportuj moją historię' }}</button>
           <button type="button" class="history-danger" :disabled="saving" @click="confirmDelete('all')">Usuń całą moją historię</button>
         </section>
@@ -585,6 +567,10 @@ onBeforeUnmount(() => {
     </div>
     <div v-else class="history-scroll" :aria-busy="loading">
       <div v-if="!selectedTrip" class="history-filters">
+        <div v-if="partner" class="history-people" role="group" aria-label="Czyje podróże">
+          <button type="button" :aria-pressed="viewing === 'self'" @click="viewing = 'self'">Moje podróże</button>
+          <button type="button" :aria-pressed="viewing === 'partner'" @click="viewing = 'partner'">{{ partner.name }}</button>
+        </div>
         <button type="button" class="dn-button-secondary period-open" @click="showSummary">
           <ion-icon :icon="barChartOutline" aria-hidden="true" />
           <span>Zobacz podsumowanie</span>
@@ -602,12 +588,12 @@ onBeforeUnmount(() => {
           </select>
         </label>
       </div>
-      <p v-if="unreadable" class="history-message">Część podróży zapisano z kluczem niedostępnym na tym telefonie.</p>
+      <p v-if="viewing === 'self' && status?.hasLegacyHistory" class="history-message">Podróże zapisane w poprzednim trybie nie są wyświetlane.</p>
       <div v-if="loading && !trips.length || selectedTrip" class="history-skeleton" role="status" aria-label="Wczytuję podróże"><span/><span/><span/></div>
       <div v-else-if="!error && !trips.length" class="history-empty">
         <DuoNestIcon name="location" tile />
         <h3>Brak zarejestrowanych podróży</h3>
-        <p>Wybierz inny dzień lub sprawdź ustawienia rejestrowania.</p>
+        <p>{{ viewing === 'partner' ? 'Brak udostępnionych podróży w tym dniu.' : 'Wybierz inny dzień lub włącz rejestrowanie podróży w ustawieniach.' }}</p>
       </div>
       <template v-else>
         <div v-if="!cursor && trips.length" class="history-total">{{ trips.length }} · {{ km(dailyDistance) }} w zapisanych podróżach</div>
@@ -629,7 +615,7 @@ onBeforeUnmount(() => {
           </li>
         </ol>
         <button v-if="cursor" type="button" class="dn-button-secondary history-more" :disabled="loading" @click="loadList(true)">{{ loading ? 'Wczytuję…' : 'Wczytaj więcej' }}</button>
-        <button v-if="trips.length" type="button" class="history-danger" :disabled="saving || unreadable" @click="confirmDelete('day')">Usuń podróże z tego dnia</button>
+        <button v-if="trips.length && viewing === 'self'" type="button" class="history-danger" :disabled="saving" @click="confirmDelete('day')">Usuń podróże z tego dnia</button>
       </template>
     </div>
   </div>
@@ -645,6 +631,12 @@ onBeforeUnmount(() => {
 .history-icon:disabled { opacity: .42; }
 .history-scroll { min-height: 0; flex: 1; overflow: auto; overscroll-behavior: contain; background: var(--dn-bg); padding: 18px max(16px, calc((100% - 680px) / 2)) max(24px, env(safe-area-inset-bottom)); }
 .history-filters { display: grid; gap: 14px; }
+.history-people { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; background: var(--dn-canvas); padding: 4px; border: 1px solid var(--dn-line); border-radius: 22px; }
+.history-people button { min-height: 44px; padding: 8px; border: 0; border-radius: 18px; background: transparent; color: var(--dn-ink); overflow-wrap: anywhere; }
+.history-people button[aria-pressed="true"] { background: var(--dn-ink); color: var(--dn-bg); font-weight: 600; }
+.history-preferences .history-sharing-choice { display: flex; align-items: flex-start; gap: 11px; }
+.history-sharing-choice input { inline-size: 20px; block-size: 20px; flex: 0 0 auto; accent-color: var(--dn-ink); }
+.history-sharing-choice small { display: block; margin-top: 4px; }
 .period-open { width: 100%; justify-content: start; gap: 10px; min-height: 48px; padding: 8px 12px; border-radius: 15px; }
 .history-screen .period-open { --dn-button-surface: var(--dn-canvas); }
 .period-open span { flex: 1; text-align: start; }

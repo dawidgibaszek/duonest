@@ -3,10 +3,11 @@ const assert = require('node:assert/strict')
 const { readWidgetLocation, removeWidgetAccess, scheduleWidgetLocationRequests, updateWidgetAccess } = require('../lib/widgetAccess')
 
 const credential = 'a'.repeat(64)
+const activeVersion = 'v3-' + 'a'.repeat(32)
 function fixture(onRead) {
   const sessionExpiresAt = Date.now() + 60_000
   const future = { toMillis: () => sessionExpiresAt }
-  const locationSession = { sessionVersion: 'active', sessionExpiresAt, expires_at: future }
+  const locationSession = { sessionVersion: activeVersion, sessionExpiresAt, expires_at: future }
   const session = { uid: 'me', profileId: 'mine', partnershipId: 'nest', authenticatedAt: Date.now(), expiresAt: Date.now() + 60_000 }
   const records = {
     members: { me: { profile_id: 'mine', partnership_id: 'nest' }, them: { profile_id: 'partner', partnership_id: 'nest' } },
@@ -57,23 +58,15 @@ test('requires widget credential', async () => {
   assert.equal((await fixture().request('bad')).status, 401)
 })
 
-test('E2EE cutover clears the widget location without removing access to its other data', async () => {
-  const closed = { status: 200, body: { readAt: 123000456, location: null, sharing: false } }
-  const f = fixture(name => assert.notEqual(name, 'location_fixes'))
+test('ignores the encrypted-mode gate while hiding fixes issued under old consent', async () => {
+  const f = fixture(name => assert.notEqual(name, 'location_security'))
   f.records.location_security = { e2eeOnly: true }
-  assert.deepEqual(await f.request(), closed)
-  const toggled = fixture((name, records) => {
-    if (name === 'location_fixes') records.location_security = { e2eeOnly: true }
-  })
-  assert.deepEqual(await toggled.request(), closed)
-})
-
-test('E2EE cutover stops the scheduler before it queries widget subscriptions', async () => {
-  const db = { collection: name => {
-    assert.equal(name, 'location_security')
-    return { doc: () => ({ get: async () => ({ data: () => ({ e2eeOnly: true }) }) }) }
-  } }
-  await scheduleWidgetLocationRequests(db, {}, {})
+  assert.equal((await f.request()).body.location.latitude, 52)
+  f.records.location_grants.sessionVersion = f.records.location_fixes.sessionVersion = 'a'.repeat(32)
+  const result = await f.request()
+  assert.equal(result.status, 200)
+  assert.equal(result.body.location, null)
+  assert.equal(result.body.sharing, false)
 })
 test('rejects expired session and changed membership', async () => {
   const f = fixture()
@@ -148,7 +141,7 @@ test('shows a real request timeout and limits the widget cache despite continuou
     data.sessionExpiresAt = end
     data.expires_at = { toMillis: () => end }
   }
-  f.records.location_requests = { requestId: 'request', status: 'pending', sessionVersion: 'active', expiresAt: time - 1000 }
+  f.records.location_requests = { requestId: 'request', status: 'pending', sessionVersion: activeVersion, expiresAt: time - 1000 }
   const result = (await f.request()).body
   assert.equal(result.request.status, 'timeout')
   assert.equal(result.location.captured_at, f.records.location_fixes.captured_at)
@@ -204,6 +197,10 @@ test('installed widget and scheduler deduplicate attempts and removal stops futu
     await locationSession(db, owner, Date.now(), 'start', pid, { platform: 'android', version: '1.0.5', build: '7' },
       'synthetic-fcm-token-1234567', { deviceBound: true, sharingMode: 'continuous' })
     await grant.update({ initialFixIssuedAt: Date.now() - 41_000 })
+    await widgetRef.update({ widgetLocationDueAt: Date.now() - 1000, widgetLocationActiveUntil: Date.now() + 60_000 })
+    await scheduleWidgetLocationRequests(db, auth, messaging)
+    assert.equal(pushes.length, 0)
+    assert.equal((await widgetRef.get()).get('widgetLocationDueAt'), undefined)
 
     await call(readWidgetLocation(db, auth, messaging), {})
     assert.equal(pushes.length, 0)

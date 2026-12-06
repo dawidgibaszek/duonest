@@ -1,6 +1,5 @@
 import Capacitor
 import CoreLocation
-import CryptoKit
 import OSLog
 import Security
 import UIKit
@@ -32,21 +31,9 @@ final class DuoLocationPlugin: CAPPlugin, CAPBridgedPlugin, CLLocationManagerDel
         CAPPluginMethod(name: "start", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "stop", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "status", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "historyKey", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "openHistoryTrip", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "startHistory", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "stopHistory", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "historyStatus", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "createSharingKey", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "importSharingKey", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "removeSharingKey", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "removeSharingKeys", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "sealSharing", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "openSharing", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "prepareHistoryRecovery", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "hasHistoryKey", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "newRecoveryRequest", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "restoreHistoryRecovery", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "captureSharingFix", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "readSavedLocationPlaces", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "writeSavedLocationPlaces", returnType: CAPPluginReturnPromise),
@@ -109,148 +96,6 @@ final class DuoLocationPlugin: CAPPlugin, CAPBridgedPlugin, CLLocationManagerDel
         if let grant = LocationSharingGrant.read(), grant.isCurrent { holdServiceSession() }
     }
 
-    @objc func historyKey(_ call: CAPPluginCall) {
-        DispatchQueue.main.async {
-            guard let uid = call.getString("uid"),
-                  let key = try? DuoHistoryKey.forAccount(uid, create: call.getBool("create") == true) else {
-                call.reject("Klucz historii lokalizacji jest niedostępny.")
-                return
-            }
-            call.resolve(["ownerKeyId": key.ownerKeyId])
-        }
-    }
-
-    @objc func openHistoryTrip(_ call: CAPPluginCall) {
-        guard let uid = call.getString("uid"), let tripId = call.getString("tripId"),
-              let envelope = locationEnvelope(call.getObject("owner")) else {
-            call.reject("Nieprawidłowe dane zaszyfrowanej podróży.")
-            return
-        }
-        runLocationCrypto(call, errorMessage: "Klucz podróży jest niedostępny lub dane są uszkodzone.") {
-            guard let key = try DuoHistoryKey.forAccount(uid, create: false) else {
-                throw CocoaError(.coderInvalidValue)
-            }
-            return ["payload": try key.open(envelope, uid: uid, tripId: tripId)]
-        }
-    }
-
-    @objc func createSharingKey(_ call: CAPPluginCall) {
-        guard let scope = sharingScope(call) else {
-            call.reject("Nieprawidłowe dane pary.")
-            return
-        }
-        runLocationCrypto(call, errorMessage: "Nie udało się utworzyć klucza udostępniania.") {
-            let key = try DuoLocationSharingCrypto.createKey(scope: scope)
-            return ["keyId": key.keyId, "transferCode": key.transferCode]
-        }
-    }
-
-    @objc func importSharingKey(_ call: CAPPluginCall) {
-        guard let scope = sharingScope(call), let keyId = call.getString("keyId"),
-              let transferCode = call.getString("transferCode") else {
-            call.reject("Nieprawidłowe dane klucza udostępniania.")
-            return
-        }
-        runLocationCrypto(call, errorMessage: "Kod nie pasuje do tego klucza udostępniania.") {
-            try DuoLocationSharingCrypto.importKey(scope: scope, keyId: keyId, transferCode: transferCode)
-            return [:]
-        }
-    }
-
-    @objc func removeSharingKeys(_ call: CAPPluginCall) {
-        guard let uid = call.getString("uid"), let pid = call.getString("pid") else {
-            call.reject("Nieprawidłowe dane pary.")
-            return
-        }
-        runLocationCrypto(call, errorMessage: "Nie udało się usunąć kluczy udostępniania.") {
-            try DuoLocationSharingCrypto.removeKeys(uid: uid, pid: pid)
-            return [:]
-        }
-    }
-
-    @objc func removeSharingKey(_ call: CAPPluginCall) {
-        guard let scope = sharingScope(call), let keyId = call.getString("keyId") else {
-            call.reject("Nieprawidłowe dane klucza udostępniania.")
-            return
-        }
-        runLocationCrypto(call, errorMessage: "Nie udało się usunąć klucza udostępniania.") {
-            try DuoLocationSharingCrypto.removeKey(scope: scope, keyId: keyId)
-            return [:]
-        }
-    }
-
-    @objc func sealSharing(_ call: CAPPluginCall) {
-        guard let scope = sharingScope(call), let kind = sharingKind(call), let id = call.getString("id"),
-              let keyId = call.getString("keyId"), let payload = call.getString("payload") else {
-            call.reject("Brak danych do zaszyfrowania.")
-            return
-        }
-        runLocationCrypto(call, errorMessage: "Nie udało się zaszyfrować danych lokalizacji.") {
-            let envelope = try DuoLocationSharingCrypto.seal(scope: scope, kind: kind, id: id, keyId: keyId, payload: payload)
-            return ["keyId": envelope.keyId, "nonce": envelope.nonce, "ciphertext": envelope.ciphertext]
-        }
-    }
-
-    @objc func openSharing(_ call: CAPPluginCall) {
-        guard let scope = sharingScope(call), let kind = sharingKind(call), let id = call.getString("id"),
-              let envelope = locationEnvelope(call.getObject("envelope")) else {
-            call.reject("Nieprawidłowe dane zaszyfrowanej lokalizacji.")
-            return
-        }
-        runLocationCrypto(call, errorMessage: "Brak klucza lub nie udało się odszyfrować danych lokalizacji.") {
-            return ["payload": try DuoLocationSharingCrypto.open(scope: scope, kind: kind, id: id, envelope: envelope)]
-        }
-    }
-
-    @objc func newRecoveryRequest(_ call: CAPPluginCall) {
-        let secret = SymmetricKey(size: .bits256).withUnsafeBytes { Data($0).base64Url }
-        call.resolve(["secret": secret, "proof": Data(SHA256.hash(data: Data(secret.utf8))).base64Url])
-    }
-
-    @objc func hasHistoryKey(_ call: CAPPluginCall) {
-        guard let uid = call.getString("uid") else { call.reject("Brak konta."); return }
-        runLocationCrypto(call, errorMessage: "Nie udało się sprawdzić klucza historii.") {
-            ["available": try DuoHistoryKey.forAccount(uid, create: false) != nil]
-        }
-    }
-
-    private func recoveryContext(uid: String, pid: String, id: String, keyId: String) -> Data {
-        Data("duonest.location.recovery.v1|\(uid)|\(pid)|\(id)|\(keyId)".utf8)
-    }
-
-    @objc func prepareHistoryRecovery(_ call: CAPPluginCall) {
-        guard let scope = sharingScope(call), let uid = call.getString("uid"), let pid = call.getString("pid"),
-              let id = call.getString("id"), let keyId = call.getString("keyId") else {
-            call.reject("Brak danych odzyskiwania.")
-            return
-        }
-        runLocationCrypto(call, errorMessage: "Nie udało się przygotować kodu odzyskiwania.") {
-            guard let owner = try DuoHistoryKey.forAccount(uid, create: true) else { throw CocoaError(.coderInvalidValue) }
-            let code = SymmetricKey(size: .bits256)
-            let context = self.recoveryContext(uid: uid, pid: pid, id: id, keyId: owner.ownerKeyId)
-            let inner = try DuoLocationCiphertext.seal(Data(owner.ownerKey.utf8), key: code, keyId: owner.ownerKeyId, aad: context)
-            let payload = String(decoding: try JSONEncoder().encode(inner), as: UTF8.self)
-            let outer = try DuoLocationSharingCrypto.seal(scope: scope, kind: .recovery, id: id, keyId: keyId, payload: payload)
-            return ["code": code.withUnsafeBytes { Data($0).base64Url },
-                    "envelope": ["keyId": outer.keyId, "nonce": outer.nonce, "ciphertext": outer.ciphertext]]
-        }
-    }
-
-    @objc func restoreHistoryRecovery(_ call: CAPPluginCall) {
-        guard let uid = call.getString("uid"), let pid = call.getString("pid"), let id = call.getString("id"),
-              let code = call.getString("code").flatMap({ Data(base64Url: $0) }), code.count == 32,
-              let envelope = locationEnvelope(call.getObject("envelope")) else {
-            call.reject("Nieprawidłowe dane odzyskiwania.")
-            return
-        }
-        runLocationCrypto(call, errorMessage: "Nie udało się odzyskać klucza historii.") {
-            let context = self.recoveryContext(uid: uid, pid: pid, id: id, keyId: envelope.keyId)
-            let value = try envelope.open(key: SymmetricKey(data: code), aad: context)
-            try DuoHistoryKey(ownerKey: value, ownerKeyId: envelope.keyId).restore(uid: uid)
-            return [:]
-        }
-    }
-
     @objc func captureSharingFix(_ call: CAPPluginCall) {
         DispatchQueue.main.async {
             DuoForegroundLocation.shared.capture { result in
@@ -274,7 +119,7 @@ final class DuoLocationPlugin: CAPPlugin, CAPBridgedPlugin, CLLocationManagerDel
             call.reject("Brak konta.")
             return
         }
-        runLocationCrypto(call, errorMessage: "Nie udało się odczytać zapisanych miejsc.") {
+        runSavedPlacesOperation(call, errorMessage: "Nie udało się odczytać zapisanych miejsc.") {
             return ["payload": try DuoSavedLocationPlaces.read(uid: uid)]
         }
     }
@@ -284,30 +129,14 @@ final class DuoLocationPlugin: CAPPlugin, CAPBridgedPlugin, CLLocationManagerDel
             call.reject("Brak danych zapisanych miejsc.")
             return
         }
-        runLocationCrypto(call, errorMessage: "Nie udało się zapisać miejsc na urządzeniu.") {
+        runSavedPlacesOperation(call, errorMessage: "Nie udało się zapisać miejsc na urządzeniu.") {
             try DuoSavedLocationPlaces.write(uid: uid, payload: payload)
             return [:]
         }
     }
 
-    private func sharingScope(_ call: CAPPluginCall) -> DuoLocationSharingScope? {
-        guard let uid = call.getString("uid"), let pid = call.getString("pid"),
-              let senderUid = call.getString("senderUid"), let recipientUid = call.getString("recipientUid") else { return nil }
-        return DuoLocationSharingScope(uid: uid, pid: pid, senderUid: senderUid, recipientUid: recipientUid)
-    }
-
-    private func sharingKind(_ call: CAPPluginCall) -> DuoLocationSharingKind? {
-        call.getString("kind").flatMap(DuoLocationSharingKind.init(rawValue:))
-    }
-
-    private func locationEnvelope(_ payload: JSObject?) -> DuoLocationCiphertext? {
-        guard let payload, payload.count == 3, let keyId = payload["keyId"] as? String,
-              let nonce = payload["nonce"] as? String, let ciphertext = payload["ciphertext"] as? String else { return nil }
-        return DuoLocationCiphertext(keyId: keyId, nonce: nonce, ciphertext: ciphertext)
-    }
-
-    private func runLocationCrypto(_ call: CAPPluginCall, errorMessage: String, work: @escaping () throws -> JSObject) {
-        locationCryptoQueue.async {
+    private func runSavedPlacesOperation(_ call: CAPPluginCall, errorMessage: String, work: @escaping () throws -> JSObject) {
+        savedPlacesQueue.async {
             do {
                 let result = try work()
                 DispatchQueue.main.async { call.resolve(result) }
@@ -321,24 +150,9 @@ final class DuoLocationPlugin: CAPPlugin, CAPBridgedPlugin, CLLocationManagerDel
         DispatchQueue.main.async {
             guard let uid = call.getString("uid"), let token = call.getString("token"),
                   let endpoint = call.getString("endpoint"), let expiresAt = call.getDouble("expiresAt"),
-                  let profile = call.getString("profile"), let ownerKeyId = call.getString("ownerKeyId"),
-                  let key = try? DuoHistoryKey.forAccount(uid, create: false), key.ownerKeyId == ownerKeyId else {
-                call.reject("Brak prawidłowej sesji i klucza historii lokalizacji.")
-                return
-            }
-            let tripSharing: DuoHistoryTripSharing?
-            if let configuration = call.getObject("tripSharing") {
-                guard let pid = configuration["pid"] as? String, let senderUid = configuration["senderUid"] as? String,
-                      let recipientUid = configuration["recipientUid"] as? String, let keyId = configuration["keyId"] as? String else {
-                    call.reject("Brak danych automatycznego udostępniania podróży.")
-                    return
-                }
-                tripSharing = DuoHistoryTripSharing(pid: pid, senderUid: senderUid, recipientUid: recipientUid, keyId: keyId)
-            } else {
-                tripSharing = nil
-            }
-            guard let grant = DuoHistoryGrant(uid: uid, token: token, endpoint: endpoint, expiresAt: expiresAt,
-                                              profile: profile, ownerKeyId: ownerKeyId, tripSharing: tripSharing) else {
+                  let profile = call.getString("profile"),
+                  let grant = DuoHistoryGrant(uid: uid, token: token, endpoint: endpoint,
+                                              expiresAt: expiresAt, profile: profile) else {
                 call.reject("Nieprawidłowa sesja historii lokalizacji.")
                 return
             }
@@ -369,7 +183,7 @@ final class DuoLocationPlugin: CAPPlugin, CAPBridgedPlugin, CLLocationManagerDel
         DispatchQueue.main.async { call.resolve(DuoLocationHistory.shared.status) }
     }
 
-    private let locationCryptoQueue = DispatchQueue(label: "com.belka.duonest.location.crypto", qos: .userInitiated)
+    private let savedPlacesQueue = DispatchQueue(label: "com.belka.duonest.location.saved-places", qos: .userInitiated)
 
     private func holdServiceSession() {
         guard manager.authorizationStatus == .authorizedAlways,

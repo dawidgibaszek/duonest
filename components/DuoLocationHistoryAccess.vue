@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { isNativeHistory, locationHistoryApi, type LocationHistoryStatus } from '~/composables/useDuoLocationHistory'
+import { locationHistoryApi, type LocationHistoryStatus } from '~/composables/useDuoLocationHistory'
 import { useDuoAvatars } from '~/composables/useDuoAvatars'
 
 const props = defineProps<{ enabled: boolean; previousHistoryOnly?: boolean; buttonClass?: string }>()
@@ -19,9 +19,11 @@ watch([() => props.enabled, scope], ([enabled], _, onCleanup) => {
   onCleanup(() => { valid = false })
   opened.value = false
   visible.value = false
-  if (!enabled || !authUser.value || !isNativeHistory()) return
+  if (!enabled || !authUser.value) return
   void locationHistoryApi<LocationHistoryStatus>({ action: 'status' }).then(status => {
-    if (valid) visible.value = props.previousHistoryOnly ? Boolean(status.hasHistory) : status.available || status.recording || Boolean(status.hasHistory)
+    if (!valid) return
+    const hasHistory = Boolean(status.hasHistory || status.hasLegacyHistory)
+    visible.value = props.previousHistoryOnly ? hasHistory : status.available || status.recording || hasHistory
   }).catch(() => {})
 }, { immediate: true })
 </script>

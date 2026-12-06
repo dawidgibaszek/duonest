@@ -6,7 +6,7 @@ import UIKit
 @MainActor
 final class DuoLocationHistory: NSObject, @preconcurrency CLLocationManagerDelegate {
     static let shared = DuoLocationHistory()
-    private static let enabledKey = "duonest.location-history.enabled"
+    private static let enabledKey = "duonest.location-history-v3.enabled"
     private static let boundaryId = "duonest.history.stationary-region"
 
     private struct Activation {
@@ -71,15 +71,6 @@ final class DuoLocationHistory: NSObject, @preconcurrency CLLocationManagerDeleg
         grant = previous
         guard previous.isValid, permissionAvailable else {
             try? stop(revoke: true)
-            return
-        }
-        do {
-            guard try DuoHistoryKey.forAccount(previous.uid, create: false)?.ownerKeyId == previous.ownerKeyId else {
-                try? stop(revoke: true)
-                return
-            }
-        } catch {
-            grant = nil
             return
         }
         do {

@@ -2,8 +2,6 @@ import { Capacitor } from '@capacitor/core'
 import { duoLocationNative } from '~/utils/duoLocationNative'
 import { getFirebaseBridge } from '~/composables/useFirebaseBridge'
 import { NATIVE_API_ORIGIN } from '~/utils/duoApiClient'
-import { automaticTripShare, locationHistoryKeyAvailable, locationRecoveryStatus } from '~/composables/useDuoLocationSharing'
-import { partnership } from '~/composables/duo/state'
 
 export type HistoryProfile = 'economy' | 'balanced' | 'precise'
 export type HistoryActivity = 'stationary' | 'walking' | 'running' | 'cycling' | 'vehicle' | 'unknown'
@@ -16,6 +14,7 @@ export interface LocationHistoryStatus {
   shareHistory: boolean
   shareSpeed: boolean
   hasHistory?: boolean
+  hasLegacyHistory?: boolean
   retentionDays: 7 | 30 | 90
   expiresAt: number
 }
@@ -44,14 +43,11 @@ export interface LocationTrip extends LocationTripSummary {
   timeline: Array<{ speedMps: number | null; distanceMeters: number }>
 }
 
-export interface LocationHistoryKey {
-  ownerKeyId: string
-}
-
-export interface EncryptedLocationTrip {
+export interface StoredLocationTrip {
   tripId: string
-  owner: { keyId: string; nonce: string; ciphertext: string }
   receivedAt: number
+  payload: unknown
+  shared?: boolean
 }
 
 export interface NativeHistoryStatus {
@@ -63,20 +59,14 @@ export interface NativeHistoryStatus {
 }
 
 const historyNative = duoLocationNative as {
-  startHistory(options: LocationHistoryKey & { uid: string; token: string; endpoint: string; expiresAt: number; profile: HistoryProfile;
-    tripSharing?: Awaited<ReturnType<typeof automaticTripShare>> }): Promise<void>
+  startHistory(options: { uid: string; token: string; endpoint: string; expiresAt: number; profile: HistoryProfile }): Promise<void>
   resumeHistory(options: { uid: string; expiresAt: number }): Promise<void>
   stopHistory(options?: { expectedExpiresAt?: number }): Promise<void>
   historyStatus(): Promise<NativeHistoryStatus>
-  historyKey(options: { uid: string; create: boolean }): Promise<LocationHistoryKey>
-  openHistoryTrip(options: { uid: string; tripId: string; owner: EncryptedLocationTrip['owner'] }): Promise<{ payload: string }>
 }
 
 export const isNativeHistory = () => Capacitor.isNativePlatform() && Capacitor.isPluginAvailable('DuoLocation')
 export const nativeHistoryStatus = () => historyNative.historyStatus()
-export const nativeHistoryKey = (uid: string, create = false) => historyNative.historyKey({ uid, create })
-export const openNativeHistoryTrip = (uid: string, trip: EncryptedLocationTrip) =>
-  historyNative.openHistoryTrip({ uid, tripId: trip.tripId, owner: trip.owner })
 export const locationHistoryApi = <T>(body: object) =>
   getFirebaseBridge().callApi<T>('/api/location/history', body)
 
@@ -112,15 +102,8 @@ export async function startLocationHistory(profile: HistoryProfile) {
   const auth = getFirebaseBridge().auth
   const uid = auth.currentUser?.uid
   if (!uid || !isNativeHistory()) throw new Error('history_native_required')
-  const pid = partnership.value?.id
-  if (pid && !await locationHistoryKeyAvailable(uid)) {
-    const recovery = await locationRecoveryStatus({ pid, uid })
-    if (recovery.configured) throw new Error('history_restore_required')
-  }
-  const tripSharing = pid ? await automaticTripShare({ uid, pid }).catch(() => undefined) : undefined
-  const key = await nativeHistoryKey(uid, true)
   if (auth.currentUser?.uid !== uid) throw new Error('history_account_changed')
-  const credential = await locationHistoryApi<LocationHistoryStatus & { token: string }>({ action: 'start', ownerKeyId: key.ownerKeyId })
+  const credential = await locationHistoryApi<LocationHistoryStatus & { token: string }>({ action: 'start' })
   if (auth.currentUser?.uid !== uid) throw new Error('history_account_changed')
   try {
     await historyNative.startHistory({
@@ -128,8 +111,6 @@ export async function startLocationHistory(profile: HistoryProfile) {
       token: credential.token,
       expiresAt: credential.expiresAt,
       profile,
-      tripSharing,
-      ...key,
       endpoint: NATIVE_API_ORIGIN + '/api/location/history/upload'
     })
     if (auth.currentUser?.uid !== uid) {

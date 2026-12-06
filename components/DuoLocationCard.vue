@@ -4,7 +4,6 @@ import { Capacitor } from '@capacitor/core'
 import { createAnimation } from '@ionic/vue'
 import { nativeLocation, useDuoLocation, type DuoPosition } from '~/composables/useDuoLocation'
 import { isNativeHistory, locationHistoryApi, type LocationHistoryStatus } from '~/composables/useDuoLocationHistory'
-import { locationRecoveryStatus, useDuoLocationSharing } from '~/composables/useDuoLocationSharing'
 import { bookmarkOutline, chevronDownOutline, chevronUpOutline, locateOutline, refreshOutline, shieldCheckmarkOutline, timeOutline } from 'ionicons/icons'
 import { appleMaps } from '~/utils/duoAppleMaps'
 import type { DuoMapPin } from '~/utils/duoMapPin'
@@ -25,43 +24,10 @@ const closing = ref(false)
 const mapReady = ref(false)
 const historyAvailable = ref(false)
 const historyOpen = ref(false)
-const locationPanel = ref<'privacy' | 'places' | 'recovery' | null>(null)
-const route = useRouter().currentRoute
-const encrypted = useDuoLocationSharing({
-  pair: () => activePair.value ? { pid: activePair.value.pid, uid: activePair.value.uid } : null,
-  foreground: () => (isOpen.value && !closing.value) ||
-    (!props.standalone && route.value.path.replace(/\/$/, '') === '/tabs/nest'),
-  mapOpen: () => isOpen.value && !closing.value
-})
-const locationModeResolved = computed(() => Boolean(encrypted.status.value))
-const secureMode = computed(() => encrypted.status.value?.e2eeOnly === true)
-const secureSharingAvailable = computed(() => encrypted.status.value?.available === true)
-const showSharingBenefits = computed(() => secureMode.value && secureSharingAvailable.value && nativeToolsAvailable &&
-  !encrypted.status.value?.outgoing?.accepted && !encrypted.status.value?.incoming?.accepted)
-const privateMap = computed(() => secureMode.value || !locationModeResolved.value)
-const nativeToolsAvailable = isNativeHistory()
-const placesAvailable = computed(() => !!activePair.value && nativeToolsAvailable)
-const secureCanRequest = computed(() => nativeToolsAvailable && secureSharingAvailable.value &&
-  !!encrypted.status.value?.incoming?.accepted && !!encrypted.status.value.incoming.shareFix)
-const secureRequestPending = computed(() => Boolean(encrypted.status.value?.requestedFixAt))
-const secureRequestForMe = computed(() => Boolean(encrypted.status.value?.fixRequestedAt))
-const secureSending = ref(false)
-const recoveryChecked = ref('')
-watch([isOpen, mapReady, () => encrypted.status.value?.outgoing?.keyId, () => encrypted.status.value?.outgoing?.accepted, locationPanel],
-  async ([open, ready, keyId, accepted]) => {
-    const pair = activePair.value
-    if (!open || !ready || !keyId || !accepted || !pair || !nativeToolsAvailable || historyOpen.value || locationPanel.value) return
-    const check = `${pair.uid}:${pair.pid}:${keyId}`
-    if (recoveryChecked.value === check) return
-    recoveryChecked.value = check
-    try {
-      const state = await locationRecoveryStatus(pair)
-      if (state.canConfigure && !state.configured && isOpen.value && mapReady.value && !historyOpen.value &&
-          !locationPanel.value && activePair.value?.pid === pair.pid && activePair.value?.uid === pair.uid) showPanel('recovery')
-    } catch { recoveryChecked.value = '' }
-  })
-const ownDisplayed = computed(() => secureMode.value ? encrypted.ownFix.value : locationModeResolved.value ? myPosition.value : null)
-const partnerDisplayed = computed(() => secureMode.value ? encrypted.partnerFix.value : locationModeResolved.value ? theirPosition.value : null)
+const locationPanel = ref<'privacy' | 'places' | null>(null)
+const placesAvailable = computed(() => !!activePair.value && isNativeHistory())
+const ownDisplayed = myPosition
+const partnerDisplayed = theirPosition
 const historyScope = computed(() => `${authUser.value?.id ?? ''}|${currentUser.value.id}|${partnership.value?.id ?? ''}`)
 const sheet = ref<HTMLElement>()
 const sheetHandle = ref<HTMLButtonElement>()
@@ -81,7 +47,6 @@ const detailsTitleId = useId()
 const detailsBodyId = useId()
 const cooldownId = useId()
 const cooldownMessage = computed(() => {
-  if (secureMode.value) return ''
   if (mapRequestBusy.value || mapRequestPending.value || clock.value >= nextMapRequestAt.value) return ''
   const retryTime = new Date(nextMapRequestAt.value).toLocaleTimeString('pl-PL', {
     hour: '2-digit', minute: '2-digit', second: '2-digit'
@@ -170,24 +135,18 @@ watch(historyScope, () => {
   historyAvailable.value = false
   if (isOpen.value) closeMap()
 }, { flush: 'sync' })
-watch(privateMap, (privateView) => {
-  if (!isOpen.value || closing.value || historyOpen.value || locationPanel.value) return
-  mapVisible.value = !privateView
-  if (!privateView) void refreshLocationStatus()
-})
-
 async function showMap(refreshHistory = true) {
   expanded.value = false
   routeError.value = ''
   settingsError.value = ''
-  mapVisible.value = !privateMap.value
-  if (mapVisible.value) void refreshLocationStatus()
-  void encrypted.refresh()
-  if (refreshHistory && isNativeHistory()) {
+  mapVisible.value = true
+  void refreshLocationStatus()
+  if (refreshHistory && authUser.value) {
     historyAvailable.value = false
     const scope = historyScope.value
     void locationHistoryApi<LocationHistoryStatus>({ action: 'status' }).then(status => {
-      if (isOpen.value && scope === historyScope.value) historyAvailable.value = status.available || status.recording || Boolean(status.hasHistory)
+      if (isOpen.value && scope === historyScope.value) historyAvailable.value =
+        Boolean(activePair.value) || status.available || status.recording || Boolean(status.hasHistory || status.hasLegacyHistory)
     }).catch(() => {})
   }
   mapReady.value = true
@@ -215,7 +174,7 @@ function closeHistory() {
   void showMap(false)
 }
 
-function showPanel(panel: 'privacy' | 'places' | 'recovery') {
+function showPanel(panel: 'privacy' | 'places') {
   locationPanel.value = panel
   mapVisible.value = false
   sheetObserver?.disconnect()
@@ -305,24 +264,12 @@ const settingsError = ref('')
 
 const formatter = new Intl.NumberFormat('pl-PL', { maximumFractionDigits: 1 })
 const distanceLabel = computed(() => {
-  const measured = secureMode.value ? secureDistance() : distance.value
+  const measured = distance.value
   if (measured === null) return ''
   return measured < 1000 ? `${Math.round(measured)} m` : `${formatter.format(measured / 1000)} km`
 })
 
 type DisplayPosition = Pick<DuoPosition, 'latitude' | 'longitude' | 'accuracy' | 'captured_at' | 'address'>
-
-function secureDistance() {
-  const mine = ownDisplayed.value
-  const other = partnerDisplayed.value
-  const now = Date.now()
-  if (!mine || !other || now - Math.min(mine.captured_at, other.captured_at) >= 15 * 60_000) return null
-  const rad = Math.PI / 180
-  const deltaLat = (other.latitude - mine.latitude) * rad
-  const deltaLng = (other.longitude - mine.longitude) * rad
-  const hav = Math.sin(deltaLat / 2) ** 2 + Math.cos(mine.latitude * rad) * Math.cos(other.latitude * rad) * Math.sin(deltaLng / 2) ** 2
-  return 12_742_000 * Math.asin(Math.min(1, Math.sqrt(hav)))
-}
 
 function address(point: DisplayPosition) {
   const a = point.address
@@ -330,8 +277,7 @@ function address(point: DisplayPosition) {
 }
 
 function age(point: DisplayPosition) {
-  const updatedAt = secureMode.value ? encrypted.ageClock.value : clock.value
-  const minutes = Math.max(0, Math.floor((Math.max(updatedAt, Date.now()) - point.captured_at) / 60_000))
+  const minutes = Math.max(0, Math.floor((Math.max(clock.value, Date.now()) - point.captured_at) / 60_000))
   if (minutes === 0) return 'Przed chwilą'
   if (minutes < 60) return `${minutes} min temu`
   if (minutes < 1440) return `${Math.floor(minutes / 60)} godz. temu`
@@ -359,36 +305,15 @@ function mapPin(position: DisplayPosition | null | undefined, identity: Omit<Duo
 const ownMarker = computed(() => mapPin(ownDisplayed.value, ownIdentity.value))
 const partnerMarker = computed(() => mapPin(partnerDisplayed.value, partnerIdentity.value))
 const partnerStatus = computed(() => {
-  if (!locationModeResolved.value) return encrypted.statusError.value ? 'Chwilowo brak dostępu' : 'Sprawdzam dostęp…'
-  if (secureMode.value && !nativeToolsAvailable) return 'Otwórz DuoNest na telefonie'
   if (partnerDisplayed.value) return age(partnerDisplayed.value)
-  if (secureRequestPending.value) return 'Oczekiwanie na odczyt'
-  if (secureMode.value && encrypted.statusError.value) return 'Odczyt chwilowo niedostępny'
-  if (secureMode.value && !encrypted.status.value?.available) return 'Udostępnianie niedostępne'
-  if (secureMode.value && !encrypted.status.value?.incoming?.accepted) {
-    return encrypted.status.value?.incoming ? 'Klucz czeka na potwierdzenie' : 'Brak zgody na udostępnianie'
-  }
-  if (secureMode.value && !encrypted.status.value?.incoming?.shareFix) return 'Udostępniana jest tylko historia'
-  if (!secureMode.value && partnerLocationReadFailed.value) return 'Odczyt niedostępny'
+  if (mapRequestPending.value) return 'Oczekiwanie na odczyt'
+  if (partnerLocationReadFailed.value) return 'Odczyt niedost?pny'
   return 'Brak pozycji'
 })
-const requestLabel = computed(() => secureMode.value ? 'Poproś o odczyt' : 'Odśwież pozycję')
-const requestDisabled = computed(() => !locationModeResolved.value || (secureMode.value
-  ? !secureCanRequest.value || secureSending.value || secureRequestPending.value
-  : mapRequestBusy.value || mapRequestPending.value || !!cooldownMessage.value))
+const requestDisabled = computed(() => !activePair.value || mapRequestBusy.value || mapRequestPending.value || !!cooldownMessage.value)
 
-async function refreshPosition() {
+function refreshPosition() {
   if (requestDisabled.value) return
-  if (secureMode.value) {
-    secureSending.value = true
-    routeError.value = ''
-    try {
-      await encrypted.requestFix()
-    } catch {
-      routeError.value = 'Nie udało się wysłać prośby o odczyt.'
-    } finally { secureSending.value = false }
-    return
-  }
   clock.value = Date.now()
   if (clock.value >= nextMapRequestAt.value) refreshAttempt.value++
 }
@@ -409,7 +334,7 @@ async function focusPerson(role: 'mine' | 'partner') {
 
 async function navigateToPartner() {
   const destination = partnerMarker.value
-  if (!destination || secureMode.value) return
+  if (!destination) return
   const { latitude, longitude, name } = destination
   routeError.value = ''
   try {
@@ -418,9 +343,10 @@ async function navigateToPartner() {
     } else if (native && platform === 'android') {
       await nativeLocation.navigate({ latitude, longitude })
     } else {
-      const url = new URL('https://www.google.com/maps/dir/')
-      url.searchParams.set('api', '1')
-      url.searchParams.set('destination', `${latitude},${longitude}`)
+      const url = new URL('https://www.openstreetmap.org/')
+      url.searchParams.set('mlat', String(latitude))
+      url.searchParams.set('mlon', String(longitude))
+      url.hash = `map=17/${latitude}/${longitude}`
       window.open(url.toString(), '_blank', 'noopener,noreferrer')
     }
   } catch {
@@ -452,8 +378,8 @@ async function stop() {
 
 <template>
   <section v-if="!standalone" class="location-card" aria-label="Lokalizacja">
-    <DuoLocationMap v-if="partnerDisplayed" :key="secureMode ? 'secure-preview' : 'legacy-preview'" class="location-window"
-      :mine="null" :partner="partnerMarker" :private-view="secureMode" preview @open="isOpen = true" />
+    <DuoLocationMap v-if="partnerDisplayed" class="location-window"
+      :mine="null" :partner="partnerMarker" preview @open="isOpen = true" />
     <button type="button" class="location-open" @click="isOpen = true">
       <DuoNestIcon name="location" tile class="location-pin" />
       <span class="location-card-copy">
@@ -471,21 +397,17 @@ async function stop() {
     :leave-animation="coverBeforeDismiss ? leaveMapAnimation : undefined" data-no-swipe
     @didPresent="showMap()" @willDismiss="beginMapDismiss" @didDismiss="finishMapDismiss">
     <div class="location-map-screen" :class="{ 'is-covering': coveringMap }">
-      <LazyDuoLocationHistory v-if="historyOpen && !closing" :scope="historyScope" :title-id="titleId" :person="ownIdentity" @close="closeHistory" />
+      <LazyDuoLocationHistory v-if="historyOpen && !closing" :scope="historyScope" :title-id="titleId" :person="ownIdentity" :partner="activePair ? partnerIdentity : undefined" @close="closeHistory" />
       <div v-else-if="locationPanel && !closing" class="location-settings-screen">
         <header class="location-settings-header">
           <button type="button" class="location-close" aria-label="Wróć do mapy" @click="closePanel">
             <ion-icon :icon="ioniconsChevronBackOutline" aria-hidden="true" />
           </button>
-          <h2 :id="titleId">{{ locationPanel === 'places' ? 'Moje miejsca' : locationPanel === 'recovery' ? 'Odzyskiwanie historii' : secureMode ? 'Szyfrowanie i zgody' : 'Prywatność lokalizacji' }}</h2>
+          <h2 :id="titleId">{{ locationPanel === 'places' ? 'Moje miejsca' : 'Prywatność lokalizacji' }}</h2>
         </header>
         <div class="location-settings-body">
           <DuoLocationPlaces v-if="locationPanel === 'places' && activePair" :uid="activePair.uid" />
-          <DuoLocationRecovery v-else-if="locationPanel === 'recovery' && activePair" :key="activePair.uid + ':' + activePair.pid" :uid="activePair.uid" :pid="activePair.pid" @changed="encrypted.refresh" />
-          <DuoLocationSharingPanel v-else-if="secureMode && activePair && nativeToolsAvailable" :pid="activePair.pid" :uid="activePair.uid" :partner-name="partnerIdentity.name"
-            @changed="encrypted.refresh" @recovery="showPanel('recovery')" />
-          <p v-else-if="secureMode" class="location-note">Otwórz DuoNest na telefonie, aby zarządzać kluczami i zgodami.</p>
-          <template v-else-if="locationModeResolved">
+          <template v-else>
             <div class="location-permission">
               <ion-icon :icon="isLocationAttentionNeeded ? ioniconsAlertCircleOutline : shieldCheckmarkOutline" aria-hidden="true" />
               <div class="location-permission-copy">
@@ -506,7 +428,6 @@ async function stop() {
               {{ updatingSharing ? 'Włączam…' : isLocationNativeApp ? 'Włącz udostępnianie' : 'Udostępnij na godzinę' }}
             </button>
           </template>
-          <p v-else class="location-note" role="status">Sprawdź połączenie, aby wczytać zgody i ustawienia udostępniania.</p>
           <button v-if="native && locationPanel === 'privacy'" type="button" class="location-system-settings dn-button-secondary" @click="openSystemLocationSettings">
             <ion-icon :icon="ioniconsSettingsOutline" aria-hidden="true" />
             {{ locationSettingsButtonLabel }}
@@ -515,8 +436,8 @@ async function stop() {
         </div>
       </div>
       <template v-else-if="!historyOpen && !locationPanel">
-        <DuoLocationMap v-if="mapReady" :key="privateMap ? 'local-map' : 'legacy-map'" class="location-map-full" :mine="ownMarker" :partner="partnerMarker"
-          :private-view="privateMap" :details-top="detailsTop" :sheet="sheet" :controls="mapControls" :interactive="!closing" :focus-request="focusRequest" />
+        <DuoLocationMap v-if="mapReady" class="location-map-full" :mine="ownMarker" :partner="partnerMarker"
+          :details-top="detailsTop" :sheet="sheet" :controls="mapControls" :interactive="!closing" :focus-request="focusRequest" />
         <header ref="mapControls" class="location-header">
           <h2 :id="titleId">Lokalizacja</h2>
           <button type="button" class="location-close" aria-label="Zamknij mapę" @click="closeMap">
@@ -545,31 +466,13 @@ async function stop() {
                 <ion-icon :icon="locateOutline" aria-hidden="true" />
               </button>
             </div>
-            <button v-if="secureRequestForMe" type="button" class="location-request-alert" @click="showPanel('privacy')">
-              <span>Prośba o Twoją pozycję</span>
-              <strong>Odpowiedz</strong>
-            </button>
-            <section v-if="showSharingBenefits" class="location-benefits" aria-labelledby="location-benefits-title">
-              <ion-icon :icon="shieldCheckmarkOutline" aria-hidden="true" />
-              <div>
-                <h4 id="location-benefits-title">Lokalizacja szyfrowana end-to-end</h4>
-                <p>Możesz udostępniać pojedyncze odczyty i trasy. Osobna zgoda pozwoli Ci zapisywać własne podróże z postojami, odtwarzaniem oraz podsumowaniami.</p>
-                <p>Zapisuj ulubione miejsca i przygotuj kod na wypadek utraty telefonu.</p>
-                <button type="button" class="dn-button-secondary" @click="showPanel('privacy')">Zobacz zakres zgód</button>
-              </div>
-            </section>
             <p v-if="routeError" class="location-error" role="status">{{ routeError }}</p>
-            <p v-else-if="secureRequestPending && partnerDisplayed" class="location-request-status" role="status">Czekamy na potwierdzenie nowego odczytu.</p>
             <p v-else-if="cooldownMessage" :id="cooldownId" class="location-request-status" role="status">{{ cooldownMessage }}</p>
-            <p v-else-if="!secureMode && partnerLocationRequestMessage" class="location-request-status" role="status">{{ partnerLocationRequestMessage }}</p>
+            <p v-else-if="partnerLocationRequestMessage" class="location-request-status" role="status">{{ partnerLocationRequestMessage }}</p>
             <div class="location-shortcuts" :class="{ 'has-history': historyAvailable, 'has-places': placesAvailable }" role="group" aria-label="Narzędzia lokalizacji">
-              <button v-if="encrypted.statusError.value && !locationModeResolved" type="button" class="location-shortcut" @click="encrypted.refresh">
+              <button type="button" class="location-shortcut" :disabled="requestDisabled" :aria-describedby="cooldownMessage ? cooldownId : undefined" @click="refreshPosition">
                 <ion-icon :icon="refreshOutline" aria-hidden="true" />
-                <span>Sprawdź dostęp</span>
-              </button>
-              <button v-else type="button" class="location-shortcut" :disabled="requestDisabled" :aria-describedby="cooldownMessage ? cooldownId : undefined" @click="refreshPosition">
-                <ion-icon :icon="refreshOutline" aria-hidden="true" />
-                <span>{{ requestLabel }}</span>
+                <span>Odśwież pozycję</span>
               </button>
               <button v-if="historyAvailable" type="button" class="location-shortcut" @click="showHistory">
                 <ion-icon :icon="timeOutline" aria-hidden="true" />
@@ -581,19 +484,15 @@ async function stop() {
               </button>
               <button type="button" class="location-shortcut" @click="showPanel('privacy')">
                 <ion-icon :icon="shieldCheckmarkOutline" aria-hidden="true" />
-                <span>{{ secureMode ? 'Szyfrowanie' : 'Prywatność' }}</span>
+                <span>Prywatność</span>
               </button>
             </div>
-            <button v-if="secureMode && nativeToolsAvailable" type="button" class="location-recovery-link" @click="showPanel('recovery')">
-              <ion-icon :icon="shieldCheckmarkOutline" aria-hidden="true" />
-              {{ encrypted.status.value?.recoveryPending ? 'Sprawdź prośbę o odzyskanie historii' : 'Kod i odzyskiwanie historii' }}
-            </button>
           </div>
           <div :id="detailsBodyId" class="location-details" :inert="!expanded" :aria-hidden="!expanded">
             <div class="location-position-title">
               <h4>Wasze pozycje</h4>
-              <span class="location-status-pill" :class="{ 'is-on': secureMode ? secureSharingAvailable : isLocationStatusOn }">
-                {{ secureMode ? (secureSharingAvailable ? 'Szyfrowanie E2EE' : 'Udostępnianie niedostępne') : locationStatusLabel }}
+              <span class="location-status-pill" :class="{ 'is-on': isLocationStatusOn }">
+                {{ locationStatusLabel }}
               </span>
             </div>
             <div class="location-people">
@@ -606,15 +505,15 @@ async function stop() {
                     {{ address(person.point).join(', ') || 'Pozycja na mapie' }}
                     <small>{{ age(person.point) }} · Dokładność ok. {{ Math.ceil(person.point.accuracy) }} m</small>
                   </span>
-                  <span v-else-if="person.role === 'mine' && awaitingFirstFix && !secureMode" class="location-person-note" role="status">Ustalam pozycję…</span>
+                  <span v-else-if="person.role === 'mine' && awaitingFirstFix" class="location-person-note" role="status">Ustalam pozycję…</span>
                   <span v-else class="location-person-note">Brak aktualnego odczytu</span>
                 </span>
                 <ion-icon v-if="person.point" :icon="locateOutline" aria-hidden="true" />
               </button>
             </div>
-            <button v-if="partnerMarker && !secureMode" type="button" class="dn-button-secondary location-route" @click="navigateToPartner">
+            <button v-if="partnerMarker" type="button" class="dn-button-secondary location-route" @click="navigateToPartner">
               <ion-icon :icon="ioniconsNavigateOutline" aria-hidden="true" />
-              Nawiguj do ostatniej pozycji
+              {{ native ? 'Nawiguj do ostatniej pozycji' : 'Otwórz pozycję w OpenStreetMap' }}
             </button>
           </div>
         </section>
@@ -771,12 +670,6 @@ async function stop() {
 .location-heading-title p { margin: 0; color: var(--dn-muted); font-size: .8125rem; line-height: 1.4; }
 .location-distance { flex: none; white-space: nowrap; font-size: 1rem; font-variant-numeric: tabular-nums; }
 .location-shortcuts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-.location-benefits { display: grid; grid-template-columns: 24px minmax(0, 1fr); align-items: start; gap: .75rem; padding: .875rem; border-radius: 14px; background: var(--dn-cream); color: var(--dn-cream-ink); }
-.location-benefits ion-icon { font-size: 24px; }
-.location-benefits h4 { margin: 0 0 .25rem; font-size: .95rem; }
-.location-benefits p { margin: 0 0 .6rem; font-size: .83rem; line-height: 1.4; }
-.location-benefits button { min-height: 44px; }
-.location-recovery-link { display: flex; align-items: center; justify-content: center; gap: .5rem; min-height: 44px; background: transparent; border: 1px solid var(--dn-line); border-radius: 12px; color: var(--dn-ink); font-size: .84rem; font-weight: 650; }
 .location-shortcuts.has-history, .location-shortcuts.has-places { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .location-shortcuts.has-history.has-places { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .location-shortcut {
@@ -797,20 +690,6 @@ async function stop() {
 .location-shortcut:first-child:not(:disabled) { background: var(--dn-cream); color: var(--dn-cream-ink); }
 .location-shortcut:hover:not(:disabled) { background: var(--dn-soft); }
 .location-shortcut:disabled { background: var(--dn-canvas); color: var(--dn-muted); cursor: default; }
-.location-request-alert {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 8px;
-  min-height: 44px;
-  padding: 8px 10px;
-  border: 1px solid var(--dn-line);
-  border-radius: 8px;
-  background: var(--dn-soft);
-  color: var(--dn-ink);
-  text-align: left;
-  font-size: .8125rem;
-}
 .location-details {
   display: grid;
   gap: 12px;

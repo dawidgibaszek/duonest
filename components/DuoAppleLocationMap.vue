@@ -1,11 +1,13 @@
 <script setup lang="ts">
-import { appleMaps as maps, type MapFrame } from '~/utils/duoAppleMaps'
+import type { PluginListenerHandle } from '@capacitor/core'
+import { appleMaps as maps } from '~/utils/duoAppleMaps'
 import type { DuoMapPin } from '~/utils/duoMapPin'
+import { inlineMapClip, type MapFrame, type MapRoute } from '~/utils/duoMapRoute'
 
-const props = defineProps<{ mine: DuoMapPin | null; partner: DuoMapPin | null; preview: boolean; detailsTop?: number; sheet?: HTMLElement; controls?: HTMLElement; interactive?: boolean; focusRequest?: { role: 'mine' | 'partner'; token: number } }>()
+const props = defineProps<{ mine: DuoMapPin | null; partner: DuoMapPin | null; preview: boolean; detailsTop?: number; sheet?: HTMLElement; controls?: HTMLElement; interactive?: boolean; focusRequest?: { role: 'mine' | 'partner'; token: number }; route?: MapRoute; covered?: boolean }>()
+const emit = defineEmits<{ failed: [] }>()
 const host = ref<HTMLElement>()
 const image = ref('')
-const failed = ref(false)
 const id = useId()
 let resizeObserver: ResizeObserver | undefined
 let visibilityObserver: IntersectionObserver | undefined
@@ -18,9 +20,16 @@ let lastInput = ''
 const pins = computed(() => ({ mine: props.mine, partner: props.partner }))
 let lastPins: typeof pins.value | undefined
 let sentPins: typeof pins.value | undefined
+let lastRoute: MapRoute | undefined
+let sentRoute: MapRoute | undefined
+let failureListener: PluginListenerHandle | undefined
 type MapRender = Parameters<typeof maps.render>[0]
 let pendingRender: MapRender | undefined
 let rendering = false
+
+function sameIdentity(previous: DuoMapPin | null, current: DuoMapPin | null) {
+  return previous?.name === current?.name && previous?.avatar === current?.avatar && previous?.color === current?.color
+}
 
 function flushRender() {
   if (rendering || !pendingRender || stopped) return
@@ -28,14 +37,26 @@ function flushRender() {
   const current = pendingRender
   pendingRender = undefined
   const visiblePins = current.pins
-  void maps.render({ ...current, pins: visiblePins === sentPins ? undefined : visiblePins }).then(() => {
-    if (visiblePins) sentPins = visiblePins
-    failed.value = false
-  }).catch(() => {
-    if (!stopped) {
-      failed.value = true
-      lastInput = ''
+  const visibleRoute = current.route
+  let positions: MapRender['positions']
+  if (current.inline && visiblePins && sentPins && visiblePins !== sentPins &&
+    sameIdentity(sentPins.mine, visiblePins.mine) && sameIdentity(sentPins.partner, visiblePins.partner)) {
+    positions = {}
+    for (const role of ['mine', 'partner'] as const) {
+      const point = visiblePins[role]
+      if (point) positions[role] = { latitude: point.latitude, longitude: point.longitude }
     }
+  }
+  void maps.render({
+    ...current,
+    pins: positions || visiblePins === sentPins ? undefined : visiblePins,
+    positions,
+    route: visibleRoute === sentRoute ? undefined : visibleRoute
+  }).then(() => {
+    if (visiblePins) sentPins = visiblePins
+    if (visibleRoute) sentRoute = visibleRoute
+  }).catch(() => {
+    if (!stopped) emit('failed')
   }).finally(() => {
     rendering = false
     flushRender()
@@ -63,20 +84,18 @@ function update() {
       void maps.snapshot({ partner, width: area.width, height: area.height }).then(result => {
         if (version !== requestVersion) return
         image.value = result.image
-        failed.value = false
       }).catch(() => {
-        if (version === requestVersion) {
-          image.value = ''
-          failed.value = true
-          lastInput = ''
-        }
+        if (version === requestVersion) emit('failed')
       })
       return
     }
 
-    const clip = visible && !document.hidden
-      ? frame(scrollHost?.getBoundingClientRect() ?? new DOMRect(0, 0, innerWidth, innerHeight))
-      : { x: 0, y: 0, width: 0, height: 0 }
+    let clip = { x: 0, y: 0, width: 0, height: 0 }
+    if (visible && !document.hidden && !props.covered) {
+      clip = props.route
+        ? inlineMapClip(host.value)
+        : frame(scrollHost?.getBoundingClientRect() ?? new DOMRect(0, 0, innerWidth, innerHeight))
+    }
     const sheet = props.sheet ? frame(props.sheet.getBoundingClientRect()) : undefined
     const cover = props.controls ? frame(props.controls.getBoundingClientRect()) : undefined
     const input = JSON.stringify([area, clip, cover, sheet, props.interactive])
@@ -84,10 +103,12 @@ function update() {
       area.x < clip.x + clip.width && area.x + area.width > clip.x &&
       area.y < clip.y + clip.height && area.y + area.height > clip.y
     const currentPins = showPins ? pins.value : undefined
-    if (input === lastInput && currentPins === lastPins) return
+    const currentRoute = showPins ? props.route : undefined
+    if (input === lastInput && currentPins === lastPins && currentRoute === lastRoute) return
     lastInput = input
     lastPins = currentPins
-    pendingRender = { id, frame: area, clip, cover, sheet, pins: currentPins, interactive: props.interactive }
+    lastRoute = currentRoute
+    pendingRender = { id, frame: area, clip, cover, sheet, pins: currentPins, route: currentRoute, inline: Boolean(props.route), interactive: props.interactive }
     flushRender()
   })
 }
@@ -96,10 +117,21 @@ onMounted(async () => {
   const surface = host.value
   if (!surface) return
   if (!props.preview) {
-    document.documentElement.classList.add('dn-native-location-map-full')
+    if (!props.route) document.documentElement.classList.add('dn-native-location-map-full')
+    try {
+      const listener = await maps.addListener('mapFailed', result => {
+        if (result.id === id && !stopped) emit('failed')
+      })
+      if (stopped) { void listener.remove(); return }
+      failureListener = listener
+    } catch {
+      if (!stopped) emit('failed')
+      return
+    }
     scrollHost = await surface.closest('ion-content')?.getScrollElement().catch(() => undefined)
     if (stopped) return
     scrollHost?.addEventListener('scroll', update, { passive: true })
+    if (props.route) window.addEventListener('scroll', update, true)
     window.addEventListener('resize', update)
     document.addEventListener('visibilitychange', update)
   }
@@ -112,7 +144,7 @@ onMounted(async () => {
   visibilityObserver.observe(surface)
 })
 
-watch(() => [props.mine, props.partner, props.detailsTop, props.sheet, props.controls, props.interactive], update, { flush: 'post' })
+watch(() => [props.mine, props.partner, props.detailsTop, props.sheet, props.controls, props.interactive, props.route, props.covered], update, { flush: 'post' })
 watch(() => props.focusRequest, request => {
   if (request && !props.preview) void maps.focus({ id, role: request.role }).catch(() => {})
 })
@@ -124,10 +156,12 @@ onBeforeUnmount(() => {
   resizeObserver?.disconnect()
   visibilityObserver?.disconnect()
   scrollHost?.removeEventListener('scroll', update)
+  window.removeEventListener('scroll', update, true)
   window.removeEventListener('resize', update)
   document.removeEventListener('visibilitychange', update)
   if (!props.preview) {
-    document.documentElement.classList.remove('dn-native-location-map-full')
+    if (!props.route) document.documentElement.classList.remove('dn-native-location-map-full')
+    void failureListener?.remove()
     void maps.remove({ id }).catch(() => {})
   }
 })
@@ -136,7 +170,6 @@ onBeforeUnmount(() => {
 <template>
   <div ref="host" class="apple-location-map" :class="{ preview }">
     <img v-if="preview && image" :src="image" alt="" draggable="false" />
-    <span v-if="failed" class="apple-location-error" role="status">Mapa jest chwilowo niedostępna</span>
   </div>
 </template>
 
@@ -144,5 +177,4 @@ onBeforeUnmount(() => {
 .apple-location-map { position: absolute; inset: 0; }
 .apple-location-map.preview { background: var(--dn-cream); }
 .apple-location-map img { display: block; width: 100%; height: 100%; object-fit: fill; }
-.apple-location-error { position: absolute; top: 12px; left: 12px; padding: 8px 10px; border-radius: 10px; background: white; color: var(--dn-muted); font-size: .75rem; }
 </style>

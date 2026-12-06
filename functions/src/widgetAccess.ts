@@ -4,8 +4,7 @@ import { FieldValue, type DocumentData, type DocumentReference, type Firestore }
 import type { Messaging } from 'firebase-admin/messaging'
 import type { RequestHandler } from 'express'
 import { isWidgetVersionAllowed } from './clientAccess'
-import { locationFixExpiresAt, requestDuoLocation } from './duoLocation'
-import { legacyLocationAllowed } from './locationSecurity'
+import { grantExpiresAt, locationFixExpiresAt, requestDuoLocation } from './duoLocation'
 import { DuoDataError, requirePartnership } from './partnershipAccess'
 import { readPetWidget } from './petWidget'
 
@@ -46,7 +45,7 @@ export function updateWidgetAccess(db: Firestore): RequestHandler {
         }
         const keepLocationSubscription = existing?.partnershipId === access.partnershipId &&
           existing.profileId === access.profileId && typeof existing.widgetLocationDueAt === 'number' &&
-          typeof existing.widgetLocationActiveUntil === 'number' && await legacyLocationAllowed(db, tx)
+          typeof existing.widgetLocationActiveUntil === 'number' && existing.locationConsentVersion === 3
         tx.set(ref, {
           uid: user.uid,
           profileId: access.profileId,
@@ -57,6 +56,7 @@ export function updateWidgetAccess(db: Firestore): RequestHandler {
           build: req.get('X-DuoNest-Build') ?? '',
           expires_at: new Date(Date.now() + LIFETIME_MS),
           ...(keepLocationSubscription ? {
+                locationConsentVersion: 3,
                 widgetLocationDueAt: existing.widgetLocationDueAt,
                 widgetLocationActiveUntil: existing.widgetLocationActiveUntil
               } : {})
@@ -118,6 +118,7 @@ export function removeWidgetAccess(db: Firestore, scope: 'location' | 'session')
         if (scope === 'session') {
           tx.set(ref, { revoked: true, expires_at: session.expires_at ?? new Date(Date.now() + LIFETIME_MS) })
         } else if (typeof session.widgetLocationDueAt === 'number') tx.update(ref, {
+          locationConsentVersion: FieldValue.delete(),
           widgetLocationActiveUntil: FieldValue.delete(),
           widgetLocationDueAt: FieldValue.delete()
         })
@@ -133,26 +134,27 @@ async function reserveWidgetLocation(
   db: Firestore, ref: DocumentReference, session: DocumentData, heartbeat: boolean
 ) {
   return db.runTransaction(async tx => {
-    if (!await legacyLocationAllowed(db, tx)) return false
     const current = (await tx.get(ref)).data()
     const now = Date.now()
     if (!current || widgetExpired(current) || session.uid !== current.uid ||
         session.partnershipId !== current.partnershipId || session.profileId !== current.profileId ||
         session.authenticatedAt !== current.authenticatedAt) return false
     if (!heartbeat && !(current.widgetLocationDueAt <= now)) return false
-    if (!heartbeat && !(current.widgetLocationActiveUntil > now)) {
+    const currentConsent = current.locationConsentVersion === 3
+    if (!heartbeat && (!currentConsent || !(current.widgetLocationActiveUntil > now))) {
       tx.update(ref, {
+        locationConsentVersion: FieldValue.delete(),
         widgetLocationActiveUntil: FieldValue.delete(),
         widgetLocationDueAt: FieldValue.delete()
       })
       return false
     }
-    const due = !(current.widgetLocationDueAt > now)
+    const due = !currentConsent || !(current.widgetLocationDueAt > now)
     const next = due ? now + LOCATION_INTERVAL_MS : current.widgetLocationDueAt
     if (due || (heartbeat && !(current.widgetLocationActiveUntil > now + LOCATION_LEASE_MS / 2))) {
       tx.update(ref, {
         widgetLocationDueAt: next,
-        ...(heartbeat ? { widgetLocationActiveUntil: now + LOCATION_LEASE_MS } : {})
+        ...(heartbeat ? { locationConsentVersion: 3, widgetLocationActiveUntil: now + LOCATION_LEASE_MS } : {})
       })
     }
     return due
@@ -160,7 +162,6 @@ async function reserveWidgetLocation(
 }
 
 export async function scheduleWidgetLocationRequests(db: Firestore, auth: Auth, messaging: Messaging) {
-  if (!await legacyLocationAllowed(db)) return
   const due = await db.collection('widget_read_sessions')
     .where('widgetLocationDueAt', '<=', Date.now()).orderBy('widgetLocationDueAt').limit(200).get()
   for (let index = 0; index < due.docs.length; index += 12) {
@@ -211,7 +212,6 @@ function readWidgetData(db: Firestore, auth: Auth, kind: 'doodle' | 'location' |
 
         const readAt = kind === 'location' ? access.readTime.seconds * 1_000_000 + Math.floor(access.readTime.nanoseconds / 1000) : undefined
         if (kind === 'pet') return readPetWidget(tx, nest, profile)
-        if (kind === 'location' && !await legacyLocationAllowed(db, tx)) return { readAt, location: null, sharing: false }
         const partnerId = nest.get('partner1_id') === session.profileId ? nest.get('partner2_id') : nest.get('partner1_id')
         if (typeof partnerId !== 'string' || !partnerId || partnerId.includes('/') || partnerId === session.profileId) {
           return kind === 'location' ? { readAt, location: null } : { doodle: null }
@@ -233,7 +233,7 @@ function readWidgetData(db: Firestore, auth: Auth, kind: 'doodle' | 'location' |
           const now = Date.now()
           const sharing = partnerMember.get('profile_id') === partnerId && partnerMember.get('partnership_id') === session.partnershipId &&
             grant.get('pid') === session.partnershipId && grant.get('profileId') === partnerId &&
-            grant.get('sessionExpiresAt') > now && grant.get('expires_at')?.toMillis?.() > now
+            grantExpiresAt(grant.data()) > now
           const status = sharing ? request?.data() : undefined
           const locationRequest = status?.sessionVersion === grant.get('sessionVersion') &&
             typeof status?.requestId === 'string' && typeof status.expiresAt === 'number' && status.expiresAt > now - LOCATION_INTERVAL_MS
@@ -289,9 +289,6 @@ function readWidgetData(db: Firestore, auth: Auth, kind: 'doodle' | 'location' |
         } catch {
           console.warn('[location] widget refresh request could not be processed')
         }
-      }
-      if (kind === 'location' && !await legacyLocationAllowed(db)) {
-        return res.json({ readAt: 'readAt' in result ? result.readAt : undefined, location: null, sharing: false })
       }
       return res.json(requested ? { ...result, request: requested } : result)
     } catch {

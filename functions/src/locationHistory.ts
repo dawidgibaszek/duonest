@@ -1,126 +1,32 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
-import { FieldPath, Timestamp, type DocumentData, type Firestore, type Transaction } from 'firebase-admin/firestore'
+import { FieldPath, FieldValue, Timestamp, type DocumentData, type DocumentReference, type Firestore, type Transaction } from 'firebase-admin/firestore'
 import type { Auth } from 'firebase-admin/auth'
-import { DuoDataError, documentId, requirePartnership } from './partnershipAccess'
+import { DuoDataError, documentId, requirePartnership, type PartnershipAccess } from './partnershipAccess'
 import { isNativeVersionAllowed } from './clientAccess'
-import { locationE2eeOnly, locationHistoryFeatureEnabled } from './locationSecurity'
-import { parseSharedEnvelope, prepareAutomaticTripShare, removeCurrentSharedTrip, stopLocationTripSharing } from './locationSharing'
 
 const day = 86_400_000
 const leaseDuration = 7 * day
 const pageSize = 25
 const tripIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
+const activities = new Set(['walking', 'running', 'cycling', 'vehicle', 'stationary', 'unknown'])
 const digest = (token: string) => createHash('sha256').update(token).digest('hex')
-const consentRef = (db: Firestore, uid: string) => db.collection('location_history_consents').doc(uid)
+// Keep a separate namespace so either server version can only interpret its own leases and trips.
+const consentRef = (db: Firestore, uid: string) => db.collection('location_history_v3_consents').doc(uid)
+const legacyConsentRef = (db: Firestore, uid: string) => db.collection('location_history_consents').doc(uid)
 const tripsRef = (db: Firestore, uid: string) => consentRef(db, uid).collection('location_history_trips')
 const stopped = { tokenHash: null, expiresAt: 0 }
 const invalidSession = () => new DuoDataError(401, 'location_history_session_invalid')
 const invalidRequest = () => new DuoDataError(400, 'location_history_request_invalid')
 const unavailable = () => new DuoDataError(403, 'location_history_unavailable')
+const notShared = () => new DuoDataError(403, 'location_history_not_shared')
+const missingTrip = () => new DuoDataError(404, 'location_history_trip_missing')
 
 type NativeClient = { platform: 'ios' | 'android'; version: string; build: string }
 
-function isBase64Url(value: unknown, minBytes: number, maxBytes = minBytes): value is string {
-  if (typeof value !== 'string' || value.length > Math.ceil(maxBytes * 4 / 3) || !/^[\w-]+$/.test(value)) return false
-  const bytes = Buffer.from(value, 'base64url')
-  return bytes.length >= minBytes && bytes.length <= maxBytes && bytes.toString('base64url') === value
-}
-
-function exactKeys(value: unknown, keys: string[]): value is Record<string, unknown> {
+function fields(value: unknown, required: string[], optional: string[] = []): value is Record<string, unknown> {
   return !!value && typeof value === 'object' && !Array.isArray(value) &&
-    Object.keys(value).length === keys.length && keys.every(key => Object.hasOwn(value, key))
-}
-
-export function parseEncryptedTrip(body: unknown) {
-  if ((!exactKeys(body, ['version', 'tripId', 'owner']) && !exactKeys(body, ['version', 'tripId', 'owner', 'partner'])) || body.version !== 2 ||
-    !exactKeys(body.owner, ['keyId', 'nonce', 'ciphertext'])) throw invalidRequest()
-  const { keyId, nonce, ciphertext } = body.owner
-  if (!isBase64Url(keyId, 16) || !isBase64Url(nonce, 12) || !isBase64Url(ciphertext, 32, 120 * 1024)) throw invalidRequest()
-  const parsed = { tripId: tripId(body.tripId), owner: { keyId, nonce, ciphertext } }
-  return Object.hasOwn(body, 'partner') ? { ...parsed, partner: parseSharedEnvelope(body.partner, 'trip') } : parsed
-}
-
-export function stopHistoryForPair(db: Firestore, tx: Transaction, uid: string) {
-  tx.set(consentRef(db, uid), stopped, { merge: true })
-}
-
-async function enabled(db: Firestore, tx?: Transaction) {
-  return locationHistoryFeatureEnabled() && await locationE2eeOnly(db, tx)
-}
-
-async function canStart(client?: NativeClient) {
-  return process.env.FUNCTIONS_EMULATOR === 'true' || (
-    !!client &&
-    await isNativeVersionAllowed(client.platform, client.version, client.build)
-  )
-}
-
-function status(data: DocumentData | undefined, now: number, available: boolean) {
-  const recording = available && typeof data?.tokenHash === 'string' && data.expiresAt > now
-  return { available, recording, hasHistory: typeof data?.ownerKeyId === 'string', shareHistory: false, shareSpeed: false,
-    retentionDays: data?.retentionDays ?? 30, expiresAt: recording ? data.expiresAt : 0 }
-}
-
-function authHeader(header: string) {
-  const match = /^Bearer ([^:\s/\\]{1,128}):([\w-]{43})$/.exec(header)
-  if (!match) throw invalidSession()
-  return { uid: documentId(match[1]), tokenHash: digest(match[2]) }
-}
-
-function matches(data: DocumentData | undefined, hash: string): data is DocumentData {
-  return typeof data?.tokenHash === 'string' && /^[a-f0-9]{64}$/.test(data.tokenHash)
-    && timingSafeEqual(Buffer.from(data.tokenHash, 'hex'), Buffer.from(hash, 'hex'))
-}
-
-async function activeAccount(auth: Auth, uid: string, authenticatedAt: number) {
-  const user = await auth.getUser(uid).catch(error => {
-    if (error?.code === 'auth/user-not-found') return null
-    throw error
-  })
-  return !!user && !user.disabled && Number.isFinite(authenticatedAt) &&
-    (Date.parse(user.tokensValidAfterTime ?? '') || 0) <= authenticatedAt
-}
-
-export async function revokeHistoryDevice(db: Firestore, header: string) {
-  const { uid, tokenHash } = authHeader(header)
-  await db.runTransaction(async tx => {
-    if (matches((await tx.get(consentRef(db, uid))).data(), tokenHash)) stopHistoryForPair(db, tx, uid)
-  })
-}
-
-export async function uploadLocationHistory(db: Firestore, auth: Auth, header: string, body: unknown) {
-  const { uid, tokenHash } = authHeader(header)
-  if (!await enabled(db)) throw unavailable()
-  const ref = consentRef(db, uid)
-  const initial = (await ref.get()).data()
-  if (!matches(initial, tokenHash) || initial.expiresAt <= Date.now() ||
-    !await canStart(initial.client) || !await activeAccount(auth, uid, initial.authenticatedAt)) throw invalidSession()
-  const parsed = parseEncryptedTrip(body)
-  const { tripId, owner } = parsed
-  return db.runTransaction(async tx => {
-    if (!await enabled(db, tx)) throw unavailable()
-    const data = (await tx.get(ref)).data()
-    const now = Date.now()
-    if (!matches(data, tokenHash) || data.expiresAt <= now || data.ownerKeyId !== owner.keyId) throw invalidSession()
-    const { partnershipId } = await requirePartnership(tx, db, uid)
-    if (data.partnershipId !== partnershipId) throw invalidSession()
-    const trip = tripsRef(db, uid).doc(tripId)
-    if ((await tx.get(trip)).exists) return { accepted: true }
-    const window = Math.floor(now / day)
-    const count = data.uploadDay === window ? data.uploadCount : 0
-    if (count >= 96) throw new DuoDataError(429, 'location_history_upload_limit')
-    const expiresAt = now + data.retentionDays * day
-    const stagePartnerPacket = 'partner' in parsed && parsed.partner
-      ? await prepareAutomaticTripShare(db, tx, uid, partnershipId, tripId, parsed.partner, expiresAt, now)
-      : null
-    tx.update(ref, { uploadDay: window, uploadCount: count + 1 })
-    tx.create(trip, {
-      schemaVersion: 2, owner, receivedAt: now,
-      expiresAt: Timestamp.fromMillis(expiresAt)
-    })
-    stagePartnerPacket?.()
-    return { accepted: true }
-  })
+    required.every(key => Object.hasOwn(value, key)) &&
+    Object.keys(value).every(key => required.includes(key) || optional.includes(key))
 }
 
 function tripId(value: unknown): string {
@@ -133,116 +39,328 @@ function time(value: unknown): number {
   return value
 }
 
+function inRange(value: unknown, min: number, max: number): value is number {
+  return typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max
+}
+
+export function parseLocationTrip(body: unknown, now = Date.now()) {
+  if (!fields(body, ['version', 'tripId', 'payload']) || body.version !== 3 ||
+      !fields(body.payload, ['version', 'tripId', 'points']) || body.payload.version !== 1) throw invalidRequest()
+  const id = tripId(body.tripId)
+  const { points } = body.payload
+  if (body.payload.tripId !== id || !Array.isArray(points) || points.length < 3 || points.length > 1200) throw invalidRequest()
+  let previous = 0
+  for (const point of points) {
+    if (!Array.isArray(point) || point.length !== 6) throw invalidRequest()
+    const [capturedAt, latitude, longitude, accuracy, activity, confidence] = point
+    const timestamp = time(capturedAt)
+    if (timestamp <= previous || timestamp > now + 30_000 ||
+        !inRange(latitude, -90, 90) || !inRange(longitude, -180, 180) ||
+        !inRange(accuracy, 0, 70) || !activities.has(activity) ||
+        !inRange(confidence, 0, 1)) throw invalidRequest()
+    previous = timestamp
+  }
+  return { tripId: id, payload: { version: 1, tripId: id, points } }
+}
+
+export function stopHistoryForPair(db: Firestore, tx: Transaction, uid: string) {
+  tx.set(consentRef(db, uid), { ...stopped, shareHistory: false, sharingPartnershipId: null }, { merge: true })
+}
+
+function enabled() {
+  return process.env.DUO_LOCATION_HISTORY_ENABLED === 'true' ||
+    (process.env.FUNCTIONS_EMULATOR === 'true' && process.env.GCLOUD_PROJECT === 'demo-duonest')
+}
+
+async function canStart(client?: NativeClient) {
+  return process.env.FUNCTIONS_EMULATOR === 'true' || (
+    !!client && await isNativeVersionAllowed(client.platform, client.version, client.build)
+  )
+}
+
+async function livePair(db: Firestore, tx: Transaction, uid: string) {
+  try {
+    const pair = await requirePartnership(tx, db, uid)
+    const partnerId = pair.partnership.partner1_id === pair.profileId ? pair.partnership.partner2_id : pair.partnership.partner1_id
+    if (typeof partnerId !== 'string' || !partnerId || partnerId.includes('/') || partnerId === pair.profileId) return null
+    const partner = await tx.get(db.collection('profiles').doc(documentId(partnerId)))
+    const partnerUid = partner.get('auth_user_id')
+    if (typeof partnerUid !== 'string' || !partnerUid || partnerUid === uid) return null
+    const access = await requirePartnership(tx, db, documentId(partnerUid))
+    if (access.profileId === partnerId && access.partnershipId === pair.partnershipId) return { ...pair, partnerUid }
+  } catch (error) {
+    if (!(error instanceof DuoDataError) || ![400, 403].includes(error.status)) throw error
+  }
+  return null
+}
+
+function sharesHistory(data: DocumentData | undefined, pair?: PartnershipAccess | null) {
+  return !!pair && data?.sharingPartnershipId === pair.partnershipId && data.shareHistory === true
+}
+
+function status(data: DocumentData | undefined, now: number, pair: PartnershipAccess | null, hasLegacyHistory: boolean) {
+  const available = !!pair && enabled()
+  const recording = available && data?.partnershipId === pair?.partnershipId &&
+    typeof data?.tokenHash === 'string' && data.expiresAt > now
+  return { available, recording, hasHistory: data?.initialized === true, shareHistory: sharesHistory(data, pair), shareSpeed: false,
+    retentionDays: data?.retentionDays ?? 30, expiresAt: recording ? data.expiresAt : 0,
+    ...(hasLegacyHistory ? { hasLegacyHistory: true } : {}) }
+}
+
+function authHeader(header: string) {
+  const match = /^Bearer ([^:\s/\\]{1,128}):([\w-]{43})$/.exec(header)
+  if (!match) throw invalidSession()
+  try {
+    return { uid: documentId(match[1]), tokenHash: digest(match[2]) }
+  } catch {
+    throw invalidSession()
+  }
+}
+
+function matches(data: DocumentData | undefined, hash: string): data is DocumentData {
+  return typeof data?.tokenHash === 'string' && /^[a-f0-9]{64}$/.test(data.tokenHash)
+    && timingSafeEqual(Buffer.from(data.tokenHash, 'hex'), Buffer.from(hash, 'hex'))
+}
+
+async function activeAccount(auth: Auth, uid: string) {
+  const user = await auth.getUser(uid).catch(error => {
+    if (error?.code === 'auth/user-not-found') return null
+    throw error
+  })
+  return user && !user.disabled ? user : null
+}
+
+export async function revokeHistoryDevice(db: Firestore, header: string) {
+  const { uid, tokenHash } = authHeader(header)
+  const ref = consentRef(db, uid)
+  await db.runTransaction(async tx => {
+    if (matches((await tx.get(ref)).data(), tokenHash)) {
+      tx.update(ref, stopped)
+      return
+    }
+    // A revocation queued before cutover still invalidates its lease if the server rolls back.
+    const legacy = legacyConsentRef(db, uid)
+    if (matches((await tx.get(legacy)).data(), tokenHash)) tx.update(legacy, stopped)
+  })
+}
+
+export async function uploadLocationHistory(db: Firestore, auth: Auth, header: string, body: unknown) {
+  const { uid, tokenHash } = authHeader(header)
+  if (!enabled()) throw unavailable()
+  const ref = consentRef(db, uid)
+  const initial = (await ref.get()).data()
+  if (!matches(initial, tokenHash) || initial.expiresAt <= Date.now() ||
+      !await canStart(initial.client)) throw invalidSession()
+  const account = await activeAccount(auth, uid)
+  if (!account || !Number.isFinite(initial.authenticatedAt) ||
+      (Date.parse(account.tokensValidAfterTime ?? '') || 0) > initial.authenticatedAt) throw invalidSession()
+  const parsed = parseLocationTrip(body)
+  return db.runTransaction(async tx => {
+    const data = (await tx.get(ref)).data()
+    const now = Date.now()
+    if (!matches(data, tokenHash) || data.expiresAt <= now) throw invalidSession()
+    const pair = await livePair(db, tx, uid)
+    if (!pair) throw unavailable()
+    if (data.partnershipId !== pair.partnershipId) throw invalidSession()
+    const trip = tripsRef(db, uid).doc(parsed.tripId)
+    if ((await tx.get(trip)).exists) return { accepted: true }
+    const window = Math.floor(now / day)
+    const count = data.uploadDay === window ? data.uploadCount : 0
+    if (count >= 96) throw new DuoDataError(429, 'location_history_upload_limit')
+    // A replacement lease can start immediately after erasure, even in the same millisecond.
+    const receivedAt = Math.max(now, data.retentionCutoff ?? 0)
+    tx.update(ref, { uploadDay: window, uploadCount: count + 1 })
+    tx.create(trip, {
+      schemaVersion: 3, partnershipId: pair.partnershipId, shared: false, receivedAt,
+      // Firestore arrays cannot directly contain the point tuples.
+      payloadJson: JSON.stringify(parsed.payload),
+      expiresAt: Timestamp.fromMillis(receivedAt + data.retentionDays * day)
+    })
+    return { accepted: true }
+  })
+}
+
+function retentionCutoff(data: DocumentData | undefined, now: number) {
+  return Math.max(data?.retentionCutoff ?? 0, now - (data?.retentionDays ?? 30) * day)
+}
+
 function visible(data: DocumentData | undefined, now: number, cutoff: number): data is DocumentData {
-  return data?.schemaVersion === 2 && data.receivedAt >= cutoff && data.expiresAt.toMillis() > now
+  return data?.schemaVersion === 3 && data.receivedAt >= cutoff && data.expiresAt?.toMillis() > now
 }
 
-function ciphertextTrip(id: string, data: DocumentData) {
-  return { tripId: id, owner: data.owner, receivedAt: data.receivedAt }
+function publicTrip(id: string, data: DocumentData) {
+  return { tripId: id, receivedAt: data.receivedAt, payload: JSON.parse(data.payloadJson), shared: data.shared === true }
 }
 
-async function readHistory(db: Firestore, tx: Transaction, uid: string, body: Record<string, unknown>, now: number, cutoff: number) {
-  if (body.owner !== 'self') throw new DuoDataError(403, 'location_history_not_shared')
-  const trips = tripsRef(db, uid)
-  if (body.action === 'detail') {
+async function readHistory(
+  db: Firestore, auth: Auth, tx: Transaction, uid: string, body: Record<string, unknown>, now: number, data: DocumentData | undefined
+) {
+  if (body.scope === 'partner' && !enabled()) throw unavailable()
+  const pair = body.scope === 'partner' ? await livePair(db, tx, uid) : null
+  if (body.scope === 'partner' && !pair) throw notShared()
+  if (pair && !await activeAccount(auth, pair.partnerUid)) throw notShared()
+  const ownerUid = pair?.partnerUid ?? uid
+  const owner = pair ? (await tx.get(consentRef(db, ownerUid))).data() : data
+  const cutoff = retentionCutoff(owner, now)
+  const globalShare = sharesHistory(owner, pair)
+  const trips = tripsRef(db, ownerUid)
+  if (body.action !== 'list') {
     const id = tripId(body.tripId)
     const data = (await tx.get(trips.doc(id))).data()
-    if (!visible(data, now, cutoff)) throw new DuoDataError(404, 'location_history_trip_missing')
-    return { trip: ciphertextTrip(id, data) }
+    if (!visible(data, now, cutoff) || (pair &&
+        (data.partnershipId !== pair.partnershipId || (!globalShare && data.shared !== true)))) throw missingTrip()
+    return { trip: publicTrip(id, data) }
   }
   const from = time(body.from)
   const to = time(body.to)
   if (from >= to || to - from > 100 * day || to > now + 8 * day) throw invalidRequest()
-  let query = trips.where('receivedAt', '>=', Math.max(cutoff, from)).where('receivedAt', '<', to)
+  let query = pair ? trips.where('partnershipId', '==', pair.partnershipId) : trips
+  if (pair && !globalShare) query = query.where('shared', '==', true)
+  query = query.where('receivedAt', '>=', Math.max(cutoff, from)).where('receivedAt', '<', to)
     .orderBy('receivedAt', 'desc').orderBy(FieldPath.documentId(), 'desc')
   if (body.cursor != null) {
     if (typeof body.cursor !== 'string' || body.cursor.length > 54) throw invalidRequest()
     const [receivedAt, id, extra] = body.cursor.split(':')
-    if (!receivedAt || extra !== undefined) throw invalidRequest()
-    query = query.startAfter(time(Number(receivedAt)), tripId(id))
+    if (!/^(0|[1-9]\d*)$/.test(receivedAt) || extra !== undefined) throw invalidRequest()
+    const boundary = time(Number(receivedAt))
+    if (boundary < from || boundary >= to) throw invalidRequest()
+    query = query.startAfter(boundary, tripId(id))
   }
   const snapshots = await tx.get(query.limit(pageSize))
   const last = snapshots.docs.at(-1)
   return {
     trips: snapshots.docs.flatMap(doc => {
       const data = doc.data()
-      return visible(data, now, cutoff) ? [ciphertextTrip(doc.id, data)] : []
+      return visible(data, now, cutoff) ? [publicTrip(doc.id, data)] : []
     }),
     nextCursor: last && snapshots.size === pageSize ? `${last.get('receivedAt')}:${last.id}` : null
   }
 }
 
+function validateAction(value: unknown): asserts value is Record<string, unknown> {
+  if (!value || typeof value !== 'object') throw invalidRequest()
+  const body = value as Record<string, unknown>
+  switch (body.action) {
+    case 'status':
+    case 'start':
+    case 'stop':
+    case 'deleteAll':
+      if (fields(body, ['action'])) return
+      break
+    case 'list':
+      if (fields(body, ['action', 'from', 'to'], ['scope', 'cursor']) &&
+          (body.scope === undefined || body.scope === 'self' || body.scope === 'partner')) return
+      break
+    case 'detail':
+    case 'read':
+      if (fields(body, ['action', 'tripId'], ['scope']) &&
+          (body.scope === undefined || body.scope === 'self' || body.scope === 'partner')) return
+      break
+    case 'delete':
+      if (fields(body, ['action', 'tripId'])) return
+      break
+    case 'shareTrip':
+      if (fields(body, ['action', 'tripId', 'shared']) && typeof body.shared === 'boolean') return
+      break
+    case 'privacy':
+      if (fields(body, ['action'], ['retentionDays', 'shareHistory']) &&
+          (body.retentionDays === undefined || [7, 30, 90].some(days => days === body.retentionDays)) &&
+          (body.shareHistory === undefined || typeof body.shareHistory === 'boolean')) return
+      break
+  }
+  throw invalidRequest()
+}
+
 export async function manageLocationHistory(
-  db: Firestore, uid: string, authenticatedAt: number, body: Record<string, unknown>, client?: NativeClient
+  db: Firestore, auth: Auth, uid: string, authenticatedAt: number, body: unknown, client?: NativeClient
 ) {
+  validateAction(body)
   const ref = consentRef(db, uid)
+  const legacy = legacyConsentRef(db, uid)
   const trips = tripsRef(db, uid)
-  const nativeAllowed = body.action !== 'start' || await canStart(client)
+  const nativeAllowed = body.action !== 'start' || enabled() && await canStart(client)
   const result = await db.runTransaction(async tx => {
     const now = Date.now()
     const data = (await tx.get(ref)).data()
-    const cutoff = Math.max(data?.retentionCutoff ?? 0, now - (data?.retentionDays ?? 30) * day)
-    if (body.action === 'list' || body.action === 'detail') return readHistory(db, tx, uid, body, now, cutoff)
-    if (body.action === 'delete') {
-      const id = tripId(body.tripId)
-      const doc = await tx.get(trips.doc(id))
-      await removeCurrentSharedTrip(db, tx, uid, id)
-      if (doc.exists && doc.get('schemaVersion') === 2) {
-        // Keep only an expiring tombstone so a queued retry cannot restore deleted ciphertext.
-        tx.set(doc.ref, { expiresAt: Timestamp.fromMillis(now + leaseDuration) })
+    const cutoff = retentionCutoff(data, now)
+    if (body.action === 'list' || body.action === 'detail' || body.action === 'read') {
+      return readHistory(db, auth, tx, uid, body, now, data)
+    }
+    if (body.action === 'delete' || body.action === 'shareTrip') {
+      const doc = await tx.get(trips.doc(tripId(body.tripId)))
+      if (body.action === 'delete') {
+        if (doc.get('schemaVersion') === 3) {
+          // A queued retry must not restore a trip while its device lease is valid.
+          tx.set(doc.ref, { expiresAt: Timestamp.fromMillis(now + leaseDuration) })
+        }
+        return { ok: true }
       }
+      const trip = doc.data()
+      if (!visible(trip, now, cutoff)) throw missingTrip()
+      if (body.shared) {
+        const pair = await livePair(db, tx, uid)
+        if (!pair || trip.partnershipId !== pair.partnershipId) throw notShared()
+      }
+      tx.update(doc.ref, { shared: body.shared })
       return { ok: true }
     }
     if (body.action === 'deleteAll') {
-      await stopLocationTripSharing(db, tx, uid)
-      tx.set(ref, { ...stopped, retentionCutoff: Math.max(cutoff, now + 1) }, { merge: true })
+      const old = await tx.get(legacy)
+      if (old.exists) {
+        tx.update(legacy, { ...stopped, ownerKeyId: FieldValue.delete(),
+          retentionCutoff: Math.max(old.get('retentionCutoff') ?? 0, now + 1) })
+      }
+      tx.set(ref, { ...stopped, shareHistory: false, sharingPartnershipId: null,
+        retentionCutoff: Math.max(cutoff, now + 1) }, { merge: true })
       return { ok: true }
     }
 
-    const pair = await requirePartnership(tx, db, uid).catch(error => {
-      if (error instanceof DuoDataError && error.status === 403) return null
-      throw error
-    })
-    const available = !!pair && await enabled(db, tx)
-    const current = data?.partnershipId === pair?.partnershipId ? data : { ...data, ...stopped }
+    const pair = await livePair(db, tx, uid)
+    const [old] = await tx.getAll(legacy, { fieldMask: ['ownerKeyId'] })
+    const hasLegacyHistory = typeof old.get('ownerKeyId') === 'string'
     switch (body.action) {
       case 'status':
-        return status(current, now, available)
+        return status(data, now, pair, hasLegacyHistory)
       case 'stop':
-        stopHistoryForPair(db, tx, uid)
-        return status({ ...current, ...stopped }, now, available)
+        tx.set(ref, stopped, { merge: true })
+        return status({ ...data, ...stopped }, now, pair, hasLegacyHistory)
       case 'start': {
-        if (!available || !pair || !nativeAllowed) throw unavailable()
-        if (!isBase64Url(body.ownerKeyId, 16)) throw invalidRequest()
+        if (!nativeAllowed || !pair) throw unavailable()
         const token = randomBytes(32).toString('base64url')
         const next = {
-          ...current, partnershipId: pair.partnershipId, authenticatedAt, ownerKeyId: body.ownerKeyId,
+          partnershipId: pair.partnershipId, authenticatedAt, initialized: true,
           expiresAt: now + leaseDuration, tokenHash: digest(token), client: client ?? null,
-          retentionDays: current?.retentionDays ?? 30
+          retentionDays: data?.retentionDays ?? 30
         }
-        tx.set(ref, next)
-        return { ...status(next, now, true), token }
+        tx.set(ref, next, { merge: true })
+        return { ...status({ ...data, ...next }, now, pair, hasLegacyHistory), token }
       }
       case 'privacy': {
-        const { retentionDays, shareHistory, shareSpeed } = body
-        if (typeof retentionDays !== 'number' || ![7, 30, 90].includes(retentionDays) ||
-          shareHistory !== false || shareSpeed !== false) throw invalidRequest()
-        const next = { ...current, retentionDays,
-          retentionCutoff: Math.max(cutoff, now - retentionDays * day) }
-        tx.set(ref, next)
-        return status(next, now, available)
+        if (body.shareHistory === true && !pair) throw notShared()
+        const next: DocumentData = {}
+        if (typeof body.retentionDays === 'number') {
+          next.retentionDays = body.retentionDays
+          next.retentionCutoff = Math.max(cutoff, now - next.retentionDays * day)
+        }
+        if (typeof body.shareHistory === 'boolean') {
+          next.shareHistory = body.shareHistory
+          next.sharingPartnershipId = body.shareHistory ? pair.partnershipId : null
+        }
+        if (Object.keys(next).length) tx.set(ref, next, { merge: true })
+        return status({ ...data, ...next }, now, pair, hasLegacyHistory)
       }
-      default:
-        throw invalidRequest()
     }
   })
-  if (body.action === 'privacy' || body.action === 'deleteAll') await shortenStoredRetention(db, uid)
+  if (body.action === 'deleteAll') {
+    await Promise.all([shortenStoredRetention(db, ref), shortenStoredRetention(db, legacy)])
+  } else if (body.action === 'privacy' && body.retentionDays !== undefined) {
+    await shortenStoredRetention(db, ref)
+  }
   return result
 }
 
-async function shortenStoredRetention(db: Firestore, uid: string) {
-  const ref = consentRef(db, uid)
-  const trips = tripsRef(db, uid)
+async function shortenStoredRetention(db: Firestore, ref: DocumentReference) {
+  const trips = ref.collection('location_history_trips')
   let cursor: { receivedAt: number; id: string } | undefined
   for (;;) {
     const next = await db.runTransaction(async tx => {
@@ -256,7 +374,9 @@ async function shortenStoredRetention(db: Firestore, uid: string) {
       for (const doc of snapshots.docs) {
         const receivedAt = doc.get('receivedAt')
         const expiry = receivedAt < (data?.retentionCutoff ?? 0) ? now : receivedAt + retention
-        if (expiry < doc.get('expiresAt').toMillis()) tx.update(doc.ref, { expiresAt: Timestamp.fromMillis(expiry) })
+        if (expiry < (doc.get('expiresAt')?.toMillis?.() ?? Infinity)) {
+          tx.update(doc.ref, { expiresAt: Timestamp.fromMillis(expiry) })
+        }
       }
       const lastDoc = snapshots.docs.at(-1)
       return lastDoc && snapshots.size === 200 ? { id: lastDoc.id, receivedAt: lastDoc.get('receivedAt') as number } : null
