@@ -37,7 +37,9 @@ ostatni punkt pod warunkiem aktywnej zgody. Widżet ogranicza lokalną ważnoś�
 odczytu do godziny od autoryzowanego odczytu z serwera. Ponowne pobranie
 serwerowej kopii utrzymuje pierwotny czas pomiaru.
 
-Android wykrywa usunięcie ostatniego widżetu. Na iOS aplikacja sprawdza
+Widżet ekranu głównego i tekstowy widżet blokady korzystają z tej samej sesji
+i subskrypcji. Podgląd mapy powstaje na potrzeby widżetu ekranu głównego.
+Android wykrywa usunięcie ostatniego widżetu lokalizacji. Na iOS aplikacja sprawdza
 konfiguracje WidgetKit, gdy system pozwoli jej działać. Subskrypcja wygasa po
 24 godzinach bez potwierdzenia z widżetu. Wylogowanie usuwa sesję widżetu i cache
 na instalacji. Po wylogowaniu bez sieci DuoNest ponawia odwołanie po odzyskaniu

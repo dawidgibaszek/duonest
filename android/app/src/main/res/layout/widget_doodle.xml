@@ -3,7 +3,8 @@
     android:id="@+id/widget_tap_area"
     xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
-    android:layout_height="match_parent">
+    android:layout_height="match_parent"
+    android:contentDescription="@string/widget_doodle_title">
 <LinearLayout
     android:id="@+id/widget_root"
     android:layout_width="match_parent"
@@ -12,7 +13,7 @@
     android:background="@drawable/widget_card_bg"
     android:clipToOutline="true"
     android:orientation="vertical"
-    android:padding="12dp">
+    android:padding="3dp">
 
     <TextView
         android:id="@+id/widget_header"
@@ -25,13 +26,15 @@
         android:text="@string/widget_doodle_title"
         android:textColor="@color/widget_ink"
         android:textSize="16sp"
-        android:textStyle="bold" />
+        android:textStyle="bold"
+        android:visibility="gone" />
 
     <TextView
         android:id="@+id/widget_board_gap"
         android:layout_width="match_parent"
         android:layout_height="8dp"
-        android:importantForAccessibility="no" />
+        android:importantForAccessibility="no"
+        android:visibility="gone" />
 
     <FrameLayout
         android:layout_width="match_parent"
@@ -50,10 +53,8 @@
             android:id="@+id/widget_empty"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:background="@drawable/widget_empty_bg"
             android:gravity="center"
-            android:orientation="horizontal"
-            android:padding="8dp">
+            android:orientation="horizontal">
 
             <ImageView
                 android:layout_width="20dp"
@@ -71,6 +72,7 @@
                 android:text="@string/widget_doodle_signed_out"
                 android:textColor="@color/widget_muted"
                 android:textSize="12sp"
+                android:visibility="gone"
                 tools:text="@string/widget_doodle_empty" />
         </LinearLayout>
     </FrameLayout>

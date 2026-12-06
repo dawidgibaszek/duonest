@@ -82,6 +82,18 @@
         </receiver>
 
         <receiver
+            android:name=".widget.LockScreenDoodleWidgetProvider"
+            android:exported="false"
+            android:label="@string/widget_doodle_lock_title">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/doodle_lock_widget_info" />
+        </receiver>
+
+        <receiver
             android:name=".widget.PartnerLocationWidgetProvider"
             android:label="@string/widget_location_title"
             android:exported="false">
@@ -93,6 +105,18 @@
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/partner_location_widget_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.LockScreenLocationWidgetProvider"
+            android:exported="false"
+            android:label="@string/widget_location_lock_title">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/location_lock_widget_info" />
         </receiver>
 
         <receiver android:name=".widget.PetWidgetProvider"

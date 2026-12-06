@@ -26,7 +26,7 @@ public final class PetWidgetProvider extends AppWidgetProvider {
     private static final Map<Integer, Presentation> PRESENTED = new HashMap<>();
     private record Appearance(String room, String mood, String name, boolean sleeping, int animation,
                               String frameRevision, String remoteFrameRevision, String species, long revision) {}
-    private record Presentation(Appearance appearance, int side, boolean allowMotion) {}
+    private record Presentation(Appearance appearance, WidgetSize.Layouts sizes, float fontScale, boolean allowMotion) {}
     private static ComponentName component(Context context) {
         return new ComponentName(context, PetWidgetProvider.class);
     }
@@ -70,18 +70,26 @@ public final class PetWidgetProvider extends AppWidgetProvider {
 
         JSONObject pet = DoodleWidgetStore.get(context).pet();
         boolean allowMotion = Build.VERSION.SDK_INT < 26 || ValueAnimator.areAnimatorsEnabled();
+        float fontScale = Math.max(1, context.getResources().getConfiguration().fontScale);
         Appearance appearance = pet == null ? null : new Appearance(
             pet.optString("room"), pet.optString("mood"), pet.optString("name"), pet.optBoolean("sleeping"),
             pet.optInt("animation", -1), pet.optString("frameRevision"), pet.optString("remoteFrameRevision"),
             pet.optString("species"), pet.optLong("revision", -1));
         Map<Integer, Presentation> changes = new HashMap<>();
         for (int id : ids) {
-            var presentation = new Presentation(appearance, WidgetSquare.side(manager.getAppWidgetOptions(id)), allowMotion);
+            var presentation = new Presentation(appearance, WidgetSize.layouts(manager.getAppWidgetOptions(id)), fontScale, allowMotion);
             if (!presentation.equals(PRESENTED.get(id))) changes.put(id, presentation);
         }
         if (changes.isEmpty()) return;
 
         RemoteViews views = new RemoteViews(context.getPackageName(), R.layout.widget_pet);
+        String status = pet == null ? context.getString(R.string.widget_pet_empty)
+            : pet.optString("mood", context.getString(R.string.widget_pet_empty));
+        String name = pet == null ? context.getString(R.string.widget_pet_title)
+            : pet.optString("name", context.getString(R.string.widget_pet_title));
+        String label = name.isEmpty() ? status : name + " · " + status;
+        views.setTextViewText(R.id.widget_pet_status, status);
+        views.setContentDescription(R.id.widget_pet_status, label);
         String retained = null;
         if (pet != null) {
             boolean sleeping = pet.optBoolean("sleeping");
@@ -89,9 +97,6 @@ public final class PetWidgetProvider extends AppWidgetProvider {
             views.setViewVisibility(R.id.widget_pet_sleep_shade, sleeping ? android.view.View.VISIBLE : android.view.View.GONE);
             views.setTextViewCompoundDrawablesRelative(R.id.widget_pet_status,
                 sleeping ? R.drawable.ic_widget_pet_moon : R.drawable.ic_widget_pet_leaf, 0, 0, 0);
-            String status = pet.optString("mood", context.getString(R.string.widget_pet_empty));
-            views.setTextViewText(R.id.widget_pet_status, status);
-            views.setContentDescription(R.id.widget_pet_status, pet.optString("name") + " · " + status);
             retained = setFrames(context, views, pet, allowMotion);
         } else {
             views.removeAllViews(R.id.widget_pet_frames);
@@ -100,19 +105,29 @@ public final class PetWidgetProvider extends AppWidgetProvider {
             views.setImageViewResource(R.id.widget_pet_room, R.drawable.widget_pet_dining_room);
             views.setViewVisibility(R.id.widget_pet_sleep_shade, View.GONE);
             views.setTextViewCompoundDrawablesRelative(R.id.widget_pet_status, R.drawable.ic_widget_pet_leaf, 0, 0, 0);
-            views.setTextViewText(R.id.widget_pet_status, context.getString(R.string.widget_pet_empty));
-            views.setContentDescription(R.id.widget_pet_status, null);
         }
         WidgetTap.bind(context, views, "pet");
+        float density = context.getResources().getDisplayMetrics().density;
         for (var change : changes.entrySet()) {
             int id = change.getKey();
             var presentation = change.getValue();
-            RemoteViews sized = views.clone();
-            WidgetSquare.apply(sized, android.R.id.background, presentation.side());
+            RemoteViews sized = presentation.sizes().build(size -> {
+                RemoteViews variant = views.clone();
+                boolean showStatus = showStatus(size, fontScale);
+                variant.setViewVisibility(R.id.widget_pet_status, showStatus ? View.VISIBLE : View.GONE);
+                variant.setContentDescription(R.id.widget_tap_area, showStatus ? null : label);
+                variant.setViewPadding(R.id.widget_pet_stage, 0,
+                    showStatus ? Math.round((20 + 15 * fontScale) * density) : 0, 0, 0);
+                return variant;
+            });
             manager.updateAppWidget(id, sized);
             PRESENTED.put(id, presentation);
         }
         PetWidgetFrames.retain(context, retained);
+    }
+
+    static boolean showStatus(WidgetSize size, float fontScale) {
+        return size.width() >= 96 * fontScale && size.height() >= 82 * fontScale;
     }
 
     private static String setFrames(Context context, RemoteViews views, JSONObject pet, boolean allowMotion) {

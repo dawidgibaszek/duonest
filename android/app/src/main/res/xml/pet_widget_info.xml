@@ -1,11 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
     android:initialLayout="@layout/widget_pet"
-    android:minHeight="@dimen/widget_square_min_size"
-    android:minWidth="@dimen/widget_square_min_size"
+    android:minHeight="@dimen/widget_min_size"
+    android:minWidth="@dimen/widget_min_size"
+    android:minResizeWidth="@dimen/widget_min_size"
+    android:minResizeHeight="@dimen/widget_min_size"
     android:previewLayout="@layout/widget_pet"
-    android:resizeMode="none"
-    android:targetCellHeight="2"
-    android:targetCellWidth="2"
+    android:resizeMode="horizontal|vertical"
+    android:targetCellHeight="1"
+    android:targetCellWidth="1"
     android:updatePeriodMillis="1800000"
     android:widgetCategory="home_screen" />

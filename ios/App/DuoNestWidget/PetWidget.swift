@@ -14,7 +14,7 @@ struct PetWidget: Widget {
         }
         .configurationDisplayName("Zwierzak DuoNest")
         .description("Aktualny wygląd, miejsce i stan zwierzaka.")
-        .supportedFamilies([.systemSmall])
+        .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
         .contentMarginsDisabled()
     }
 }
@@ -113,52 +113,38 @@ private enum PetWidgetSync {
 struct PetWidgetView: View {
     let entry: PetWidgetEntry
     @Environment(\.widgetRenderingMode) private var renderingMode
+    @Environment(\.widgetFamily) private var family
+
+    private var wide: Bool { family == .systemMedium }
+    private var large: Bool { family == .systemLarge }
 
     var body: some View {
-        ZStack(alignment: .topLeading) {
-            GeometryReader { geometry in
-                let side = min(geometry.size.width, geometry.size.height)
+        GeometryReader { geometry in
+            let size = geometry.size
+            let inset: CGFloat = family == .systemSmall ? 8 : 16
+            let portraitSide = wide ? min(size.width * 0.53, size.height * 0.9) : min(size.width, size.height) * 0.79
+            ZStack(alignment: wide ? .leading : .topLeading) {
                 portrait
                     .resizable()
                     .duoWidgetFullColor()
                     .scaledToFit()
-                    .frame(width: side * 0.79, height: side * 0.79)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-                    .padding(.bottom, side * 0.03)
-            }
-            .accessibilityHidden(true)
-
-            if renderingMode == .fullColor {
-                Color(uiColor: UIColor(hex: "#25203D"))
-                    .opacity(entry.sleeping ? 0.64 : 0)
-                    .animation(nil, value: entry.sleeping)
+                    .frame(width: portraitSide, height: portraitSide)
+                    .padding(.trailing, wide ? inset : 0)
+                    .padding(.bottom, min(size.width, size.height) * 0.03)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: wide ? .bottomTrailing : .bottom)
                     .accessibilityHidden(true)
-            }
 
-            Label {
-                Text(entry.mood)
-            } icon: {
-                Image(systemName: entry.sleeping ? "moon.fill" : "leaf")
-                    .foregroundStyle(entry.sleeping ? DuoWidgetPalette.accent : Color(uiColor: UIColor(hex: "#246B54")))
+                if renderingMode == .fullColor {
+                    Color(uiColor: UIColor(hex: "#25203D"))
+                        .opacity(entry.sleeping ? 0.64 : 0)
+                        .animation(nil, value: entry.sleeping)
+                        .accessibilityHidden(true)
+                }
+
+                status
+                    .frame(maxWidth: wide ? max(1, size.width - portraitSide - 3 * inset) : nil, alignment: .leading)
+                    .padding(inset)
             }
-                .font(.system(size: 11, weight: .bold))
-                .lineLimit(1)
-                .minimumScaleFactor(0.75)
-                .foregroundStyle(DuoWidgetPalette.accent)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 5)
-                .background {
-                    if renderingMode == .fullColor {
-                        Capsule().fill(DuoWidgetPalette.cream)
-                    }
-                }
-                .overlay {
-                    if renderingMode == .fullColor {
-                        Capsule().strokeBorder(DuoWidgetPalette.line)
-                    }
-                }
-                .padding(8)
-                .accessibilityLabel(entry.name.isEmpty ? entry.mood : "\(entry.name) · \(entry.mood)")
         }
         .clipped()
         .contentTransition(.identity)
@@ -173,6 +159,39 @@ struct PetWidgetView: View {
         }
         .privacySensitive()
         .widgetURL(URL(string: "com.belka.duonest://pet/open"))
+    }
+
+    private var status: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            if family != .systemSmall && !entry.name.isEmpty {
+                Text(entry.name)
+                    .font(.system(size: large ? 20 : 16, weight: .bold))
+            }
+            Label {
+                Text(entry.mood)
+            } icon: {
+                Image(systemName: entry.sleeping ? "moon.fill" : "leaf")
+                    .foregroundStyle(entry.sleeping ? DuoWidgetPalette.accent : Color(uiColor: UIColor(hex: "#246B54")))
+            }
+            .font(.system(size: large ? 14 : 11, weight: .bold))
+        }
+        .lineLimit(1)
+        .minimumScaleFactor(0.75)
+        .foregroundStyle(DuoWidgetPalette.accent)
+        .padding(.horizontal, family == .systemSmall ? 8 : 12)
+        .padding(.vertical, family == .systemSmall ? 5 : 8)
+        .background {
+            if renderingMode == .fullColor {
+                RoundedRectangle(cornerRadius: 12).fill(DuoWidgetPalette.cream)
+            }
+        }
+        .overlay {
+            if renderingMode == .fullColor {
+                RoundedRectangle(cornerRadius: 12).strokeBorder(DuoWidgetPalette.line)
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(entry.name.isEmpty ? entry.mood : "\(entry.name) · \(entry.mood)")
     }
 
     private var portrait: Image {

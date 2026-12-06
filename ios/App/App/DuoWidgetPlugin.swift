@@ -32,11 +32,11 @@ final class DuoWidgetPlugin: CAPPlugin, CAPBridgedPlugin {
         let changes = store.setSession(session, partnerName: call.getString("partnerName"))
         if !hasReloadedDoodle || changes.sessionChanged {
             hasReloadedDoodle = true
-            WidgetReloader.reload(DoodleWidgetConfig.kind)
+            DoodleWidgetConfig.kinds.forEach(WidgetReloader.reload)
         }
         if changes.accountChanged || changes.sessionChanged { WidgetReloader.reload(PetWidgetConfig.kind) }
         if changes.sessionChanged || changes.locationChanged {
-            WidgetReloader.reload(LocationWidgetConfig.kind)
+            LocationWidgetConfig.kinds.forEach(WidgetReloader.reload)
         }
         if changes.sessionChanged { LocationWidgetPush.checkInstallation() }
         call.resolve()
@@ -44,7 +44,7 @@ final class DuoWidgetPlugin: CAPPlugin, CAPBridgedPlugin {
 
     @objc func refreshLocation(_ call: CAPPluginCall) {
         if store.session()?.credential != nil {
-            WidgetReloader.reload(LocationWidgetConfig.kind)
+            LocationWidgetConfig.kinds.forEach(WidgetReloader.reload)
         }
         call.resolve()
     }
@@ -55,7 +55,9 @@ final class DuoWidgetPlugin: CAPPlugin, CAPBridgedPlugin {
             return
         }
         let doodle = DoodleWidgetDoodle(json: call.options["doodle"] as? [String: Any])
-        if store.setDoodle(doodle, session: session) { WidgetReloader.reload(DoodleWidgetConfig.kind) }
+        if store.setDoodle(doodle, session: session) {
+            DoodleWidgetConfig.kinds.forEach(WidgetReloader.reload)
+        }
         call.resolve()
     }
 
@@ -154,8 +156,11 @@ enum LocationWidgetPush {
                 completion()
                 return
             }
-            if installed.contains(where: { $0.kind == LocationWidgetConfig.kind }) {
-                if reloadIfInstalled { WidgetCenter.shared.reloadTimelines(ofKind: LocationWidgetConfig.kind) }
+            let installedKinds = Set(installed.map(\.kind)).intersection(LocationWidgetConfig.kinds)
+            if !installedKinds.isEmpty {
+                if reloadIfInstalled {
+                    for kind in installedKinds { WidgetCenter.shared.reloadTimelines(ofKind: kind) }
+                }
                 completion()
             } else {
                 Task {
@@ -195,7 +200,7 @@ enum DoodleWidgetPush {
         case "DOODLE_SAVE", "DOODLE_CLEAR":
             Task {
                 let refreshed = await DoodleWidgetSync.refresh()
-                WidgetCenter.shared.reloadTimelines(ofKind: DoodleWidgetConfig.kind)
+                for kind in DoodleWidgetConfig.kinds { WidgetCenter.shared.reloadTimelines(ofKind: kind) }
                 completion(refreshed != nil ? .newData : .failed)
             }
         default:

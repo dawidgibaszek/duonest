@@ -17,7 +17,7 @@ import androidx.annotation.Nullable;
 import com.belka.duonest.R;
 import java.util.List;
 
-/** Home-screen widget showing the latest saved drawing from the other account. */
+/** Widgets showing the latest saved drawing from the other account. */
 public class DoodleWidgetProvider extends AppWidgetProvider {
 
     private static final long MIN_RENDER_INTERVAL_MS = 120;
@@ -78,12 +78,17 @@ public class DoodleWidgetProvider extends AppWidgetProvider {
 
     @Override
     public void onDisabled(Context context) {
-        DoodleRefreshWorker.cancelPeriodic(context);
+        AppWidgetManager manager = AppWidgetManager.getInstance(context);
+        if (homeIds(context, manager).length == 0 && lockIds(context, manager).length == 0) {
+            DoodleRefreshWorker.cancelPeriodic(context);
+        }
     }
 
     static void restore(Context context) {
-        int[] ids = AppWidgetManager.getInstance(context).getAppWidgetIds(new ComponentName(context, DoodleWidgetProvider.class));
-        restore(context, ids);
+        synchronized (DoodleWidgetProvider.class) {
+            displayed.clear();
+        }
+        requestRender(context);
     }
 
     private static void restore(Context context, int[] ids) {
@@ -123,23 +128,29 @@ public class DoodleWidgetProvider extends AppWidgetProvider {
 
     static synchronized void renderAll(Context context) {
         AppWidgetManager manager = AppWidgetManager.getInstance(context);
-        int[] ids = manager.getAppWidgetIds(new ComponentName(context, DoodleWidgetProvider.class));
-        if (ids.length == 0) return;
+        int[] home = homeIds(context, manager);
+        int[] lock = lockIds(context, manager);
+        if (home.length == 0 && lock.length == 0) return;
         DoodleWidgetStore.Snapshot snapshot = DoodleWidgetStore.get(context).snapshot();
+        renderWidgets(context, manager, snapshot, home, false);
+        renderWidgets(context, manager, snapshot, lock, true);
+    }
+
+    private static void renderWidgets(Context context, AppWidgetManager manager, DoodleWidgetStore.Snapshot snapshot,
+                                      int[] ids, boolean lockScreen) {
         for (int id : ids) {
             try {
                 Bundle options = manager.getAppWidgetOptions(id);
                 boolean landscape = context.getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE;
-                int fallback = WidgetSquare.side(options);
-                int widthDp = options.getInt(landscape ? AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH
-                    : AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH);
-                int heightDp = options.getInt(landscape ? AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT
-                    : AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT);
-                if (widthDp <= 0) widthDp = fallback;
-                if (heightDp <= 0) heightDp = fallback;
-                boolean compact = Math.min(widthDp, heightDp) < 130;
+                WidgetSize size = WidgetSize.fromOptions(options, landscape);
+                int widthDp = size.width();
+                int heightDp = size.height();
+                float fontScale = Math.max(1, context.getResources().getConfiguration().fontScale);
+                boolean compact = lockScreen
+                    ? isCompactLockScreen(size, fontScale)
+                    : widthDp < 120 * fontScale || heightDp < 52 * fontScale;
                 boolean hasContent = snapshot.connected && !snapshot.strokes.isEmpty();
-                boolean headerVisible = !hasContent && !compact;
+                boolean headerVisible = !hasContent && !compact && heightDp >= 104 * fontScale;
                 String authorLabel = hasContent ? snapshot.authorName : "";
 
                 DisplayedState previous = displayed.get(id);
@@ -164,12 +175,15 @@ public class DoodleWidgetProvider extends AppWidgetProvider {
                     }
                 }
 
-                RemoteViews views = buildViews(
-                    context, snapshot, compact, authorLabel, bitmap,
-                    previous == null, !sameBoard, paddingDp(widthDp, heightDp)
-                );
-                if (previous == null) manager.updateAppWidget(id, views);
-                else manager.partiallyUpdateAppWidget(id, views);
+                String empty = context.getString(snapshot.connected ? R.string.widget_doodle_empty : R.string.widget_doodle_signed_out);
+                if (lockScreen) {
+                    manager.updateAppWidget(id, buildLockScreenViews(context, size, bitmap, authorLabel, empty));
+                } else {
+                    RemoteViews views = buildViews(context, compact, headerVisible, authorLabel, bitmap, empty,
+                        previous == null, !sameBoard, paddingDp(widthDp, heightDp));
+                    if (previous == null) manager.updateAppWidget(id, views);
+                    else manager.partiallyUpdateAppWidget(id, views);
+                }
                 displayed.put(id, new DisplayedState(
                     snapshot.connected, snapshot.strokes, authorLabel,
                     widthDp, heightDp, compact, headerVisible, bitmap
@@ -182,10 +196,11 @@ public class DoodleWidgetProvider extends AppWidgetProvider {
 
     private static RemoteViews buildViews(
         Context context,
-        DoodleWidgetStore.Snapshot snapshot,
         boolean compact,
+        boolean headerVisible,
         String authorLabel,
         @Nullable Bitmap bitmap,
+        String empty,
         boolean firstRender,
         boolean boardChanged,
         int paddingDp
@@ -195,9 +210,8 @@ public class DoodleWidgetProvider extends AppWidgetProvider {
             WidgetTap.bind(context, views, "doodle");
         }
 
-        views.setContentDescription(R.id.widget_doodle, authorLabel.isEmpty()
-            ? context.getString(R.string.widget_doodle_title) : context.getString(R.string.widget_doodle_title) + " · " + authorLabel);
-        int header = bitmap == null && !compact ? View.VISIBLE : View.GONE;
+        describeDrawing(context, views, authorLabel);
+        int header = headerVisible ? View.VISIBLE : View.GONE;
         views.setViewVisibility(R.id.widget_header, header);
         views.setViewVisibility(R.id.widget_board_gap, header);
         views.setInt(R.id.widget_root, "setBackgroundResource", bitmap == null ? R.drawable.widget_card_bg : R.drawable.widget_doodle_bg);
@@ -206,20 +220,46 @@ public class DoodleWidgetProvider extends AppWidgetProvider {
 
         if (!boardChanged) return views;
         views.setInt(R.id.widget_empty, "setBackgroundResource", compact ? android.R.color.transparent : R.drawable.widget_empty_bg);
-        views.setViewVisibility(R.id.widget_empty_text, compact ? View.GONE : View.VISIBLE);
-        if (bitmap != null) {
-            views.setImageViewBitmap(R.id.widget_doodle, bitmap);
-            views.setViewVisibility(R.id.widget_doodle, View.VISIBLE);
-            views.setViewVisibility(R.id.widget_empty, View.GONE);
-        } else {
-            views.setImageViewBitmap(R.id.widget_doodle, null);
-            views.setViewVisibility(R.id.widget_doodle, View.GONE);
-            views.setViewVisibility(R.id.widget_empty, View.VISIBLE);
-            views.setTextViewText(R.id.widget_empty_text, !snapshot.connected
-                ? context.getString(R.string.widget_doodle_signed_out)
-                : context.getString(R.string.widget_doodle_empty));
-        }
+        int emptyPadding = compact ? 0 : Math.round(8 * context.getResources().getDisplayMetrics().density);
+        views.setViewPadding(R.id.widget_empty, emptyPadding, emptyPadding, emptyPadding, emptyPadding);
+        setDrawing(views, bitmap, empty, compact);
         return views;
+    }
+
+    static RemoteViews buildLockScreenViews(Context context, WidgetSize size, @Nullable Bitmap bitmap,
+                                            String authorLabel, String empty) {
+        RemoteViews views = new RemoteViews(context.getPackageName(), R.layout.widget_doodle_lock);
+        WidgetTap.bind(context, views, "doodle");
+        describeDrawing(context, views, authorLabel);
+        float fontScale = Math.max(1, context.getResources().getConfiguration().fontScale);
+        setDrawing(views, bitmap, empty, isCompactLockScreen(size, fontScale));
+        return views;
+    }
+
+    private static boolean isCompactLockScreen(WidgetSize size, float fontScale) {
+        return size.width() < 144 * fontScale || size.height() < 52 * fontScale;
+    }
+
+    private static void describeDrawing(Context context, RemoteViews views, String authorLabel) {
+        String title = context.getString(R.string.widget_doodle_title);
+        views.setContentDescription(R.id.widget_doodle, authorLabel.isEmpty() ? title : title + " · " + authorLabel);
+    }
+
+    private static void setDrawing(RemoteViews views, @Nullable Bitmap bitmap, String empty, boolean compact) {
+        views.setContentDescription(R.id.widget_tap_area, bitmap == null && compact ? empty : null);
+        views.setViewVisibility(R.id.widget_empty_text, compact ? View.GONE : View.VISIBLE);
+        views.setImageViewBitmap(R.id.widget_doodle, bitmap);
+        views.setViewVisibility(R.id.widget_doodle, bitmap != null ? View.VISIBLE : View.GONE);
+        views.setViewVisibility(R.id.widget_empty, bitmap == null ? View.VISIBLE : View.GONE);
+        if (bitmap == null) views.setTextViewText(R.id.widget_empty_text, empty);
+    }
+
+    private static int[] homeIds(Context context, AppWidgetManager manager) {
+        return manager.getAppWidgetIds(new ComponentName(context, DoodleWidgetProvider.class));
+    }
+
+    private static int[] lockIds(Context context, AppWidgetManager manager) {
+        return manager.getAppWidgetIds(new ComponentName(context, LockScreenDoodleWidgetProvider.class));
     }
 
     private static int paddingDp(int widthDp, int heightDp) {

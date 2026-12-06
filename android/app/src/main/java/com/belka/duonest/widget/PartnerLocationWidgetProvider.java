@@ -4,6 +4,7 @@ import android.app.AlarmManager;
 import android.app.PendingIntent;
 import android.appwidget.AppWidgetManager;
 import android.appwidget.AppWidgetProvider;
+import android.appwidget.AppWidgetProviderInfo;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
@@ -13,6 +14,7 @@ import android.os.Bundle;
 import android.text.format.DateFormat;
 import android.util.Log;
 import android.util.SparseArray;
+import android.util.TypedValue;
 import android.view.View;
 import android.widget.RemoteViews;
 import com.belka.duonest.R;
@@ -25,7 +27,8 @@ public class PartnerLocationWidgetProvider extends AppWidgetProvider {
     private static final SparseArray<Display> displayed = new SparseArray<>();
     private static long scheduledExpiry = -1;
 
-    private record Display(int squareSide, String name, String address, String time, String distance, boolean located, Bitmap map) {}
+    private record Display(WidgetSize.Layouts sizes, float fontScale, String name, String address, String time,
+                           String distance, boolean located, boolean textOnly, Bitmap map) {}
 
     @Override
     public void onEnabled(Context context) {
@@ -39,8 +42,9 @@ public class PartnerLocationWidgetProvider extends AppWidgetProvider {
         PartnerLocationRefreshWorker.schedulePeriodic(context);
     }
 
-    static void restore(Context context) {
-        restore(context, AppWidgetManager.getInstance(context).getAppWidgetIds(component(context)));
+    static synchronized void restore(Context context) {
+        displayed.clear();
+        render(context);
     }
 
     private static synchronized void restore(Context context, int[] ids) {
@@ -81,6 +85,7 @@ public class PartnerLocationWidgetProvider extends AppWidgetProvider {
 
     @Override
     public void onDisabled(Context context) {
+        if (hasWidgets(context)) return;
         PartnerLocationRefreshWorker.cancel(context);
         scheduleExpiry(context, 0);
         DoodleWidgetStore store = DoodleWidgetStore.get(context);
@@ -92,13 +97,27 @@ public class PartnerLocationWidgetProvider extends AppWidgetProvider {
     }
 
     static boolean hasWidgets(Context context) {
-        return AppWidgetManager.getInstance(context).getAppWidgetIds(component(context)).length > 0;
+        AppWidgetManager manager = AppWidgetManager.getInstance(context);
+        return homeIds(context, manager).length > 0 || lockIds(context, manager).length > 0;
+    }
+
+    static boolean hasHomeWidgets(Context context) {
+        AppWidgetManager manager = AppWidgetManager.getInstance(context);
+        for (int id : homeIds(context, manager)) {
+            if (!isLockScreenHost(manager.getAppWidgetOptions(id))) return true;
+        }
+        return false;
+    }
+
+    static boolean isLockScreenHost(Bundle options) {
+        return options.getInt(AppWidgetManager.OPTION_APPWIDGET_HOST_CATEGORY) == AppWidgetProviderInfo.WIDGET_CATEGORY_KEYGUARD;
     }
 
     static synchronized void render(Context context) {
         AppWidgetManager manager = AppWidgetManager.getInstance(context);
-        int[] ids = manager.getAppWidgetIds(component(context));
-        if (ids.length == 0) return;
+        int[] home = homeIds(context, manager);
+        int[] lock = lockIds(context, manager);
+        if (home.length == 0 && lock.length == 0) return;
 
         DoodleWidgetStore store = DoodleWidgetStore.get(context);
         PartnerLocation location;
@@ -111,7 +130,7 @@ public class PartnerLocationWidgetProvider extends AppWidgetProvider {
             connected = session != null && !session.credential.isEmpty();
             location = connected ? store.partnerLocation() : null;
             request = connected ? store.locationRequest() : null;
-            map = location == null ? null : store.partnerLocationMap();
+            map = location == null || home.length == 0 ? null : store.partnerLocationMap();
             name = store.partnerName();
         }
         String title = connected && !name.isEmpty() ? name : context.getString(R.string.widget_location_title);
@@ -140,19 +159,29 @@ public class PartnerLocationWidgetProvider extends AppWidgetProvider {
                 expiresAt = expiresAt == 0 ? request.expiresAt() : Math.min(expiresAt, request.expiresAt());
             }
         }
+        renderWidgets(context, manager, home, false, title, address, timeLabel, distanceLabel, location != null, map);
+        renderWidgets(context, manager, lock, true, title, address, timeLabel, distanceLabel, location != null, null);
+        scheduleExpiry(context, expiresAt);
+    }
+
+    private static void renderWidgets(Context context, AppWidgetManager manager, int[] ids, boolean lockScreen,
+                                      String title, String address, String time, String distance, boolean located, Bitmap map) {
+        float fontScale = Math.max(1, context.getResources().getConfiguration().fontScale);
         for (int id : ids) {
             Bundle options = manager.getAppWidgetOptions(id);
-            Display next = new Display(WidgetSquare.side(options), title, address, timeLabel, distanceLabel, location != null, map);
-            Display previous = displayed.get(id);
-            if (next.equals(previous)) continue;
+            boolean textOnly = lockScreen || isLockScreenHost(options);
+            Display next = new Display(WidgetSize.layouts(options), fontScale, title, address, time, distance, located,
+                textOnly, textOnly ? null : map);
+            if (next.equals(displayed.get(id))) continue;
             try {
-                update(context, manager, id, previous, next);
+                manager.updateAppWidget(id, next.sizes.build(size -> next.textOnly
+                    ? buildLockScreenViews(context, size, title, address, time, distance)
+                    : buildViews(context, size, next)));
                 displayed.put(id, next);
             } catch (RuntimeException error) {
                 Log.w("DuoWidget", "Location widget update failed", error);
             }
         }
-        scheduleExpiry(context, expiresAt);
     }
 
     private static String formatDistance(Context context, double meters) {
@@ -164,34 +193,65 @@ public class PartnerLocationWidgetProvider extends AppWidgetProvider {
         return context.getString(R.string.widget_location_distance_kilometers, number.format(meters / 1000));
     }
 
-    private static void update(Context context, AppWidgetManager manager, int id, Display previous, Display next) {
-        boolean full = previous == null;
-        RemoteViews views = new RemoteViews(context.getPackageName(), R.layout.widget_partner_location);
-        if (full || next.squareSide != previous.squareSide) {
-            WidgetSquare.apply(views, R.id.widget_location_root, next.squareSide);
+    static int layoutForSize(WidgetSize size, float fontScale) {
+        float width = size.width() / fontScale;
+        float height = size.height() / fontScale;
+        if (width >= 132 && height >= 52 && width >= 1.4f * height) return R.layout.widget_partner_location_wide;
+        if (width >= 88 && height >= 104) return R.layout.widget_partner_location;
+        return R.layout.widget_partner_location_compact;
+    }
+
+    private static RemoteViews buildViews(Context context, WidgetSize size, Display display) {
+        int layout = layoutForSize(size, display.fontScale);
+        RemoteViews views = new RemoteViews(context.getPackageName(), layout);
+        views.setImageViewBitmap(R.id.widget_location_map_image, display.map);
+        WidgetTap.bind(context, views, "location");
+        views.setViewVisibility(R.id.widget_location_map_panel, display.located ? View.VISIBLE : View.GONE);
+        if (layout == R.layout.widget_partner_location_compact) {
+            views.setViewVisibility(R.id.widget_location_compact_empty, display.located ? View.GONE : View.VISIBLE);
+            views.setContentDescription(R.id.widget_tap_area, display.name + " · " + display.address);
+            return views;
         }
-        boolean located = next.located;
-        if (full || !next.name.equals(previous.name)) views.setTextViewText(R.id.widget_location_name, next.name);
-        if (full || !next.address.equals(previous.address)) views.setTextViewText(R.id.widget_location_address, next.address);
-        if (full || !next.time.equals(previous.time)) {
-            views.setTextViewText(R.id.widget_location_time, next.time);
-            views.setViewVisibility(R.id.widget_location_time, located ? View.VISIBLE : View.GONE);
+
+        float height = size.height() / display.fontScale;
+        boolean wide = layout == R.layout.widget_partner_location_wide;
+        boolean shallow = wide && height < 90;
+        boolean showTime = display.located && height >= (wide ? 96 : 160);
+        setLocationText(views, display.name, display.address, showTime ? display.time : "", showTime ? display.distance : "");
+        views.setInt(R.id.widget_location_address, "setMaxLines", display.located && !showTime || shallow ? 1 : 2);
+        if (shallow) {
+            int padding = Math.round(6 * context.getResources().getDisplayMetrics().density);
+            views.setViewPadding(R.id.widget_location_root, padding, padding, padding, padding);
+            views.setTextViewTextSize(R.id.widget_location_name, TypedValue.COMPLEX_UNIT_SP, 13);
+            views.setTextViewTextSize(R.id.widget_location_address, TypedValue.COMPLEX_UNIT_SP, 11);
         }
-        if (full || !next.distance.equals(previous.distance)) {
-            views.setTextViewText(R.id.widget_location_distance, next.distance);
-            views.setViewVisibility(R.id.widget_location_distance, next.distance.isEmpty() ? View.GONE : View.VISIBLE);
+        return views;
+    }
+
+    static RemoteViews buildLockScreenViews(Context context, WidgetSize size, String name, String address,
+                                           String time, String distance) {
+        RemoteViews views = new RemoteViews(context.getPackageName(), R.layout.widget_location_lock);
+        WidgetTap.bind(context, views, "location");
+        float height = size.height() / Math.max(1, context.getResources().getConfiguration().fontScale);
+        setLocationText(views, name, address, height >= 74 ? time : "", height >= 94 ? distance : "");
+        if (height < 94) views.setInt(R.id.widget_location_address, "setMaxLines", 1);
+        if (height < 74) {
+            float density = context.getResources().getDisplayMetrics().density;
+            int horizontal = Math.round(density * 12);
+            int vertical = Math.round(density * 4);
+            views.setViewPadding(R.id.widget_tap_area, horizontal, vertical, horizontal, vertical);
+            views.setTextViewTextSize(R.id.widget_location_address, TypedValue.COMPLEX_UNIT_SP, 14);
         }
-        if (full || next.map != previous.map) {
-            views.setImageViewBitmap(R.id.widget_location_map_image, next.map);
-        }
-        if (full || located != previous.located) {
-            views.setViewVisibility(R.id.widget_location_map_panel, located ? View.VISIBLE : View.GONE);
-        }
-        if (full) {
-            WidgetTap.bind(context, views, "location");
-        }
-        if (full) manager.updateAppWidget(id, views);
-        else manager.partiallyUpdateAppWidget(id, views);
+        return views;
+    }
+
+    private static void setLocationText(RemoteViews views, String name, String address, String time, String distance) {
+        views.setTextViewText(R.id.widget_location_name, name);
+        views.setTextViewText(R.id.widget_location_address, address);
+        views.setTextViewText(R.id.widget_location_time, time);
+        views.setTextViewText(R.id.widget_location_distance, distance);
+        views.setViewVisibility(R.id.widget_location_time, time.isEmpty() ? View.GONE : View.VISIBLE);
+        views.setViewVisibility(R.id.widget_location_distance, distance.isEmpty() ? View.GONE : View.VISIBLE);
     }
 
     private static synchronized void scheduleExpiry(Context context, long expiresAt) {
@@ -216,7 +276,11 @@ public class PartnerLocationWidgetProvider extends AppWidgetProvider {
         scheduledExpiry = expiresAt;
     }
 
-    private static ComponentName component(Context context) {
-        return new ComponentName(context, PartnerLocationWidgetProvider.class);
+    private static int[] homeIds(Context context, AppWidgetManager manager) {
+        return manager.getAppWidgetIds(new ComponentName(context, PartnerLocationWidgetProvider.class));
+    }
+
+    private static int[] lockIds(Context context, AppWidgetManager manager) {
+        return manager.getAppWidgetIds(new ComponentName(context, LockScreenLocationWidgetProvider.class));
     }
 }

@@ -165,7 +165,9 @@ public final class PartnerLocationRefreshWorker extends Worker {
                 !store.setPartnerLocation(session, response)) return Result.success();
             PartnerLocationWidgetProvider.render(context);
             PartnerLocation location = store.partnerLocation();
-            if (location != null) captureMap(context, store, session, location);
+            if (location != null && PartnerLocationWidgetProvider.hasHomeWidgets(context)) {
+                captureMap(context, store, session, location);
+            }
             return Result.success();
         } catch (IOException error) {
             return retryRead();
@@ -214,7 +216,8 @@ public final class PartnerLocationRefreshWorker extends Worker {
     private void captureMap(Context context, DoodleWidgetStore store, DoodleWidgetStore.Session session, PartnerLocation location) {
         if (!CAPTURING_MAP.compareAndSet(false, true)) return;
         try {
-            if (isStopped() || SystemClock.elapsedRealtime() < mapRetryAt || !store.sameLocationSession(session) ||
+            if (isStopped() || !PartnerLocationWidgetProvider.hasHomeWidgets(context) ||
+                SystemClock.elapsedRealtime() < mapRetryAt || !store.sameLocationSession(session) ||
                 !location.sameMapArea(store.partnerLocation()) || store.mapForLocation(session, location) != null) return;
             Bitmap map = PartnerLocationMap.snapshot(context, location);
             if (map != null && !isStopped()) store.restoreLocationMap(session, location, map);

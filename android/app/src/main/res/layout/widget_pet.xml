@@ -3,11 +3,12 @@
     android:id="@+id/widget_tap_area"
     xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
-    android:layout_height="match_parent">
+    android:layout_height="match_parent"
+    android:contentDescription="@string/widget_pet_title">
 <FrameLayout
     android:id="@android:id/background"
-    android:layout_width="@dimen/widget_square_min_size"
-    android:layout_height="@dimen/widget_square_min_size"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
     android:layout_gravity="center"
     android:background="@drawable/widget_card_bg"
     android:clipToOutline="true">
@@ -20,22 +21,22 @@
         android:scaleType="centerCrop"
         android:src="@drawable/widget_pet_dining_room" />
 
-    <include
-        android:id="@+id/widget_pet_still"
-        layout="@layout/widget_pet_frame"
+    <FrameLayout
+        android:id="@+id/widget_pet_stage"
         android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:layout_marginTop="27dp" />
+        android:layout_height="match_parent">
 
-    <ViewFlipper
-        android:id="@+id/widget_pet_frames"
-        android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:layout_marginTop="27dp"
-        android:autoStart="true"
-        android:flipInterval="42"
-        android:importantForAccessibility="noHideDescendants"
-        android:visibility="gone" />
+        <include android:id="@+id/widget_pet_still" layout="@layout/widget_pet_frame" />
+
+        <ViewFlipper
+            android:id="@+id/widget_pet_frames"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:autoStart="true"
+            android:flipInterval="42"
+            android:importantForAccessibility="noHideDescendants"
+            android:visibility="gone" />
+    </FrameLayout>
 
     <FrameLayout
         android:id="@+id/widget_pet_sleep_shade"
@@ -63,6 +64,8 @@
         android:textColor="@color/widget_ink"
         android:textSize="11sp"
         android:textStyle="bold"
+        android:visibility="gone"
+        tools:visibility="visible"
         tools:text="Spokojny" />
 </FrameLayout>
 </FrameLayout>

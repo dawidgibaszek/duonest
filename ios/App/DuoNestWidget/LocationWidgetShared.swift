@@ -2,6 +2,8 @@ import Foundation
 
 enum LocationWidgetConfig {
     static let kind = "DuoPartnerLocationWidget"
+    static let lockScreenKind = "DuoPartnerLocationLockScreenWidget"
+    static let kinds = [kind, lockScreenKind]
 }
 
 struct PartnerLocation: Codable, Equatable {

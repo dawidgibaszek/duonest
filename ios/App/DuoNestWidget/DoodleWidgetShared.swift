@@ -8,6 +8,8 @@ import WidgetKit
 enum DoodleWidgetConfig {
     static let appGroup = "group.com.belka.duonest"
     static let kind = "DuoDoodleWidget"
+    static let lockScreenKind = "DuoDoodleLockScreenWidget"
+    static let kinds = [kind, lockScreenKind]
 }
 
 /// One saved stroke with normalized x,y pairs in 0...1 (same shape as DuoDoodleStroke).
@@ -123,14 +125,20 @@ final class DoodleWidgetStore {
         let png: Data
     }
 
+    private func readLocationMaps() -> [MapImage] {
+        if let maps = read([MapImage].self, from: locationMapURL) { return maps }
+        if let legacy = read(MapImage.self, from: locationMapURL) { return [legacy] }
+        return []
+    }
+
     func cachedMap(for location: PartnerLocation, size: CGSize, session: DoodleWidgetSession) -> UIImage? {
         withSharedLock {
             guard location.isVisible, read(DoodleWidgetSession.self, from: sessionURL) == session,
                   let state = read(DoodleWidgetState.self, from: stateURL),
-                  state.locationAccount == session.accountIdentity, state.location == location,
-                  let cached = read(MapImage.self, from: locationMapURL),
-                  location.sameMapArea(latitude: cached.latitude, longitude: cached.longitude),
-                  cached.size == size else { return nil }
+                  state.locationAccount == session.accountIdentity, state.location == location else { return nil }
+            guard let cached = readLocationMaps().first(where: {
+                $0.size == size && location.sameMapArea(latitude: $0.latitude, longitude: $0.longitude)
+            }) else { return nil }
             return UIImage(data: cached.png, scale: 2)
         }
     }
@@ -141,7 +149,11 @@ final class DoodleWidgetStore {
             guard location.isVisible, read(DoodleWidgetSession.self, from: sessionURL) == session,
                   let state = read(DoodleWidgetState.self, from: stateURL),
                   state.locationAccount == session.accountIdentity, state.location == location else { return }
-            _ = write(MapImage(latitude: location.latitude, longitude: location.longitude, size: size, png: data), to: locationMapURL)
+            let current = MapImage(latitude: location.latitude, longitude: location.longitude, size: size, png: data)
+            let otherSizes = readLocationMaps().filter {
+                $0.size != size && location.sameMapArea(latitude: $0.latitude, longitude: $0.longitude)
+            }
+            write([current] + Array(otherSizes.prefix(2)), to: locationMapURL)
         }
     }
 
@@ -400,7 +412,9 @@ final class DoodleWidgetStore {
         }
         if changed {
             WidgetCenter.shared.reloadTimelines(ofKind: PetWidgetConfig.kind)
-            WidgetCenter.shared.reloadTimelines(ofKind: LocationWidgetConfig.kind)
+            for kind in DoodleWidgetConfig.kinds + LocationWidgetConfig.kinds {
+                WidgetCenter.shared.reloadTimelines(ofKind: kind)
+            }
         }
     }
 
@@ -442,7 +456,7 @@ enum DoodleRenderer {
     // Matches the board in utils/duoDoodle.ts.
     private static let boardSize = CGSize(width: 768, height: 384)
 
-    static func image(strokes: [DoodleStroke], size: CGSize) -> UIImage? {
+    static func image(strokes: [DoodleStroke], size: CGSize, monochrome: Bool = false) -> UIImage? {
         guard size.width > 0, size.height > 0 else { return nil }
         let board = CGRect(origin: .zero, size: boardSize)
         // Fill the widget while retaining edge marks on the original 2:1 board.
@@ -471,13 +485,15 @@ enum DoodleRenderer {
             cg.scaleBy(x: scale, y: scale)
             cg.clip(to: board)
             for stroke in strokes {
-                draw(stroke, in: cg)
+                draw(stroke, in: cg, monochrome: monochrome, minimumWidth: monochrome ? 1.2 / scale : 0)
             }
             cg.restoreGState()
-            // Fill behind the strokes after applying the eraser so dark ink stays legible in clear mode.
-            cg.setBlendMode(.destinationOver)
-            cg.setFillColor(UIColor.white.cgColor)
-            cg.fill(CGRect(origin: .zero, size: size))
+            if !monochrome {
+                // Fill behind the strokes after applying the eraser for the Home Screen.
+                cg.setBlendMode(.destinationOver)
+                cg.setFillColor(UIColor.white.cgColor)
+                cg.fill(CGRect(origin: .zero, size: size))
+            }
         }
     }
 
@@ -485,18 +501,19 @@ enum DoodleRenderer {
         max(1.5, stroke.width * boardSize.height / 400)
     }
 
-    private static func draw(_ stroke: DoodleStroke, in cg: CGContext) {
+    private static func draw(_ stroke: DoodleStroke, in cg: CGContext, monochrome: Bool, minimumWidth: CGFloat) {
         let pts = stroke.points
         guard pts.count >= 2 else { return }
         func point(_ i: Int) -> CGPoint { CGPoint(x: pts[i] * boardSize.width, y: pts[i + 1] * boardSize.height) }
 
         cg.saveGState()
         defer { cg.restoreGState() }
-        let color = stroke.isEraser ? UIColor.black : UIColor(hex: stroke.color.lowercased() == "#ffffff" ? "#0f172a" : stroke.color)
+        let color = monochrome || stroke.isEraser
+            ? UIColor.black : UIColor(hex: stroke.color.lowercased() == "#ffffff" ? "#0f172a" : stroke.color)
         cg.setBlendMode(stroke.isEraser ? .clear : .normal)
         cg.setStrokeColor(color.cgColor)
         cg.setFillColor(color.cgColor)
-        let lineWidth = Self.lineWidth(stroke)
+        let lineWidth = max(Self.lineWidth(stroke), minimumWidth)
         cg.setLineWidth(lineWidth)
         cg.setLineCap(.round)
         cg.setLineJoin(.round)
