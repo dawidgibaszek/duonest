@@ -1584,8 +1584,6 @@ const handleRefresh = async (event: any) => {
   background: color-mix(in srgb, var(--filter-tone) var(--dn-tint-share), var(--dn-bg));
   color: color-mix(in srgb, var(--filter-tone) 58%, var(--dn-ink));
 }
-:is(.cat-select-btn, .idea-pill-btn) > .duo-icon,
-
 .calendar-card,.week-strip-card,.selected-day-card {
   margin: 0 0 14px;
   padding: clamp(9px, 3vw, 20px);
