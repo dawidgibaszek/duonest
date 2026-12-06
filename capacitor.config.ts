@@ -11,6 +11,7 @@ const config: CapacitorConfig = {
   appId: 'com.belka.duonest',
   appName: 'DuoNest',
   webDir: 'dist',
+  loggingBehavior: 'none',
   appendUserAgent: 'DuoNest (+https://duonestapp.pl)',
   android: {
     backgroundColor: '#fdeaf4'

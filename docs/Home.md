@@ -18,6 +18,7 @@ status: active
 - [[DEVELOPMENT|Development and tests]]
 
 - [[ios-location-widget|iOS Partner Location Widget]]
+- [[lokalizacja-e2ee|Lokalizacja i migracja do E2EE]]
 - [[audyt-lokalizacji-produkcja-2026-12-04|Audyt produkcyjny lokalizacji z 4 grudnia 2026]]
 - [[Docs.base|All Docs Table]]
 

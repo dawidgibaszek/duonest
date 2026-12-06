@@ -1,0 +1,201 @@
+<script setup lang="ts">
+import { pauseOutline, playOutline, timeOutline } from 'ionicons/icons'
+import type { HistoryActivity, LocationTrip } from '~/composables/useDuoLocationHistory'
+import type { DuoMapPin } from '~/utils/duoMapPin'
+import { historyFrame, historyRoute } from '~/utils/duoHistoryReplay'
+
+const props = defineProps<{
+  trip: LocationTrip
+  person: Omit<DuoMapPin, 'latitude' | 'longitude'>
+  labels: Record<HistoryActivity, string>
+}>()
+const formatNumber = new Intl.NumberFormat('pl-PL', { maximumFractionDigits: 1 })
+const time = ref(props.trip.startedAt)
+const playing = ref(false)
+const multiplier = ref(30)
+const chartMetric = ref<'speed' | 'distance'>('speed')
+const paths = computed(() => historyRoute(props.trip))
+const frame = computed(() => historyFrame(props.trip, time.value))
+const stopLabels = computed(() => props.trip.stops.map(stop => ({
+  lat: stop.lat, lng: stop.lng, label: `Postój · ${timeLabel(stop.startedAt)} · ${duration((stop.endedAt - stop.startedAt) / 1000)}`
+})))
+const marker = computed<DuoMapPin | null>(() => {
+  const position = frame.value?.position
+  const avatar = props.person.avatar?.startsWith('data:image/') ? props.person.avatar : undefined
+  return position ? { ...props.person, avatar, latitude: position[0], longitude: position[1] } : null
+})
+const replayable = computed(() => props.trip.points.length > 1)
+const timeLabel = (at: number) => new Date(at).toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+const duration = (seconds: number) => {
+  const minutes = Math.round(seconds / 60)
+  return minutes >= 60 ? `${Math.floor(minutes / 60)} godz. ${minutes % 60} min` : minutes ? `${minutes} min` : '<1 min'
+}
+const km = (meters: number) => `${formatNumber.format(meters / 1000)} km`
+const kph = (speed: number) => `${formatNumber.format(speed * 3.6)} km/h`
+const totalDuration = computed(() => Math.max(1, props.trip.endedAt - props.trip.startedAt))
+const cursor = computed(() => (time.value - props.trip.startedAt) * 400 / totalDuration.value)
+const statistics = computed(() => {
+  const trip = props.trip
+  return [
+    { label: 'Dystans', value: km(trip.distanceMeters) },
+    { label: 'Czas podróży', value: duration(totalDuration.value / 1000) },
+    ...(trip.movingSeconds === undefined ? [] : [{ label: 'W ruchu', value: duration(trip.movingSeconds) }]),
+    ...(trip.stoppedSeconds === undefined ? [] : [{ label: 'Na postoju', value: trip.stoppedSeconds ? duration(trip.stoppedSeconds) : '0 min' }]),
+    ...(trip.averageSpeedMps == null ? [] : [{ label: 'Średnia całej podróży', value: kph(trip.averageSpeedMps) }]),
+    ...(trip.movingSpeedMps == null ? [] : [{ label: 'Średnia w ruchu', value: kph(trip.movingSpeedMps) }]),
+    ...(trip.maxSpeedMps == null ? [] : [{ label: 'Maksymalna prędkość', value: kph(trip.maxSpeedMps) }])
+  ]
+})
+
+const chartPath = computed(() => {
+  const values = props.trip.timeline.map(sample => chartMetric.value === 'speed' ? sample.speedMps : sample.distanceMeters)
+  const peak = Math.max(1, ...values.map(value => value ?? 0))
+  const gaps = new Set(props.trip.gaps.map(gap => gap.endedAt))
+  let continues = false
+  return values.map((value, index) => {
+    const point = props.trip.points[index]
+    if (!point || value === null) {
+      continues = false
+      return ''
+    }
+    const x = (point[0] - props.trip.startedAt) * 400 / totalDuration.value
+    const y = 93 - value / peak * 80
+    const command = continues && !gaps.has(point[0]) ? 'L' : 'M'
+    continues = true
+    return `${command}${x.toFixed(2)} ${y.toFixed(2)}`
+  }).join(' ')
+})
+
+let animation = 0
+let lastFrame = 0
+let lastUpdate = 0
+function pause() {
+  playing.value = false
+  cancelAnimationFrame(animation)
+  lastFrame = 0
+  lastUpdate = 0
+}
+function advance(now: number) {
+  if (!playing.value) return
+  if (!lastFrame) lastFrame = now
+  // Limit native map marker synchronization while retaining elapsed playback time.
+  if (now - lastUpdate >= 50) {
+    time.value = Math.min(props.trip.endedAt, time.value + (now - lastFrame) * multiplier.value)
+    lastFrame = now
+    lastUpdate = now
+  }
+  if (time.value >= props.trip.endedAt) pause()
+  else animation = requestAnimationFrame(advance)
+}
+function togglePlay() {
+  if (playing.value) return pause()
+  if (time.value >= props.trip.endedAt) time.value = props.trip.startedAt
+  playing.value = true
+  animation = requestAnimationFrame(advance)
+}
+function seek(at: number) {
+  pause()
+  time.value = Math.min(props.trip.endedAt, Math.max(props.trip.startedAt, at))
+}
+function seekChart(event: MouseEvent) {
+  const bounds = (event.currentTarget as SVGElement).getBoundingClientRect()
+  if (bounds.width > 0) seek(props.trip.startedAt + (event.clientX - bounds.left) / bounds.width * totalDuration.value)
+}
+onBeforeUnmount(pause)
+</script>
+
+<template>
+  <div class="trip-layout dn-local-button-colors">
+    <div class="trip-map">
+      <DuoLocationMap :mine="null" :partner="marker" :route-paths="paths" :route-stops="stopLabels" />
+    </div>
+    <div class="trip-body">
+      <section v-if="replayable" class="trip-replay" aria-label="Odtwarzanie trasy">
+        <div class="trip-replay-controls">
+          <button type="button" class="dn-button-secondary trip-play" :aria-label="playing ? 'Wstrzymaj odtwarzanie' : 'Odtwórz trasę'" @click="togglePlay">
+            <ion-icon :icon="playing ? pauseOutline : playOutline" aria-hidden="true" />
+          </button>
+          <div class="trip-replay-caption">
+            <strong>{{ timeLabel(time) }}</strong>
+            <span v-if="frame">
+              {{ labels[frame.activity] }}<template v-if="frame.sample?.speedMps != null"> · {{ kph(frame.sample.speedMps) }}</template>
+              <template v-if="frame.distanceMeters !== undefined"> · {{ km(frame.distanceMeters) }}</template>
+            </span>
+            <span v-else>Przerwa w pomiarach</span>
+          </div>
+          <select v-model.number="multiplier" aria-label="Prędkość odtwarzania">
+            <option :value="10">10×</option>
+            <option :value="30">30×</option>
+            <option :value="60">60×</option>
+            <option :value="120">120×</option>
+          </select>
+        </div>
+        <input type="range" class="trip-seek" :min="trip.startedAt" :max="trip.endedAt" step="any"
+          :value="time" aria-label="Czas odtwarzania" :aria-valuetext="timeLabel(time)"
+          @input="seek(Number(($event.target as HTMLInputElement).value))">
+        <div v-if="trip.timeline.length" class="trip-chart">
+          <div class="trip-chart-options" role="group" aria-label="Wartość na wykresie">
+            <button type="button" :aria-pressed="chartMetric === 'speed'" @click="chartMetric = 'speed'">Prędkość</button>
+            <button type="button" :aria-pressed="chartMetric === 'distance'" @click="chartMetric = 'distance'">Dystans</button>
+          </div>
+          <svg viewBox="0 0 400 100" preserveAspectRatio="none" aria-hidden="true" @click="seekChart">
+            <path d="M0 94H400 M0 54H400 M0 14H400" class="chart-grid" />
+            <path :d="chartPath" class="chart-series" />
+            <path :d="`M${cursor} 7V94`" class="chart-cursor" />
+          </svg>
+        </div>
+      </section>
+      <p v-else class="trip-note">Za mało pomiarów do odtworzenia trasy.</p>
+      <p v-if="trip.gapSeconds" class="trip-note">Przerwy w rejestrowaniu · {{ duration(trip.gapSeconds) }}. Linia trasy urywa się tam, gdzie brakuje pomiarów.</p>
+      <dl class="trip-stats">
+        <div v-for="stat in statistics" :key="stat.label"><dt>{{ stat.label }}</dt><dd>{{ stat.value }}</dd></div>
+      </dl>
+      <section v-if="trip.segments.length > 1 || trip.stops.length" class="trip-events" aria-label="Odcinki i postoje">
+        <h3>Odcinki i postoje</h3>
+        <button v-for="segment in trip.segments" :key="`segment-${segment.startedAt}`" type="button" @click="seek(segment.startedAt)">
+          <ion-icon :icon="playOutline" aria-hidden="true" />
+          <span>{{ labels[segment.activity] }}</span><small>{{ timeLabel(segment.startedAt) }} · {{ km(segment.distanceMeters) }}</small>
+        </button>
+        <button v-for="stop in trip.stops" :key="`stop-${stop.startedAt}`" type="button" @click="seek(stop.startedAt)">
+          <ion-icon :icon="timeOutline" aria-hidden="true" />
+          <span>Postój</span><small>{{ timeLabel(stop.startedAt) }} · {{ duration((stop.endedAt - stop.startedAt) / 1000) }}</small>
+        </button>
+      </section>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.trip-layout { display: grid; grid-template-rows: clamp(200px, 36dvh, 500px) minmax(0, 1fr); min-height: 0; flex: 1; background: var(--dn-bg); }
+.trip-map { min-height: 0; overflow: hidden; margin: 10px 12px 0; border-radius: 22px; border: 1px solid var(--dn-line); --location-controls-safe-top: 0px; }
+.trip-map :deep(.duo-map) { height: 100%; }
+.trip-body { overflow: auto; overscroll-behavior: contain; padding: 18px max(16px, calc((100% - 660px) / 2)) max(24px, env(safe-area-inset-bottom)); background: var(--dn-bg); }
+.trip-replay { display: grid; gap: 12px; padding: 14px; border: 1px solid var(--dn-line); border-radius: 21px; background: var(--dn-canvas); }
+.trip-replay-controls { display: flex; align-items: center; gap: 12px; }
+.trip-play { display: grid; place-items: center; min-width: 46px; min-height: 46px; padding: 0; border-radius: 50%; background: var(--dn-ink); color: var(--dn-bg); font-size: 19px; }
+.trip-replay-caption { flex: 1; display: grid; gap: 2px; font-variant-numeric: tabular-nums; min-width: 0; }
+.trip-replay-caption strong { font: 600 1.35rem / 1.2 var(--dn-serif); }
+.trip-replay-caption span, .trip-note { color: var(--dn-muted); font-size: .83rem; }
+.trip-replay select { min-height: 44px; padding: 0 9px; color: var(--dn-ink); background: var(--dn-bg); border: 1px solid var(--dn-line); border-radius: 999px; }
+.trip-seek { width: 100%; min-height: 30px; accent-color: var(--dn-ink); }
+.trip-chart { padding: 8px; border: 1px solid var(--dn-line); border-radius: 15px; background: var(--dn-bg); }
+.trip-chart-options { display: flex; gap: 4px; padding-bottom: 4px; }
+.trip-chart-options button { min-height: 44px; padding: 4px 12px; border: 0; border-radius: 999px; background: transparent; color: var(--dn-muted); }
+.trip-chart-options button[aria-pressed="true"] { background: var(--dn-cream); color: var(--dn-cream-ink); font-weight: 650; }
+.trip-chart svg { display: block; width: 100%; height: 84px; cursor: crosshair; }
+.trip-chart path { fill: none; vector-effect: non-scaling-stroke; }
+.chart-grid { stroke: var(--dn-line); }
+.chart-series { stroke: var(--dn-ink); stroke-width: 1.8px; }
+.chart-cursor { stroke: var(--dn-muted); stroke-dasharray: 4 3; }
+.trip-note { margin: 12px 0; padding: 10px 12px; border-radius: 13px; background: var(--dn-canvas); line-height: 1.45; }
+.trip-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(134px, 1fr)); gap: 10px 20px; margin: 20px 0 0; }
+.trip-stats div { border-top: 1px solid var(--dn-line); padding-top: 8px; }
+.trip-stats dt { color: var(--dn-muted); font-size: .83rem; }
+.trip-stats dd { margin: 4px 0 0; font: 600 1.42rem/1.15 var(--dn-serif); font-variant-numeric: tabular-nums; }
+.trip-events h3 { margin: 24px 0 8px; font: 600 1.33rem/1.2 var(--dn-serif); }
+.trip-events button { display: flex; align-items: center; text-align: left; gap: 8px; width: 100%; min-height: 44px; padding: 6px 10px; border: 0; border-bottom: 1px solid var(--dn-line); color: var(--dn-ink); background: var(--dn-bg); }
+.trip-events button:hover { background: var(--dn-canvas); }
+.trip-layout button:focus-visible { outline: 2px solid var(--dn-ink); outline-offset: -2px; }
+.trip-events button span { flex: 1; }
+.trip-events button small { color: var(--dn-muted); text-align: end; }
+</style>

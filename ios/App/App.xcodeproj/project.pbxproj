@@ -37,6 +37,14 @@
 		DA1D0E000000000000000014 /* DuoNestWidget.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = DA1D0E000000000000000001 /* DuoNestWidget.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		DC129A000000000000000014 /* DuoLocationPush.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = DC129A000000000000000001 /* DuoLocationPush.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		DA1D0E000000000000000037 /* DuoLocationPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA1D0E000000000000000036 /* DuoLocationPlugin.swift */; };
+		DA1D0E000000000000000071 /* DuoHistoryTrip.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA1D0E000000000000000070 /* DuoHistoryTrip.swift */; };
+		DA1D0E000000000000000073 /* DuoHistoryStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA1D0E000000000000000072 /* DuoHistoryStore.swift */; };
+		DA1D0E000000000000000075 /* DuoHistorySync.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA1D0E000000000000000074 /* DuoHistorySync.swift */; };
+		DA1D0E000000000000000077 /* DuoLocationHistory.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA1D0E000000000000000076 /* DuoLocationHistory.swift */; };
+		DA1D0E000000000000000079 /* DuoHistoryCrypto.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA1D0E000000000000000078 /* DuoHistoryCrypto.swift */; };
+		DA1D0E000000000000000081 /* DuoLocationSharingCrypto.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA1D0E000000000000000080 /* DuoLocationSharingCrypto.swift */; };
+		DA1D0E000000000000000083 /* DuoForegroundLocation.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA1D0E000000000000000082 /* DuoForegroundLocation.swift */; };
+		DA1D0E000000000000000085 /* DuoSavedLocationPlaces.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA1D0E000000000000000084 /* DuoSavedLocationPlaces.swift */; };
 		DA1D0E000000000000000039 /* DuoAppleMapsPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA1D0E000000000000000038 /* DuoAppleMapsPlugin.swift */; };
 		F1B3A5E70000000000000011 /* FirebaseAppCheck in Frameworks */ = {isa = PBXBuildFile; productRef = F1B3A5E70000000000000001 /* FirebaseAppCheck */; };
 		F1B3A5E70000000000000012 /* FirebaseCore in Frameworks */ = {isa = PBXBuildFile; productRef = F1B3A5E70000000000000002 /* FirebaseCore */; };
@@ -110,6 +118,14 @@
 		DA1D0E000000000000000006 /* DuoWidgetPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DuoWidgetPlugin.swift; sourceTree = "<group>"; };
 		DA1D0E000000000000000007 /* DuoNestWidgetDebug.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = DuoNestWidgetDebug.entitlements; sourceTree = "<group>"; };
 		DA1D0E000000000000000036 /* DuoLocationPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DuoLocationPlugin.swift; sourceTree = "<group>"; };
+		DA1D0E000000000000000070 /* DuoHistoryTrip.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DuoHistoryTrip.swift; sourceTree = "<group>"; };
+		DA1D0E000000000000000072 /* DuoHistoryStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DuoHistoryStore.swift; sourceTree = "<group>"; };
+		DA1D0E000000000000000074 /* DuoHistorySync.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DuoHistorySync.swift; sourceTree = "<group>"; };
+		DA1D0E000000000000000076 /* DuoLocationHistory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DuoLocationHistory.swift; sourceTree = "<group>"; };
+		DA1D0E000000000000000078 /* DuoHistoryCrypto.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DuoHistoryCrypto.swift; sourceTree = "<group>"; };
+		DA1D0E000000000000000080 /* DuoLocationSharingCrypto.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DuoLocationSharingCrypto.swift; sourceTree = "<group>"; };
+		DA1D0E000000000000000082 /* DuoForegroundLocation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DuoForegroundLocation.swift; sourceTree = "<group>"; };
+		DA1D0E000000000000000084 /* DuoSavedLocationPlaces.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DuoSavedLocationPlaces.swift; sourceTree = "<group>"; };
 		DA1D0E000000000000000038 /* DuoAppleMapsPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DuoAppleMapsPlugin.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -171,6 +187,14 @@
 				80294CDAAD3D47B4A8A20304 /* DuoMetricKitPlugin.swift */,
 				DA1D0E000000000000000006 /* DuoWidgetPlugin.swift */,
 				DA1D0E000000000000000036 /* DuoLocationPlugin.swift */,
+				DA1D0E000000000000000070 /* DuoHistoryTrip.swift */,
+				DA1D0E000000000000000072 /* DuoHistoryStore.swift */,
+				DA1D0E000000000000000074 /* DuoHistorySync.swift */,
+				DA1D0E000000000000000076 /* DuoLocationHistory.swift */,
+				DA1D0E000000000000000078 /* DuoHistoryCrypto.swift */,
+				DA1D0E000000000000000080 /* DuoLocationSharingCrypto.swift */,
+				DA1D0E000000000000000082 /* DuoForegroundLocation.swift */,
+				DA1D0E000000000000000084 /* DuoSavedLocationPlaces.swift */,
 				DA1D0E000000000000000038 /* DuoAppleMapsPlugin.swift */,
 				80294CDAAD3D47B4A8A20306 /* PrivacyInfo.xcprivacy */,
 				50379B222058CBB4000EE86E /* capacitor.config.json */,
@@ -378,6 +402,14 @@
 				80294CDAAD3D47B4A8A20303 /* DuoMetricKitPlugin.swift in Sources */,
 				DA1D0E000000000000000013 /* DuoWidgetPlugin.swift in Sources */,
 				DA1D0E000000000000000037 /* DuoLocationPlugin.swift in Sources */,
+				DA1D0E000000000000000071 /* DuoHistoryTrip.swift in Sources */,
+				DA1D0E000000000000000073 /* DuoHistoryStore.swift in Sources */,
+				DA1D0E000000000000000075 /* DuoHistorySync.swift in Sources */,
+				DA1D0E000000000000000077 /* DuoLocationHistory.swift in Sources */,
+				DA1D0E000000000000000079 /* DuoHistoryCrypto.swift in Sources */,
+				DA1D0E000000000000000081 /* DuoLocationSharingCrypto.swift in Sources */,
+				DA1D0E000000000000000083 /* DuoForegroundLocation.swift in Sources */,
+				DA1D0E000000000000000085 /* DuoSavedLocationPlaces.swift in Sources */,
 				DA1D0E000000000000000039 /* DuoAppleMapsPlugin.swift in Sources */,
 				DA1D0E000000000000000012 /* DoodleWidgetShared.swift in Sources */,
 				DC129A000000000000000012 /* LocationUpload.swift in Sources */,

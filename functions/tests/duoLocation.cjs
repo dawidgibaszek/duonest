@@ -7,6 +7,7 @@ const { claimDuoLocation, locationSession, publishDuoLocation, requestDuoLocatio
 const target = 'partnership_locations/nest/location_fixes/partner'
 const requestStatus = 'partnership_locations/nest/location_requests/partner'
 const recipientGrant = 'location_grants/them'
+const securityConfig = 'location_security/config'
 const hour = 60 * 60_000
 const continuous = { sharingMode: 'continuous' }
 const continuousEnd = 253402300799000
@@ -126,6 +127,58 @@ test('publishes the first native fix once without a push request', async () => {
     await assert.rejects(f.submit(stopped.token), { status: 401 })
     assert.equal(f.records.has(target), false)
   }
+})
+
+test('E2EE cutover blocks legacy sessions, requests and previously issued upload credentials', async () => {
+  const f = fixture('android')
+  const initial = await f.session('start', continuous)
+  await f.submit(initial.token)
+  const requested = await f.request()
+  assert.equal(requested.status, 'requested')
+  const { credential } = await f.claim(initial.deviceSecret)
+  const saved = f.records.get(target)
+  f.records.set(securityConfig, { e2eeOnly: true })
+  assert.deepEqual(await f.session(), { enabled: false })
+  assert.deepEqual(await f.session('resume', initial), { enabled: false })
+  assert.deepEqual(await f.session('status'), { enabled: false })
+  for (const source of ['manual', 'map', 'widget']) {
+    assert.deepEqual(await f.request('nest', source), { status: 'unavailable' })
+  }
+  await assert.rejects(f.claim(initial.deviceSecret), { status: 401 })
+  await assert.rejects(f.submit(credential), { status: 401 })
+  assert.equal(f.records.get(target), saved)
+  assert.equal(f.records.get(requestStatus).status, 'pending')
+  assert.equal(f.sent.length, 1)
+
+  assert.deepEqual(await f.session('stop', initial), { enabled: false })
+  assert.equal(f.records.has(target), false)
+  assert.equal(f.records.has(requestStatus), false)
+  assert.equal(f.records.has(recipientGrant), false)
+  f.records.set(securityConfig, { e2eeOnly: 'false' })
+  assert.deepEqual(await f.session(), { enabled: false })
+  f.records.set(securityConfig, { e2eeOnly: false })
+  assert.equal((await f.session()).enabled, true)
+})
+
+test('initial upload checks cutover inside the transaction after validating its account', async () => {
+  const f = fixture()
+  const { token } = await f.session()
+  f.auth.getUser = async () => {
+    f.records.set(securityConfig, { e2eeOnly: true })
+    return { disabled: false }
+  }
+  await assert.rejects(f.submit(token), { status: 401 })
+  assert.equal(f.records.has(target), false)
+})
+
+test('a cutover before FCM delivery prevents the previously reserved request from waking a device', async () => {
+  const f = fixture('android')
+  const { token } = await f.session('start', continuous)
+  await f.submit(token)
+  let reads = 0
+  f.records.set(securityConfig, { get e2eeOnly() { return ++reads > 1 } })
+  assert.deepEqual(await f.request(), { status: 'unavailable' })
+  assert.equal(f.sent.length, 0)
 })
 
 test('expires pending Android requests and rejects a late response after sharing stops', async t => {
@@ -653,6 +706,19 @@ test('Firestore watches expose only current fixes and paired clients can read sa
     assert.equal(attempts.find(result => result.status === 'rejected')?.reason.status, 401)
     assert.deepEqual((await readStatus()).data(), { ...projection, status: 'completed' })
     assert.equal((await firstWatch()).get('expires_at').toMillis(), continuousEnd)
+
+    const config = db.doc(securityConfig)
+    const clientConfig = doc(partner, securityConfig)
+    await assert.rejects(getDocFromServer(clientConfig), denied)
+    await assert.rejects(setDoc(clientConfig, { e2eeOnly: false }), denied)
+    await config.set({ e2eeOnly: true })
+    await assert.rejects(request(), denied)
+    await assert.rejects(firstWatch(), denied)
+    await assert.rejects(readStatus(), denied)
+    await assert.rejects(getDocFromServer(doc(partner, parentPath)), denied)
+    await config.set({ e2eeOnly: false })
+    assert.equal((await request()).exists(), true)
+    assert.equal((await readStatus()).get('status'), 'completed')
 
     await revokeDuoLocation(db, uid, active.grantId)
     assert.equal((await request()).exists(), false)

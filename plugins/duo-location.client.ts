@@ -4,6 +4,8 @@ import { FirebaseMessaging } from '@capacitor-firebase/messaging'
 import { computed, ref, watch, watchEffect } from 'vue'
 import { isAuthLoading, isLoggingOut } from '~/composables/duo/state'
 import { observeDuoLocation, retryLocationStop, stopDuoLocation, useDuoLocation } from '~/composables/useDuoLocation'
+import { locationHistoryApi, nativeHistoryStatus, stopLocationHistory, type LocationHistoryStatus } from '~/composables/useDuoLocationHistory'
+import { legacyLocationConfirmed, locationSharingStatus } from '~/composables/useDuoLocationSharing'
 import { needsPairingOnboarding, useDuoPersonalization } from '~/composables/useDuoPersonalization'
 
 export default defineNuxtPlugin(() => {
@@ -23,9 +25,10 @@ export default defineNuxtPlugin(() => {
   })
   let partnerSession: string | undefined
   let automaticRetryAt = 0
-  watch(pairKey, () => {
+  watch(pairKey, (key, previous) => {
     partnerSession = undefined
     nextMapRequestAt.value = 0
+    if (native && previous && key !== previous) void stopLocationHistory().catch(() => {})
   })
   watch(() => theirPosition.value?.sessionVersion, version => {
     if (!version) return
@@ -37,9 +40,15 @@ export default defineNuxtPlugin(() => {
   })
   const previewVisible = computed(() => foreground.value && nestCards.value.includes('location') &&
     (route.value.path === '/tabs/nest' || route.value.path === '/tabs/nest/'))
-  const followRequests = computed(() => foreground.value && mapVisible.value)
-  const followOwn = computed(() => foreground.value && (mapVisible.value || localSharing.value || updatingSharing.value))
-  const followPartner = computed(() => followRequests.value || previewVisible.value)
+  const legacyMode = computed(() => legacyLocationConfirmed(activePair.value))
+  const checkLocationMode = () => {
+    const pair = activePair.value
+    if (foreground.value && pairKey.value && pair) void locationSharingStatus(pair).catch(() => {})
+  }
+  watch([pairKey, foreground], checkLocationMode, { immediate: true })
+  const followRequests = computed(() => legacyMode.value && foreground.value && mapVisible.value)
+  const followOwn = computed(() => legacyMode.value && foreground.value && (mapVisible.value || localSharing.value || updatingSharing.value))
+  const followPartner = computed(() => followRequests.value || (legacyMode.value && previewVisible.value))
   watch([pairKey, () => followOwn.value || followPartner.value], ([key, follow], _, onCleanup) => {
     const stop = observeDuoLocation(key && follow ? activePair.value : null, {
       own: followOwn, partner: followPartner, requests: followRequests
@@ -47,7 +56,7 @@ export default defineNuxtPlugin(() => {
     if (stop) onCleanup(stop)
   }, { immediate: true })
 
-  const mapScope = computed(() => foreground.value && mapVisible.value && !isAuthLoading.value && !isLoggingOut.value && pairKey.value)
+  const mapScope = computed(() => followRequests.value && pairKey.value)
   let generation = 0
   const fallbackMessage = ref('')
   const expectedRequest = ref<{ requestId?: string; expiresAt: number }>()
@@ -155,8 +164,19 @@ export default defineNuxtPlugin(() => {
   const refresh = () => {
     void retryLocationStop().catch(() => {})
     clock.value = Date.now()
+    checkLocationMode()
     if (foreground.value) void refreshLocationStatus()
     if (!needsPairingOnboarding.value) void resumeSharing().finally(() => refreshSharingConsent().catch(() => {}))
+    if (native && foreground.value && pairKey.value) {
+      const currentPair = pairKey.value
+      void nativeHistoryStatus().then(async local => {
+        if (!local.active && !local.uid) return
+        const server = await locationHistoryApi<LocationHistoryStatus>({ action: 'status' })
+        if (pairKey.value === currentPair && (!server.recording || server.expiresAt !== local.expiresAt)) {
+          await stopLocationHistory({ expectedExpiresAt: local.expiresAt })
+        }
+      }).catch(() => {})
+    }
   }
   window.addEventListener('online', refresh)
   let tick: ReturnType<typeof setInterval> | undefined

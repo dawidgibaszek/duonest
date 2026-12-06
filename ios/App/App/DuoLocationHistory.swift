@@ -1,0 +1,486 @@
+import CoreLocation
+import CoreMotion
+import UIKit
+
+// The app owns this recorder. Location Push and WidgetKit never load its queue.
+@MainActor
+final class DuoLocationHistory: NSObject, @preconcurrency CLLocationManagerDelegate {
+    static let shared = DuoLocationHistory()
+    private static let enabledKey = "duonest.location-history.enabled"
+    private static let boundaryId = "duonest.history.stationary-region"
+
+    private struct Activation {
+        let grant: DuoHistoryGrant
+        let complete: (String?) -> Void
+        var askedForAlways = false
+    }
+
+    private lazy var monitor: CLLocationManager = makeManager()
+    private lazy var sampler: CLLocationManager = makeManager()
+    private let motion = CMMotionActivityManager()
+    private let sync = DuoHistorySync()
+    private var grant: DuoHistoryGrant?
+    private var activation: Activation?
+    private var activationTimeout: DispatchWorkItem?
+    private var detector = DuoHistoryTripDetector()
+    private var monitoring = false
+    private var motionMonitoring = false
+    private var recentMotion: (activity: CMMotionActivity, receivedAt: Date)?
+    private var sampling = false
+    private var recentSpeed: Double?
+    private var lastCapturedAt: Int64 = 0
+    private var warmup: DispatchWorkItem?
+    private var expiration: DispatchWorkItem?
+    private var endServiceSession: (() -> Void)?
+    private var batteryMonitoringWasEnabled: Bool?
+    private var boundary: CLCircularRegion?
+    private var restoring = false
+    private var beganAt: Int64 = 0
+    private var unpublished: DuoHistoryTrip?
+    private var storageUnavailable = false
+
+    private override init() {
+        super.init()
+        sync.unauthorized = { [weak self] in try? self?.stop(revoke: false) }
+        sync.freedQueueSlot = { [weak self] in self?.resumeAfterStorageFailure() }
+        NotificationCenter.default.addObserver(self, selector: #selector(energyChanged(_:)),
+                                               name: Notification.Name.NSProcessInfoPowerStateDidChange, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(energyChanged(_:)),
+                                               name: UIDevice.batteryLevelDidChangeNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(protectedDataAvailable(_:)),
+                                               name: UIApplication.protectedDataDidBecomeAvailableNotification, object: nil)
+    }
+
+    private func makeManager() -> CLLocationManager {
+        let manager = CLLocationManager()
+        manager.delegate = self
+        return manager
+    }
+
+    func restore() {
+        guard !restoring, grant == nil, UserDefaults.standard.bool(forKey: Self.enabledKey) else { return }
+        restoring = true
+        defer { restoring = false }
+        let previous: DuoHistoryGrant?
+        do { previous = try DuoHistoryStore.restore() }
+        catch { return }
+        guard let previous else {
+            try? stop(revoke: false)
+            return
+        }
+        grant = previous
+        guard previous.isValid, permissionAvailable else {
+            try? stop(revoke: true)
+            return
+        }
+        do {
+            guard try DuoHistoryKey.forAccount(previous.uid, create: false)?.ownerKeyId == previous.ownerKeyId else {
+                try? stop(revoke: true)
+                return
+            }
+        } catch {
+            grant = nil
+            return
+        }
+        do {
+            detector = try DuoHistoryStore.loadDetector(previous)
+            if let tripId = detector.trip?.tripId, DuoHistoryStore.hasQueued(tripId, grant: previous) {
+                detector = DuoHistoryTripDetector()
+            }
+        } catch {
+            // A damaged checkpoint must not prevent syncing already completed trips.
+            detector = DuoHistoryTripDetector()
+        }
+        beganAt = previous.beganAt
+        lastCapturedAt = detector.trip?.points.last?.capturedAt ?? detector.anchor?.capturedAt ?? 0
+        let completed = detector.recover(at: now)
+        if completed != nil { persist(completed) }
+        guard grant == previous else { return }
+        beginMonitoring(previous)
+        sync.restore(previous)
+        if detector.trip != nil { startSampling() }
+    }
+
+    func becameActive() {
+        restore()
+        if activation != nil { resolvePermission() }
+        guard currentGrant() != nil else { return }
+        if storageUnavailable { resumeAfterStorageFailure() }
+        guard !storageUnavailable else { return }
+        startMotion(allowPrompt: true)
+        sync.sendNext()
+        if !sampling { startSampling() }
+    }
+
+    func start(_ grant: DuoHistoryGrant, complete: @escaping (String?) -> Void) {
+        guard UIApplication.shared.applicationState == .active else {
+            complete("Otwórz DuoNest, aby włączyć historię lokalizacji.")
+            return
+        }
+        guard activation == nil else {
+            complete("Trwa prośba o dostęp do lokalizacji.")
+            return
+        }
+        activation = Activation(grant: grant, complete: complete)
+        let timeout = DispatchWorkItem { [weak self] in
+            self?.finishActivation("W ustawieniach DuoNest włącz lokalizację „Zawsze” i dokładne położenie.")
+        }
+        activationTimeout = timeout
+        DispatchQueue.main.asyncAfter(deadline: .now() + 40, execute: timeout)
+        if monitor.authorizationStatus == .notDetermined {
+            monitor.requestWhenInUseAuthorization()
+        } else {
+            resolvePermission()
+        }
+    }
+
+    private func resolvePermission() {
+        guard let activation else { return }
+        if permissionAvailable {
+            guard activation.grant.isValid else {
+                finishActivation("Sesja rejestrowania wygasła.")
+                return
+            }
+            do {
+                if grant?.token != activation.grant.token || grant?.uid != activation.grant.uid {
+                    try clearRecording(revoke: true)
+                    try DuoHistoryStore.save(activation.grant)
+                    grant = activation.grant
+                    beganAt = activation.grant.beganAt
+                    UserDefaults.standard.set(true, forKey: Self.enabledKey)
+                    beginMonitoring(activation.grant)
+                    sync.restore(activation.grant)
+                    startSampling()
+                }
+                finishActivation(nil)
+            } catch {
+                finishActivation("Nie udało się zapisać ustawień historii lokalizacji.")
+            }
+            return
+        }
+        switch monitor.authorizationStatus {
+        case .notDetermined:
+            return
+        case .authorizedWhenInUse:
+            if !activation.askedForAlways {
+                self.activation?.askedForAlways = true
+                monitor.requestAlwaysAuthorization()
+            }
+        default:
+            finishActivation("W ustawieniach DuoNest włącz lokalizację „Zawsze” i dokładne położenie.")
+        }
+    }
+
+    private func finishActivation(_ message: String?) {
+        activationTimeout?.cancel()
+        activationTimeout = nil
+        let callback = activation?.complete
+        activation = nil
+        callback?(message)
+    }
+
+    func stop(revoke: Bool = true) throws {
+        finishActivation("Rejestrowanie zostało zatrzymane.")
+        try clearRecording(revoke: revoke)
+    }
+
+    private func clearRecording(revoke: Bool) throws {
+        let previous = grant ?? (try? DuoHistoryStore.restore())
+        grant = nil
+        UserDefaults.standard.removeObject(forKey: Self.enabledKey)
+        stopSampling()
+        if monitoring {
+            monitor.stopMonitoringSignificantLocationChanges()
+            monitor.stopMonitoringVisits()
+            monitoring = false
+        }
+        removeBoundary()
+        motion.stopActivityUpdates()
+        motionMonitoring = false
+        recentMotion = nil
+        expiration?.cancel()
+        expiration = nil
+        endServiceSession?()
+        endServiceSession = nil
+        if let original = batteryMonitoringWasEnabled {
+            UIDevice.current.isBatteryMonitoringEnabled = original
+            batteryMonitoringWasEnabled = nil
+        }
+        detector = DuoHistoryTripDetector()
+        beganAt = 0
+        lastCapturedAt = 0
+        unpublished = nil
+        storageUnavailable = false
+        sync.stop(previous, revoke: revoke)
+        try DuoHistoryStore.remove()
+    }
+
+    var status: [String: Any] {
+        restore()
+        guard let grant = currentGrant() else { return ["active": false, "state": "disabled"] }
+        let state: String
+        if storageUnavailable { state = "storageUnavailable" }
+        else if powerLimited { state = "lowPower" }
+        else if detector.trip != nil { state = "recording" }
+        else { state = sampling ? "possibleMovement" : "stationary" }
+        return ["active": true, "uid": grant.uid, "expiresAt": grant.expiresAt, "state": state]
+    }
+
+    func handleBackgroundEvents(completion: @escaping () -> Void) {
+        sync.handleEvents(completion: completion)
+    }
+
+    private var now: Int64 { Int64(Date().timeIntervalSince1970 * 1000) }
+    private var permissionAvailable: Bool {
+        monitor.authorizationStatus == .authorizedAlways && monitor.accuracyAuthorization == .fullAccuracy
+    }
+    private var powerLimited: Bool {
+        let battery = UIDevice.current.batteryLevel
+        return ProcessInfo.processInfo.isLowPowerModeEnabled || (battery >= 0 && battery < 0.15)
+    }
+
+    private func currentGrant() -> DuoHistoryGrant? {
+        guard let grant else { return nil }
+        guard grant.isValid, permissionAvailable else {
+            try? stop(revoke: true)
+            return nil
+        }
+        return grant
+    }
+
+    private func beginMonitoring(_ grant: DuoHistoryGrant) {
+        guard !monitoring else { return }
+        monitoring = true
+        if #available(iOS 18.0, *) {
+            let session = CLServiceSession(authorization: .always)
+            endServiceSession = { session.invalidate() }
+        }
+        if CLLocationManager.significantLocationChangeMonitoringAvailable() { monitor.startMonitoringSignificantLocationChanges() }
+        monitor.startMonitoringVisits()
+        boundary = monitor.monitoredRegions.first(where: { $0.identifier == Self.boundaryId }) as? CLCircularRegion
+        startMotion(allowPrompt: UIApplication.shared.applicationState == .active)
+        batteryMonitoringWasEnabled = UIDevice.current.isBatteryMonitoringEnabled
+        UIDevice.current.isBatteryMonitoringEnabled = true
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, self.grant == grant else { return }
+            _ = self.currentGrant()
+        }
+        expiration = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + max(0, grant.expiresAt / 1000 - Date().timeIntervalSince1970), execute: work)
+    }
+
+    private func startMotion(allowPrompt: Bool) {
+        guard !motionMonitoring, CMMotionActivityManager.isActivityAvailable() else { return }
+        let authorization = CMMotionActivityManager.authorizationStatus()
+        guard authorization == .authorized || (authorization == .notDetermined && allowPrompt) else { return }
+        motionMonitoring = true
+        motion.startActivityUpdates(to: .main) { [weak self] activity in
+            guard let self, let activity, self.currentGrant() != nil else { return }
+            self.recentMotion = (activity, Date())
+            if activity.confidence != .low && (activity.walking || activity.running || activity.cycling || activity.automotive)
+                && !activity.stationary {
+                self.startSampling()
+            }
+            self.tuneSampler()
+        }
+    }
+
+    private func startSampling() {
+        guard !sampling, !storageUnavailable, currentGrant() != nil else { return }
+        sampling = true
+        sampler.allowsBackgroundLocationUpdates = true
+        sampler.showsBackgroundLocationIndicator = true
+        sampler.pausesLocationUpdatesAutomatically = true
+        tuneSampler()
+        sampler.startUpdatingLocation()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, self.detector.trip == nil else { return }
+            self.stopSampling()
+        }
+        warmup = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 90, execute: work)
+    }
+
+    private func stopSampling() {
+        warmup?.cancel()
+        warmup = nil
+        if sampling {
+            sampler.stopUpdatingLocation()
+            sampler.allowsBackgroundLocationUpdates = false
+            sampling = false
+        }
+        recentSpeed = nil
+    }
+
+    @objc private nonisolated func energyChanged(_ notification: Notification) {
+        DispatchQueue.main.async { [weak self] in self?.tuneSampler() }
+    }
+
+    @objc private nonisolated func protectedDataAvailable(_ notification: Notification) {
+        DispatchQueue.main.async { [weak self] in self?.becameActive() }
+    }
+
+    private func tuneSampler() {
+        guard sampling, let grant else { return }
+        let activity = recentMotion?.activity
+        let stationary = recentSpeed.map { $0 <= 0.6 } ?? (activity?.stationary == true)
+        let economy = powerLimited || grant.profile == "economy"
+        let vehicle = activity?.automotive == true && activity?.stationary != true
+        let distance: CLLocationDistance
+        if stationary || detector.trip == nil { distance = kCLDistanceFilterNone }
+        else if economy { distance = vehicle ? 60 : 35 }
+        else if grant.profile == "precise" { distance = vehicle ? 16 : 8 }
+        else { distance = vehicle ? 30 : 14 }
+        sampler.distanceFilter = distance
+        sampler.desiredAccuracy = economy ? kCLLocationAccuracyNearestTenMeters : kCLLocationAccuracyBest
+        sampler.activityType = vehicle ? .automotiveNavigation : .other
+    }
+
+    private func sampleInterval(_ grant: DuoHistoryGrant, activity: String) -> Int64 {
+        if powerLimited { return 25_000 }
+        let base: Int64
+        switch activity {
+        case "vehicle": base = 5_000
+        case "cycling", "running": base = 8_000
+        case "walking": base = 12_000
+        default: base = 15_000
+        }
+        if grant.profile == "economy" { return base * 2 }
+        if grant.profile == "precise" { return max(5_000, base / 2) }
+        return base
+    }
+
+    private func classify(_ location: CLLocation, speed: Double?) -> (String, Double) {
+        guard let recentMotion, Date().timeIntervalSince(recentMotion.receivedAt) < 15 * 60,
+              recentMotion.activity.startDate.timeIntervalSince(location.timestamp) <= 5,
+              recentMotion.activity.confidence != .low else { return ("unknown", 0) }
+        let activity = recentMotion.activity
+        let confidence: Double = activity.confidence == .high ? 0.9 : 0.65
+        if activity.stationary, speed.map({ $0 < 1 }) != false { return ("stationary", confidence) }
+        if activity.automotive { return ("vehicle", confidence) }
+        if activity.cycling, speed.map({ $0 < 22 }) != false { return ("cycling", confidence) }
+        if activity.running, speed.map({ $0 < 9 }) != false { return ("running", confidence) }
+        if activity.walking, speed.map({ $0 < 4 }) != false { return ("walking", confidence) }
+        return ("unknown", 0)
+    }
+
+    private func persist(_ completed: DuoHistoryTrip?) {
+        guard let grant else { return }
+        do {
+            try DuoHistoryStore.saveDetector(detector, completed: completed, grant: grant)
+            storageUnavailable = false
+            unpublished = nil
+            if completed != nil { sync.sendNext() }
+        } catch {
+            storageUnavailable = true
+            unpublished = completed
+            stopSampling()
+        }
+    }
+
+    private func resumeAfterStorageFailure() {
+        guard storageUnavailable, currentGrant() != nil else { return }
+        persist(unpublished)
+        if !storageUnavailable { startSampling() }
+    }
+
+    private func updateBoundary(with point: DuoHistoryPoint) {
+        guard CLLocationManager.isMonitoringAvailable(for: CLCircularRegion.self), point.accuracy <= 40 else { return }
+        let center = CLLocationCoordinate2D(latitude: point.latitude, longitude: point.longitude)
+        let radius = min(monitor.maximumRegionMonitoringDistance, max(120, point.accuracy * 3))
+        guard radius >= 100 else { return }
+        if let boundary, boundary.contains(center) { return }
+        removeBoundary()
+        let region = CLCircularRegion(center: center, radius: radius, identifier: Self.boundaryId)
+        region.notifyOnEntry = false
+        region.notifyOnExit = true
+        boundary = region
+        monitor.startMonitoring(for: region)
+    }
+
+    private func removeBoundary() {
+        for region in monitor.monitoredRegions where region.identifier == Self.boundaryId { monitor.stopMonitoring(for: region) }
+        if let boundary { monitor.stopMonitoring(for: boundary) }
+        boundary = nil
+    }
+
+    func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
+        guard manager === monitor, !restoring else { return }
+        if activation != nil { resolvePermission() }
+        if grant != nil { _ = currentGrant() }
+    }
+
+    func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
+        guard let grant = currentGrant() else { return }
+        if manager === monitor {
+            startSampling()
+            sync.sendNext()
+            return
+        }
+        guard manager === sampler, sampling else { return }
+        for fix in locations.sorted(by: { $0.timestamp < $1.timestamp }) {
+            let actualTime = fix.timestamp.timeIntervalSince1970 * 1000
+            guard actualTime.isFinite, actualTime >= Double(beganAt), actualTime <= min(Double(now + 30_000), grant.expiresAt),
+                  CLLocationCoordinate2DIsValid(fix.coordinate), fix.horizontalAccuracy >= 0,
+                  fix.horizontalAccuracy <= 70 else { continue }
+            let capturedAt = Int64(actualTime)
+            let speed = fix.speed >= 0 && fix.speed <= 95 && fix.speedAccuracy >= 0 && fix.speedAccuracy <= 3 ? fix.speed : nil
+            let (activity, confidence) = classify(fix, speed: speed)
+            guard capturedAt - lastCapturedAt >= sampleInterval(grant, activity: activity) else { continue }
+            lastCapturedAt = capturedAt
+            recentSpeed = speed
+            let latitude = (fix.coordinate.latitude * 1_000_000).rounded() / 1_000_000
+            let longitude = (fix.coordinate.longitude * 1_000_000).rounded() / 1_000_000
+            let accuracy = (fix.horizontalAccuracy * 10).rounded(.up) / 10
+            let point = DuoHistoryPoint(capturedAt: capturedAt, latitude: latitude,
+                                        longitude: longitude, accuracy: accuracy,
+                                        activity: activity, confidence: confidence)
+            let wasTraveling = detector.trip != nil
+            let supportedSpeed = speed.map { max(0, $0 - fix.speedAccuracy) }
+            let completed = detector.record(point, speed: supportedSpeed)
+            let traveling = detector.trip != nil
+            if traveling && boundary != nil { removeBoundary() }
+            if !traveling, let anchor = detector.anchor { updateBoundary(with: anchor) }
+            persist(completed)
+            guard !storageUnavailable else { break }
+            if wasTraveling && !traveling { stopSampling(); break }
+            guard self.grant == grant else { return }
+        }
+        tuneSampler()
+    }
+
+    func locationManager(_ manager: CLLocationManager, didExitRegion region: CLRegion) {
+        guard manager === monitor, region.identifier == Self.boundaryId, currentGrant() != nil else { return }
+        removeBoundary()
+        startSampling()
+    }
+
+    func locationManager(_ manager: CLLocationManager, didVisit visit: CLVisit) {
+        guard manager === monitor, currentGrant() != nil else { return }
+        if visit.departureDate != .distantFuture { startSampling() }
+        else if let end = detector.trip?.points.last,
+                visit.horizontalAccuracy >= 0, visit.horizontalAccuracy <= 70,
+                end.capturedAt <= Int64(visit.arrivalDate.timeIntervalSince1970 * 1000) + 60_000 {
+            let endLocation = CLLocation(latitude: end.latitude, longitude: end.longitude)
+            let visitLocation = CLLocation(latitude: visit.coordinate.latitude, longitude: visit.coordinate.longitude)
+            if endLocation.distance(from: visitLocation) < max(100, end.accuracy + visit.horizontalAccuracy),
+               let completed = detector.finishAfterObservedStop(at: now) {
+                persist(completed)
+                updateBoundary(with: end)
+                stopSampling()
+            }
+        }
+        sync.sendNext()
+    }
+
+    func locationManagerDidPauseLocationUpdates(_ manager: CLLocationManager) {
+        guard manager === sampler, currentGrant() != nil else { return }
+        if let latest = detector.trip?.points.last,
+           let completed = detector.finishAfterObservedStop(at: latest.capturedAt) { persist(completed) }
+        stopSampling()
+    }
+
+    func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
+        if (error as? CLError)?.code == .denied { _ = currentGrant() }
+    }
+}

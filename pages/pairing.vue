@@ -140,6 +140,7 @@
             <button type="button" class="dn-auth-link dn-auth-link--muted" @click="handleSignOut">
               Wyloguj się
             </button>
+            <DuoLocationHistoryAccess :enabled="Boolean(authUser)" previous-history-only button-class="dn-auth-link dn-auth-link--muted" />
           </footer>
         </main>
 

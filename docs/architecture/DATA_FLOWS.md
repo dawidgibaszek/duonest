@@ -41,6 +41,7 @@ Zadanie cykliczne czeka na kolejne wystąpienie wyliczone z `completed_at` i int
 | Kalendarz | `POST /api/calendar/subscription` wymaga konta. `GET /api/calendar/feed` obsługuje osobny sekret subskrypcji. `calendarCore.ts` prowadzi serwerową logikę feedu. |
 | Parowanie | `POST /api/account/sync`, `/api/pairing/pair` i `/api/pairing/disconnect` współpracują z `duoAccount.ts`. Członkostwo jest synchronizowane między Firestore a RTDB. |
 | Lokalizacja i widgety | `/api/location/{session,request,claim,update,revoke-device}` obsługuje zgodę i pojedynczy pomiar. `/api/widget/location?refresh=1` odnawia subskrypcję. `POST /api/widget/location/subscription` wyłącza próby po usunięciu widżetu. `DELETE /api/widget/session` odwołuje poświadczenie instalacji po wylogowaniu. |
+| Historia lokalizacji | `POST /api/location/history` kontroluje zgodę, odczyt i usuwanie szyfrogramów. Natywne `/api/location/history/{upload,revoke}` korzystają z odwoływalnego sekretu. Odszyfrowanie i obliczenia są lokalne. [[lokalizacja-e2ee]]. |
 | Minigry | `useMinigame` łączy klienta z serwerem Colyseus przez SDK. Lobby, wyniki, zestaw komunikatów i schemat pokoju są odrębne od API Functions. |
 | Powiadomienia | `/api/push/{subscribe,unsubscribe,send,test}` oraz triggery w Functions obsługują kanały powiadomień. Kontroluj treści, identyfikatory urządzeń i zgodność odbiorcy z parą. |
 

@@ -20,7 +20,7 @@ final class DuoLocationSecret {
 
     private DuoLocationSecret() {}
 
-    private static SecretKey key(boolean create) throws GeneralSecurityException, IOException {
+    private static synchronized SecretKey key(boolean create) throws GeneralSecurityException, IOException {
         KeyStore store = KeyStore.getInstance(KEYSTORE);
         store.load(null);
         SecretKey key = (SecretKey) store.getKey(ALIAS, null);

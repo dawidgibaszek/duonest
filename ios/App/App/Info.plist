@@ -85,9 +85,11 @@
 		</dict>
 	</dict>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>DuoNest pokaże Twoją pozycję na mapie Relacji. Udostępnisz ją dopiero po włączeniu tej opcji.</string>
+	<string>DuoNest używa lokalizacji, aby wyświetlić Twoją pozycję na mapie i wykonać pomiar, gdy chcesz ją udostępnić.</string>
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
-	<string>Po włączeniu udostępniania DuoNest może pobierać pojedynczą pozycję na prośbę osoby z Twojej pary, także w tle. Udostępnianie możesz wyłączyć w dowolnym momencie w Gniazdku.</string>
+	<string>Jeśli włączysz odpowiednią opcję w Gniazdku, DuoNest użyje lokalizacji w tle do zapisania Twoich podróży lub odpowiedzi na prośbę osoby z Twojej pary. Każdą opcję możesz wyłączyć osobno.</string>
+	<key>NSMotionUsageDescription</key>
+	<string>Po włączeniu historii DuoNest używa danych o ruchu do rozpoznawania rodzaju podróży i ograniczania pomiarów lokalizacji na postoju.</string>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>remote-notification</string>

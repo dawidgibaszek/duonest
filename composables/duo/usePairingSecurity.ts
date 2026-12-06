@@ -1,4 +1,5 @@
 import { trackDuoPairing } from '~/composables/useDuoAnalytics'
+import { removeLocationSharingKeys } from '~/composables/useDuoLocationSharing'
 import { getFirebaseBridge } from '../useFirebaseBridge'
 import { requestProfileAvatar } from '~/utils/avatarStorage'
 import { stopPartnershipRealtime } from './useRealtimeSync'
@@ -237,6 +238,8 @@ export function usePairingSecurity(options: {
       return false
     }
 
+    const uid = bridge.auth.currentUser?.uid
+    const pid = partnership.value?.id
     try {
       await bridge.disconnectPartnership()
     } catch (err) {
@@ -246,6 +249,7 @@ export function usePairingSecurity(options: {
       return false
     }
 
+    if (uid && pid) void removeLocationSharingKeys({ uid, pid }).catch(() => {})
     clearPartnershipData()
     options.triggerToast('Konta zostały rozłączone.', { type: 'warning' })
 

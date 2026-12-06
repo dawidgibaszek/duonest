@@ -21,20 +21,20 @@
       "MODULES",
       "SECURITY"
     ],
-    "sha256": "84f243a3d6baa30f1524e810d55130405123475e398226b58811bdb8d6c06a5d"
+    "sha256": "14c81191cbb5e5bc50d84682920147d808dad09622f2e45addebc8b0ec9a442e"
   },
   "firestore.rules": {
     "notes": [
       "DATABASE",
       "SECURITY"
     ],
-    "sha256": "5fdbd4ee1942c30f661620d8d97a5ba0b5b5335f3d42662ace60b218d2487526"
+    "sha256": "0af813cd1d9a6d9208414dd3e7881c55343db53c7bc55de3cb9f8d7c7628f44b"
   },
   "firestore.indexes.json": {
     "notes": [
       "DATABASE"
     ],
-    "sha256": "c3cbecc1482e7dd9704506ba865f13f5c156f4ac46bd52ed65c235b9a25f8412"
+    "sha256": "8c11edf7d99261b253f233656ea3397b1389eeca1323a7fcd5bbf4c5f19ccd9d"
   },
   "database.rules.json": {
     "notes": [
@@ -56,7 +56,7 @@
       "MODULES",
       "DESIGN"
     ],
-    "sha256": "fd25d45bbd8e6f37ce526e47b2d097df681fa46ee398173bba05bd13e8b7e64e"
+    "sha256": "1f8f830f32ff6c0516452afb40207b7dd3f90214d43922338284651204fec8a8"
   },
   "assets/css/main.css": {
     "notes": [

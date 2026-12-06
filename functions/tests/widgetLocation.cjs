@@ -3,7 +3,7 @@ const assert = require('node:assert/strict')
 const { readWidgetLocation, removeWidgetAccess, scheduleWidgetLocationRequests, updateWidgetAccess } = require('../lib/widgetAccess')
 
 const credential = 'a'.repeat(64)
-function fixture() {
+function fixture(onRead) {
   const sessionExpiresAt = Date.now() + 60_000
   const future = { toMillis: () => sessionExpiresAt }
   const locationSession = { sessionVersion: 'active', sessionExpiresAt, expires_at: future }
@@ -19,11 +19,17 @@ function fixture() {
   }
   const snap = (data) => ({ readTime: { seconds: 123, nanoseconds: 456000 }, exists: !!data, data: () => data, get: key => data?.[key] })
   const collection = (name) => ({ doc: (id) => {
-    const data = name === 'widget_read_sessions' ? session :
-      ['profiles', 'members'].includes(name) ? records[name][id] :
-      name === 'location_grants' && id === 'me' ? records.own_grant :
-      name === 'location_fixes' && id === 'mine' ? records.own_fix : records[name]
-    return { get: async () => snap(data), collection }
+    return {
+      collection,
+      get: async () => {
+        onRead?.(name, records)
+        const data = name === 'widget_read_sessions' ? session :
+          ['profiles', 'members'].includes(name) ? records[name][id] :
+          name === 'location_grants' && id === 'me' ? records.own_grant :
+          name === 'location_fixes' && id === 'mine' ? records.own_fix : records[name]
+        return snap(data)
+      }
+    }
   } })
   const db = { collection, runTransaction: async fn => fn({ get: ref => ref.get(), getAll: (...refs) => Promise.all(refs.map(ref => ref.get())) }) }
   const auth = { getUser: async () => ({ disabled: false }) }
@@ -49,6 +55,25 @@ test('returns only the paired partner location and public fields', async () => {
 test('requires widget credential', async () => {
   assert.equal((await fixture().request(null)).status, 401)
   assert.equal((await fixture().request('bad')).status, 401)
+})
+
+test('E2EE cutover clears the widget location without removing access to its other data', async () => {
+  const closed = { status: 200, body: { readAt: 123000456, location: null, sharing: false } }
+  const f = fixture(name => assert.notEqual(name, 'location_fixes'))
+  f.records.location_security = { e2eeOnly: true }
+  assert.deepEqual(await f.request(), closed)
+  const toggled = fixture((name, records) => {
+    if (name === 'location_fixes') records.location_security = { e2eeOnly: true }
+  })
+  assert.deepEqual(await toggled.request(), closed)
+})
+
+test('E2EE cutover stops the scheduler before it queries widget subscriptions', async () => {
+  const db = { collection: name => {
+    assert.equal(name, 'location_security')
+    return { doc: () => ({ get: async () => ({ data: () => ({ e2eeOnly: true }) }) }) }
+  } }
+  await scheduleWidgetLocationRequests(db, {}, {})
 })
 test('rejects expired session and changed membership', async () => {
   const f = fixture()

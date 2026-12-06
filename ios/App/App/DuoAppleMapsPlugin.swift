@@ -270,7 +270,11 @@ final class DuoAppleMapsPlugin: CAPPlugin, CAPBridgedPlugin, MKMapViewDelegate {
         button.setImage(UIImage(systemName: "location.viewfinder"), for: .normal)
         button.tintColor = partnerColor
         button.backgroundColor = .white
-        button.layer.cornerRadius = 14
+        button.layer.cornerRadius = 22
+        button.layer.shadowColor = UIColor.black.cgColor
+        button.layer.shadowOpacity = 0.14
+        button.layer.shadowOffset = CGSize(width: 0, height: 3)
+        button.layer.shadowRadius = 8
         button.accessibilityLabel = "Dopasuj mapę do pozycji"
         button.addTarget(self, action: #selector(fitPoints), for: .touchUpInside)
         wrapper.addSubview(button)

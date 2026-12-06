@@ -107,6 +107,24 @@
     }
   ],
   "fieldOverrides": [
+    { "collectionGroup": "location_sharing_grants", "fieldPath": "deleteAfter", "ttl": true, "indexes": [] },
+    { "collectionGroup": "location_sharing_epochs", "fieldPath": "expiresAt", "ttl": true, "indexes": [] },
+    { "collectionGroup": "location_sharing_receipts", "fieldPath": "expiresAt", "ttl": true, "indexes": [] },
+    { "collectionGroup": "location_shared_fixes", "fieldPath": "expiresAt", "ttl": true, "indexes": [] },
+    { "collectionGroup": "location_shared_fixes", "fieldPath": "envelope", "indexes": [] },
+    { "collectionGroup": "location_shared_trips", "fieldPath": "expiresAt", "ttl": true, "indexes": [] },
+    { "collectionGroup": "location_shared_trips", "fieldPath": "envelope", "indexes": [] },
+    {
+      "collectionGroup": "location_history_trips",
+      "fieldPath": "owner",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "location_history_trips",
+      "fieldPath": "expiresAt",
+      "ttl": true,
+      "indexes": []
+    },
     {
       "collectionGroup": "widget_read_sessions",
       "fieldPath": "expires_at",

@@ -11,11 +11,15 @@ export async function androidMapAvatar(point: DuoMapPin) {
   canvas.width = canvas.height = 96
   const ctx = canvas.getContext('2d')!
   ctx.fillStyle = 'white'
-  ctx.beginPath()
-  ctx.arc(48, 48, 48, 0, Math.PI * 2)
-  ctx.fill()
+  ctx.shadowColor = 'rgba(36, 27, 32, .24)'
+  ctx.shadowBlur = 7
+  ctx.shadowOffsetY = 3
   ctx.beginPath()
   ctx.arc(48, 48, 43, 0, Math.PI * 2)
+  ctx.fill()
+  ctx.shadowColor = 'transparent'
+  ctx.beginPath()
+  ctx.arc(48, 48, 37, 0, Math.PI * 2)
   ctx.clip()
   ctx.fillStyle = point.color || '#1c1b19'
   ctx.fillRect(0, 0, 96, 96)
@@ -39,7 +43,7 @@ export async function androidMapAvatar(point: DuoMapPin) {
       }
       await photo.decode()
       const side = Math.min(photo.naturalWidth, photo.naturalHeight)
-      ctx.drawImage(photo, (photo.naturalWidth - side) / 2, (photo.naturalHeight - side) / 2, side, side, 5, 5, 86, 86)
+        ctx.drawImage(photo, (photo.naturalWidth - side) / 2, (photo.naturalHeight - side) / 2, side, side, 11, 11, 74, 74)
     } catch { /* Keep the profile initial if the photo cannot be loaded. */ }
   }
   return canvas.toDataURL('image/png')

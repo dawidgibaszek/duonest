@@ -1,5 +1,6 @@
 import { translateAppError } from '~/utils/errorTranslator'
-import { Capacitor, registerPlugin } from '@capacitor/core'
+import { Capacitor } from '@capacitor/core'
+import { duoLocationNative } from '~/utils/duoLocationNative'
 import { FirebaseMessaging } from '@capacitor-firebase/messaging'
 import { computed, ref, watch, type Ref } from 'vue'
 import { authUser, currentUser, isAuthLoading, isPaired, partnerUser, partnership } from '~/composables/duo/state'
@@ -38,7 +39,7 @@ interface LocationSession {
   initialFixExpiresAt?: number
 }
 
-export const nativeLocation = registerPlugin<{
+export const nativeLocation = duoLocationNative as {
   start(options: { grantId: string; requestBackground: boolean; sessionExpiresAt: number; userId?: string; deviceSecret?: string; initialCredential?: string; initialExpiresAt?: number }): Promise<void>
   stop(): Promise<void>
   status(): Promise<{ active: boolean; grantId?: string; revokeGrantId?: string; deviceSecret?: string; permission?: DuoLocationPermission }>
@@ -46,7 +47,7 @@ export const nativeLocation = registerPlugin<{
   openSettings(): Promise<void>
   navigate(destination: Pick<DuoPosition, 'latitude' | 'longitude'>): Promise<void>
   setMapTouchExclusions(options: { zones: Array<{ left: number; top: number; right: number; bottom: number }> }): Promise<void>
-}>('DuoLocation')
+}
 
 export function syncAndroidMapTouchExclusions(zones: Array<{ left: number; top: number; right: number; bottom: number }>) {
   if (!Capacitor.isNativePlatform() || Capacitor.getPlatform() !== 'android') return

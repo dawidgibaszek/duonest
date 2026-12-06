@@ -1,6 +1,10 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
     <string name="app_name">DuoNest</string>
+    <string name="duo_history_channel">Historia lokalizacji</string>
+    <string name="duo_history_tracking">Rejestrowanie lokalizacji</string>
+    <string name="duo_history_tracking_description">DuoNest zapisuje trasę także przy wygaszonym ekranie.</string>
+    <string name="duo_history_stop">Zatrzymaj</string>
     <string name="title_activity_main">DuoNest</string>
     <string name="package_name">com.belka.duonest</string>
     <string name="custom_url_scheme">com.belka.duonest</string>

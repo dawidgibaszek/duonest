@@ -22,6 +22,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         FirebaseApp.configure()
         MetricKitDiagnostics.shared.start()
         DuoLocationPlugin.shared.restoreSharing()
+        DuoLocationHistory.shared.restore()
         DispatchQueue.main.async {
             application.registerForRemoteNotifications()
         }
@@ -73,6 +74,12 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         if DoodleWidgetPush.handle(userInfo, completion: completionHandler) { return }
         NotificationCenter.default.post(name: Notification.Name("didReceiveRemoteNotification"), object: nil, userInfo: userInfo)
         completionHandler(.noData)
+    }
+
+    func application(_ application: UIApplication, handleEventsForBackgroundURLSession identifier: String,
+                     completionHandler: @escaping () -> Void) {
+        guard identifier == DuoHistorySync.sessionIdentifier else { completionHandler(); return }
+        DuoLocationHistory.shared.handleBackgroundEvents(completion: completionHandler)
     }
 
     func application(_ application: UIApplication,

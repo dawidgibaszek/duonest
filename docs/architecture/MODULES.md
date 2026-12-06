@@ -24,6 +24,7 @@ tags:
 | Minigry | `minigames/server.mjs`, `minigames/room.mjs`, `composables/useMinigame.ts` | Osobny serwer Colyseus i transport WebSocket. Serwer udostępnia odczyt lobby Duo dla Pamięciówki, Sudoku i Głaskanki oraz rekordy Głaskanki według wersji zasad. Pokój uwierzytelnia gracza i rozlicza wynik w Firebase. |
 | Android | `android/app/src/main/java/com/belka/duonest/MainActivity.java` | Capacitor, Java, natywne pluginy, WorkManager, FCM, widżety i instrumentacyjne testy widgetów. |
 | iOS | `ios/App/App/SceneDelegate.swift`, `ios/App/DuoNestWidget/DuoNestWidget.swift` | Capacitor, Swift, SwiftPM, WidgetKit oraz rozszerzenie `DuoLocationPush`. |
+| Historia lokalizacji | `DuoLocation` w Capacitor, `components/DuoLocationHistory.vue`, `functions/src/locationHistory.ts` | Rejestratory natywne szyfrują partie. Plugin odszyfrowuje własne podróże lokalnie, a `shared/locationTrip.ts` przygotowuje statystyki. [[lokalizacja-e2ee]]. |
 
 Repozytorium ma trzy oddzielne manifesty npm i lockfile zamiast wspólnego workspace npm. Wersję Node projektu wskazują `.nvmrc` i `.node-version` (22), Functions deklarują 22, a minigry co najmniej 22. Dokładne wersje rozwiązuje właściwy lockfile. [SPA](../../package.json), [Functions](../../functions/package.json), [minigry](../../minigames/package.json), [Node](../../.node-version).
 

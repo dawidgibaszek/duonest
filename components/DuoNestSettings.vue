@@ -122,6 +122,7 @@
                 <ion-icon :icon="ioniconsSettingsOutline" aria-hidden="true" />
                 {{ locationSettingsButtonLabel }}
               </button>
+              <DuoLocationHistoryAccess :enabled="isOpen" button-class="dn-button-secondary rl-full-btn" />
             </div>
           </section>
 

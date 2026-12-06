@@ -6,9 +6,22 @@ import android.content.Context;
 import android.content.Intent;
 import android.location.LocationManager;
 import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
+import com.google.android.gms.location.ActivityTransitionResult;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 public final class DuoMovementReceiver extends BroadcastReceiver {
     @Override public void onReceive(Context context, Intent intent) {
+        if (DuoHistoryService.TRANSITION.equals(intent.getAction())) {
+            ActivityTransitionResult result = ActivityTransitionResult.extractResult(intent);
+            if (result != null) result.getTransitionEvents().forEach(event -> DuoHistoryService.onTransition(context, event));
+            return;
+        }
+        if (Intent.ACTION_BOOT_COMPLETED.equals(intent.getAction())) {
+            restoreHistoryMotion(context);
+            return;
+        }
         if (!Intent.ACTION_MY_PACKAGE_REPLACED.equals(intent.getAction())) return;
         // Cancel the previous release's passive registration, even when the app is closed.
         Intent legacy = new Intent(context, DuoMovementReceiver.class).setAction("com.belka.duonest.PASSIVE_LOCATION");
@@ -26,5 +39,24 @@ public final class DuoMovementReceiver extends BroadcastReceiver {
             }
         }
         DuoLocationWorker.removeLegacyMovementCredentials(context);
+        restoreHistoryMotion(context);
+    }
+
+    private void restoreHistoryMotion(Context context) {
+        if (DuoHistoryStore.grant(context) == null || !DuoLocationWorker.canLocateInBackground(context) ||
+            !DuoHistoryService.hasPrecisePermission(context) || !DuoHistoryService.notificationsEnabled(context)) return;
+        var subscription = DuoHistoryService.subscribeMotion(context);
+        if (subscription == null) return;
+        var pending = goAsync();
+        var main = new Handler(Looper.getMainLooper());
+        var done = new AtomicBoolean();
+        Runnable finish = () -> {
+            if (done.compareAndSet(false, true)) pending.finish();
+        };
+        main.postDelayed(finish, 7_000);
+        subscription.addOnCompleteListener(result -> {
+            main.removeCallbacks(finish);
+            finish.run();
+        });
     }
 }

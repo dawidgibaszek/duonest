@@ -28,6 +28,7 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 
     func sceneDidBecomeActive(_ scene: UIScene) {
         DuoLocationPlugin.shared.sharingDidBecomeActive()
+        DuoLocationHistory.shared.becameActive()
         LocationWidgetPush.checkInstallation()
     }
 

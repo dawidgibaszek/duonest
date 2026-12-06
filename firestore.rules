@@ -183,11 +183,20 @@ service cloud.firestore {
       allow get: if signedIn();
     }
 
+    function legacyLocationAllowed() {
+      let config = /databases/$(database)/documents/location_security/config;
+      return !exists(config) || get(config).data.get('e2eeOnly', null) == false;
+    }
+
+    match /location_security/{docId} {
+      allow read, write: if false;
+    }
+
     match /partnership_locations/{pid} {
-      allow get: if inPartnership(pid);
+      allow get: if inPartnership(pid) && legacyLocationAllowed();
 
       match /location_requests/{profileId} {
-        allow get: if inPartnership(pid)
+        allow get: if inPartnership(pid) && legacyLocationAllowed()
           && profileId in [
             get(/databases/$(database)/documents/partnerships/$(pid)).data.partner1_id,
             get(/databases/$(database)/documents/partnerships/$(pid)).data.partner2_id
@@ -224,7 +233,7 @@ service cloud.firestore {
     }
 
     match /partnership_locations/{pid}/location_fixes/{profileId} {
-      allow get: if inPartnership(pid)
+      allow get: if inPartnership(pid) && legacyLocationAllowed()
         && (resource == null || visibleLocationFix(pid, profileId));
     }
 
@@ -617,6 +626,15 @@ service cloud.firestore {
         && validDailyDoodle(request.resource.data)
         && (request.resource.data.get('shared_at', null) == resource.data.get('shared_at', null) ||
           validShare(request.resource.data));
+    }
+
+    // History is served by Cloud Functions after live consent and membership checks.
+    match /location_history_consents/{uid}/{path=**} {
+      allow read, write: if false;
+    }
+
+    match /location_sharing_grants/{uid}/{path=**} {
+      allow read, write: if false;
     }
 
     function isSharedCollection(collection) {

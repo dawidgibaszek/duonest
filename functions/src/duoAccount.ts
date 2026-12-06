@@ -12,6 +12,8 @@ import { createPetCareState } from './petCare'
 import { readPetWallet } from './petWallet'
 import { PET_WARDROBE_OWNED_FIELD } from './petWardrobe'
 import { removeDuoLocationForPair } from './duoLocation'
+import { stopHistoryForPair } from './locationHistory'
+import { stopLocationSharingForPair } from './locationSharing'
 import { isCurrentPairingCode, normalizePairingCode, PAIRING_CODE_ALPHABET, PAIRING_CODE_LENGTH } from './pairingCode'
 import { DuoDataError } from './partnershipAccess'
 import { projectPartnerProfile } from './partnerProfile'
@@ -423,6 +425,8 @@ export async function disconnectPartnership(
       tx.delete(db.collection('partner_profiles').doc(profileId))
       tx.delete(db.collection('calendar_subscriptions').doc(uid))
       removeDuoLocationForPair(db, tx, uid, pid, profileId)
+      stopHistoryForPair(db, tx, uid)
+      stopLocationSharingForPair(db, tx, uid)
     }
     return [...ids.keys()]
   })
