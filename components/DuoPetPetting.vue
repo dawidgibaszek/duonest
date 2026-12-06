@@ -7,14 +7,14 @@ import type { MinigameMode, MinigameState } from '~/composables/useMinigame'
 import type { PetSpecies } from '~/functions/src/petSpecies'
 import type { PetFurColors, PetWardrobeItem, PetWardrobeOutfit } from '~/functions/src/petWardrobe'
 import {
-  PETTING_BOMB_LIMIT, PETTING_HOLES, PETTING_RULES_VERSION, PETTING_START_SECONDS,
+  PETTING_BOMB_LIMIT, PETTING_HIDE_MS, PETTING_HOLES, PETTING_RULES_VERSION, PETTING_START_SECONDS,
   pettingPlayerColor, pettingRewards, pettingRewardTargets, pettingTargetDurationMs, pettingTimeEffects,
   type PettingColor, type PettingTargetKind
 } from '~/minigames/pettingRules'
 import { capturePettingHead } from '~/utils/petPettingHead'
 import { MEMORY_ENTRY_ENERGY, MEMORY_INSUFFICIENT_ENERGY } from '~/minigames/memoryRules'
 
-type Target = { id: number; hole: number; kind: PettingTargetKind; color?: PettingColor | '' }
+type Target = { id: number; hole: number; kind: PettingTargetKind; color?: PettingColor | ''; hiding?: boolean }
 type PortraitVariant = 'original' | PettingColor
 type ReactionKind = PettingTargetKind | 'penalty'
 type PettingState = MinigameState & {
@@ -312,7 +312,7 @@ function startHiding(element: Element) {
           <span class="petting-color-mark" aria-hidden="true"><ion-icon :icon="colors[playerColor].icon" /></span>
           Twój kolor <strong>{{ colors[playerColor].label.toLowerCase() }}</strong>
         </p>
-        <div class="petting-board" role="group" aria-label="Plansza Głaskanki">
+        <div class="petting-board" role="group" aria-label="Plansza Głaskanki" :style="{ '--petting-hide-duration': `${PETTING_HIDE_MS}ms` }">
           <div v-for="{ hole, target, feedback, stroke } in slots" :key="hole" class="petting-hole">
             <div class="petting-opening" aria-hidden="true" />
             <i v-if="feedback?.kind === 'poop' || feedback?.kind === 'bomb'" :key="`ripple-${feedback.id}`"
@@ -321,7 +321,7 @@ function startHiding(element: Element) {
               <Transition name="petting-hide" @before-leave="startHiding" @after-leave="hidingTargets--">
                 <button v-if="target" :key="target.id" type="button" class="petting-target dn-button-preview"
                   :data-color="target.color || undefined" :aria-label="targetLabel(target)" :disabled="paused || state.phase !== 'playing'"
-                  :class="{ 'is-stroked': stroke?.id === target.id }"
+                  :class="{ 'is-stroked': stroke?.id === target.id, 'is-hiding': target.hiding }"
                   @pointerdown="($event.isPrimary && $event.button === 0) && hit(target, $event)" @click="hit(target, $event)">
                   <img v-if="target.kind === 'pet'" class="petting-head" :src="target.color ? portraits[target.color] : petImage" alt="" draggable="false" />
                   <img v-else class="petting-hazard" :src="hazardImages[target.kind]" alt="" draggable="false" />
@@ -588,6 +588,8 @@ function startHiding(element: Element) {
 .petting-target { touch-action: manipulation; }
 .petting-target.is-stroked .petting-head { opacity: 0; }
 .petting-target:not(.is-stroked) { z-index: 1; }
+.petting-target.is-hiding { animation: petting-retreat var(--petting-hide-duration) cubic-bezier(.45, .05, .85, .55) forwards; }
+.petting-target.is-hiding:disabled { animation-play-state: paused; }
 .petting-target.petting-hide-leave-active {
   z-index: 0;
   pointer-events: none;
@@ -595,6 +597,10 @@ function startHiding(element: Element) {
   transition: transform 190ms cubic-bezier(.45, .05, .85, .55);
 }
 .petting-hide-leave-to { transform: translateY(105%) scale(.92, .95); }
+.petting-target.is-hiding.petting-hide-leave-active { visibility: hidden; animation: none; transition: none; }
+@keyframes petting-retreat {
+  to { transform: translateY(100%); visibility: hidden; }
+}
 .petting-target > * { animation: petting-pop 100ms ease-out both; }
 .petting-target:focus-visible { outline: 2px solid var(--dn-ink); outline-offset: -2px; }
 .petting-head, .petting-target .petting-hazard {
@@ -667,6 +673,10 @@ function startHiding(element: Element) {
   100% { opacity: 0; transform: translate(-50%, -10px); }
 }
 @media (prefers-reduced-motion: reduce) {
+  .petting-target.is-hiding { animation-name: petting-retreat-fade; }
+  @keyframes petting-retreat-fade {
+    to { opacity: 0; visibility: hidden; }
+  }
   .petting-target.petting-hide-leave-active { transition: opacity 90ms linear; }
   .petting-hide-leave-to { transform: none; opacity: 0; }
   .petting-ripple { display: none; }

@@ -9,13 +9,16 @@ import { rewardPetHappiness, rollHappinessReward } from './gameResults.mjs'
 import { GAME_PARTNER_LEFT_LOBBY } from './memoryRules.ts'
 import { gameRoomKey, getDuoLobby, MinigameRoom, MinigameState } from './room.mjs'
 import {
-  PETTING_BOMB_LIMIT, PETTING_HOLES, PETTING_RULES_VERSION, PETTING_START_SECONDS,
+  PETTING_BOMB_LIMIT, PETTING_HIDE_MS, PETTING_HOLES, PETTING_RULES_VERSION, PETTING_START_SECONDS,
   pettingPlayerColor, pettingRewards, pettingTargetDurationMs, pettingTimeEffects
 } from './pettingRules.ts'
 
 const activeRooms = new Map()
 const HOLE_REUSE_DELAY_MS = 220
-const Target = schema({ id: t.uint32(), hole: t.uint8(), kind: t.string(), color: t.string().default('') }, 'PettingTarget')
+const Target = schema({
+  id: t.uint32(), hole: t.uint8(), kind: t.string(), color: t.string().default(''),
+  hiding: t.boolean().default(false)
+}, 'PettingTarget')
 const PettingState = MinigameState.extend({
   targets: t.array(Target),
   secondsLeft: t.uint32().default(PETTING_START_SECONDS),
@@ -80,6 +83,8 @@ export class PettingRoom extends MinigameRoom {
   #holes = Array.from({ length: PETTING_HOLES }, () => ({ expiresAt: 0, availableAt: 0 }))
   #pausedAt
   #modernPlayers = new Set()
+  #hidingPlayers = new Set()
+  #interactiveHiding = false
   #timeEffects
 
   static lobby(matchKey, viewer) {
@@ -115,6 +120,7 @@ export class PettingRoom extends MinigameRoom {
     const manualStart = options?.manualStart === true && (this.gameMode === 'duo' || options.pettingLobby === true)
     super.onJoin(client, { ...options, manualStart })
     if (options?.pettingRulesVersion === PETTING_RULES_VERSION) this.#modernPlayers.add(client.sessionId)
+    if (options?.pettingInteractiveHiding === true) this.#hidingPlayers.add(client.sessionId)
     this.#updateRulesVersion()
   }
 
@@ -150,6 +156,7 @@ export class PettingRoom extends MinigameRoom {
     this.#startedAt = now
     this.#deadline = now + PETTING_START_SECONDS * 1000
     this.#timeEffects = pettingTimeEffects(this.state.rulesVersion)
+    this.#interactiveHiding = this.#hidingPlayers.size === this.state.players.size
     void this.lock()
     super.start()
     this.#spawn(now)
@@ -182,14 +189,22 @@ export class PettingRoom extends MinigameRoom {
 
   #removeTarget(index, now) {
     const [target] = this.state.targets.splice(index, 1)
-    this.#holes[target.hole].availableAt = now + HOLE_REUSE_DELAY_MS
+    const timing = this.#holes[target.hole]
+    timing.availableAt = target.hiding ? Math.max(now, timing.expiresAt) : now + HOLE_REUSE_DELAY_MS
     return target
   }
 
   #expireTargets(now) {
     let penalized = false
     for (let index = this.state.targets.length - 1; index >= 0; index--) {
-      if (now < this.#holes[this.state.targets[index].hole].expiresAt) continue
+      const target = this.state.targets[index]
+      const timing = this.#holes[target.hole]
+      if (now < timing.expiresAt) continue
+      if (this.#interactiveHiding && target.kind === 'pet' && !target.hiding) {
+        target.hiding = true
+        timing.expiresAt = now + PETTING_HIDE_MS
+        continue
+      }
       const { kind, hole } = this.#removeTarget(index, now)
       if (kind === 'pet' && this.#timeEffects.penalty) {
         this.#applyPetPenalty(hole)
@@ -224,6 +239,7 @@ export class PettingRoom extends MinigameRoom {
         !Number.isInteger(id)) return
     const now = performance.now()
     if (!this.#updateTime(now)) return
+    if (this.#interactiveHiding && this.#expireTargets(now) && !this.#updateTime(now)) return
     const index = this.state.targets.findIndex(entry => entry.id === id)
     if (index < 0 || now >= this.#holes[this.state.targets[index].hole].expiresAt) return
     const { kind, hole, color } = this.#removeTarget(index, now)
@@ -340,6 +356,7 @@ export class PettingRoom extends MinigameRoom {
         this.#updateTime(this.#pausedAt ?? performance.now())) this.#finish('left')
     const leaving = super.onLeave(client)
     this.#modernPlayers.delete(client.sessionId)
+    this.#hidingPlayers.delete(client.sessionId)
     if (this.state.phase === 'waiting') this.#updateRulesVersion()
     if (closeWaitingRoom) {
       this.#release()

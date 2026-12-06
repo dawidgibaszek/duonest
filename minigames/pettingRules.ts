@@ -4,6 +4,7 @@ export const PETTING_HOLES = 9
 export const PETTING_START_SECONDS = 10
 export const PETTING_RULES_VERSION = 2
 export const PETTING_BOMB_LIMIT = 3
+export const PETTING_HIDE_MS = 200
 export const PETTING_HITS_PER_COIN = 15
 export const PETTING_HITS_PER_DIAMOND = 50
 

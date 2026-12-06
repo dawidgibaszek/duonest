@@ -294,7 +294,7 @@ test('Firebase-authenticated template, sudoku, memory and petting rooms', { time
   await newA.leave()
 
   const pairRef = db.collection('partnerships').doc(pair)
-  const modernPetting = { pettingRulesVersion: PETTING_RULES_VERSION }
+  const modernPetting = { pettingRulesVersion: PETTING_RULES_VERSION, pettingInteractiveHiding: true }
   await t.test('Petting scores valid strokes, charges missed pets and saves a separate personal record', async () => {
     const care = createPetCareState(Date.now())
     care.stats.happiness = 50
@@ -327,18 +327,21 @@ test('Firebase-authenticated template, sudoku, memory and petting rooms', { time
     let previousIds = new Set(room.state.targets.map(entry => entry.id))
     let spawnedAlongside = false
     let expiredId
-    let remainingTargets = new Map(room.state.targets.map(({ id, kind }) => [id, kind]))
+    let remainingTargets = new Map(room.state.targets.map(({ id, kind, hiding }) => [id, { kind, hiding }]))
     let observedMisses = 0
     await until(() => {
       const { targets } = room.state
       assert.equal(new Set(targets.map(entry => entry.hole)).size, targets.length)
       assert.ok(targets.every(entry => entry.hole >= 0 && entry.hole < PETTING_HOLES && !entry.color))
       const currentIds = new Set(targets.map(entry => entry.id))
-      for (const [id, kind] of remainingTargets) {
-        if (!currentIds.has(id) && kind === 'pet') observedMisses++
+      for (const [id, target] of remainingTargets) {
+        if (!currentIds.has(id) && target.kind === 'pet') {
+          assert.ok(target.hiding)
+          observedMisses++
+        }
       }
       assert.equal(room.state.petPenalties, observedMisses)
-      remainingTargets = new Map(targets.map(({ id, kind }) => [id, kind]))
+      remainingTargets = new Map(targets.map(({ id, kind, hiding }) => [id, { kind, hiding }]))
       if ([...previousIds].some(id => currentIds.has(id))) {
         spawnedAlongside ||= [...currentIds].some(id => !previousIds.has(id))
         expiredId ??= [...previousIds].find(id => !currentIds.has(id))
@@ -352,7 +355,7 @@ test('Firebase-authenticated template, sudoku, memory and petting rooms', { time
     room.send('petting-hit', -1)
     room.send('petting-hit', expiredId)
     const strike = kind => hitPettingTarget(room, entry => entry.kind === kind)
-    await strike('pet')
+    await hitPettingTarget(room, entry => entry.kind === 'pet' && entry.hiding)
     assert.equal(room.state.stroked, 1)
     assert.equal(room.state.score, 1)
     for (let i = 1; i < 50; i++) await strike('pet')
