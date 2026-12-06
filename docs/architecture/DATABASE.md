@@ -19,7 +19,7 @@ tags:
 | Lokalizacja | `location_grants` przechowuje odwoływalną zgodę wybranej instalacji i aktywną prośbę. `partnership_locations/{pid}/location_fixes/{profileId}` przechowuje tylko ostatni odczyt, a `location_requests/{profileId}` stan ostatniej prośby bez współrzędnych. Zgody godzinne wygasają według pierwotnego terminu. Mapa i widżet weryfikują aktywne członkostwo. |
 | Widżety lokalizacji | `widget_read_sessions` przechowuje uprawnienie odczytu i termin kolejnej próby odświeżenia. Subskrypcja wygasa po 24 godzinach bez potwierdzenia. [[ios-location-widget]]. |
 | RTDB | `members`, `live/transient`, `live/presence_v2`, `live/music` i `live/pet` obsługują członkostwo, powiadomienia i stan interakcji. Reguły odwołują się do unieważnionych par. `live/pet/{pid}/{room}` przechowuje tylko ostatni gest każdego profilu oraz ostatni stan każdego przedmiotu w danym pokoju. |
-| Storage | `releases/android/` oraz wybrane katalogi `pet-wardrobe/` mają jawne reguły odczytu. Do pozostałych obiektów stosowana jest reguła domyślna. |
+| Storage | Jawny odczyt obejmuje wskazane bieżące i poprzednie APK w `releases/android/` oraz wybrane katalogi `pet-wardrobe/`. Do pozostałych obiektów stosowana jest reguła domyślna. |
 | Katalogi i rozliczenia | Katalogi pet, uprawnienia do zasobów i portfel są rozdzielone w modułach `petWardrobe*`, `petCare*`, `petWallet.ts` i `minigames/gameResults.mjs`. |
 
 Źródła to [reguły Firestore](../../firestore.rules), [reguły RTDB](../../database.rules.json), [Storage](../../storage.rules), [projekcja partnera](../../functions/src/partnerProfile.ts), [lokalizacja](../../functions/src/duoLocation.ts), [szafa pet](../../functions/src/petWardrobe.ts) i [wyniki gier](../../minigames/gameResults.mjs).

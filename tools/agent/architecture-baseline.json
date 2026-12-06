@@ -13,7 +13,7 @@
       "DATA_FLOWS",
       "SECURITY"
     ],
-    "sha256": "3f3d88e5077350101f9bbec487eeb41108e47c697fc2461c511f5f40750421ff"
+    "sha256": "ab107788ebd55bd6e608bbd9183b9a91039930519d7adf608ce130055e55812e"
   },
   "functions/src/index.ts": {
     "notes": [
@@ -48,7 +48,7 @@
       "DATABASE",
       "SECURITY"
     ],
-    "sha256": "7817781c88a111dfbab06d251e534b66462496c4ea2e656555ac204134ce1833"
+    "sha256": "e9d1cccbb3ca0b6bb77d27cbe802f5ed9ec5d4792ef79ad5c6f9874042e1c5e3"
   },
   "capacitor.config.ts": {
     "notes": [
