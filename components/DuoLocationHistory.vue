@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { App } from '@capacitor/app'
 import { Capacitor } from '@capacitor/core'
-import { barChartOutline, bicycleOutline, carOutline, chevronBackOutline, chevronForwardOutline, ellipseOutline, footstepsOutline, helpCircleOutline, lockClosedOutline, walkOutline } from 'ionicons/icons'
+import { alertCircleOutline, barChartOutline, bicycleOutline, carOutline, chevronBackOutline, chevronForwardOutline, ellipseOutline, footstepsOutline, helpCircleOutline, lockClosedOutline, refreshOutline, walkOutline } from 'ionicons/icons'
 import { getFirebaseBridge } from '~/composables/useFirebaseBridge'
 import { isNativeHistory, locationHistoryApi, nativeHistoryStatus, resumeLocationHistory, startLocationHistory, stopLocationHistory, type StoredLocationTrip, type HistoryActivity, type HistoryProfile, type LocationHistoryStatus, type LocationTrip, type LocationTripSummary, type NativeHistoryStatus } from '~/composables/useDuoLocationHistory'
 import { nativeLocation } from '~/composables/useDuoLocation'
@@ -72,7 +72,9 @@ const historyAction = (action: 'list' | 'detail', parameters: object) =>
   })
 const loading = ref(false)
 const saving = ref(false)
-const error = ref('')
+type HistoryError = { title: string; description?: string; retry?: () => void }
+const error = ref<string | HistoryError>('')
+const errorMessage = computed<HistoryError>(() => typeof error.value === 'string' ? { title: error.value } : error.value)
 const notice = ref('')
 const profile = ref<HistoryProfile>('balanced')
 const retentionDays = ref<7 | 30 | 90>(30)
@@ -112,6 +114,7 @@ function clearData() {
   periodSummary.value = undefined
   cursor.value = undefined
   loading.value = false
+  error.value = ''
 }
 function setStatus(value: LocationHistoryStatus) {
   status.value = value
@@ -143,6 +146,20 @@ function summary(trip: LocationTrip): LocationTripSummary {
   return { tripId, startedAt, endedAt, distanceMeters, gapSeconds, activity }
 }
 
+function readError(reason: unknown, title: string, retry: () => void): HistoryError {
+  switch (reason instanceof Error ? reason.message : '') {
+    case 'location_history_unavailable':
+      return { title: 'Historia chwilowo niedostępna', description: 'Odczyt historii jest teraz wyłączony. Spróbuj ponownie za chwilę.', retry }
+    case 'location_history_not_shared':
+      return { title: 'Brak dostępu do historii', description: 'Sprawdź, czy macie aktywne Gniazdko i czy druga osoba nadal udostępnia podróże.', retry }
+    case 'location_history_trip_missing':
+    case 'history_trip_unavailable':
+      return { title: 'Podróż jest niedostępna', description: 'Trasa mogła zostać usunięta lub dostęp do niej mógł wygasnąć.' }
+    default:
+      return { title, description: 'Sprawdź połączenie z internetem i ponów próbę.', retry }
+  }
+}
+
 async function loadList(append = false) {
   if (!day.value || !alive || !active || settings.value) return
   if (append && loading.value) return
@@ -170,9 +187,9 @@ async function loadList(append = false) {
     } while (!matches.length && next)
     trips.value = [...previous, ...matches].sort((a, b) => a.startedAt - b.startedAt)
     cursor.value = next
-  } catch {
+  } catch (reason) {
     if (!alive || request !== generation) return
-    error.value = 'Nie udało się wczytać podróży. Spróbuj ponownie.'
+    error.value = readError(reason, 'Nie udało się wczytać podróży', () => void loadList(append))
   } finally {
     if (request === generation) loading.value = false
   }
@@ -196,10 +213,10 @@ async function openTrip(tripId: string) {
     if (ownerStatus) setStatus(ownerStatus)
     detail.value = decoded
     tripShared.value = trip?.shared === true
-  } catch {
-    if (request !== generation) return
+  } catch (reason) {
+    if (!alive || request !== generation) return
     clearDetail()
-    error.value = 'Ta podróż jest niedostępna.'
+    error.value = readError(reason, 'Nie udało się otworzyć podróży', () => void openTrip(tripId))
   } finally {
     if (request === generation) loading.value = false
   }
@@ -261,8 +278,8 @@ async function loadPeriod() {
       next = page.nextCursor && page.nextCursor !== next ? page.nextCursor : undefined
     } while (next)
     if (alive && request === generation) periodSummary.value = summarizeLocationTrips(measured, range.from, range.to)
-  } catch {
-    if (alive && request === generation) error.value = 'Nie udało się obliczyć podsumowania.'
+  } catch (reason) {
+    if (alive && request === generation) error.value = readError(reason, 'Nie udało się obliczyć podsumowania', () => void loadPeriod())
   } finally {
     if (request === generation) loading.value = false
   }
@@ -444,13 +461,12 @@ watch(viewing, () => {
 })
 watch(day, () => { if (summaryOpen.value) void loadPeriod(); else void loadList() })
 watch(period, () => { if (summaryOpen.value) void loadPeriod() })
-watch(subviewOpen, (open) => {
+watch([subviewOpen, detail], ([open], [wasOpen]) => {
   if (!props.embedded || !props.visible) return
   if (open) {
-    const showSettingsOrSummary = settings.value || summaryOpen.value
-    embeddedBack.value?.focus({ preventScroll: showSettingsOrSummary })
-    if (showSettingsOrSummary) embeddedBack.value?.parentElement?.scrollIntoView({ block: 'start' })
-  } else historyRoot.value?.focus()
+    if (!wasOpen) embeddedBack.value?.focus({ preventScroll: true })
+    embeddedBack.value?.parentElement?.scrollIntoView({ block: 'start' })
+  } else if (wasOpen) historyRoot.value?.focus()
 }, { flush: 'post' })
 watch(() => props.scope, () => {
   clearData()
@@ -489,10 +505,17 @@ onBeforeUnmount(() => {
       </button>
       <h4>{{ panelTitle }}</h4>
     </header>
-    <div v-if="error || notice" class="history-message" role="status">
-      {{ error || notice }}
-      <button v-if="error && !settings && !detail" type="button" @click="summaryOpen ? loadPeriod() : loadList()">Odśwież</button>
+    <div v-if="error" class="history-error">
+      <span class="history-error-icon"><ion-icon :icon="alertCircleOutline" aria-hidden="true" /></span>
+      <div class="history-error-copy" role="status">
+        <strong>{{ errorMessage.title }}</strong>
+        <p v-if="errorMessage.description">{{ errorMessage.description }}</p>
+      </div>
+      <button v-if="errorMessage.retry" type="button" class="dn-button-secondary history-retry" @click="errorMessage.retry()">
+        <ion-icon :icon="refreshOutline" aria-hidden="true" /> Spróbuj ponownie
+      </button>
     </div>
+    <p v-else-if="notice" class="history-message" role="status">{{ notice }}</p>
     <template v-if="detail">
       <DuoLocationTrip :key="detail.tripId" :trip="detail" :person="displayPerson" :labels="labels" :embedded="embedded" :visible="visible" />
       <div v-if="viewing === 'self'" class="detail-tools">
@@ -641,9 +664,12 @@ onBeforeUnmount(() => {
       <div v-if="loading && !trips.length || selectedTrip" class="history-skeleton" role="status" aria-label="Wczytuję podróże"><span/><span/><span/></div>
       <div v-else-if="!error && !trips.length" class="history-empty">
         <DuoNestIcon v-if="!embedded" name="location" tile />
-        <h3>Brak zarejestrowanych podróży</h3>
-        <p v-if="viewing === 'partner'">Brak udostępnionych podróży w tym dniu.</p>
+        <h3>{{ viewing === 'partner' ? 'Brak udostępnionych podróży' : 'Brak zarejestrowanych podróży' }}</h3>
+        <p v-if="viewing === 'partner'">Podróże pojawiają się tutaj po zakończeniu i synchronizacji z telefonu.</p>
         <p v-else>Wybierz inny dzień lub włącz rejestrowanie podróży {{ canRecord ? 'w ustawieniach' : 'w aplikacji na telefonie' }}.</p>
+        <button v-if="viewing === 'partner' && day === today" type="button" class="dn-button-secondary history-retry" @click="loadList()">
+          <ion-icon :icon="refreshOutline" aria-hidden="true" /> Sprawdź ponownie
+        </button>
       </div>
       <template v-else>
         <div v-if="!cursor && trips.length" class="history-total">{{ trips.length }} · {{ km(dailyDistance) }} w zapisanych podróżach</div>
@@ -739,7 +765,41 @@ select { min-height: 44px; padding: 5px 10px; }
 .history-trip-copy small { font-variant-numeric: tabular-nums; }
 .history-more { margin-top: 12px; width: 100%; }
 .history-message { background: var(--dn-cream); color: var(--dn-cream-ink); padding: 10px 16px; font-size: .87rem; }
-.history-message button { min-height: 44px; text-decoration: underline; }
+.history-error {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: 8px 11px;
+  margin: 10px max(16px, calc((100% - 680px) / 2));
+  padding: 12px;
+  border: 1px solid var(--dn-line);
+  border-radius: 14px;
+  background: var(--dn-canvas);
+}
+.history-screen--embedded .history-error { margin: 0 0 10px; }
+.history-error-icon {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: var(--dn-bg);
+  color: var(--dn-danger);
+  font-size: 21px;
+}
+.history-error-copy { padding-top: 1px; font-size: .9rem; line-height: 1.4; }
+.history-error-copy strong { font-weight: 750; }
+.history-error-copy p { margin: 3px 0 0; color: var(--dn-muted); font-size: .8125rem; }
+.history-screen .history-retry {
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  gap: 7px;
+  min-height: 44px;
+  padding: 5px 12px;
+  font-size: .8125rem;
+}
+.history-error .history-retry { grid-column: 2; }
 .history-skeleton { display: grid; gap: 10px; margin-top: 16px; }
 .history-skeleton span { height: 54px; border-radius: 12px; background: var(--dn-soft); }
 .history-preferences { display: grid; justify-items: start; gap: 12px; padding: 14px; margin-block-end: 10px; border: 1px solid var(--dn-line); border-radius: 18px; }
