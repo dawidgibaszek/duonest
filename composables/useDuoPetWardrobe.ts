@@ -124,14 +124,14 @@ export function useDuoPetWardrobe(active: Readonly<Ref<boolean>>, open: Readonly
   }, { flush: 'sync' })
   watch([scope, active], ([account, shown], _, onCleanup) => {
     if (!import.meta.client || !account || !shown) return
-    void refresh()
-    let revision: unknown
-    let initial = true
+    if (!wardrobe.value || revision.value !== (partnership.value?.pet_wardrobe_revision ?? 0)) void refresh()
+    let seenCatalog: number | undefined
     const stop = getFirebaseBridge().observeDocument('pet_wardrobe_meta', 'catalog', row => {
-      const next = row?.revision
-      if (!initial && next !== revision) void refresh()
-      initial = false
-      revision = next
+      const next = typeof row?.revision === 'number' ? row.revision : 0
+      if (next !== seenCatalog && (wardrobe.value
+        ? next !== (catalogRevision.value ?? 0)
+        : seenCatalog !== undefined)) void refresh()
+      seenCatalog = next
     })
     const onVisible = () => { if (!document.hidden) void refresh() }
     document.addEventListener('visibilitychange', onVisible)
@@ -146,10 +146,10 @@ export function useDuoPetWardrobe(active: Readonly<Ref<boolean>>, open: Readonly
     if (!shown) return
     saveFailed.value = false
     purchaseError.value = ''
-    void refresh()
+    if (loadFailed.value) void refresh()
   })
   watch(() => partnership.value?.pet_wardrobe_revision, (next, previous) => {
-    if (next && next !== previous) void refresh()
+    if ((next ?? 0) !== (previous ?? 0) && (next ?? 0) !== revision.value) void refresh()
   })
   onScopeDispose(() => {
     ++sessionVersion

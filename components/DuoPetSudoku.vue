@@ -83,11 +83,12 @@
     </template>
 
     <section v-else class="pet-game-lobby" aria-labelledby="pet-sudoku-lobby-title">
-      <div class="pet-game-lobby-heading" role="status">
+      <DuoMinigameLobbyClosed v-if="partnerLeftLobby" heading-id="pet-sudoku-lobby-title" />
+      <div v-else class="pet-game-lobby-heading" role="status">
         <h2 id="pet-sudoku-lobby-title">{{ lobbyTitle }}</h2>
         <p v-if="error || !endpoint || (state && mode === 'duo')">{{ error || (endpoint ? 'Oboje możecie wpisywać cyfry na wspólnej planszy.' : 'Spróbuj później.') }}</p>
       </div>
-      <DuoMinigameMode v-if="!state && !inviteOnly" :disabled="joining || !endpoint" @select="joinSudoku" />
+      <DuoMinigameMode v-if="!state && !inviteActive" :disabled="joining || !endpoint" @select="joinSudoku" />
       <DuoMinigamePlayers v-if="state" :self="self" :partner="partner" :solo="mode === 'solo'" preparing-label="Przygotowanie planszy" />
       <DuoMinigameDifficulty v-if="state?.difficulty" :difficulty="difficulty" :editable="canChangeDifficulty"
         :mode="mode" reward-unit="za kwadrat" every-second-unit="za 2 kwadraty" @change="send('difficulty', $event)" />
@@ -96,7 +97,7 @@
           {{ state.starting ? 'Rozpoczynamy…' : 'Rozpocznij grę' }}
         </button>
       </div>
-      <div v-if="error && (inviteOnly || state)" class="pet-game-actions">
+      <div v-if="error && (inviteActive || state)" class="pet-game-actions">
         <button type="button" class="dn-button-primary" :disabled="joining" @click="joinSudoku()">Spróbuj ponownie</button>
       </div>
     </section>
@@ -132,13 +133,14 @@ const resultCopy = {
 const props = defineProps<{ inviteRoomId?: string; inviteOnly?: boolean }>()
 const emit = defineEmits<{ finished: []; exit: []; inGame: [active: boolean]; insufficientEnergy: [] }>()
 const { endpoint, room, state, joining, reconnecting, roundStarted, error, self, connectedPlayers, isHost, lobbyReady,
-  canChangeDifficulty, canStartGame, startGame, join, send, recoveringResult, recoveredResult, recoverPreviousResult, acknowledgeResult, partnerLeftLobby } =
+  canChangeDifficulty, canStartGame, startGame, join, send, recoveringResult, recoveredResult, recoverPreviousResult, acknowledgeResult,
+  partnerLeftLobby, inviteActive } =
   useMinigame<SudokuState>('sudoku', (code, consented) => {
     if (code === MEMORY_INSUFFICIENT_ENERGY) emit('insufficientEnergy')
     else if (consented && !outcome.value) emit('exit')
     else return false
     return true
-  })
+  }, props)
 
 const rows = Array.from({ length: 9 }, (_, row) => Array.from({ length: 9 }, (_, column) => row * 9 + column))
 const board = ref<HTMLElement>()
@@ -167,7 +169,7 @@ const mode = computed(() => state.value ? (state.value.seats === 1 ? 'solo' : 'd
 
 async function joinSudoku(nextMode = selectedMode.value) {
   selectedMode.value = nextMode
-  if (await join(nextMode, nextMode === 'duo' ? props.inviteRoomId : undefined, props.inviteOnly) === MEMORY_INSUFFICIENT_ENERGY) emit('insufficientEnergy')
+  if (await join(nextMode) === MEMORY_INSUFFICIENT_ENERGY) emit('insufficientEnergy')
 }
 
 function removePending(requestId: number) {
@@ -182,7 +184,7 @@ function clearPending() {
   pending.value = []
 }
 
-onMounted(() => props.inviteOnly ? joinSudoku('duo') : recoverPreviousResult())
+onMounted(() => inviteActive.value ? joinSudoku('duo') : recoverPreviousResult())
 watch(() => Boolean(state.value?.starting || state.value?.phase === 'playing' || state.value?.phase === 'finishing'),
   active => emit('inGame', active), { immediate: true })
 
@@ -284,10 +286,9 @@ watch(closeResult, button => button?.focus(), { flush: 'post' })
 
 const lobbyTitle = computed(() => {
   if (!endpoint) return 'Sudoku niedostępne'
-  if (partnerLeftLobby.value) return 'Poczekalnia została zamknięta'
   if (error.value) return 'Nie udało się połączyć'
   if (reconnecting.value) return 'Przywracamy połączenie…'
-  if (!state.value) return joining.value || props.inviteOnly ? 'Łączymy z pokojem…' : 'Wybierz tryb gry'
+  if (!state.value) return joining.value || inviteActive.value ? 'Łączymy z pokojem…' : 'Wybierz tryb gry'
   if (state.value.starting) return 'Rozpoczynamy grę…'
   if (state.value.manualStart && lobbyReady.value) return isHost.value ? 'Wszystko gotowe' : 'Czekamy na rozpoczęcie gry'
   if (mode.value === 'solo') return 'Przygotowujemy planszę…'

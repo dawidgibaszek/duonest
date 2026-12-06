@@ -62,11 +62,12 @@
       </div>
     </template>
     <section v-else class="pet-game-lobby" aria-labelledby="pet-memory-lobby-title">
-      <div class="pet-game-lobby-heading" role="status">
+      <DuoMinigameLobbyClosed v-if="partnerLeftLobby" heading-id="pet-memory-lobby-title" />
+      <div v-else class="pet-game-lobby-heading" role="status">
         <h2 id="pet-memory-lobby-title">{{ lobbyTitle }}</h2>
         <p v-if="lobbyDetail">{{ lobbyDetail }}</p>
       </div>
-      <DuoMinigameMode v-if="!state && !inviteOnly" :disabled="joining || !endpoint" @select="joinMemory" />
+      <DuoMinigameMode v-if="!state && !inviteActive" :disabled="joining || !endpoint" @select="joinMemory" />
       <DuoMinigamePlayers v-if="state" :self="self" :partner="partner" :solo="mode === 'solo'" preparing-label="Przygotowanie kart" />
       <DuoMinigameDifficulty v-if="state?.difficulty" :difficulty="difficulty" :editable="canChangeDifficulty && !state.refreshingBoard"
         :mode="mode" :diamond-range="diamondRange" reward-unit="za parę" every-second-unit="za 2 pary" @change="send('difficulty', $event)">
@@ -87,7 +88,7 @@
         </button>
       </div>
       <div v-if="error || wardrobeMissing || state?.boardUnavailable || portraitError || boardRefreshFailed" class="pet-game-actions">
-        <button v-if="error && (inviteOnly || state)" type="button" class="dn-button-primary" :disabled="joining" @click="joinMemory()">
+        <button v-if="error && (inviteActive || state)" type="button" class="dn-button-primary" :disabled="joining" @click="joinMemory()">
           Połącz ponownie
         </button>
         <button v-else-if="!error" type="button" class="dn-button-secondary" :disabled="state?.refreshingBoard || reconnecting" @click="retry">
@@ -144,13 +145,14 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ refreshWardrobe: []; exit: []; finished: []; inGame: [active: boolean]; insufficientEnergy: [] }>()
 const { endpoint, room, state, joining, reconnecting, roundStarted, error, self, connectedPlayers, isHost, lobbyReady,
-  canChangeDifficulty, canStartGame, startGame, join, send, recoveringResult, recoveredResult, recoverPreviousResult, acknowledgeResult, partnerLeftLobby } =
+  canChangeDifficulty, canStartGame, startGame, join, send, recoveringResult, recoveredResult, recoverPreviousResult, acknowledgeResult,
+  partnerLeftLobby, inviteActive } =
   useMinigame<MemoryState>('memory', (code, consented) => {
     if (code === MEMORY_INSUFFICIENT_ENERGY) emit('insufficientEnergy')
     else if (consented) emit('exit')
     else return false
     return true
-  })
+  }, props)
 const { partnerDisplayName } = useDuoGrammar()
 const assetUrl = usePetWardrobeAssetUrl()
 const selectedMode = ref<MinigameMode>('duo')
@@ -158,9 +160,9 @@ const mode = computed(() => state.value ? (state.value.seats === 1 ? 'solo' : 'd
 
 async function joinMemory(nextMode = selectedMode.value) {
   selectedMode.value = nextMode
-  if (await join(nextMode, nextMode === 'duo' ? props.inviteRoomId : undefined, props.inviteOnly) === MEMORY_INSUFFICIENT_ENERGY) emit('insufficientEnergy')
+  if (await join(nextMode) === MEMORY_INSUFFICIENT_ENERGY) emit('insufficientEnergy')
 }
-onMounted(() => props.inviteOnly ? joinMemory('duo') : recoverPreviousResult())
+onMounted(() => inviteActive.value ? joinMemory('duo') : recoverPreviousResult())
 const plan = shallowRef<{ species: PetSpecies; items: readonly PetWardrobeItem[]; looks: Look[] }>()
 const portraits = ref<string[]>([])
 const surface = ref<HTMLElement>()
@@ -389,10 +391,9 @@ function rewardCount(count: number) {
 const partner = computed(() => Object.entries(state.value?.players ?? {})
   .find(([sessionId]) => sessionId !== room.value?.sessionId)?.[1])
 const lobbyTitle = computed(() => {
-  if (partnerLeftLobby.value) return 'Poczekalnia została zamknięta'
   if (error.value) return 'Nie udało się połączyć'
   if (reconnecting.value) return 'Przywracamy połączenie'
-  if (!state.value) return joining.value || props.inviteOnly ? 'Łączymy z pokojem' : 'Wybierz tryb gry'
+  if (!state.value) return joining.value || inviteActive.value ? 'Łączymy z pokojem' : 'Wybierz tryb gry'
   if (state.value.starting) return 'Rozpoczynamy grę…'
   if (state.value.refreshingBoard) return 'Odświeżamy planszę…'
   if (state.value.manualStart && lobbyReady.value) return isHost.value ? 'Wszystko gotowe' : 'Czekamy na rozpoczęcie gry'

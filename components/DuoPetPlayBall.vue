@@ -1,8 +1,9 @@
 <script setup lang="ts">
-type Point = { x: number; y: number }
+import type { PetLiveItem, PetPoint as Point } from '~/utils/petLive'
+
 type PointerSample = Point & { time: number }
 
-const props = defineProps<{ character: HTMLElement; disabled: boolean }>()
+const props = defineProps<{ character: HTMLElement; disabled: boolean; live?: PetLiveItem }>()
 const emit = defineEmits<{ aim: [target: Point | null]; hit: [contact: Point & { strength: number }]; reset: [] }>()
 const scene = ref<HTMLElement>()
 const button = ref<HTMLButtonElement>()
@@ -13,6 +14,16 @@ const held = shallowRef<{
   id: number; offset: Point; start: Point; origin: Point; moved: boolean; caught: boolean; samples: PointerSample[]
 }>()
 const playing = ref(false)
+const claiming = ref(false)
+const remoteBall = computed(() => {
+  const frame = props.live?.remote
+  return frame?.phase === 'held' || frame?.phase === 'flight' ? frame : null
+})
+const shownBall = computed(() => claiming.value ? null : remoteBall.value)
+const shownPosition = computed(() => shownBall.value ?? position.value)
+let control = 0
+let usingBall = false
+let finishClaim: (() => void) | undefined
 let flight: number | undefined
 
 function letGo() {
@@ -27,12 +38,46 @@ function stopFlight() {
   playing.value = false
 }
 
-function reset() {
+function endControl(publish: boolean) {
+  control++
+  claiming.value = false
+  finishClaim = undefined
+  if (publish && usingBall) props.live?.release()
+  usingBall = false
+}
+
+function reset(publish: boolean) {
+  endControl(publish)
   letGo()
   stopFlight()
   position.value = home
   rotation.value = 0
   emit('reset')
+}
+
+async function claim(action: () => void) {
+  usingBall = true
+  if (!props.live) {
+    action()
+    return
+  }
+  const generation = ++control
+  claiming.value = true
+  const allowed = await props.live.claim(undefined, position.value).catch(() => false)
+  if (generation !== control) return
+  if (!allowed || props.disabled) {
+    reset(false)
+    return
+  }
+  const finish = finishClaim ?? action
+  finishClaim = undefined
+  claiming.value = false
+  finish()
+}
+
+function afterClaim(action: () => void) {
+  if (claiming.value) finishClaim = action
+  else action()
 }
 
 function aimAtBall(x: number, y: number) {
@@ -46,19 +91,29 @@ function aimAtBall(x: number, y: number) {
 
 function lift(event: PointerEvent) {
   const ball = button.value
-  if (!event.isPrimary || event.button !== 0 || !ball || props.disabled || held.value) return
+  if (!event.isPrimary || event.button !== 0 || !ball || props.disabled || held.value || claiming.value) return
   const bounds = ball.getBoundingClientRect()
   const x = bounds.left + bounds.width / 2
   const y = bounds.top + bounds.height / 2
   const origin = { x: event.clientX, y: event.clientY }
+  const remote = shownBall.value
+  const floor = scene.value?.getBoundingClientRect()
+  if (remote && floor?.width && floor.height) {
+    position.value = {
+      x: (x - floor.left) / floor.width,
+      y: (y - floor.top) / floor.height
+    }
+    rotation.value = remote.rotation ?? 0
+  }
   held.value = {
     id: event.pointerId, offset: { x: origin.x - x, y: origin.y - y },
-    start: position.value, origin, moved: false, caught: playing.value,
+    start: position.value, origin, moved: false, caught: playing.value || remote?.phase === 'flight',
     samples: [{ ...origin, time: event.timeStamp }],
   }
   stopFlight()
   ball.setPointerCapture(event.pointerId)
   aimAtBall(x, y)
+  void claim(() => { props.live?.move('held', position.value, rotation.value) })
 }
 
 function drag(event: PointerEvent) {
@@ -73,6 +128,7 @@ function drag(event: PointerEvent) {
   grab.samples = grab.samples.filter(sample => sample.time >= event.timeStamp - 100)
   grab.samples.push({ x: event.clientX, y: event.clientY, time: event.timeStamp })
   aimAtBall(x, y)
+  if (!claiming.value) props.live?.move('held', position.value, rotation.value)
 }
 
 function release(event: PointerEvent) {
@@ -80,7 +136,11 @@ function release(event: PointerEvent) {
   if (!grab || grab.id !== event.pointerId) return
   if (event.type !== 'pointerup') {
     letGo()
-    if (grab.caught) return toss({ x: 0, y: 0 })
+    if (grab.caught) {
+      afterClaim(() => toss({ x: 0, y: 0 }))
+      return
+    }
+    endControl(true)
     position.value = grab.start
     emit('aim', null)
     return
@@ -89,17 +149,27 @@ function release(event: PointerEvent) {
   letGo()
   const sample = grab.samples[0]!
   const seconds = Math.max(.016, (event.timeStamp - sample.time) / 1000)
-  toss(grab.moved ? { x: (event.clientX - sample.x) / seconds, y: (event.clientY - sample.y) / seconds } : undefined)
+  const velocity = grab.moved ? { x: (event.clientX - sample.x) / seconds, y: (event.clientY - sample.y) / seconds } : undefined
+  afterClaim(() => toss(velocity))
 }
 
 function activate(event: MouseEvent) {
-  if (event.detail === 0 && !held.value) toss()
+  if (event.detail !== 0 || held.value || claiming.value || playing.value || props.disabled) return
+  const remote = shownBall.value
+  if (remote) {
+    position.value = { x: remote.x, y: remote.y }
+    rotation.value = remote.rotation ?? 0
+  }
+  void claim(() => toss())
 }
 
 function toss(velocity?: Point) {
   const ball = button.value
   const bounds = scene.value?.getBoundingClientRect()
-  if (props.disabled || playing.value || !ball || !bounds?.width || !bounds.height) return
+  if (props.disabled || playing.value || !ball || !bounds?.width || !bounds.height) {
+    endControl(true)
+    return
+  }
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
   const { width, height } = bounds
@@ -122,6 +192,7 @@ function toss(velocity?: Point) {
   const started = lastFrame
   let lastHit = -Infinity
   playing.value = true
+  props.live?.move('flight', position.value, rotation.value)
 
   function rollHome(startedAt: number) {
     emit('aim', null)
@@ -140,8 +211,10 @@ function toss(velocity?: Point) {
         position.value = home
         flight = undefined
         playing.value = false
+        endControl(true)
         return
       }
+      props.live?.move('flight', position.value, rotation.value)
       flight = requestAnimationFrame(roll)
     }
 
@@ -197,6 +270,7 @@ function toss(velocity?: Point) {
     position.value = { x: x / width, y: y / height }
     if (!reducedMotion) rotation.value += vx * dt / radius * 180 / Math.PI
     aimAtBall(bounds.left + x, bounds.top + y)
+    props.live?.move('flight', position.value, rotation.value)
     if ((y >= floor && vy === 0 && Math.abs(vx) < 10) || now - started > 4500) {
       rollHome(now)
       return
@@ -207,18 +281,30 @@ function toss(velocity?: Point) {
   flight = requestAnimationFrame(advance)
 }
 
-watch(() => props.disabled, disabled => { if (disabled) reset() })
-onBeforeUnmount(reset)
+watch([shownBall, () => props.disabled], ([frame, disabled], [previous]) => {
+  if (claiming.value) return
+  if (frame) {
+    if (usingBall) reset(false)
+    const floor = scene.value?.getBoundingClientRect()
+    if (floor?.width && floor.height && !disabled) {
+      aimAtBall(floor.left + frame.x * floor.width, floor.top + frame.y * floor.height)
+    }
+  } else if (previous && !usingBall) {
+    emit('aim', null)
+  }
+}, { flush: 'post' })
+watch(() => props.disabled, disabled => { if (disabled) reset(true) })
+onBeforeUnmount(() => reset(true))
 </script>
 
 <template>
   <div ref="scene" class="briar-ball-floor">
     <span id="briar-ball-help" hidden>Przeciągnij piłkę i puść albo naciśnij przycisk, aby rzucić ją zwierzakowi. Piłkę w ruchu możesz złapać i rzucić ponownie.</span>
     <button ref="button" type="button" class="briar-ball dn-button-preview"
-      :class="{ 'is-held': held, 'is-playing': playing }"
-      :style="{ left: `${position.x * 100}%`, top: `${position.y * 100}%`, '--ball-rotation': `${rotation}deg` }"
-      aria-label="Rzuć piłkę zwierzakowi" aria-describedby="briar-ball-help"
-      :aria-busy="playing" :disabled="disabled"
+      :class="{ 'is-held': held || shownBall?.phase === 'held', 'is-playing': playing || shownBall?.phase === 'flight', 'is-remote': shownBall }"
+      :style="{ left: `${shownPosition.x * 100}%`, top: `${shownPosition.y * 100}%`, '--ball-rotation': `${shownBall ? shownBall.rotation ?? 0 : rotation}deg` }"
+      :aria-label="shownBall ? 'Przejmij piłkę' : 'Rzuć piłkę zwierzakowi'" aria-describedby="briar-ball-help"
+      :aria-busy="playing || shownBall?.phase === 'flight'" :disabled="disabled"
       @pointerdown.stop="lift" @pointermove.stop="drag" @pointerup.stop="release"
       @pointercancel.stop="release" @lostpointercapture="release" @click.stop="activate">
       <span class="briar-ball-art" aria-hidden="true" />
@@ -245,6 +331,7 @@ onBeforeUnmount(reset)
 }
 .briar-ball:not(:disabled) { cursor: grab; }
 .briar-ball.is-held { cursor: grabbing; }
+.briar-ball.is-remote { cursor: grab; transition: left 90ms linear, top 90ms linear; }
 .briar-ball:focus-visible { outline: 2px solid var(--dn-ink); outline-offset: 3px; }
 .briar-ball::before {
   position: absolute;
@@ -274,6 +361,6 @@ onBeforeUnmount(reset)
 }
 .briar-ball:not(:disabled, .is-playing):is(:hover, :focus-visible) .briar-ball-art { translate: 0 -2px; }
 @media (prefers-reduced-motion: reduce) {
-  .briar-ball-art { transition: none; }
+  .briar-ball-art, .briar-ball.is-remote { transition: none; }
 }
 </style>

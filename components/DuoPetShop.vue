@@ -26,6 +26,8 @@ const categoryChoice = ref<PetWardrobeSlot>()
 const selectedId = ref<string>()
 const previewStatus = ref<'loading' | 'ready' | 'error'>('loading')
 const previewAttempt = ref(0)
+const keepMounted = ref(false)
+const presented = ref(false)
 const list = ref<HTMLElement>()
 
 const offers = computed(() => props.items.filter(item => fitsPetSpecies(item, props.species)
@@ -48,8 +50,8 @@ watch(open, shown => {
   if (!shown) return
   categoryChoice.value = undefined
   selectedId.value = undefined
-  previewStatus.value = 'loading'
 })
+watch(() => props.species, () => { previewStatus.value = 'loading' })
 watch(category, () => {
   selectedId.value = undefined
   if (list.value) list.value.scrollTop = 0
@@ -57,9 +59,10 @@ watch(category, () => {
 </script>
 
 <template>
-  <ion-modal :is-open="open" class="dn-form-sheet-modal dn-pastel-sheet pet-shop"
+  <ion-modal :is-open="open" :keep-contents-mounted="keepMounted" class="dn-form-sheet-modal dn-pastel-sheet pet-shop"
     :breakpoints="[0, 1]" :initial-breakpoint="1" :expand-to-scroll="false"
-    aria-labelledby="pet-shop-title" @didDismiss="open = false">
+    aria-labelledby="pet-shop-title" @didPresent="keepMounted = true; presented = true"
+    @willDismiss="presented = false" @didDismiss="open = false">
     <ion-header class="dn-form-sheet-header ion-no-border">
       <div class="dn-form-sheet-handle-spacer" aria-hidden="true" />
       <ion-toolbar>
@@ -83,15 +86,15 @@ watch(category, () => {
     </ion-header>
 
     <div class="shop-layout">
-      <section v-if="ready" class="shop-preview" :aria-label="`Podgląd zwierzaka ${name}`">
+      <section class="shop-preview" :aria-label="`Podgląd zwierzaka ${name}`">
         <div class="shop-preview-scene" :data-species="species" aria-hidden="true">
-          <DuoPetCharacter v-if="open" :key="`${species}:${previewAttempt}`" :active="active && open"
-            :species="species" :items="items" :outfit="previewOutfit" :still="!animatedPreview"
+          <DuoPetCharacter :key="`${species}:${previewAttempt}`" :active="active && open && presented"
+            :species="species" :items="items" :outfit="previewOutfit" :outfit-ready="ready" :still="!animatedPreview" cache-preview
             @status="previewStatus = $event" />
         </div>
         <button v-if="previewStatus === 'error'" type="button" class="dn-button-secondary shop-preview-message"
           @click="previewStatus = 'loading'; previewAttempt++">Ponów podgląd</button>
-        <span v-else-if="previewStatus === 'loading'" class="dn-pill shop-preview-message shop-preview-loader" role="status">
+        <span v-else-if="!loadFailed && previewStatus === 'loading'" class="dn-pill shop-preview-message shop-preview-loader dn-pet-loading" role="status">
           <ion-spinner name="crescent" aria-hidden="true" />
           Wczytywanie…
         </span>
@@ -111,7 +114,7 @@ watch(category, () => {
           <button v-for="item in visibleItems" :key="item.id" type="button" class="shop-item dn-button-preview"
             :data-pet-rarity="item.rarity" :aria-pressed="selectedId === item.id" @click="selectedId = item.id">
             <span class="shop-item-art" aria-hidden="true">
-              <DuoPetItemThumbnail :item="item" :species="species" :active="active && open">
+              <DuoPetItemThumbnail :item="item" :species="species" :active="active && open && presented">
                 <ion-icon :icon="shirtOutline" />
               </DuoPetItemThumbnail>
             </span>

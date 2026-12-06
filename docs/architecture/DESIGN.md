@@ -26,6 +26,7 @@ tags:
 | Komunikaty i stany | `DuoToast.vue`, `DuoOfflineScreen.vue`, `DuoRequiredUpdate.vue`. Pokaż oczekiwanie, brak danych, błąd lub przerwanie tam, gdzie użytkownik może je napotkać. |
 | Sekcje domu | `DuoSectionMenu.vue`, `DuoSectionBack.vue`, `pages/tabs/nest.vue`. Możliwe są układ i preferencje widoczności użytkownika. |
 | Ruch i ilustracje | `pages/tabs.vue` oraz style auth uwzględniają `prefers-reduced-motion`. Grafika pet używa także Rive. Zachowuj możliwość wykonania podstawowych czynności bez animacji. |
+| Wczytywanie zwierzaka | `DuoPetCharacter.vue` pokazuje statyczny wizerunek w miejscu animacji. Zakładka Zwierzak, Garderoba i Sklep współdzielą klatkę dla tego samego wyglądu w obrębie sesji aplikacji. Garderoba i Sklep zatrzymują odtwarzanie po zamknięciu i używają tego samego podglądu przy następnym otwarciu. |
 
 Źródła wzorców to [komponenty](../../components/), [animacja arkuszy](../../composables/useSheetTransition.ts), [tryb ograniczonego ruchu](../../pages/tabs.vue), [Rive](../../utils/petRive.ts) i [preferencje](../../utils/duoPersonalizationUi.ts).
 

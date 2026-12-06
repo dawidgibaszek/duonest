@@ -79,6 +79,73 @@
           }
         }
       },
+      "pet": {
+        "$pid": {
+          "$room": {
+            ".read": "auth != null && root.child('members').child(auth.uid).child('partnership_id').val() === $pid && !root.child('revoked_partnerships').child($pid).exists() && ($room === 'dining-room' || $room === 'bathroom' || $room === 'game-room' || $room === 'bedroom')",
+            "items": {
+              "$slot": {
+                ".write": "auth != null && root.child('members').child(auth.uid).child('partnership_id').val() === $pid && !root.child('revoked_partnerships').child($pid).exists() && (($room === 'dining-room' && $slot === 'food') || ($room === 'bathroom' && $slot === 'bath') || ($room === 'game-room' && $slot === 'ball')) && newData.exists() && newData.child('owner').val() === root.child('members').child(auth.uid).child('profile_id').val() && ((data.exists() && newData.child('lease').val() === data.child('lease').val() && data.child('owner').val() === root.child('members').child(auth.uid).child('profile_id').val() && newData.child('item').val() === data.child('item').val() && ((data.child('phase').val() === 'held' && (newData.child('phase').val() === 'held' || newData.child('phase').val() === 'flight' || newData.child('phase').val() === 'idle' || newData.child('phase').val() === 'serving')) || (data.child('phase').val() === 'flight' && (newData.child('phase').val() === 'flight' || newData.child('phase').val() === 'idle')) || (data.child('phase').val() === 'serving' && (newData.child('phase').val() === 'served' || newData.child('phase').val() === 'idle')) || (data.child('phase').val() === 'ready' && (newData.child('phase').val() === 'ready' || newData.child('phase').val() === 'idle' || newData.child('phase').val() === 'held')) || (data.child('phase').val() === 'served' && (newData.child('phase').val() === 'served' || newData.child('phase').val() === 'idle')) || (data.child('phase').val() === 'idle' && (newData.child('phase').val() === 'idle')))) || ((!data.exists() || newData.child('lease').val() !== data.child('lease').val()) && !(data.child('phase').val() === 'serving' && data.child('ts').val() > now - 30000) && (($slot !== 'food' && (newData.child('phase').val() === 'ready' || newData.child('phase').val() === 'held')) || ($slot === 'food' && ((newData.child('phase').val() === 'ready' && (!data.exists() || !(data.child('ts').isNumber() && data.child('ts').val() > now - (data.child('phase').val() === 'ready' ? 60000 : 8000)) || (data.child('phase').val() === 'idle' || data.child('phase').val() === 'served'))) || (newData.child('phase').val() === 'held' && data.child('ts').isNumber() && data.child('ts').val() > now - (data.child('phase').val() === 'ready' ? 60000 : 8000) && (data.child('phase').val() === 'ready' || data.child('phase').val() === 'held') && newData.child('item').val() === data.child('item').val()))))))",
+                ".validate": "newData.hasChildren(['owner', 'lease', 'ts', 'phase', 'x', 'y']) && ($slot === 'ball' ? !newData.child('item').exists() : newData.hasChild('item')) && (newData.child('phase').val() !== 'served' || $slot === 'food') && (newData.child('phase').val() !== 'serving' || $slot === 'food') && (newData.child('phase').val() !== 'flight' || $slot === 'ball')",
+                "owner": {
+                  ".validate": "newData.isString()"
+                },
+                "lease": {
+                  ".validate": "newData.isString() && newData.val().matches(/^[a-f0-9]{32}$/)"
+                },
+                "ts": {
+                  ".validate": "newData.isNumber() && newData.val() >= now - 5000 && newData.val() <= now"
+                },
+                "phase": {
+                  ".validate": "(newData.val() === 'ready' || newData.val() === 'held' || newData.val() === 'flight' || newData.val() === 'serving' || newData.val() === 'served' || newData.val() === 'idle')"
+                },
+                "x": {
+                  ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 1"
+                },
+                "y": {
+                  ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 1"
+                },
+                "item": {
+                  ".validate": "newData.isString() && (($slot === 'food' && newData.val().matches(/^[a-z0-9_][a-z0-9_-]{0,63}$/)) || ($slot === 'bath' && (newData.val() === 'soap' || newData.val() === 'shower')))"
+                },
+                "rotation": {
+                  ".validate": "$slot === 'ball' && newData.isNumber() && newData.val() >= -100000 && newData.val() <= 100000"
+                },
+                "action": {
+                  ".validate": "$slot === 'food' && newData.parent().child('phase').val() === 'served' && (newData.val() === 'feed' || newData.val() === 'drink')"
+                },
+                "$other": {
+                  ".validate": false
+                }
+              }
+            },
+            "gestures": {
+              "$profile": {
+                ".write": "auth != null && root.child('members').child(auth.uid).child('partnership_id').val() === $pid && !root.child('revoked_partnerships').child($pid).exists() && ($room === 'dining-room' || $room === 'bathroom' || $room === 'game-room' || $room === 'bedroom') && newData.exists() && $profile === root.child('members').child(auth.uid).child('profile_id').val()",
+                ".validate": "newData.hasChildren(['ts', 'action'])",
+                "ts": {
+                  ".validate": "newData.isNumber() && newData.val() >= now - 5000 && newData.val() <= now"
+                },
+                "action": {
+                  ".validate": "(newData.val() === 'pet' || newData.val() === 'tickle' || newData.val() === 'aim' || newData.val() === 'stop' || newData.val() === 'hit')"
+                },
+                "x": {
+                  ".validate": "newData.isNumber() && newData.val() >= -2 && newData.val() <= 2"
+                },
+                "y": {
+                  ".validate": "newData.isNumber() && newData.val() >= -2 && newData.val() <= 2"
+                },
+                "strength": {
+                  ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 1"
+                },
+                "$other": {
+                  ".validate": false
+                }
+              }
+            }
+          }
+        }
+      },
       "music": {
         "$partnershipId": {
           ".read": "auth != null && root.child('members').child(auth.uid).child('partnership_id').val() === $partnershipId && !root.child('revoked_partnerships').child($partnershipId).exists()",

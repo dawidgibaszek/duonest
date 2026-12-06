@@ -48,7 +48,8 @@ const server = defineServer({
     sudokuResult: duoResult('sudoku', SudokuRoom),
     pettingScores: duoRoute('/petting/scores/:matchKey', MinigameRoom, async (ctx, user) => {
       try {
-        return await readPettingScores(user.uid, user.matchKey)
+        const rulesVersion = Number(new URL(ctx.request.url).searchParams.get('rulesVersion'))
+        return await readPettingScores(user.uid, user.matchKey, rulesVersion)
       } catch (error) {
         if (error?.status === 403) throw ctx.error(403, { message: 'Partnership unavailable' })
         throw error

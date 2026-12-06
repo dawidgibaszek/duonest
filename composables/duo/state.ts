@@ -15,6 +15,7 @@ import type {
   DuoDailyDoodle,
   DuoToastItem
 } from '~/types/duo'
+import type { MinigameName } from '~/functions/src/minigameInvite'
 import { createInitialProfile, getCleanAccentColor } from './utils'
 
 // Podstawowe profile i stan związku
@@ -88,6 +89,7 @@ export const activeGestureAnimation = computed(() => {
 export const realtimeStatus = ref<'disconnected' | 'connecting' | 'connected'>('connected')
 export const isPartnerOnline = ref(false)
 export const partnerLastSeenAt = ref<string | null>(null)
+export const minigameLobbyInvites = ref<Partial<Record<MinigameName, string | null>>>({})
 
 // Toast
 export const activeToastMessage = ref<string | null>(null)

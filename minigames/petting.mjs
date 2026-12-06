@@ -9,12 +9,13 @@ import { rewardPetHappiness, rollHappinessReward } from './gameResults.mjs'
 import { GAME_PARTNER_LEFT_LOBBY } from './memoryRules.ts'
 import { gameRoomKey, getDuoLobby, MinigameRoom, MinigameState } from './room.mjs'
 import {
-  PETTING_BOMB_LIMIT, PETTING_HOLES, PETTING_PET_SECONDS, PETTING_POOP_SECONDS, PETTING_START_SECONDS,
-  pettingRewards, pettingWaveIntervalMs
+  PETTING_BOMB_LIMIT, PETTING_HOLES, PETTING_RULES_VERSION, PETTING_START_SECONDS,
+  pettingPlayerColor, pettingRewards, pettingTargetDurationMs, pettingTimeEffects
 } from './pettingRules.ts'
 
 const activeRooms = new Map()
-const Target = schema({ id: t.uint32(), hole: t.uint8(), kind: t.string() }, 'PettingTarget')
+const HOLE_REUSE_DELAY_MS = 220
+const Target = schema({ id: t.uint32(), hole: t.uint8(), kind: t.string(), color: t.string().default('') }, 'PettingTarget')
 const PettingState = MinigameState.extend({
   targets: t.array(Target),
   secondsLeft: t.uint32().default(PETTING_START_SECONDS),
@@ -27,11 +28,18 @@ const PettingState = MinigameState.extend({
   reason: t.string().default(''),
   stroked: t.uint32().default(0),
   coinsEarned: t.uint32().default(0),
-  diamondsEarned: t.uint32().default(0)
+  diamondsEarned: t.uint32().default(0),
+  rulesVersion: t.uint8().default(1),
+  petPenalties: t.uint32().default(0),
+  lastPenaltyHole: t.uint8().default(0)
 }, 'PettingState')
 
 function scoreRef(db, partnershipId) {
   return db.collection('partnerships').doc(partnershipId).collection('minigame_scores').doc('petting')
+}
+
+function scoreField(rulesVersion) {
+  return rulesVersion === PETTING_RULES_VERSION ? 'strokeScores' : 'scores'
 }
 
 function scoreValue(value) {
@@ -46,12 +54,12 @@ async function pairedAccess(tx, db, uid) {
   return access
 }
 
-export function readPettingScores(uid, matchKey) {
+export function readPettingScores(uid, matchKey, rulesVersion) {
   const db = getFirestore()
   return db.runTransaction(async tx => {
     const { partnership, partnershipId } = await pairedAccess(tx, db, uid)
     if (partnershipId !== matchKey) throw new DuoDataError(403, 'Brak dostępu do Gniazdka.')
-    const scores = (await tx.get(scoreRef(db, partnershipId))).get('scores') ?? {}
+    const scores = (await tx.get(scoreRef(db, partnershipId))).get(scoreField(rulesVersion)) ?? {}
     return {
       [partnership.partner1_id]: scoreValue(scores[partnership.partner1_id]),
       [partnership.partner2_id]: scoreValue(scores[partnership.partner2_id])
@@ -67,10 +75,12 @@ export class PettingRoom extends MinigameRoom {
   #timer
   #deadline = 0
   #startedAt = 0
-  #nextWave = 0
+  #nextSpawn = 0
   #nextTarget = 0
-  #previousHoles = []
+  #holes = Array.from({ length: PETTING_HOLES }, () => ({ expiresAt: 0, availableAt: 0 }))
   #pausedAt
+  #modernPlayers = new Set()
+  #timeEffects
 
   static lobby(matchKey, viewer) {
     return getDuoLobby(activeRooms.get(gameRoomKey('duo', matchKey)), viewer)
@@ -104,6 +114,13 @@ export class PettingRoom extends MinigameRoom {
     // Older solo clients send ready as their start action.
     const manualStart = options?.manualStart === true && (this.gameMode === 'duo' || options.pettingLobby === true)
     super.onJoin(client, { ...options, manualStart })
+    if (options?.pettingRulesVersion === PETTING_RULES_VERSION) this.#modernPlayers.add(client.sessionId)
+    this.#updateRulesVersion()
+  }
+
+  #updateRulesVersion() {
+    this.state.rulesVersion = this.state.players.size > 0 && this.#modernPlayers.size === this.state.players.size
+      ? PETTING_RULES_VERSION : 1
   }
 
   start() {
@@ -132,42 +149,69 @@ export class PettingRoom extends MinigameRoom {
     const now = performance.now()
     this.#startedAt = now
     this.#deadline = now + PETTING_START_SECONDS * 1000
+    this.#timeEffects = pettingTimeEffects(this.state.rulesVersion)
     void this.lock()
     super.start()
     this.#spawn(now)
     this.#timer = this.clock.setInterval(() => {
-      if (this.#pausedAt !== undefined || !this.#updateTime()) return
       const tick = performance.now()
-      if (tick >= this.#nextWave) this.#spawn(tick)
-    }, 75)
+      if (this.#pausedAt !== undefined || !this.#updateTime(tick)) return
+      if (this.#expireTargets(tick) && !this.#updateTime(tick)) return
+      if (tick >= this.#nextSpawn) this.#spawn(tick)
+    }, 50)
   }
 
   #spawn(now) {
     const strokes = this.state.stroked
-    const interval = pettingWaveIntervalMs(strokes)
-    const kinds = ['pet', 'pet']
-    const hazard = randomInt(10)
-    if (hazard < 4) kinds.push('poop')
-    else if (hazard < 8) kinds.push('bomb')
-    if (strokes >= 20 && randomInt(100) < Math.min(90, 25 + strokes / 2)) {
-      kinds.push(randomInt(2) === 0 ? 'poop' : 'bomb')
+    const duration = pettingTargetDurationMs(strokes)
+    const extraHazards = strokes >= 20 ? Math.min(0.9, 0.25 + strokes / 200) : 0
+    // Keep approximately the same ratio of pets to hazards as the board speeds up.
+    const totalWeight = 2 + 0.8 + extraHazards
+    this.#nextSpawn = now + (duration / totalWeight) * randomInt(80, 121) / 100
+    const openHoles = this.#holes.flatMap(({ availableAt }, hole) => availableAt <= now ? [hole] : [])
+    if (openHoles.length === 0) return
+
+    const hole = openHoles[randomInt(openHoles.length)]
+    const isPet = this.#nextTarget === 0 || randomInt(1000) < 2000 / totalWeight
+    const kind = isPet ? 'pet' : (randomInt(2) === 0 ? 'poop' : 'bomb')
+    const colored = kind === 'pet' && this.gameMode === 'duo' && this.state.rulesVersion === PETTING_RULES_VERSION
+    const color = colored ? (randomInt(2) ? 'mint' : 'lilac') : ''
+    this.#holes[hole] = { expiresAt: now + duration * randomInt(85, 116) / 100, availableAt: Infinity }
+    this.state.targets.push(new Target({ id: ++this.#nextTarget, hole, kind, color }))
+  }
+
+  #removeTarget(index, now) {
+    const [target] = this.state.targets.splice(index, 1)
+    this.#holes[target.hole].availableAt = now + HOLE_REUSE_DELAY_MS
+    return target
+  }
+
+  #expireTargets(now) {
+    let penalized = false
+    for (let index = this.state.targets.length - 1; index >= 0; index--) {
+      if (now < this.#holes[this.state.targets[index].hole].expiresAt) continue
+      const { kind, hole } = this.#removeTarget(index, now)
+      if (kind === 'pet' && this.#timeEffects.penalty) {
+        this.#applyPetPenalty(hole)
+        penalized = true
+      }
     }
-    const openHoles = Array.from({ length: PETTING_HOLES }, (_, hole) => hole)
-      .filter(hole => !this.#previousHoles.includes(hole))
-    this.#previousHoles = []
-    this.state.targets = kinds.map(kind => {
-      const [hole] = openHoles.splice(randomInt(openHoles.length), 1)
-      this.#previousHoles.push(hole)
-      return new Target({ id: ++this.#nextTarget, hole, kind })
-    })
-    this.#nextWave = now + interval
+    return penalized
+  }
+
+  #applyPetPenalty(hole) {
+    this.#deadline -= this.#timeEffects.penalty * 1000
+    this.state.petPenalties++
+    this.state.lastPenaltyHole = hole
   }
 
   #updateTime(now = performance.now()) {
     if (this.state.phase !== 'playing') return false
     const remaining = this.#deadline - now
-    const elapsed = Math.floor((Math.min(now, this.#deadline) - this.#startedAt) / 1000)
-    this.state.score = Math.max(this.state.score, elapsed)
+    if (this.state.rulesVersion !== PETTING_RULES_VERSION) {
+      const elapsed = Math.floor((Math.min(now, this.#deadline) - this.#startedAt) / 1000)
+      this.state.score = Math.max(this.state.score, elapsed)
+    }
     this.state.secondsLeft = Math.max(0, Math.ceil(remaining / 1000))
     if (remaining > 0) return true
     this.#finish('time')
@@ -181,16 +225,22 @@ export class PettingRoom extends MinigameRoom {
     const now = performance.now()
     if (!this.#updateTime(now)) return
     const index = this.state.targets.findIndex(entry => entry.id === id)
-    if (index < 0) return
-    const { kind, hole } = this.state.targets.splice(index, 1)[0]
+    if (index < 0 || now >= this.#holes[this.state.targets[index].hole].expiresAt) return
+    const { kind, hole, color } = this.#removeTarget(index, now)
+    if (color && color !== pettingPlayerColor(client.sessionId, this.state.hostSession)) {
+      this.#applyPetPenalty(hole)
+      this.#updateTime(now)
+      return
+    }
     this.state.lastHitId = id
     this.state.lastHitHole = hole
     this.state.lastHitKind = kind
     if (kind === 'pet') {
       this.state.stroked++
-      this.#deadline += PETTING_PET_SECONDS * 1000
+      if (this.state.rulesVersion === PETTING_RULES_VERSION) this.state.score = this.state.stroked
+      this.#deadline += this.#timeEffects.pet * 1000
     } else if (kind === 'poop') {
-      this.#deadline -= PETTING_POOP_SECONDS * 1000
+      this.#deadline -= this.#timeEffects.poop * 1000
     } else if (++this.state.bombs >= PETTING_BOMB_LIMIT) {
       this.#finish('bombs')
       return
@@ -224,10 +274,11 @@ export class PettingRoom extends MinigameRoom {
           let personalBest = 0
           if (mode === 'solo') {
             const ref = scoreRef(db, partnershipId)
-            const scores = (await tx.get(ref)).get('scores') ?? {}
+            const field = scoreField(this.state.rulesVersion)
+            const scores = (await tx.get(ref)).get(field) ?? {}
             const previous = scoreValue(scores[profileId])
             personalBest = Math.max(previous, score)
-            if (score > previous) tx.set(ref, { scores: { ...scores, [profileId]: score } })
+            if (score > previous) tx.set(ref, { [field]: { [profileId]: score } }, { merge: true })
           }
           const wallet = readPetWallet(access.partnership.pet_wallet)
           const coins = Math.min(rewards.coins, Number.MAX_SAFE_INTEGER - wallet.coins)
@@ -272,7 +323,11 @@ export class PettingRoom extends MinigameRoom {
       const pausedFor = performance.now() - this.#pausedAt
       this.#deadline += pausedFor
       this.#startedAt += pausedFor
-      this.#nextWave += pausedFor
+      this.#nextSpawn += pausedFor
+      for (const hole of this.#holes) {
+        hole.expiresAt += pausedFor
+        hole.availableAt += pausedFor
+      }
       this.#pausedAt = undefined
     }
   }
@@ -284,6 +339,8 @@ export class PettingRoom extends MinigameRoom {
     if (hasSeat && this.state.phase === 'playing' &&
         this.#updateTime(this.#pausedAt ?? performance.now())) this.#finish('left')
     const leaving = super.onLeave(client)
+    this.#modernPlayers.delete(client.sessionId)
+    if (this.state.phase === 'waiting') this.#updateRulesVersion()
     if (closeWaitingRoom) {
       this.#release()
       void this.disconnect(GAME_PARTNER_LEFT_LOBBY)

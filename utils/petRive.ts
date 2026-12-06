@@ -1,10 +1,16 @@
 import type { RiveFile } from '@rive-app/canvas-lite'
-import { computed, shallowRef } from 'vue'
+import { computed, shallowReactive, shallowRef } from 'vue'
 import wasmUrl from '@rive-app/canvas-lite/rive.wasm?url'
 import fallbackWasmUrl from '@rive-app/canvas-lite/rive_fallback.wasm?url'
 import { PET_SPECIES, type PetSpecies } from '~/functions/src/petSpecies'
 import { readPetFurColors, type PetFurColors } from '~/functions/src/petWardrobe'
 import { usePetWardrobeAssetUrl } from '~/utils/petWardrobeArt'
+import rabbitPreview from '~/assets/pet-previews/rabbit.webp'
+import catPreview from '~/assets/pet-previews/cat.webp'
+import dogPreview from '~/assets/pet-previews/dog.webp'
+import rabbitHead from '~/assets/pet-previews/rabbit-head.webp'
+import catHead from '~/assets/pet-previews/cat-head.webp'
+import dogHead from '~/assets/pet-previews/dog-head.webp'
 
 type PetRigManifest = {
   version: string
@@ -20,6 +26,22 @@ const palettes = new Map<string, Promise<PetFurColors>>()
 let pendingManifest: Promise<PetRigManifest> | undefined
 let runtime: Promise<typeof import('@rive-app/canvas-lite')> | undefined
 const speciesList = Object.keys(PET_SPECIES) as PetSpecies[]
+const bundledPreviews = { rabbit: rabbitPreview, cat: catPreview, dog: dogPreview }
+const bundledHeads = { rabbit: rabbitHead, cat: catHead, dog: dogHead }
+export const petAppearanceFrames = shallowReactive(new Map<string, string>())
+
+export function rememberPetAppearance(key: string, source: HTMLCanvasElement) {
+  if (petAppearanceFrames.has(key)) return
+  const preview = document.createElement('canvas')
+  preview.width = preview.height = 192
+  const context = preview.getContext('2d')
+  if (!context) return
+  context.drawImage(source, 0, 0, preview.width, preview.height)
+  const image = preview.toDataURL('image/webp', .9)
+  const oldest = petAppearanceFrames.keys().next().value
+  if (petAppearanceFrames.size >= 12 && oldest !== undefined) petAppearanceFrames.delete(oldest)
+  petAppearanceFrames.set(key, image)
+}
 
 export function loadPetRiveRuntime() {
   runtime ??= import('@rive-app/canvas-lite').then(module => {
@@ -69,7 +91,7 @@ export function usePetRive() {
   }
 
   function petPreviewUrl(species: PetSpecies, head = false) {
-    return runtimeAsset(`${species}${head ? '-head' : ''}.webp`)
+    return runtimeAsset(`${species}${head ? '-head' : ''}.webp`) ?? (head ? bundledHeads : bundledPreviews)[species]
   }
 
   function legacyFurPreviewUrl(species: PetSpecies, tone?: string) {
@@ -145,5 +167,5 @@ export function usePetRive() {
   }
 
   const petPreviewUrls = computed(() => Object.fromEntries(speciesList.map(id => [id, petPreviewUrl(id)])))
-  return { loadPetRig, loadPetRigManifest, petPreviewUrl, petPreviewUrls, legacyFurPreviewUrl, readPetFurPalette, resolveFurColors, preloadPetRigs }
+  return { loadPetRig, loadPetRigManifest, petPreviewUrl, petPreviewUrls, bundledPreviews, legacyFurPreviewUrl, readPetFurPalette, resolveFurColors, preloadPetRigs }
 }

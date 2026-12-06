@@ -9,6 +9,7 @@ import {
   realtimeStatus,
   isPartnerOnline,
   partnerLastSeenAt,
+  minigameLobbyInvites,
   shoppingItems,
   shoppingCategoryState,
   tasksList,
@@ -64,6 +65,7 @@ export function stopPartnershipRealtime() {
   activePartnershipId = null
   activePartnershipUid = null
   for (const stop of partnershipDisposers.splice(0)) stop()
+  minigameLobbyInvites.value = {}
   if (channel) getFirebaseBridge().removeChannel(channel)
   realtimeStatus.value = 'disconnected'
   isPartnerOnline.value = false
@@ -296,13 +298,22 @@ export function useRealtimeSync(options?: {
       minigameToastScope = inviteScope
       shownMinigameInvites.clear()
     }
+    let invitationToast: { game: MinigameName; roomId: string; id: string } | undefined
     for (const game of Object.keys(MINIGAME_LABELS) as MinigameName[]) {
       partnershipDisposers.push(bridge.observeDocument(minigameInviteCollection(pid), game, invite => {
-        if (!isCurrent() || invite?.recipientId !== profileId || !isMinigameRoomId(invite.roomId) ||
-            typeof invite.createdAt !== 'number' || Date.now() - invite.createdAt > MINIGAME_INVITE_MAX_AGE_MS ||
-            document.visibilityState !== 'visible' || shownMinigameInvites.get(game) === invite.roomId) return
-        shownMinigameInvites.set(game, invite.roomId)
+        if (!isCurrent()) return
+        const roomId = invite?.recipientId === profileId && isMinigameRoomId(invite.roomId) ? invite.roomId : null
+        minigameLobbyInvites.value[game] = roomId
+        if (invitationToast?.game === game && invitationToast.roomId !== roomId) {
+          if (invitationToast.id === activeToastItem.value?.id) dismissToast()
+          invitationToast = undefined
+        }
+        if (!roomId || typeof invite.createdAt !== 'number' || Date.now() - invite.createdAt > MINIGAME_INVITE_MAX_AGE_MS ||
+            document.visibilityState !== 'visible' || shownMinigameInvites.get(game) === roomId) return
+        shownMinigameInvites.set(game, roomId)
         triggerToast('Druga osoba czeka na Ciebie w poczekalni.', { title: MINIGAME_LABELS[game], type: 'minigames', duration: 5000 })
+        const id = activeToastItem.value?.id
+        if (id) invitationToast = { game, roomId, id }
       }))
     }
     const filters = { partnership_id: pid }

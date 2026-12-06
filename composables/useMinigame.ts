@@ -1,6 +1,7 @@
 import type { Room } from '@colyseus/sdk'
 import type { GameDifficulty, GameMode } from '~/minigames/difficulty'
 import { GAME_PARTNER_LEFT_LOBBY, MEMORY_INSUFFICIENT_ENERGY } from '~/minigames/memoryRules'
+import { PETTING_RULES_VERSION } from '~/minigames/pettingRules'
 import { loadFromStorage, saveToStorage } from '~/composables/duo/utils'
 import { getDuoFirebase } from '~/utils/firebaseInstance'
 
@@ -45,7 +46,8 @@ export function rememberedMinigameRoom(game: string, uid?: string, pair?: string
 }
 
 export function useMinigame<State extends MinigameState>(
-  roomName: string, onRoomClosed?: (code: number, consented: boolean) => boolean
+  roomName: string, onRoomClosed?: (code: number, consented: boolean) => boolean,
+  invitation: Readonly<{ inviteRoomId?: string; inviteOnly?: boolean }> = {}
 ) {
   type Snapshot = { toJSON(): State }
   const endpoint = useRuntimeConfig().public.minigameServerUrl
@@ -58,6 +60,8 @@ export function useMinigame<State extends MinigameState>(
   const roundStarted = ref(false)
   const error = ref('')
   const partnerLeftLobby = ref(false)
+  const inviteActive = ref(Boolean(invitation.inviteOnly))
+  let invitedRoomId = invitation.inviteRoomId
   const recoveringResult = ref(false)
   const recoveredResult = shallowRef<MinigameResult>()
   const resultKey = computed(() => minigameResultKey(roomName, authUser.value?.id, partnership.value?.id))
@@ -123,8 +127,10 @@ export function useMinigame<State extends MinigameState>(
     if (previousRoom) return recoverResult(previousRoom, attempt)
   }
 
-  async function join(mode: MinigameMode, roomId?: string, inviteOnly = false) {
+  async function join(mode: MinigameMode) {
     if (disposed || !endpoint || joining.value || recoveringResult.value || room.value) return
+    const roomId = mode === 'duo' ? invitedRoomId : undefined
+    const inviteOnly = inviteActive.value
     const currentAttempt = ++attempt
     joining.value = true
     error.value = ''
@@ -143,7 +149,8 @@ export function useMinigame<State extends MinigameState>(
       if (attempt !== currentAttempt) return
       const client = new Client(endpoint)
       client.auth.token = token
-      const options = { mode, matchKey, manualStart: true, ...(roomName === 'petting' ? { pettingLobby: true } : {}),
+      const options = { mode, matchKey, manualStart: true,
+        ...(roomName === 'petting' ? { pettingLobby: true, pettingRulesVersion: PETTING_RULES_VERSION } : {}),
         ...(inviteOnly ? { inviteGame: roomName } : {}) }
       const joinCurrent = () => client.joinOrCreate<Snapshot>(roomName, options)
       const joined = roomId
@@ -177,8 +184,10 @@ export function useMinigame<State extends MinigameState>(
         reset()
         if (code === GAME_PARTNER_LEFT_LOBBY) {
           if (tracked) acknowledgeResult()
+          invitedRoomId = undefined
+          inviteActive.value = false
           partnerLeftLobby.value = true
-          error.value = 'Druga osoba opuściła poczekalnię.'
+          error.value = ''
           return
         }
         if (code === MEMORY_INSUFFICIENT_ENERGY && tracked) acknowledgeResult()
@@ -261,7 +270,7 @@ export function useMinigame<State extends MinigameState>(
   return {
     endpoint, partnership, room, state, joining, reconnecting, roundStarted, error, self, connectedPlayers, isHost, lobbyReady,
     canChangeDifficulty, canStartGame, startGame, join, send, leave,
-    recoveringResult, recoveredResult, recoverPreviousResult, acknowledgeResult, partnerLeftLobby
+    recoveringResult, recoveredResult, recoverPreviousResult, acknowledgeResult, partnerLeftLobby, inviteActive
   }
 }
 

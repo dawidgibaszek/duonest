@@ -13,7 +13,7 @@ tags:
 
 | Obszar | Punkt wejścia | Granice i miejsca powiązane |
 | --- | --- | --- |
-| SPA | `app.vue`, `pages/index.vue`, `pages/tabs.vue`, `nuxt.config.ts` | Nuxt 4, Vue 3, Ionic Vue, Ionicons. Strony składają UI, komponenty i composables. |
+| SPA | `app.vue`, `pages/index.vue`, `pages/tabs.vue`, `nuxt.config.ts` | Nuxt 4, Vue 3, Ionic Vue, Ionicons. Sekcje Organizacji i Rozrywki montują się przy pierwszym wejściu i zachowują stan widoku do opuszczenia głównej nawigacji. |
 | Sesja i stan | `plugins/firebase.client.ts`, `composables/useDuoState.ts` | Firebase JS SDK, `composables/duo/state.ts`, `useAuthSession`, `useRealtimeSync`, `FirebaseBridge`. |
 | Auth i parowanie | `pages/login.vue`, `pages/pairing.vue`, `pages/onboarding.vue` | `composables/duo/usePairingSecurity.ts`, `functions/src/duoAccount.ts`, dokumenty członkostwa i reguły. |
 | Dane współdzielone | `pages/tabs/*`, `composables/duo/*` | Bezpośrednie operacje SDK pod Firebase Rules lub mutacje HTTP w `duoMutations.ts`; dla zadań, oszczędności i pet sprawdź transakcje. |
@@ -21,7 +21,7 @@ tags:
 | Firebase Functions | `functions/src/index.ts` | Express, Firebase Admin, funkcje HTTP, triggery Auth/Firestore, harmonogram widżetów lokalizacji i powiadomienia. Logika domenowa w plikach obok. |
 | Publiczny Hosting | `hosting/nuxt.config.ts`, `hosting/pages/index.vue`, `firebase.json` | `scripts/stage-hosting-assets.mjs` składa pliki publikacji, a Hosting kieruje API i obsługę linków akcji do Functions. |
 | Panel administracyjny | `pages/admin.vue`, `functions/src/adminAccess.ts` | Router admin ma sesję i role niezależne od przebiegu zwykłej sesji aplikacji. |
-| Minigry | `minigames/server.mjs`, `minigames/room.mjs`, `composables/useMinigame.ts` | Osobny serwer Colyseus i transport WebSocket. Serwer udostępnia odczyt lobby Duo dla Pamięciówki, Sudoku i Głaskanki. Pokój uwierzytelnia gracza i rozlicza wynik w Firebase. |
+| Minigry | `minigames/server.mjs`, `minigames/room.mjs`, `composables/useMinigame.ts` | Osobny serwer Colyseus i transport WebSocket. Serwer udostępnia odczyt lobby Duo dla Pamięciówki, Sudoku i Głaskanki oraz rekordy Głaskanki według wersji zasad. Pokój uwierzytelnia gracza i rozlicza wynik w Firebase. |
 | Android | `android/app/src/main/java/com/belka/duonest/MainActivity.java` | Capacitor, Java, natywne pluginy, WorkManager, FCM, widżety i instrumentacyjne testy widgetów. |
 | iOS | `ios/App/App/SceneDelegate.swift`, `ios/App/DuoNestWidget/DuoNestWidget.swift` | Capacitor, Swift, SwiftPM, WidgetKit oraz rozszerzenie `DuoLocationPush`. |
 

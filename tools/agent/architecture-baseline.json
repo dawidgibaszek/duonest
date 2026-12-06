@@ -41,7 +41,7 @@
       "DATABASE",
       "SECURITY"
     ],
-    "sha256": "28d21d00a5ed283b1b9d711077ae743c9e848e27af28c44a535972658099dfea"
+    "sha256": "1d6f8e53a9b5d0f8ebbbea786f96a74981c09b1e10667d4af4e755bc69b38da0"
   },
   "storage.rules": {
     "notes": [
@@ -75,6 +75,6 @@
       "MODULES",
       "DATA_FLOWS"
     ],
-    "sha256": "f58742ce4425f54f4e7e0c312e8f53fc001421946b0ca9e453769489cd6fd28a"
+    "sha256": "c2b4fce34b7856fa27ccbb30b2fd99f183a23ee0a45c4e130bf5e8634f10c2d8"
   }
 }

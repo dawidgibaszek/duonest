@@ -70,6 +70,15 @@
               <ion-icon class="dn-pastel-icon" :data-tone="sleeping ? 'lilac' : 'mint'" :icon="sleeping ? moonOutline : leafOutline" aria-hidden="true" />
               {{ petStatus.label }}
             </span>
+            <div v-if="partnerAction" class="briar-partner-action" role="status">
+              <img v-if="partnerAvatarImage && !partnerAvatarImgError" :src="partnerAvatarImage"
+                alt="" @error="partnerAvatarImgError = true" />
+              <ion-icon v-else :icon="handLeftOutline" aria-hidden="true" />
+              <span>
+                <strong>{{ waitingPlayerName }}</strong>
+                <span>{{ partnerAction }}</span>
+              </span>
+            </div>
             <div ref="characterArea" class="briar-character">
               <button
                 type="button"
@@ -91,10 +100,14 @@
                   :bath-reaction="bathReaction"
                   :outfit="outfit"
                   :outfit-ready="!partnership || wardrobeReady"
+                  cache-preview
                   :items="items"
                   @status="status = $event"
                 />
                 <span class="briar-pet-touch" aria-hidden="true" />
+                <span v-if="partnerTouch" class="briar-partner-touch" :style="partnerTouch" aria-hidden="true">
+                  <ion-icon :icon="handLeftOutline" />
+                </span>
               </button>
             </div>
             <DuoPetBath
@@ -108,6 +121,7 @@
               :hygiene="stats?.hygiene ?? PET_LIMITS.full"
               :cleaned-dirt="cleanedDirt"
               :cycle="`${partnership?.id ?? ''}:${lastCleanAt ?? 0}`"
+              :live="petLive.bath"
               @reaction="bathReaction = $event"
               @dirt="petDirt = $event"
               @foam="petFoam = $event"
@@ -176,10 +190,11 @@
                   </g>
                 </svg>
               </button>
-              <DuoPetFoodPortion v-if="portion && characterArea" :key="portion.id"
-                :item="portion" :character="characterArea" :disabled="status !== 'ready' || !!busyAction"
+              <DuoPetFoodPortion v-if="visiblePortion && characterArea" :key="visiblePortion.id"
+                :item="visiblePortion" :character="characterArea" :disabled="status !== 'ready' || sleeping || !!busyAction"
+                :live="sharedFood ? petLive.food : undefined"
                 :consume="serveFood" @aim="character?.aimAtFood($event)" @put-back="portion = undefined" />
-              <span v-if="portion && status === 'ready' && !foodError" class="dn-pill briar-room-hint" role="status">
+              <span v-if="visiblePortion && !partnerAction && status === 'ready' && !foodError" class="dn-pill briar-room-hint" role="status">
                 Przeciągnij porcję na mordkę i puść.
               </span>
             </template>
@@ -188,20 +203,22 @@
               <img src="/pet-rooms/arcade-cabinet.webp" alt="" draggable="false" />
             </button>
             <DuoPetPlayBall v-if="room.id === 'game-room' && characterArea" :key="`ball-${species}`"
+              :live="petLive.ball"
               :character="characterArea" :disabled="!canTickle"
               @aim="character?.aimAtBall($event)"
               @hit="contact => {
                 character?.batAtBall(contact)
+                petLive.gesture({ action: 'hit', ...contact })
                 saveTickles(1)
               }"
               @reset="character?.resetBallReaction()" />
             <Transition name="briar-status-fade">
-              <div v-if="status !== 'ready'" class="briar-status" role="status">
+              <div v-if="status !== 'ready'" class="briar-status" :class="{ 'is-loading': status !== 'error' && !(wardrobeLoadFailed && !wardrobeReady) }" role="status">
                 <div v-if="status === 'error' || (wardrobeLoadFailed && !wardrobeReady)" class="briar-loading briar-retry">
                   <span>{{ wardrobeLoadFailed && !wardrobeReady ? 'Nie udało się wczytać stroju zwierzaka.' : 'Nie udało się wczytać wyglądu zwierzaka.' }}</span>
                   <button type="button" class="dn-button-secondary" @click="retryCharacter">Spróbuj ponownie</button>
                 </div>
-                <div v-else class="briar-loading">
+                <div v-else class="briar-loading dn-pet-loading">
                   <ion-spinner name="crescent" aria-hidden="true" />
                   Wczytywanie zwierzaka…
                 </div>
@@ -268,7 +285,7 @@
     </ion-content>
 
     <DuoPetFridge v-model:open="fridgeOpen" :partnership-id="partnership?.id" :species="species"
-      :coins="wallet.coins" :stock="partnership?.pet_food_stock" :busy="sleeping || !!busyAction" @select="chooseFood" />
+      :coins="wallet.coins" :stock="partnership?.pet_food_stock" :busy="sleeping || !!busyAction || !!sharedFood" @select="chooseFood" />
     <ion-modal id="briar-arcade-modal" :is-open="arcadeOpen" class="dn-form-sheet-modal dn-pastel-sheet briar-arcade-modal"
       :breakpoints="[0, 1]" :initial-breakpoint="1" :expand-to-scroll="false"
       aria-labelledby="briar-games-title" @didDismiss="arcadeOpen = false">
@@ -291,35 +308,28 @@
           <button v-for="game in arcadeGames" :key="game.id" type="button" class="dn-card dn-button-preview briar-game-card"
             :data-game="game.id" :class="{ 'has-invitation': showsGameInvitation(game.id) }"
             :aria-label="showsGameInvitation(game.id)
-              ? `${game.label}. ${waitingPlayerName} czeka na grę Duo. Zużywa ${MEMORY_ENTRY_ENERGY}% energii zwierzaka.`
+              ? `Dołącz do Duo: ${game.label}. ${waitingPlayerName} czeka. Zużywa ${MEMORY_ENTRY_ENERGY}% energii zwierzaka.`
               : undefined"
             :disabled="openingGame || !canOpenGame(game.id)" @click="openGame(game.id)">
+            <span class="briar-game-art" aria-hidden="true" />
             <span class="briar-game-card-copy">
-              <span class="briar-game-card-title">
-                <strong>{{ game.label }}</strong>
-                <span v-if="game.id === 'petting' && pettingScores" class="briar-petting-records" aria-label="Rekordy Głaskanki">
-                  <span><ion-icon :icon="trophyOutline" aria-hidden="true" /> Ty <strong>{{ pettingScores[currentUser.id] ?? 0 }}</strong></span>
-                  <span><span class="briar-petting-record-name">{{ waitingPlayerName }}</span>
-                    <strong>{{ pettingScores[partnerUser?.id ?? ''] ?? 0 }}</strong></span>
-                </span>
-              </span>
+              <strong class="briar-game-card-title">{{ game.label }}</strong>
               <span v-if="showsGameInvitation(game.id)" class="briar-game-invitation">
-                <span class="briar-game-seats" aria-hidden="true">
-                  <span class="briar-game-avatar">
-                    <img v-if="partnerAvatarImage && !partnerAvatarImgError" :src="partnerAvatarImage" alt=""
-                      @error="partnerAvatarImgError = true" />
-                    <span v-else>{{ waitingPlayerName.charAt(0).toUpperCase() }}</span>
-                  </span>
-                  <span class="briar-game-avatar is-empty">
-                    <ion-icon :icon="addOutline" />
-                  </span>
-                </span>
-                <span class="briar-game-player-name">{{ waitingPlayerName }} czeka</span>
+                <strong>Dołącz do Duo</strong>
+                <span>{{ waitingPlayerName }} czeka</span>
               </span>
-              <small v-else>{{ gameCardAction(game.id) }}</small>
-              <span class="briar-game-energy">
-                <ion-icon :icon="flashOutline" aria-hidden="true" />
-                Zużywa {{ MEMORY_ENTRY_ENERGY }}% energii zwierzaka
+              <span class="briar-game-details">
+                <small v-if="!showsGameInvitation(game.id)">{{ gameCardAction(game.id) }}</small>
+                <span class="briar-game-energy">
+                  <ion-icon :icon="flashOutline" aria-hidden="true" />
+                  {{ MEMORY_ENTRY_ENERGY }}% energii
+                </span>
+              </span>
+              <span v-if="game.id === 'petting' && pettingScores" class="briar-petting-records" aria-label="Rekordy Głaskanki">
+                <ion-icon :icon="trophyOutline" aria-hidden="true" />
+                <span>Ty <strong>{{ pettingScores[currentUser.id] ?? 0 }}</strong></span>
+                <span><span class="briar-petting-record-name">{{ waitingPlayerName }}</span>
+                  <strong>{{ pettingScores[partnerUser?.id ?? ''] ?? 0 }}</strong></span>
               </span>
             </span>
             <ion-icon :icon="chevronForwardOutline" aria-hidden="true" />
@@ -453,10 +463,13 @@
 </template>
 
 <script setup lang="ts">
-import { addOutline, checkmarkOutline, chevronBackOutline, chevronForwardOutline, closeOutline, flashOutline, gameControllerOutline, happyOutline, heartOutline, leafOutline, moonOutline, pencilOutline, restaurantOutline, shirtOutline, sparklesOutline, storefrontOutline, trophyOutline, waterOutline } from 'ionicons/icons'
+import { checkmarkOutline, chevronBackOutline, chevronForwardOutline, closeOutline, flashOutline, gameControllerOutline, handLeftOutline, happyOutline, heartOutline, leafOutline, moonOutline, pencilOutline, restaurantOutline, shirtOutline, sparklesOutline, storefrontOutline, trophyOutline, waterOutline } from 'ionicons/icons'
 import { useDuoState } from '~/composables/useDuoState'
+import { minigameLobbyInvites } from '~/composables/duo/state'
 import { useDuoAvatars } from '~/composables/useDuoAvatars'
 import { useDuoPetCare } from '~/composables/useDuoPetCare'
+import { useDuoPetLive } from '~/composables/useDuoPetLive'
+import { getFirebaseBridge } from '~/composables/useFirebaseBridge'
 import { useDuoPetWardrobe } from '~/composables/useDuoPetWardrobe'
 import { useConfirm } from '~/composables/useConfirm'
 import DuoNestIcon from '~/components/DuoNestIcon.vue'
@@ -485,6 +498,7 @@ import { capturePetWidgetMotion, iosPetWidgetPoseKey } from '~/utils/petWidgetMo
 import { formatPetCurrency, formatPetCurrencyFull } from '~/utils/petCurrencyFormat'
 import { getDuoFirebase } from '~/utils/firebaseInstance'
 import { MEMORY_ENTRY_ENERGY } from '~/minigames/memoryRules'
+import { PETTING_RULES_VERSION } from '~/minigames/pettingRules'
 import { MINIGAME_LABELS, isMinigameName, isMinigameRoomId } from '~/functions/src/minigameInvite'
 
 const props = defineProps<{ active: boolean }>()
@@ -617,6 +631,7 @@ function gameCardAction(game: ArcadeGame) {
   const lobby = arcadeLobbies[game]
   if (savedGameRoom(game)) return 'Sprawdź wynik rundy'
   if (lobby === null) return 'Brak połączenia z serwerem gier'
+  if (!lobby && minigameServerUrl) return 'Sprawdzanie poczekalni…'
   if (lobby?.state === 'busy') return 'Pokój Duo zajęty · Solo dostępne'
   return 'Solo lub Duo'
 }
@@ -634,7 +649,7 @@ function canOpenGame(game: ArcadeGame) {
 }
 
 watch(() => partnership.value?.id, resetGame)
-watch([arcadeOpen, activeGame, () => partnership.value?.id], ([open, playing, id], _, onCleanup) => {
+watch([arcadeOpen, activeGame, () => partnership.value?.id, () => authUser.value?.id], ([open, playing, id], _, onCleanup) => {
   for (const { id } of arcadeGames) delete arcadeLobbies[id]
   pettingScores.value = undefined
   if (!open || playing || !id || !minigameServerUrl) return
@@ -643,8 +658,15 @@ watch([arcadeOpen, activeGame, () => partnership.value?.id], ([open, playing, id
   type ArcadeQuery = ArcadeGame | 'scores'
   const requests = new Map<ArcadeQuery, AbortController>()
   const timers = new Map<ArcadeQuery, ReturnType<typeof setTimeout>>()
+  const stopInviteWatches = arcadeGames.map(({ id: game }) => watch(() => minigameLobbyInvites.value[game], (roomId, previous) => {
+    if (!roomId && !previous) return
+    const lobby = arcadeLobbies[game]
+    if (lobby?.state === 'join' && lobby.roomId !== roomId) arcadeLobbies[game] = { state: 'idle' }
+    void poll(game)
+  }))
   onCleanup(() => {
     closed = true
+    stopInviteWatches.forEach(stop => stop())
     requests.forEach(request => request.abort())
     timers.forEach(timer => clearTimeout(timer))
   })
@@ -655,8 +677,8 @@ watch([arcadeOpen, activeGame, () => partnership.value?.id], ([open, playing, id
     const { auth } = await nuxt.runWithContext(getDuoFirebase)
     const token = await auth.currentUser?.getIdToken()
     if (!token || signal.aborted) throw new Error('Game lobby unavailable')
-    const path = game === 'scores' ? 'petting/scores' : `${game}/lobby`
-    const response = await fetch(`${base}/${path}/${pair}`, {
+    const path = game === 'scores' ? `petting/scores/${pair}?rulesVersion=${PETTING_RULES_VERSION}` : `${game}/lobby/${pair}`
+    const response = await fetch(`${base}/${path}`, {
       headers: { Authorization: `Bearer ${token}` }, signal, cache: 'no-store'
     })
     if (!response.ok) throw new Error('Game lobby unavailable')
@@ -664,8 +686,11 @@ watch([arcadeOpen, activeGame, () => partnership.value?.id], ([open, playing, id
   }
 
   async function poll(game: ArcadeQuery) {
+    clearTimeout(timers.get(game))
+    requests.get(game)?.abort()
     const request = new AbortController()
     requests.set(game, request)
+    const isCurrent = () => !closed && requests.get(game) === request
     let timer: ReturnType<typeof setTimeout> | undefined
     try {
       const deadline = new Promise<never>((_, reject) => {
@@ -675,19 +700,21 @@ watch([arcadeOpen, activeGame, () => partnership.value?.id], ([open, playing, id
         }, 8000)
       })
       const data = await Promise.race([readArcade(game, request.signal), deadline])
-      if (!closed) {
+      if (isCurrent()) {
         if (game === 'scores') pettingScores.value = data as Record<string, number>
         else arcadeLobbies[game] = data as GameLobby
       }
     } catch {
-      if (!closed) {
+      if (isCurrent()) {
         if (game === 'scores') pettingScores.value = null
         else arcadeLobbies[game] = null
       }
     } finally {
       clearTimeout(timer)
-      requests.delete(game)
-      if (!closed) timers.set(game, setTimeout(() => void poll(game), 4000))
+      if (isCurrent()) {
+        requests.delete(game)
+        timers.set(game, setTimeout(() => void poll(game), 4000))
+      }
     }
   }
   for (const { id: game } of arcadeGames) void poll(game)
@@ -735,6 +762,69 @@ const bathReaction = ref<'soap' | 'shower'>()
 const status = ref<'loading' | 'ready' | 'error'>('loading')
 const characterAttempt = ref(0)
 const editorOpen = ref(false)
+const petLive = useDuoPetLive(computed(() => room.value.id), computed(() => props.active && !activeGame.value))
+const sharedFood = computed(() => {
+  const frame = petLive.itemFrame('food')
+  return frame && frame.item && ['ready', 'held', 'serving'].includes(frame.phase) ? frame : null
+})
+const foodCatalog = shallowRef<PetFridge['items']>([])
+watch([() => partnership.value?.id, species], () => { foodCatalog.value = [] }, { flush: 'sync' })
+watch([() => sharedFood.value?.item, () => partnership.value?.id, species], async ([food, pid, currentSpecies], _, onCleanup) => {
+  if (!food || !pid || foodCatalog.value.some(item => item.id === food)) return
+  let current = true
+  onCleanup(() => { current = false })
+  const catalog = await getFirebaseBridge().callApi<PetFridge>('/api/duo/mutate', { action: 'pet/fridge', id: pid }).catch(() => null)
+  if (current && catalog?.species === currentSpecies) foodCatalog.value = catalog.items
+})
+const visiblePortion = computed(() => {
+  const item = sharedFood.value?.item
+  return item ? foodCatalog.value.find(food => food.id === item) ??
+    { id: item, label: 'Porcja jedzenia', image: null, priceCoins: 0, effects: {} } : portion.value
+})
+const partnerAction = computed(() => {
+  const food = petLive.food.remote
+  if (food && food.owner !== currentUser.value.id) {
+    if (food.phase === 'serving' || food.phase === 'served') return 'Karmi zwierzaka'
+    if (food.phase === 'held') return 'Trzyma porcję jedzenia'
+  }
+  const bath = petLive.bath.remote
+  const ball = petLive.ball.remote
+  if (bath?.phase === 'held' && bath.owner !== currentUser.value.id) return 'Myje zwierzaka'
+  if (ball && ball.owner !== currentUser.value.id && (ball.phase === 'held' || ball.phase === 'flight')) return 'Bawi się piłką'
+  const gesture = petLive.remoteGesture.value
+  return gesture?.action === 'hit' ? 'Bawi się piłką'
+    : gesture && gesture.action !== 'stop' ? 'Głaszcze zwierzaka' : ''
+})
+const partnerTouch = computed(() => {
+  const gesture = petLive.remoteGesture.value
+  if (!gesture || (gesture.action !== 'aim' && gesture.action !== 'tickle') ||
+      gesture.x === undefined || gesture.y === undefined) return null
+  return { left: `${Math.min(96, Math.max(4, 50 + gesture.x * 27))}%`,
+    top: `${Math.min(96, Math.max(4, 62 + gesture.y * 31))}%` }
+})
+
+watch(petLive.remoteGesture, (gesture, previous) => {
+  if (!gesture || gesture.action === 'stop') {
+    if (!petTouch) character.value?.aimAtTickle(null)
+    return
+  }
+  if (status.value !== 'ready' || sleeping.value) return
+  if (gesture.action === 'hit' && gesture.x !== undefined && gesture.y !== undefined && gesture.strength !== undefined) {
+    character.value?.batAtBall({ x: gesture.x, y: gesture.y, strength: gesture.strength })
+  } else if (gesture.action === 'pet') {
+    character.value?.trigger('pet')
+  } else if (!petTouch && gesture.x !== undefined && gesture.y !== undefined) {
+    character.value?.aimAtTickle({ x: gesture.x, y: gesture.y })
+    if (gesture.action === 'tickle' && gesture.ts !== previous?.ts) character.value?.trigger('tickle')
+  }
+})
+watch(() => petLive.food.remote, (frame, previous) => {
+  if (frame?.phase === 'served' && frame.action && frame.owner !== currentUser.value.id &&
+      (previous?.phase !== 'served' || frame.lease !== previous.lease)) {
+    character.value?.aimAtFood(null)
+    character.value?.trigger(frame.action)
+  }
+})
 
 function retryCharacter() {
   status.value = 'loading'
@@ -863,10 +953,13 @@ function updateTickleAim(target: HTMLElement, event: PointerEvent) {
   const { left, top, width, height } = target.getBoundingClientRect()
   if (!width || !height) return
   // Match the position and radii of the touch area's clip path.
-  character.value?.aimAtTickle({
+  const point = {
     x: ((event.clientX - left) / width - 0.5) / 0.27,
     y: ((event.clientY - top) / height - 0.62) / 0.31
-  })
+  }
+  character.value?.aimAtTickle(point)
+  petLive.gesture({ action: 'aim', ...point })
+  return point
 }
 
 function startRoomSwipe(event: PointerEvent) {
@@ -899,12 +992,13 @@ function moveOverPet(event: PointerEvent) {
   const x = event.clientX
   const y = event.clientY
   if (document.elementFromPoint(x, y) !== touch.target) {
+    if (touch.previous) petLive.gesture({ action: 'stop' })
     touch.previous = undefined
     suppressPetClick = true
     character.value?.aimAtTickle(null)
     return
   }
-  updateTickleAim(touch.target, event)
+  const aim = updateTickleAim(touch.target, event)
   const previous = touch.previous
   if (!previous) {
     touch.previous = { x, y }
@@ -921,6 +1015,7 @@ function moveOverPet(event: PointerEvent) {
   const now = performance.now()
   if (now >= nextTickleAnimation) {
     character.value?.trigger('tickle')
+    petLive.gesture({ action: 'tickle', ...aim })
     nextTickleAnimation = now + 1100
   }
   if (touch.strokes === PET_TICKLE.maxStrokes) {
@@ -934,6 +1029,7 @@ function finishPetTouch(event: PointerEvent) {
   if (!touch || touch.pointerId !== event.pointerId) return false
   petTouch = undefined
   character.value?.aimAtTickle(null)
+  petLive.gesture({ action: 'stop' })
   if (canTickle.value && touch.strokes) saveTickles(touch.strokes)
   return true
 }
@@ -959,6 +1055,7 @@ function cancelRoomSwipe(event: PointerEvent) {
 function petBunny(event: MouseEvent) {
   if ((swipedRoom || suppressPetClick) && event.detail > 0) return
   character.value?.trigger('pet')
+  petLive.gesture({ action: 'pet' })
 }
 
 function switchLamp(event: MouseEvent) {
@@ -981,7 +1078,8 @@ function openArcade(event: MouseEvent) {
 function openGame(game: ArcadeGame) {
   if (!canOpenGame(game)) return
   const lobby = arcadeLobbies[game]
-  void showGame(game, lobby?.state === 'join' ? lobby.roomId : undefined)
+  const roomId = lobby?.state === 'join' && showsGameInvitation(game) ? lobby.roomId : undefined
+  void showGame(game, roomId, !!roomId)
 }
 
 async function showGame(game: ArcadeGame, roomId?: string, inviteOnly = false) {
@@ -1024,19 +1122,30 @@ function showGameEnergyWarning() {
   triggerToast('Zwierzak jest zbyt zmęczony.', { type: 'warning' })
 }
 
-function chooseFood(item: PetFridge['items'][number]) {
+async function chooseFood(item: PetFridge['items'][number]) {
   if (room.value.id !== 'dining-room' || sleeping.value || busyAction.value) return
-  portion.value = item
   fridgeOpen.value = false
+  if (!foodCatalog.value.some(food => food.id === item.id)) foodCatalog.value = [...foodCatalog.value, item]
+  if (!petLive.available.value) portion.value = item
+  else if (!await petLive.offerFood(item.id)) triggerToast('Nie udało się położyć porcji obok zwierzaka.', { type: 'warning' })
 }
 
 async function serveFood() {
-  const item = portion.value
+  const item = visiblePortion.value
   if (!item) return
-  const result = await performCare('food', { foodId: item.id })
-  if (!result || portion.value !== item) return
-  character.value?.trigger((item.effects.hydration ?? 0) > 0 && !item.effects.hunger ? 'drink' : 'feed')
-  portion.value = undefined
+  const pairId = partnership.value?.id
+  const profileId = currentUser.value.id
+  const action = (item.effects.hydration ?? 0) > 0 && !item.effects.hunger ? 'drink' : 'feed'
+  const consume = async () => {
+    if (partnership.value?.id !== pairId || currentUser.value.id !== profileId) return false
+    const result = await performCare('food', { foodId: item.id })
+    if (!result) return false
+    if (props.active && room.value.id === 'dining-room') character.value?.trigger(action)
+    if (portion.value?.id === item.id) portion.value = undefined
+    return true
+  }
+  if (sharedFood.value) await petLive.serve(item.id, action, consume)
+  else await consume()
 }
 
 async function washPet(spots: number[]) {
@@ -1177,6 +1286,36 @@ async function savePet() {
   pointer-events: none;
 }
 .briar-mood ion-icon { flex: none; font-size: 14px; }
+.briar-partner-action {
+  position: absolute;
+  z-index: 4;
+  inset: 8px 8px auto auto;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 58%;
+  padding: 2px 6px 2px 3px;
+  border: 1px solid var(--dn-line);
+  border-radius: 999px;
+  background: var(--dn-bg);
+  color: var(--dn-ink);
+  text-align: start;
+  font-size: .6875rem;
+  line-height: 1.2;
+  pointer-events: none;
+}
+.briar-partner-action > :is(img, ion-icon) {
+  box-sizing: border-box;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--dn-cream);
+  object-fit: cover;
+}
+.briar-partner-action > span { display: flex; align-items: baseline; min-width: 0; gap: 4px; }
+.briar-partner-action strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.briar-partner-action strong + span { flex-shrink: 0; max-width: 75%; color: var(--dn-ink-soft); }
 
 .briar-wallet-actions {
   justify-self: end;
@@ -1405,7 +1544,7 @@ async function savePet() {
 .briar-fridge svg, .briar-arcade img { transition: transform 160ms ease; }
 .briar-fridge:not(:disabled):hover svg, .briar-fridge:focus-visible svg,
 .briar-arcade:is(:hover, :focus-visible) img { transform: translateY(-2px); }
-.briar-arcade-modal { --height: min(630px, 90dvh); }
+.briar-arcade-modal { --height: min(440px, 90dvh); }
 .briar-arcade-modal .dn-form-sheet-header ion-toolbar {
   --padding-start: 0;
   --padding-end: 0;
@@ -1422,21 +1561,28 @@ async function savePet() {
 }
 .briar-games-list {
   display: grid;
-  gap: 8px;
+  gap: 10px;
   padding-block: 14px;
 }
 .briar-game-card {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: clamp(52px, 22%, 76px) minmax(0, 1fr) auto;
   align-items: center;
-  gap: 8px;
-  min-height: 76px;
+  gap: 10px;
+  min-height: 84px;
   margin: 0;
-  padding: 4px 12px 4px 16px;
+  padding: 8px 12px 8px 8px;
   border-color: var(--dn-line);
-  border-radius: 17px;
-  background: #fdedf4 var(--briar-game-cover) right center / auto 100% no-repeat;
+  border-radius: 16px;
+  background: var(--dn-bg);
+  color: var(--dn-ink);
   text-align: start;
+}
+.briar-game-art {
+  min-height: 66px;
+  align-self: stretch;
+  border-radius: 10px;
+  background: var(--dn-cream) var(--briar-game-cover) 75% center / auto 100% no-repeat;
 }
 .briar-game-card[data-game='memory'] {
   --briar-game-cover: url('~/assets/pet-memory-cover.webp');
@@ -1449,89 +1595,41 @@ async function savePet() {
 }
 .briar-game-card:not(:disabled) { cursor: pointer; }
 .briar-game-card:focus-visible { outline: 2px solid var(--dn-ink); outline-offset: 2px; }
-.briar-game-card-copy { display: grid; min-width: 0; gap: 2px; line-height: 1.15; }
-.briar-game-card-title { display: flex; align-items: center; gap: 6px; min-width: 0; }
-.briar-game-card-title > strong { flex: none; font-size: 1rem; font-weight: 850; }
-.briar-petting-records { display: flex; min-width: 0; gap: 4px; white-space: nowrap; }
-.briar-petting-records > span {
-  display: inline-flex;
+.briar-game-card-copy { display: grid; min-width: 0; gap: 5px; line-height: 1.2; }
+.briar-game-card-title { font-size: 1rem; font-weight: 850; }
+.briar-game-details, .briar-petting-records, .briar-game-invitation {
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 3px;
-  min-width: 0;
-  padding: 1px 5px;
-  border: 1px solid var(--dn-line);
-  border-radius: 999px;
-  background: var(--dn-bg);
+  gap: 4px 8px;
   color: var(--dn-ink-soft);
-  font-size: .7rem;
+  font-size: .75rem;
 }
-.briar-petting-records > span:first-child { flex: none; }
-.briar-petting-records ion-icon { flex: none; font-size: .75rem; }
+.briar-game-details small { font-size: inherit; }
+.briar-petting-records { flex-wrap: nowrap; }
+.briar-petting-records > span { display: flex; gap: 3px; min-width: 0; }
+.briar-petting-records > span:first-of-type { flex: none; }
+.briar-petting-records ion-icon, .briar-game-energy ion-icon { flex: none; font-size: .875rem; }
 .briar-petting-records strong { color: var(--dn-ink); font-weight: 850; }
-.briar-petting-record-name { max-width: 100px; overflow: hidden; text-overflow: ellipsis; }
-.briar-game-card-copy small { color: var(--dn-ink-soft); font-size: .79rem; }
-.briar-game-card-copy > small, .briar-game-invitation {
-  display: grid;
-  align-content: center;
-  min-height: 22px;
-}
+.briar-petting-record-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .briar-game-energy {
   display: inline-flex;
-  justify-self: start;
   align-items: center;
-  gap: 4px;
-  margin-top: 4px;
-  padding: 3px 8px;
-  border: 1px solid var(--dn-line);
-  border-radius: 999px;
-  background: var(--dn-cream);
-  color: var(--dn-ink);
-  font-size: .72rem;
+  gap: 2px;
   font-weight: 700;
+  white-space: nowrap;
 }
-.briar-game-energy ion-icon { flex: none; font-size: .85rem; }
 .briar-game-card.has-invitation {
-  border-color: var(--dn-icon-lilac);
-  background-image: linear-gradient(90deg, #fdedf4 24%, transparent 74%), var(--briar-game-cover);
-  background-size: 100% 100%, auto 100%;
-}
-.briar-game-invitation {
-  grid-template-columns: auto minmax(0, 1fr);
-  align-items: center;
-  gap: 8px;
-}
-.briar-game-seats { display: flex; gap: 4px; }
-.briar-game-avatar {
-  display: grid;
-  place-items: center;
-  overflow: hidden;
-  width: 22px;
-  height: 22px;
-  border: 1px solid var(--dn-icon-lilac);
-  border-radius: 50%;
+  border-color: var(--dn-ink);
   background: var(--dn-cream);
-  color: var(--dn-ink);
-  font-size: .79rem;
-  font-weight: 850;
 }
-.briar-game-avatar img { width: 100%; height: 100%; object-fit: cover; }
-.briar-game-avatar.is-empty { border-style: dashed; border-color: var(--dn-ink-soft); }
-.briar-game-avatar.is-empty ion-icon { font-size: 13px; }
-.briar-game-player-name {
-  max-width: 100%;
+.briar-game-invitation strong { color: var(--dn-ink); font-weight: 850; }
+.briar-game-invitation > span {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: .85rem;
-  font-weight: 850;
 }
-.briar-game-card > ion-icon {
-  box-sizing: content-box;
-  padding: 6px;
-  border-radius: 50%;
-  background: color-mix(in srgb, var(--dn-bg) 85%, transparent);
-  font-size: 16px;
-}
+.briar-game-card > ion-icon { color: var(--dn-ink-soft); font-size: 16px; }
 .briar-game-unavailable { margin: 0; color: var(--dn-muted); font-size: .85rem; }
 .briar-game-screen {
   --width: 100%;
@@ -1624,6 +1722,24 @@ async function savePet() {
   clip-path: ellipse(27% 31% at 50% 62%);
   touch-action: none;
 }
+.briar-partner-touch {
+  position: absolute;
+  z-index: 3;
+  display: grid;
+  width: 26px;
+  height: 26px;
+  place-items: center;
+  border: 1px solid var(--dn-line);
+  border-radius: 50%;
+  background: var(--dn-bg);
+  color: var(--dn-ink);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  transition: left 90ms linear, top 90ms linear;
+}
+@media (prefers-reduced-motion: reduce) {
+  .briar-partner-touch { transition: none; }
+}
 .briar-pet:not(:disabled) .briar-pet-touch {
   cursor: pointer;
   pointer-events: auto;
@@ -1658,6 +1774,8 @@ async function savePet() {
   font-weight: 700;
 }
 .briar-loading { display: flex; align-items: center; gap: 7px; }
+.briar-status.is-loading { align-items: end; padding-bottom: 8px; }
+.briar-status.is-loading .briar-loading { padding: 5px 9px; font-size: .75rem; }
 .briar-retry { flex-direction: column; }
 .briar-retry button { pointer-events: auto; }
 .briar-loading ion-spinner { --color: var(--dn-accent-ink); width: 16px; height: 16px; }

@@ -44,8 +44,8 @@ const visibleSlots = Object.keys(categoryNames) as PetWardrobeSlot[]
 const inventory = ref<HTMLElement>()
 const previewStatus = ref<'loading' | 'ready' | 'error'>('loading')
 const previewKey = ref(0)
-const hasPreview = ref(false)
-const showPreviewLoader = ref(false)
+const keepMounted = ref(false)
+const presented = ref(false)
 const selectedItem = computed(() => props.outfit[category.value] ?? null)
 const ownedItems = computed(() => props.items.filter(item =>
   item.slot === category.value && props.ownedIds.has(item.id) && fitsPetSpecies(item, props.species)).sort(comparePetWardrobeRarity))
@@ -65,33 +65,15 @@ watch(category, () => {
   if (inventory.value) inventory.value.scrollTop = 0
   centerCategory()
 }, { flush: 'post' })
-watch(open, shown => {
-  if (!shown) return
-  hasPreview.value = false
-  previewStatus.value = 'loading'
-})
-watch(previewStatus, value => {
-  if (value === 'ready') hasPreview.value = true
-})
 watch(() => props.species, () => {
-  hasPreview.value = false
   previewStatus.value = 'loading'
 })
-watch(previewLoading, (loading, _, onCleanup) => {
-  if (!loading || !hasPreview.value) {
-    showPreviewLoader.value = loading
-    return
-  }
-  const timer = setTimeout(() => { showPreviewLoader.value = true }, 140)
-  onCleanup(() => clearTimeout(timer))
-}, { immediate: true })
 
 function retryPreview() {
   if (!props.ready) {
     emit('refresh')
     return
   }
-  hasPreview.value = false
   previewStatus.value = 'loading'
   previewKey.value++
 }
@@ -100,12 +82,14 @@ function retryPreview() {
 <template>
   <ion-modal
     :is-open="open"
+    :keep-contents-mounted="keepMounted"
     class="dn-form-sheet-modal dn-pastel-sheet section-page section-page--pet bunny-wardrobe"
     :breakpoints="[0, 1]"
     :initial-breakpoint="1"
     :expand-to-scroll="false"
     aria-labelledby="bunny-wardrobe-title"
-    @didPresent="centerCategory"
+    @didPresent="keepMounted = true; presented = true; centerCategory()"
+    @willDismiss="presented = false"
     @didDismiss="open = false"
   >
     <ion-header class="dn-form-sheet-header ion-no-border">
@@ -129,22 +113,24 @@ function retryPreview() {
           <h3 id="bunny-preview-title">{{ name }}</h3>
           <span>Podgląd</span>
         </div>
-        <div class="wardrobe-scene" :class="{ 'is-loading': showPreviewLoader, 'has-error': previewError }">
+        <div class="wardrobe-scene">
           <div class="wardrobe-platform" aria-hidden="true" />
           <DuoPetCharacter
             v-if="available"
             :key="`${species}:${previewKey}`"
             :species="species"
             class="wardrobe-rabbit"
-            :active="active && open"
+            :active="active && open && presented"
             :outfit="outfit"
             :outfit-ready="ready"
+            cache-preview
             :items="items"
             @status="previewStatus = $event"
           />
           <Transition name="wardrobe-fade">
-            <div v-if="showPreviewLoader || previewError || !available" class="wardrobe-scene-status">
-              <span v-if="showPreviewLoader" class="wardrobe-status-pill" role="status">
+            <div v-if="previewLoading || previewError || !available" class="wardrobe-scene-status"
+              :class="{ 'is-loading': previewLoading }">
+              <span v-if="previewLoading" class="wardrobe-status-pill dn-pet-loading" role="status">
                 <ion-spinner name="crescent" aria-hidden="true" />
                 {{ ready ? 'Wczytywanie stroju…' : 'Wczytywanie garderoby…' }}
               </span>
@@ -208,7 +194,7 @@ function retryPreview() {
                 @click="item.active && emit('equip', category, item.id)"
               >
                 <span class="wardrobe-tile-art" aria-hidden="true">
-                  <DuoPetItemThumbnail :item="item" :species="species" :active="active && open">
+                  <DuoPetItemThumbnail :item="item" :species="species" :active="active && open && presented">
                     <ion-icon :icon="categoryIcons[category]" />
                   </DuoPetItemThumbnail>
                 </span>
@@ -310,10 +296,7 @@ function retryPreview() {
 .wardrobe-scene > .wardrobe-rabbit {
   width: min(100%, 115cqh, 320px);
   transform: translateY(-3%);
-  transition: opacity .18s ease;
 }
-.wardrobe-scene.is-loading .wardrobe-rabbit.is-ready,
-.wardrobe-scene.has-error .wardrobe-rabbit.is-ready { opacity: .38; }
 .wardrobe-scene-status {
   position: absolute;
   z-index: 1;
@@ -323,6 +306,7 @@ function retryPreview() {
   padding: 0 10px;
   pointer-events: none;
 }
+.wardrobe-scene-status.is-loading { align-items: end; padding-bottom: 4px; }
 .wardrobe-status-pill {
   display: flex;
   align-items: center;

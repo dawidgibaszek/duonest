@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { sparklesOutline } from 'ionicons/icons'
 import { PET_DIRT_SPOT_COUNT, PET_FOAM_SPOT_COUNT, petDirtiness, petDirtPatches, petDirtSpots, visibleDirtCount, type PetDirtPatch, type PetFoamPatch } from '~/utils/petDirt'
+import type { PetLiveItem } from '~/utils/petLive'
 
 const props = defineProps<{
   character: HTMLElement
@@ -11,12 +12,14 @@ const props = defineProps<{
   hygiene: number
   cycle: string
   cleanedDirt?: readonly number[]
+  live?: PetLiveItem
 }>()
 const emit = defineEmits<{ reaction: [tool?: BathTool]; clean: [spots: number[]]; dirt: [patches: PetDirtPatch[]]; foam: [patches: (PetFoamPatch | undefined)[]] }>()
 
 type Point = { x: number; y: number }
 type BathTool = 'soap' | 'shower'
 type Drop = Point & { vx: number; vy: number; life: number; splashed: boolean }
+type PendingGrab = { id?: number; button: HTMLButtonElement; cancelled: boolean; latest?: Point }
 const home = { soap: { x: .79, y: .845 }, shower: { x: .23, y: .845 } }
 const tools = [
   { id: 'soap', label: 'Mydło' },
@@ -28,11 +31,14 @@ const bath = ref<HTMLElement | null>(null)
 const water = ref<HTMLCanvasElement | null>(null)
 const positions = reactive<Record<BathTool, Point>>({ ...home })
 const held = ref<BathTool>()
+const mirrored = ref<BathTool>()
+const visibleTool = computed(() => held.value ?? mirrored.value)
 const rubbed = ref<Record<number, number>>({})
 const lather = reactive(new Map<number, PetFoamPatch>())
 const rinsed = reactive(new Set<number>())
 let activeButton: HTMLButtonElement | undefined
 let pointer: { id: number; offset: Point } | undefined
+let pendingGrab: PendingGrab | undefined
 let reaction: BathTool | undefined
 let reactionTimer: ReturnType<typeof setTimeout> | undefined
 let drops: Drop[] = []
@@ -111,6 +117,7 @@ function moveTool(target: Point, room: DOMRect) {
   }
   positions[tool] = next
   if (tool === 'soap') rubSoap(previous, next, room)
+  props.live?.move('held', next)
 }
 
 function rubSoap(previous: Point, next: Point, room: DOMRect) {
@@ -166,37 +173,63 @@ function rubSoap(previous: Point, next: Point, room: DOMRect) {
   if (hitPet) reactToContact('soap')
 }
 
-function liftTool(tool: BathTool, button: HTMLButtonElement) {
-  if (props.disabled || held.value || !bath.value) return
+async function liftTool(tool: BathTool, button: HTMLButtonElement, event?: PointerEvent) {
+  if (props.disabled || held.value || pendingGrab || !bath.value) return
   const room = bath.value.getBoundingClientRect()
+  if (!room.width || !room.height) return
   const bounds = button.getBoundingClientRect()
   const center = { x: bounds.left + bounds.width / 2, y: bounds.top + bounds.height / 2 }
-  positions[tool] = { x: (center.x - room.left) / room.width, y: (center.y - room.top) / room.height }
+  const point = positions[tool]
+  let latest: Point | undefined
+  if (props.live) {
+    const live = props.live
+    const grab: PendingGrab = { id: event?.pointerId, button, cancelled: false }
+    pendingGrab = grab
+    if (event) button.setPointerCapture(event.pointerId)
+    const claimed = await live.claim(tool, point).catch(() => false)
+    pendingGrab = undefined
+    if (!claimed || grab.cancelled || props.disabled || !props.bathroom || !props.ready) {
+      if (claimed) live.release()
+      if (event && button.hasPointerCapture(event.pointerId)) button.releasePointerCapture(event.pointerId)
+      return
+    }
+    latest = grab.latest
+  }
+  if (mirrored.value && mirrored.value !== tool) positions[mirrored.value] = home[mirrored.value]
+  mirrored.value = undefined
+  positions[tool] = point
   activeButton = button
   held.value = tool
-  if (tool === 'shower') frame = requestAnimationFrame(runWater)
-  return center
+  if (event) {
+    pointer = { id: event.pointerId, offset: { x: event.clientX - center.x, y: event.clientY - center.y } }
+    if (!button.hasPointerCapture(event.pointerId)) button.setPointerCapture(event.pointerId)
+    if (latest) movePointer(latest)
+  }
 }
 
 function pickUp(tool: BathTool, event: PointerEvent) {
   if (!event.isPrimary || event.button !== 0) return
   const button = event.currentTarget as HTMLButtonElement
-  const center = liftTool(tool, button)
-  if (!center) return
-  pointer = { id: event.pointerId, offset: { x: event.clientX - center.x, y: event.clientY - center.y } }
-  button.setPointerCapture(event.pointerId)
+  void liftTool(tool, button, event)
 }
 
 function drag(event: PointerEvent) {
-  if (pointer?.id !== event.pointerId || !bath.value) return
+  const point = { x: event.clientX, y: event.clientY }
+  if (pendingGrab?.id === event.pointerId) pendingGrab.latest = point
+  if (pointer?.id === event.pointerId) movePointer(point)
+}
+
+function movePointer(point: Point) {
+  if (!pointer || !bath.value) return
   const room = bath.value.getBoundingClientRect()
   moveTool({
-    x: (event.clientX - pointer.offset.x - room.left) / room.width,
-    y: (event.clientY - pointer.offset.y - room.top) / room.height
+    x: (point.x - pointer.offset.x - room.left) / room.width,
+    y: (point.y - pointer.offset.y - room.top) / room.height
   }, room)
 }
 
-function putDown(save: boolean) {
+function putDown(save: boolean, release = true) {
+  if (pendingGrab) pendingGrab.cancelled = true
   const tool = held.value
   if (!tool) return
   const capturedPointer = pointer
@@ -206,20 +239,26 @@ function putDown(save: boolean) {
   positions[tool] = home[tool]
   held.value = undefined
   clearReaction()
+  if (release) props.live?.release()
   if (tool === 'shower') {
-    stopWater()
     if (save && rinsed.size && !props.disabled) emit('clean', [...rinsed])
+    rinsed.clear()
   }
 }
 
 function endPointer(event: PointerEvent) {
+  if (pendingGrab?.id === event.pointerId) pendingGrab.cancelled = true
   if (pointer?.id === event.pointerId) putDown(event.type === 'pointerup')
+}
+
+function blurTool(tool: BathTool, event: FocusEvent) {
+  if (!pointer && (held.value === tool || pendingGrab?.button === event.currentTarget)) putDown(false)
 }
 
 function keyboardPickUp(tool: BathTool, event: MouseEvent) {
   if (event.detail !== 0 || props.disabled) return
   if (held.value === tool) putDown(true)
-  else liftTool(tool, event.currentTarget as HTMLButtonElement)
+  else void liftTool(tool, event.currentTarget as HTMLButtonElement)
 }
 
 const directions: Record<string, Point> = {
@@ -246,7 +285,7 @@ function runWater(now: number) {
   const canvas = water.value
   const room = bath.value?.getBoundingClientRect()
   const ctx = canvas?.getContext('2d')
-  if (!canvas || !room || !ctx || held.value !== 'shower') return
+  if (!canvas || !room || !ctx || visibleTool.value !== 'shower') return
 
   const dt = previousFrame ? Math.min(.035, (now - previousFrame) / 1000) : 1 / 60
   previousFrame = now
@@ -328,7 +367,9 @@ function rinseSpot(id: number, patch: PetFoamPatch) {
   }
   lather.delete(id)
   if (id >= PET_DIRT_SPOT_COUNT) return
-  if ((rubbed.value[id] ?? 0) >= scrubDistance) rinsed.add(id)
+  if ((rubbed.value[id] ?? 0) >= scrubDistance) {
+    if (held.value === 'shower') rinsed.add(id)
+  }
   else delete rubbed.value[id]
 }
 
@@ -360,7 +401,32 @@ watch([() => props.bathroom, () => props.ready], ([inBathroom, ready]) => {
   if (!inBathroom || !ready) putDown(false)
   if (!inBathroom) resetBath()
 })
+watch(() => props.disabled, disabled => { if (disabled) putDown(false) })
+watch([() => props.live?.remote, () => props.bathroom, () => props.ready], ([remote, inBathroom, ready], [previousRemote] = []) => {
+  const item = remote?.item
+  const tool = inBathroom && ready && remote?.phase === 'held' &&
+    (item === 'soap' || item === 'shower') ? item : undefined
+  if (tool && held.value) putDown(false, false)
+  const previousTool = mirrored.value
+  if (previousTool && previousTool !== tool && previousTool !== held.value) {
+    positions[previousTool] = home[previousTool]
+    clearReaction()
+  }
+  mirrored.value = tool
+  if (!tool || !remote) return
+  const previous = positions[tool]
+  const point = { x: remote.x, y: remote.y }
+  positions[tool] = point
+  const room = bath.value?.getBoundingClientRect()
+  if (tool === 'soap' && previousTool === tool && remote.lease === previousRemote?.lease &&
+      remote.owner === previousRemote?.owner && room?.width && room.height) rubSoap(previous, point, room)
+}, { flush: 'post', immediate: true })
+watch(visibleTool, tool => {
+  stopWater()
+  if (tool === 'shower') frame = requestAnimationFrame(runWater)
+})
 onBeforeUnmount(() => {
+  putDown(false)
   clearReaction()
   stopWater()
 })
@@ -380,10 +446,10 @@ onBeforeUnmount(() => {
       :key="tool.id"
       type="button"
       class="briar-bath-tool dn-button-preview"
-      :class="[`briar-${tool.id}`, { 'is-held': held === tool.id }]"
+      :class="[`briar-${tool.id}`, { 'is-held': held === tool.id, 'is-mirrored': mirrored === tool.id }]"
       :style="positionStyle(positions[tool.id])"
       :disabled="disabled || !ready"
-      :aria-label="tool.label"
+      :aria-label="mirrored === tool.id ? `Przejmij: ${tool.label}` : tool.label"
       :aria-describedby="`briar-${tool.id}-help`"
       :aria-pressed="held === tool.id"
       @pointerdown.stop="pickUp(tool.id, $event)"
@@ -393,7 +459,7 @@ onBeforeUnmount(() => {
       @lostpointercapture="endPointer"
       @click.stop="keyboardPickUp(tool.id, $event)"
       @keydown="moveWithKeyboard"
-      @blur="held === tool.id && !pointer && putDown(false)"
+      @blur="blurTool(tool.id, $event)"
     >
       <span v-if="tool.id === 'soap'" class="briar-soap-bar" aria-hidden="true">
         <ion-icon :icon="sparklesOutline" />
@@ -450,6 +516,7 @@ onBeforeUnmount(() => {
 }
 .briar-bath-tool:not(:disabled) { cursor: grab; }
 .briar-bath-tool.is-held { z-index: 1; cursor: grabbing; transition: none; }
+.briar-bath-tool.is-mirrored { z-index: 1; transition: top 60ms linear, left 60ms linear; }
 .briar-bath-tool:focus-visible { outline: 2px solid var(--dn-cream-ink); outline-offset: 2px; }
 .briar-soap-bar {
   display: grid;
