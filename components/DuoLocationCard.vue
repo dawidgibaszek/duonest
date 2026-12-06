@@ -21,6 +21,7 @@ const isOpen = ref(false)
 const closing = ref(false)
 const mapReady = ref(false)
 const sheet = ref<HTMLElement>()
+const sheetHandle = ref<HTMLButtonElement>()
 const expanded = ref(true)
 const dragOffset = ref<number>()
 const detailsTop = ref<number>()
@@ -34,6 +35,14 @@ let coverFinished = false
 let completingClose = false
 const titleId = useId()
 const detailsTitleId = useId()
+const cooldownId = useId()
+const cooldownMessage = computed(() => {
+  if (mapRequestBusy.value || mapRequestPending.value || clock.value >= nextMapRequestAt.value) return ''
+  const retryTime = new Date(nextMapRequestAt.value).toLocaleTimeString('pl-PL', {
+    hour: '2-digit', minute: '2-digit', second: '2-digit'
+  })
+  return `Kolejną prośbę o odczyt możesz wysłać o ${retryTime}.`
+})
 let drag: { id: number; y: number; offset: number; limit: number; moved: boolean } | undefined
 let suppressTap = false
 let sheetObserver: ResizeObserver | undefined
@@ -233,8 +242,23 @@ function mapPin(position: DuoPosition | null, identity: Omit<DuoMapPin, 'latitud
 const ownMarker = computed(() => mapPin(myPosition.value, ownIdentity.value))
 const partnerMarker = computed(() => mapPin(theirPosition.value, partnerIdentity.value))
 
-function focusPerson(role: 'mine' | 'partner') {
-  focusRequest.value = { role, token: ++focusToken }
+function refreshPosition() {
+  clock.value = Date.now()
+  if (clock.value >= nextMapRequestAt.value) refreshAttempt.value++
+}
+
+async function focusPerson(role: 'mine' | 'partner') {
+  const token = ++focusToken
+  const panel = sheet.value
+  expanded.value = false
+  sheetHandle.value?.focus({ preventScroll: true })
+  trackSnap()
+  await nextTick()
+  await Promise.allSettled(panel?.getAnimations?.().map(animation => animation.finished) ?? [])
+  if (sheet.value !== panel || closing.value) return
+  measureSheet()
+  await nextTick()
+  if (token === focusToken && sheet.value === panel && !closing.value) focusRequest.value = { role, token }
 }
 
 async function navigateToPartner() {
@@ -317,7 +341,7 @@ async function stop() {
         :style="dragOffset === undefined ? undefined : { transform: 'translateY(' + dragOffset + 'px)' }"
         :aria-labelledby="detailsTitleId" @pointerdown="startDrag" @pointermove="moveDrag" @pointerup="endDrag"
         @pointercancel="endDrag" @lostpointercapture.self="endDrag" @click.capture="guardClick">
-        <button class="sheet-handle dn-button-preview" type="button" :aria-expanded="expanded" :aria-labelledby="detailsTitleId" @click="toggleSheet" />
+        <button ref="sheetHandle" class="sheet-handle dn-button-preview" type="button" :aria-expanded="expanded" :aria-labelledby="detailsTitleId" @click="toggleSheet" />
       <div class="location-details">
         <div class="location-details-heading">
           <div class="location-heading-title">
@@ -330,8 +354,10 @@ async function stop() {
           </button>
         </div>
         <p v-if="routeError" class="location-error" role="status">{{ routeError }}</p>
+        <button type="button" class="dn-button-secondary location-action" :disabled="mapRequestBusy || mapRequestPending"
+          :aria-describedby="cooldownMessage ? cooldownId : undefined" @click="refreshPosition">Odśwież pozycję</button>
         <p v-if="partnerLocationRequestMessage" class="location-request-status" role="status">{{ partnerLocationRequestMessage }}</p>
-        <button type="button" class="dn-button-secondary location-action" :disabled="mapRequestBusy || mapRequestPending || clock < nextMapRequestAt" @click="refreshAttempt++">Odśwież pozycję</button>
+        <p v-if="cooldownMessage" :id="cooldownId" class="location-request-status" role="status">{{ cooldownMessage }}</p>
         <div v-if="distanceLabel" class="location-summary">
           <span>Odległość między ostatnimi odczytami</span><strong>{{ distanceLabel }}</strong>
         </div>

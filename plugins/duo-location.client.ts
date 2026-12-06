@@ -22,13 +22,17 @@ export default defineNuxtPlugin(() => {
       ? `${pair.uid}:${pair.pid}:${pair.own}:${pair.partner}` : ''
   })
   let partnerSession: string | undefined
+  let automaticRetryAt = 0
   watch(pairKey, () => {
     partnerSession = undefined
     nextMapRequestAt.value = 0
   })
   watch(() => theirPosition.value?.sessionVersion, version => {
     if (!version) return
-    if (partnerSession && version !== partnerSession) nextMapRequestAt.value = 0
+    if (partnerSession && version !== partnerSession) {
+      nextMapRequestAt.value = 0
+      automaticRetryAt = 0
+    }
     partnerSession = version
   })
   const previewVisible = computed(() => foreground.value && nestCards.value.includes('location') &&
@@ -45,7 +49,6 @@ export default defineNuxtPlugin(() => {
 
   const mapScope = computed(() => foreground.value && mapVisible.value && !isAuthLoading.value && !isLoggingOut.value && pairKey.value)
   let generation = 0
-  let automaticRetryAt = 0
   const fallbackMessage = ref('')
   const expectedRequest = ref<{ requestId?: string; expiresAt: number }>()
   const pendingRequest = computed(() => {
@@ -87,21 +90,26 @@ export default defineNuxtPlugin(() => {
     try {
       const result = await requestPartnerLocation(source)
       if (attempt !== generation) return
-      nextMapRequestAt.value = 'retryAt' in result && result.retryAt ? result.retryAt : 0
+      const retryAt = 'retryAt' in result ? result.retryAt ?? 0 : 0
+      // Automatic requests have their own budget and must not block a manual refresh.
+      if (source === 'manual') nextMapRequestAt.value = retryAt
+      else automaticRetryAt = retryAt
       if (result.status === 'requested' || result.status === 'pending') {
         expectedRequest.value = { requestId: result.requestId, expiresAt: result.expiresAt ?? Date.now() + 120_000 }
       } else if (result.status === 'sharing-disabled') {
-        fallbackMessage.value = 'Udostępnianie lokalizacji jest wyłączone.'
+        fallbackMessage.value = 'Druga osoba nie udostępnia teraz swojej lokalizacji.'
         automaticRetryAt = Date.now() + 5 * 60_000
       } else if (result.status === 'unavailable') {
-        fallbackMessage.value = 'Nie udało się wysłać prośby do drugiego telefonu.'
+        fallbackMessage.value = 'Nie udało się wysłać prośby do drugiego telefonu. Spróbuj ponownie później.'
         automaticRetryAt = Date.now() + 5 * 60_000
-      } else if (result.status === 'cooldown' && !pendingRequest.value) {
+      } else if (result.status === 'cooldown' && !pendingRequest.value && (result.firstFix || !retryAt)) {
         fallbackMessage.value = result.firstFix ? 'Czekam na pierwszy odczyt.' : 'Kolejna prośba będzie dostępna za chwilę.'
       }
     } catch {
       if (attempt === generation) {
-        fallbackMessage.value = 'Nie udało się połączyć z usługą lokalizacji.'
+        fallbackMessage.value = navigator.onLine
+          ? 'Nie udało się połączyć z usługą lokalizacji. Spróbuj ponownie.'
+          : 'Brak połączenia z internetem. Połącz się i spróbuj ponownie.'
         automaticRetryAt = Date.now() + 2 * 60_000
       }
     } finally {
