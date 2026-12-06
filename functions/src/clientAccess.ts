@@ -42,7 +42,6 @@ function getClientAccessPolicy() {
 }
 
 export async function isNativeVersionAllowed(platform: 'ios' | 'android', version: string, build: string) {
-  if (process.env.DUO_APP_CHECK_ENFORCE !== 'true') return true
   const minimum = (await getClientAccessPolicy())[platform]
   return !minimum.version || (
     compareAppVersions(version, version) !== null &&
@@ -66,7 +65,8 @@ export const requireDuoClient: RequestHandler = async (req, res, next) => {
   if (req.method === 'POST' && req.path === '/api/widget/location/subscription') return next()
   if (req.method === 'DELETE' && req.path === '/api/widget/session') return next()
   const enforce = process.env.DUO_APP_CHECK_ENFORCE === 'true'
-  if (!enforce && process.env.DUO_APP_CHECK_MONITOR !== 'true') return next()
+  const encryptedLocation = req.method === 'POST' && /^\/api\/location\/(history|sharing)\/?$/i.test(req.path)
+  if (!enforce && !encryptedLocation && process.env.DUO_APP_CHECK_MONITOR !== 'true') return next()
 
   const rejectClient = (error: string) => {
     if (enforce) return res.status(403).json({ error })

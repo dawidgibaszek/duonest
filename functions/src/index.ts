@@ -24,7 +24,7 @@ import { handleMusicAction, isMusicAction } from './musicCore'
 import { handleMoviesTrending, handleMoviesSearch, handleMoviesRandom } from './moviesCore'
 import { handleMealsCategories, handleMealsSearch, handleMealsLookup, handleMealsImport } from './mealsCore'
 import { recipeImportFailure } from './recipeImportMessages'
-import { requireDuoClient } from './clientAccess'
+import { isNativeVersionAllowed, requireDuoClient } from './clientAccess'
 import { rateLimit } from './rateLimit'
 import { readWidgetDoodle, readWidgetLocation, readWidgetPet, removeWidgetAccess, scheduleWidgetLocationRequests, updateWidgetAccess } from './widgetAccess'
 import { MAX_PET_WIDGET_REQUEST_BYTES, publishPetWidgetPortrait } from './petWidget'
@@ -278,12 +278,16 @@ app.post('/api/location/sharing', requireAuth, limit('location_sharing', 120, 'l
     next()
   })
 }, async (req: any, res) => {
-  const platform = res.locals.duoPlatform
-  if (req.body?.action !== 'status' && req.body?.action !== 'revoke' && process.env.FUNCTIONS_EMULATOR !== 'true' &&
-    (process.env.DUO_APP_CHECK_ENFORCE !== 'true' || (platform !== 'ios' && platform !== 'android'))) {
-    return res.status(403).json({ error: 'native_app_required' })
-  }
   try {
+    if (req.body?.action !== 'status' && req.body?.action !== 'revoke' && process.env.FUNCTIONS_EMULATOR !== 'true') {
+      const platform = res.locals.duoPlatform
+      if (platform !== 'ios' && platform !== 'android') {
+        return res.status(403).json({ error: 'native_app_required' })
+      }
+      if (!await isNativeVersionAllowed(platform, req.get('X-DuoNest-Version') ?? '', req.get('X-DuoNest-Build') ?? '')) {
+        return res.status(426).json({ error: 'update_required' })
+      }
+    }
     res.json(await manageLocationSharing(db, auth, req.user.uid, req.body ?? {}))
   } catch (error) {
     respondToDataError(res, error)

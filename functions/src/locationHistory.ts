@@ -50,7 +50,7 @@ async function enabled(db: Firestore, tx?: Transaction) {
 
 async function canStart(client?: NativeClient) {
   return process.env.FUNCTIONS_EMULATOR === 'true' || (
-    process.env.DUO_APP_CHECK_ENFORCE === 'true' && !!client &&
+    !!client &&
     await isNativeVersionAllowed(client.platform, client.version, client.build)
   )
 }
