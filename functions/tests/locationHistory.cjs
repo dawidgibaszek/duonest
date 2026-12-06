@@ -4,12 +4,20 @@ const { createHash, randomBytes, randomUUID } = require('node:crypto')
 const { initializeApp, deleteApp } = require('firebase-admin/app')
 const { getAuth } = require('firebase-admin/auth')
 const { getFirestore, Timestamp } = require('firebase-admin/firestore')
+const { declaredParams } = require('firebase-functions/params')
 const { initializeApp: initializeClient, deleteApp: deleteClient } = require('firebase/app')
 const { getAuth: clientAuth, connectAuthEmulator, signInWithEmailAndPassword } = require('firebase/auth')
 const { connectFirestoreEmulator, doc, getDocFromServer, getFirestore: clientFirestore } = require('firebase/firestore')
 const { manageLocationHistory, parseLocationTrip, revokeHistoryDevice, uploadLocationHistory } = require('../lib/locationHistory')
 
 const day = 86_400_000
+
+test('history requires an explicit Boolean setting at deploy time', () => {
+  const flag = declaredParams.find(param => param.name === 'DUO_LOCATION_HISTORY_ENABLED')?.toSpec()
+  assert.equal(flag?.type, 'boolean')
+  assert.equal(flag.default, undefined)
+})
+
 function uploadBody(now = Date.now()) {
   const tripId = randomUUID()
   const points = [0, 1000, 2000].map((offset, index) => [now - 5000 + offset, 52 + index / 1000, 21, 70, 'walking', 0.9])

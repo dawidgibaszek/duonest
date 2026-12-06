@@ -1,12 +1,14 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { FieldPath, FieldValue, Timestamp, type DocumentData, type DocumentReference, type Firestore, type Transaction } from 'firebase-admin/firestore'
 import type { Auth } from 'firebase-admin/auth'
+import { defineBoolean } from 'firebase-functions/params'
 import { DuoDataError, documentId, requirePartnership, type PartnershipAccess } from './partnershipAccess'
 import { isNativeVersionAllowed } from './clientAccess'
 
 const day = 86_400_000
 const leaseDuration = 7 * day
 const pageSize = 25
+const locationHistoryEnabled = defineBoolean('DUO_LOCATION_HISTORY_ENABLED')
 const tripIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
 const activities = new Set(['walking', 'running', 'cycling', 'vehicle', 'stationary', 'unknown'])
 const digest = (token: string) => createHash('sha256').update(token).digest('hex')
@@ -68,7 +70,7 @@ export function stopHistoryForPair(db: Firestore, tx: Transaction, uid: string) 
 }
 
 function enabled() {
-  return process.env.DUO_LOCATION_HISTORY_ENABLED === 'true' ||
+  return locationHistoryEnabled.value() ||
     (process.env.FUNCTIONS_EMULATOR === 'true' && process.env.GCLOUD_PROJECT === 'demo-duonest')
 }
 
