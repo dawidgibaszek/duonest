@@ -25,6 +25,11 @@
     "trailingSlash": false,
     "redirects": [
       {
+        "source": "/downloads/DuoNest-1.0.9-11.apk",
+        "destination": "https://firebasestorage.googleapis.com/v0/b/duonest-38dc2.firebasestorage.app/o/releases%2Fandroid%2FDuoNest-1.0.9-11.apk?alt=media",
+        "type": 302
+      },
+      {
         "source": "/downloads/DuoNest-1.0.8-10.apk",
         "destination": "https://firebasestorage.googleapis.com/v0/b/duonest-38dc2.firebasestorage.app/o/releases%2Fandroid%2FDuoNest-1.0.8-10.apk?alt=media",
         "type": 302
