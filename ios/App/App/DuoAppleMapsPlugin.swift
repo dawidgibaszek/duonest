@@ -314,7 +314,7 @@ final class DuoAppleMapsPlugin: CAPPlugin, CAPBridgedPlugin, MKMapViewDelegate {
             material.isHidden = true
             #if compiler(>=6.2)
             if #available(iOS 26.0, *) {
-                material.cornerConfiguration = .fixed(28)
+                material.cornerConfiguration = .corners(radius: 28)
                 material.effect = UIGlassEffect()
             }
             #endif
