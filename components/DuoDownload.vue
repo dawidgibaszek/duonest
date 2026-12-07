@@ -26,7 +26,7 @@
 <script setup lang="ts">
 import { logoApple, logoAndroid } from 'ionicons/icons'
 
-const androidVersion = '1.0.12'
+const androidVersion = '1.0.13'
 const androidBuild = 14
 </script>
 
