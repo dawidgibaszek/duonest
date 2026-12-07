@@ -420,12 +420,12 @@ public final class DuoLocationPlugin extends Plugin {
             return;
         }
         try {
-            DuoHistoryStore.setGrant(getContext(), grant);
+            if (!resumingHistory) DuoHistoryStore.setGrant(getContext(), grant);
             ResultReceiver receiver = new ResultReceiver(new Handler(Looper.getMainLooper())) {
                 @Override protected void onReceiveResult(int code, Bundle result) {
                     if (pendingHistory != call) return;
                     if (code != 1) {
-                        DuoHistoryService.stop(getContext(), grant, true);
+                        if (!resumingHistory) DuoHistoryService.stop(getContext(), grant, true);
                         failHistory("Nie udało się rozpocząć rejestrowania lokalizacji.", "HISTORY_UNAVAILABLE");
                         return;
                     }
@@ -436,7 +436,7 @@ public final class DuoLocationPlugin extends Plugin {
             Intent service = new Intent(getContext(), DuoHistoryService.class).putExtra(DuoHistoryService.RESULT, receiver);
             ContextCompat.startForegroundService(getContext(), service);
         } catch (IOException | RuntimeException error) {
-            DuoHistoryService.stop(getContext(), grant, true);
+            if (!resumingHistory) DuoHistoryService.stop(getContext(), grant, true);
             failHistory("Nie udało się rozpocząć rejestrowania lokalizacji.", "HISTORY_UNAVAILABLE");
         }
     }

@@ -1,16 +1,16 @@
 import Foundation
 
 // Delegate callbacks and state changes run on the main queue.
-final class DuoHistorySync: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+final class DuoHistorySync: NSObject, URLSessionDataDelegate, @unchecked Sendable {
     static let sessionIdentifier = "com.belka.duonest.location-history.upload"
     private var grant: DuoHistoryGrant?
-    private var inFlight: String?
+    private var inFlight: Int?
     private var restoring = false
     private var recovery = UUID()
-    private var wakeup: DispatchWorkItem?
+    private var replies: [Int: Data] = [:]
     private var completion: (() -> Void)?
     private var liveRetry: DuoHistoryRetry?
-    var unauthorized: (() -> Void)?
+    var unauthorized: ((DuoHistoryGrant) -> Void)?
     var freedQueueSlot: (() -> Void)?
 
     private lazy var session: URLSession = {
@@ -36,8 +36,8 @@ final class DuoHistorySync: NSObject, URLSessionTaskDelegate, @unchecked Sendabl
                 for task in tasks {
                     if task.taskDescription?.hasPrefix("revoke:") == true { continue }
                     if task.state == .completed || task.state == .canceling { continue }
-                    if let grant, let id = self.tripId(for: task, grant: grant), self.inFlight == nil {
-                        self.inFlight = id
+                    if let grant, self.tripId(for: task, grant: grant) != nil, self.inFlight == nil {
+                        self.inFlight = task.taskIdentifier
                         if task.state == .suspended { task.resume() }
                     } else {
                         task.cancel()
@@ -60,14 +60,13 @@ final class DuoHistorySync: NSObject, URLSessionTaskDelegate, @unchecked Sendabl
         restoring = false
         recovery = UUID()
         liveRetry = nil
-        wakeup?.cancel()
-        wakeup = nil
-        let prefix = previous.map { $0.id.uuidString + ":" }
-        session.getAllTasks { tasks in
-            for task in tasks {
-                if task.taskDescription?.hasPrefix("revoke:") == true { continue }
-                if let prefix, task.taskDescription?.hasPrefix(prefix) != true { continue }
-                task.cancel()
+        replies.removeAll()
+        if let previous {
+            let prefix = previous.id.uuidString + ":"
+            session.getAllTasks { tasks in
+                for task in tasks where task.taskDescription?.hasPrefix(prefix) == true {
+                    task.cancel()
+                }
             }
         }
         if revoke, let previous, previous.isValid {
@@ -90,23 +89,16 @@ final class DuoHistorySync: NSObject, URLSessionTaskDelegate, @unchecked Sendabl
 
     func sendNext() {
         guard !restoring, inFlight == nil, let grant, grant.isValid,
-              let file = (try? DuoHistoryStore.queued(grant))?.first else { return }
-        let id = String(file.deletingPathExtension().lastPathComponent.dropFirst(DuoHistoryStore.tripFilePrefix.count))
-        guard UUID(uuidString: id) != nil else { return }
-        if let retry = liveRetry ?? DuoHistoryStore.retry(grant), retry.tripId == id, retry.nextAt > Date() {
-            wakeup?.cancel()
-            let pending = DispatchWorkItem { [weak self] in self?.sendNext() }
-            wakeup = pending
-            DispatchQueue.main.asyncAfter(deadline: .now() + max(0, retry.nextAt.timeIntervalSinceNow), execute: pending)
-            return
-        }
-        wakeup?.cancel()
-        wakeup = nil
+              let file = (try? DuoHistoryStore.queued(grant))?.first,
+              let id = DuoHistoryStore.queuedTripId(file) else { return }
         var request = makeRequest(url: grant.endpoint, grant: grant)
         request.timeoutInterval = 30
         let task = session.uploadTask(with: request, fromFile: file)
         task.taskDescription = grant.id.uuidString + ":v3:" + id
-        inFlight = id
+        if let retry = liveRetry ?? DuoHistoryStore.retry(grant), retry.tripId == id, retry.nextAt > Date() {
+            task.earliestBeginDate = retry.nextAt
+        }
+        inFlight = task.taskIdentifier
         task.resume()
     }
 
@@ -126,28 +118,34 @@ final class DuoHistorySync: NSObject, URLSessionTaskDelegate, @unchecked Sendabl
         return UUID(uuidString: id) == nil ? nil : id
     }
 
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+        guard let grant, tripId(for: dataTask, grant: grant) != nil else { return }
+        let taskId = dataTask.taskIdentifier
+        let remaining = DuoHistoryUploadResult.responseLimit + 1 - (replies[taskId]?.count ?? 0)
+        if remaining > 0 { replies[taskId, default: Data()].append(contentsOf: data.prefix(remaining)) }
+    }
+
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        let data = replies.removeValue(forKey: task.taskIdentifier) ?? Data()
         guard let grant, let id = tripId(for: task, grant: grant) else { return }
-        if inFlight == id { inFlight = nil }
+        if let inFlight, inFlight != task.taskIdentifier { return }
+        inFlight = nil
         let response = task.response as? HTTPURLResponse
         let status = response?.statusCode ?? 0
-        if response?.url != task.originalRequest?.url {
-            scheduleRetry(id, grant: grant)
-            sendNext()
+        let result = error == nil && response?.url == task.originalRequest?.url
+            ? DuoHistoryUploadResult(status: status, data: data, payloadBytes: task.countOfBytesExpectedToSend) : .retry
+        switch result {
+        case .invalidSession:
+            unauthorized?(grant)
             return
-        }
-        if status == 401 || status == 403 {
-            unauthorized?()
-            return
-        }
-        if error == nil && ((200..<300).contains(status) || ((400..<500).contains(status) && status != 408 && status != 429)) {
+        case .accepted, .invalidTrip:
             do {
                 try DuoHistoryStore.removeTrip(id, grant: grant)
                 liveRetry = nil
                 freedQueueSlot?()
             }
             catch { scheduleRetry(id, grant: grant) }
-        } else {
+        case .retry:
             let seconds = (response?.value(forHTTPHeaderField: "Retry-After")).flatMap { Double($0) }
             scheduleRetry(id, grant: grant, retryAfter: seconds)
         }

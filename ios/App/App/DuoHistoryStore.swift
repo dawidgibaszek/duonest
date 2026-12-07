@@ -1,5 +1,7 @@
 import Foundation
+#if canImport(Security)
 import Security
+#endif
 
 struct DuoHistoryGrant: Codable, Equatable {
     let id: UUID
@@ -53,16 +55,18 @@ struct DuoHistoryRetry: Codable {
 }
 
 enum DuoHistoryStore {
+    #if canImport(Security)
     private static let keychain: [String: Any] = [
         kSecClass as String: kSecClassGenericPassword,
         kSecAttrService as String: "com.belka.duonest.location-history-v3",
         kSecAttrAccount as String: "active"
     ]
+    #endif
     private static let fileManager = FileManager.default
     private static let encoder = JSONEncoder()
     private static let decoder = JSONDecoder()
     private static let maxPendingTrips = 64
-    static let tripFilePrefix = "trip-v3-"
+    private static let tripFilePrefix = "trip-v3-"
     private static let tripFileExtension = "json"
 
     private static func root() throws -> URL {
@@ -74,6 +78,7 @@ enum DuoHistoryStore {
         try root().appendingPathComponent(grant.id.uuidString, isDirectory: true)
     }
 
+    #if canImport(Security)
     static func restore() throws -> DuoHistoryGrant? {
         var query = keychain
         query[kSecReturnData as String] = true
@@ -83,8 +88,10 @@ enum DuoHistoryStore {
         guard status == errSecSuccess else { throw NSError(domain: NSOSStatusErrorDomain, code: Int(status)) }
         guard let data = result as? Data else { return nil }
         let grant = try decoder.decode(DuoHistoryGrant.self, from: data)
-        var isDirectory: ObjCBool = false
-        if !fileManager.fileExists(atPath: try folder(grant).path, isDirectory: &isDirectory) || !isDirectory.boolValue {
+        do {
+            let directory = try folder(grant).resourceValues(forKeys: [.isDirectoryKey])
+            guard directory.isDirectory == true else { throw CocoaError(.fileReadNoSuchFile) }
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
             // A Keychain record can outlive an app installation, but consent cannot.
             try remove()
             return nil
@@ -119,10 +126,25 @@ enum DuoHistoryStore {
         }
     }
 
+    #endif
+
     static func loadDetector(_ grant: DuoHistoryGrant) throws -> DuoHistoryTripDetector {
-        let active = try folder(grant).appendingPathComponent("active.json")
-        guard fileManager.fileExists(atPath: active.path) else { return DuoHistoryTripDetector() }
-        return try decoder.decode(DuoHistoryTripDetector.self, from: Data(contentsOf: active))
+        try loadDetector(in: folder(grant))
+    }
+
+    static func loadDetector(in directory: URL) throws -> DuoHistoryTripDetector {
+        let active = directory.appendingPathComponent("active.json")
+        do {
+            let detector = try decoder.decode(DuoHistoryTripDetector.self, from: Data(contentsOf: active))
+            if let id = detector.trip?.tripId, fileManager.fileExists(atPath: tripFile(id, directory: directory).path) {
+                // A crash between publishing the packet and replacing its checkpoint left both files.
+                try fileManager.removeItem(at: active)
+                return DuoHistoryTripDetector()
+            }
+            return detector
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
+            return DuoHistoryTripDetector()
+        }
     }
 
     static func saveDetector(_ detector: DuoHistoryTripDetector, completed: DuoHistoryTrip?, grant: DuoHistoryGrant) throws {
@@ -141,9 +163,7 @@ enum DuoHistoryStore {
         let files = try fileManager.contentsOfDirectory(at: folder(grant),
                                                        includingPropertiesForKeys: [.creationDateKey],
                                                        options: [.skipsHiddenFiles])
-        let tripFiles = files.filter { file in
-            file.lastPathComponent.hasPrefix(tripFilePrefix) && file.pathExtension == tripFileExtension
-        }
+        let tripFiles = files.filter { queuedTripId($0) != nil }
         let datedFiles: [(url: URL, createdAt: Date)] = tripFiles.map { file in
             let values = try? file.resourceValues(forKeys: [.creationDateKey])
             return (file, values?.creationDate ?? Date.distantPast)
@@ -157,10 +177,11 @@ enum DuoHistoryStore {
         return sortedFiles.map { $0.url }
     }
 
-    static func hasQueued(_ tripId: String, grant: DuoHistoryGrant) -> Bool {
-        guard let directory = try? folder(grant) else { return false }
-        let file = tripFile(tripId, directory: directory)
-        return fileManager.fileExists(atPath: file.path)
+    static func queuedTripId(_ file: URL) -> String? {
+        let name = file.deletingPathExtension().lastPathComponent
+        guard file.pathExtension == tripFileExtension, name.hasPrefix(tripFilePrefix) else { return nil }
+        let id = String(name.dropFirst(tripFilePrefix.count))
+        return UUID(uuidString: id) == nil ? nil : id
     }
 
     static func removeTrip(_ tripId: String, grant: DuoHistoryGrant) throws {

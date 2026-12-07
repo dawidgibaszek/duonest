@@ -20,7 +20,7 @@ const props = withDefaults(defineProps<{
   visible?: boolean
   readOnly?: boolean
 }>(), { visible: true })
-const emit = defineEmits<{ close: []; expand: [] }>()
+const emit = defineEmits<{ close: []; expand: []; tripVisible: [visible: boolean] }>()
 const { confirm } = useConfirm()
 const recordingAvailabilityId = useId()
 const changesAvailabilityId = useId()
@@ -38,8 +38,8 @@ const tripMinutes = (trip: LocationTripSummary) => Math.max(1, Math.round((trip.
 function dayInput(date: Date) {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
 }
-const today = dayInput(new Date())
-const day = ref(today)
+const today = ref(dayInput(new Date()))
+const day = ref(today.value)
 const activity = ref<HistoryActivity | ''>('')
 const status = shallowRef<LocationHistoryStatus>()
 const device = shallowRef<NativeHistoryStatus>({ active: false })
@@ -65,7 +65,7 @@ const displayPerson = computed(() => viewing.value === 'partner' && props.partne
 const canRecord = isNativeHistory()
 const shareHistory = ref(false)
 const tripShared = ref(false)
-const canShareTrip = computed(() => viewing.value === 'self' && !!props.partner && !status.value?.shareHistory)
+const canShareTrip = computed(() => viewing.value === 'self' && !!props.partner && status.value?.shareHistory === false)
 const historyAction = (action: 'list' | 'detail', parameters: object) =>
   locationHistoryApi<{ trips: StoredLocationTrip[]; nextCursor?: string; trip?: StoredLocationTrip }>({
     action, scope: viewing.value, ...parameters
@@ -79,7 +79,7 @@ const notice = ref('')
 const profile = ref<HistoryProfile>('balanced')
 const retentionDays = ref<7 | 30 | 90>(30)
 const filteredTrips = computed(() => trips.value.filter(trip => !activity.value || trip.activity === activity.value))
-const dayLabel = computed(() => dateFormat.format(new Date((day.value || today) + 'T12:00:00')))
+const dayLabel = computed(() => dateFormat.format(new Date((day.value || today.value) + 'T12:00:00')))
 const dailyDistance = computed(() => trips.value.reduce((sum, trip) => sum + trip.distanceMeters, 0))
 const summaryDays = computed(() => periodSummary.value?.days ?? [])
 const maxSummaryDay = computed(() => Math.max(1, ...summaryDays.value.map(([, distance]) => distance)))
@@ -89,6 +89,11 @@ let alive = true
 let active = true
 let appListener: { remove(): Promise<void> } | undefined
 const syncWindowMs = 7 * 24 * 60 * 60_000
+// The API indexes server receipt time. Points may be up to 30 s ahead of receipt,
+// and the clock on the device browsing history can lag behind the server.
+function receiptWindow(range: { from: number; to: number }) {
+  return { from: range.from - 30_000, to: Math.min(Date.now() + 86_400_000, range.to + syncWindowMs) }
+}
 
 function dayWindow(value: string) {
   const start = new Date(value + 'T00:00:00')
@@ -97,7 +102,7 @@ function dayWindow(value: string) {
   return { from: start.getTime(), to: end.getTime() }
 }
 function setDay(delta: number) {
-  const date = new Date((day.value || today) + 'T12:00:00')
+  const date = new Date((day.value || today.value) + 'T12:00:00')
   date.setDate(date.getDate() + delta)
   day.value = dayInput(date)
 }
@@ -135,7 +140,7 @@ async function loadStatus() {
 
 function readTrip(stored: StoredLocationTrip | undefined): LocationTrip | null {
   if (!stored) return null
-  const { tripId, points } = parseTripUpload(stored.payload, Date.now())
+  const { tripId, points } = parseTripUpload(stored.payload, stored.receivedAt)
   if (tripId !== stored.tripId) throw new Error('location_history_invalid_trip')
   const trip = processLocationTrip(points)
   return trip ? { ...trip, tripId } : null
@@ -161,19 +166,20 @@ function readError(reason: unknown, title: string, retry: () => void): HistoryEr
 }
 
 async function loadList(append = false) {
-  if (!day.value || !alive || !active || settings.value) return
+  if (!day.value || !alive || !active || !props.visible || settings.value) return
   if (append && loading.value) return
   if (!append) clearData()
   const request = ++generation
   const previous = append ? trips.value : []
   const { from, to } = dayWindow(day.value)
+  const receipts = receiptWindow({ from, to })
   let next = append ? cursor.value : undefined
   loading.value = true
   error.value = ''
   try {
     const matches: HistoryRow[] = []
     do {
-      const result = await historyAction('list', { from, to: Math.min(Date.now() + 60_000, to + syncWindowMs), cursor: next })
+      const result = await historyAction('list', { ...receipts, cursor: next })
       if (!alive || request !== generation) return
       for (const item of result.trips) {
         const trip = readTrip(item)
@@ -204,7 +210,7 @@ async function openTrip(tripId: string) {
     const [{ trip }, ownerStatus] = await Promise.all([
       historyAction('detail', { tripId }),
       viewing.value === 'self' && props.partner
-        ? locationHistoryApi<LocationHistoryStatus>({ action: 'status' })
+        ? locationHistoryApi<LocationHistoryStatus>({ action: 'status' }).catch(() => undefined)
         : undefined
     ])
     const decoded = readTrip(trip)
@@ -258,8 +264,8 @@ async function loadPeriod() {
   if (!summaryOpen.value || !alive || !active) return
   clearData()
   const request = generation
-  const range = locationPeriodBounds(day.value || today, period.value)
-  const through = Math.min(Date.now() + 60_000, range.to + syncWindowMs)
+  const range = locationPeriodBounds(day.value || today.value, period.value)
+  const receipts = receiptWindow(range)
   const measured: Array<Pick<LocationTrip, 'tripId' | 'startedAt' | 'endedAt' | 'distanceMeters' | 'gapSeconds' | 'segments'>> = []
   loading.value = true
   error.value = ''
@@ -267,8 +273,8 @@ async function loadPeriod() {
     let next: string | undefined
     do {
       if (!alive || request !== generation) return
-      if (through <= range.from) break
-      const page = await historyAction('list', { from: range.from, to: through, cursor: next })
+      if (receipts.to <= receipts.from) break
+      const page = await historyAction('list', { ...receipts, cursor: next })
       for (const item of page.trips) {
         if (!alive || request !== generation) return
         const trip = readTrip(item)
@@ -343,7 +349,7 @@ async function showSettings() {
 function retainedWindow() {
   const start = new Date()
   start.setDate(start.getDate() - 90)
-  return { from: start.getTime(), to: Date.now() + 60_000 }
+  return receiptWindow({ from: start.getTime(), to: Date.now() })
 }
 
 async function confirmDelete(kind: 'trip' | 'day' | 'all') {
@@ -375,10 +381,11 @@ async function confirmDelete(kind: 'trip' | 'day' | 'all') {
         await loadStatus().catch(() => {})
       } else {
         const range = dayWindow(date)
+        const receipts = receiptWindow(range)
         const matchingIds: string[] = []
         let next: string | undefined
         do {
-          const page = await historyAction('list', { from: range.from, to: Math.min(Date.now() + 60_000, range.to + syncWindowMs), cursor: next })
+          const page = await historyAction('list', { ...receipts, cursor: next })
           for (const item of page.trips) {
             const trip = readTrip(item)
             if (!alive || scope !== props.scope) return
@@ -447,20 +454,38 @@ async function exportHistory() {
   }
 }
 
+function refreshVisibleHistory() {
+  if (!alive || !active || !props.visible) return
+  const previousDay = today.value
+  today.value = dayInput(new Date())
+  if (day.value === previousDay && previousDay !== today.value) {
+    day.value = today.value
+    // The day watcher reloads the list or summary.
+    return
+  }
+  if (settings.value || selectedTrip.value || saving.value) return
+  if (summaryOpen.value) void loadPeriod()
+  else void loadList()
+}
 function activeChanged(isActive: boolean) {
   active = isActive
   if (!isActive) clearData()
   else if (settings.value) void loadStatus().catch(() => {})
-  else if (summaryOpen.value) void loadPeriod()
-  else void loadList()
+  else refreshVisibleHistory()
 }
 watch(viewing, () => {
   notice.value = ''
   activity.value = ''
   void loadList()
 })
-watch(day, () => { if (summaryOpen.value) void loadPeriod(); else void loadList() })
+watch(day, () => {
+  if (selectedTrip.value || settings.value || !props.visible) return
+  if (summaryOpen.value) void loadPeriod()
+  else void loadList()
+})
 watch(period, () => { if (summaryOpen.value) void loadPeriod() })
+watch(() => props.visible, visible => { if (visible) refreshVisibleHistory() })
+watch(() => props.visible && Boolean(detail.value), visible => emit('tripVisible', visible), { flush: 'sync' })
 watch([subviewOpen, detail], async ([open], [wasOpen]) => {
   if (!props.embedded || !props.visible) return
   if (open) {
@@ -479,7 +504,8 @@ watch(() => props.scope, () => {
 }, { flush: 'sync' })
 onMounted(() => {
   void loadStatus().catch(() => {})
-  void loadList()
+  refreshVisibleHistory()
+  window.addEventListener('online', refreshVisibleHistory)
   void App.addListener('appStateChange', ({ isActive }) => activeChanged(isActive)).then(handle => {
     if (!alive) void handle.remove()
     else appListener = handle
@@ -487,6 +513,7 @@ onMounted(() => {
 })
 onBeforeUnmount(() => {
   alive = false
+  window.removeEventListener('online', refreshVisibleHistory)
   clearData()
   void appListener?.remove()
 })
@@ -672,7 +699,7 @@ onBeforeUnmount(() => {
         <h3>{{ viewing === 'partner' ? 'Brak udostępnionych podróży' : 'Brak zarejestrowanych podróży' }}</h3>
         <p v-if="viewing === 'partner'">Podróże pojawiają się tutaj po zakończeniu i synchronizacji z telefonu.</p>
         <p v-else>Wybierz inny dzień lub włącz rejestrowanie podróży {{ canRecord ? 'w ustawieniach' : 'w aplikacji na telefonie' }}.</p>
-        <button v-if="viewing === 'partner' && day === today" type="button" class="dn-button-secondary history-retry" @click="loadList()">
+        <button type="button" class="dn-button-secondary history-retry" @click="refreshVisibleHistory">
           <ion-icon :icon="refreshOutline" aria-hidden="true" /> Sprawdź ponownie
         </button>
       </div>

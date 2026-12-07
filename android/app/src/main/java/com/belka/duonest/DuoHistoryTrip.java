@@ -33,6 +33,8 @@ final class DuoHistoryTrip {
     private Point anchor;
     private Point candidate;
     private Point stopAnchor;
+    private Point coarseAnchor;
+    private long preciseUntil;
     private String id;
     private final List<Point> samples = new ArrayList<>();
 
@@ -45,6 +47,10 @@ final class DuoHistoryTrip {
 
     boolean moving() {
         return id != null || candidate != null;
+    }
+
+    boolean needsPreciseFix(long now) {
+        return moving() || now < preciseUntil;
     }
 
     boolean stopping() {
@@ -60,7 +66,12 @@ final class DuoHistoryTrip {
     }
 
     Trip accept(Point point, double speed) {
-        if (point.accuracy() <= 0 || point.accuracy() > 70) return null;
+        if (point.accuracy() <= 0) return null;
+        if (point.accuracy() > 70) {
+            if (!moving()) considerCoarseMotion(point);
+            return null;
+        }
+        coarseAnchor = null;
         if (id == null) {
             considerStart(point, speed);
             return null;
@@ -68,14 +79,13 @@ final class DuoHistoryTrip {
         Point previous = samples.get(samples.size() - 1);
         long elapsed = point.time() - previous.time();
         if (elapsed < MIN_SAMPLE_MS) return null;
-        if (elapsed >= SESSION_GAP_MS) {
-            Trip previousTrip = finish();
+        Trip interrupted = recover(point.time());
+        if (interrupted != null) {
             anchor = point;
-            return previousTrip;
+            return interrupted;
         }
         double distance = point.distanceTo(previous);
         if (elapsed < GAP_MS && distance > 75 * elapsed / 1000 + previous.accuracy() + point.accuracy()) return null;
-        if (elapsed >= GAP_MS) stopAnchor = null;
         boolean plausibleRoadStop = speed < 1.5 && distance < Math.max(22, (point.accuracy() + previous.accuracy()) / 2);
         if (plausibleRoadStop) {
             if (stopAnchor == null || stopAnchor.distanceTo(point) > Math.max(40, stopAnchor.accuracy() + point.accuracy())) {
@@ -102,18 +112,48 @@ final class DuoHistoryTrip {
         return completed;
     }
 
+    Trip recover(long now) {
+        if (candidate != null && now - candidate.time() >= SESSION_GAP_MS) {
+            candidate = null;
+            anchor = null;
+        }
+        if (id == null || now - samples.get(samples.size() - 1).time() < SESSION_GAP_MS) return null;
+        return finish();
+    }
+
+    private void considerCoarseMotion(Point point) {
+        // Balanced-power fixes can be too imprecise to store. Use displacement only to request GPS.
+        Point previous = coarseAnchor != null ? coarseAnchor : anchor;
+        if (previous == null || point.time() - previous.time() >= SESSION_GAP_MS) {
+            coarseAnchor = point;
+            return;
+        }
+        long elapsed = point.time() - previous.time();
+        if (elapsed < MIN_SAMPLE_MS) return;
+        double margin = previous.accuracy() + point.accuracy();
+        double displacement = previous.distanceTo(point);
+        if (displacement > Math.max(100, margin * 1.5) && displacement <= 75 * elapsed / 1000 + margin) {
+            preciseUntil = point.time() + 90_000;
+            coarseAnchor = point;
+        }
+    }
+
     private void considerStart(Point point, double speed) {
         Point latestStartFix = candidate != null ? candidate : anchor;
-        if (latestStartFix == null || point.time() - latestStartFix.time() > ANCHOR_MAX_AGE_MS) {
+        if (latestStartFix == null || point.time() - latestStartFix.time() >= SESSION_GAP_MS) {
             anchor = point;
             candidate = null;
             return;
         }
-        if (point.time() - anchor.time() < MIN_SAMPLE_MS) return;
+        long sinceLatest = point.time() - latestStartFix.time();
+        if (sinceLatest < MIN_SAMPLE_MS) return;
         double threshold = Math.max(25, (anchor.accuracy() + point.accuracy()) * 1.25);
+        // A sparse start must show displacement well outside the uncertainty of both fixes.
+        if (sinceLatest > ANCHOR_MAX_AGE_MS) threshold = Math.max(250, 4 * (anchor.accuracy() + point.accuracy()));
         double moved = anchor.distanceTo(point);
         if (moved < threshold) {
             candidate = null;
+            if (point.time() - anchor.time() > ANCHOR_MAX_AGE_MS) anchor = point;
             return;
         }
         if (moved > 75 * (point.time() - anchor.time()) / 1000 + anchor.accuracy() + point.accuracy()) return;
@@ -122,7 +162,6 @@ final class DuoHistoryTrip {
             return;
         }
         long sinceCandidate = point.time() - candidate.time();
-        if (sinceCandidate < MIN_SAMPLE_MS) return;
         double step = candidate.distanceTo(point);
         if (step < Math.max(10, (candidate.accuracy() + point.accuracy()) / 2) ||
             step > 75 * sinceCandidate / 1000 + candidate.accuracy() + point.accuracy() ||

@@ -11,9 +11,8 @@ import { useConfirm } from '~/composables/useConfirm'
 import 'leaflet/dist/leaflet.css'
 
 const props = defineProps<{ mine: DuoMapPin | null; partner: DuoMapPin | null; preview?: boolean; detailsTop?: number; sheet?: HTMLElement; controls?: HTMLElement; interactive?: boolean; focusRequest?: { role: 'mine' | 'partner'; token: number }; routePaths?: HistoryCoordinate[][]; routeStops?: MapRouteStop[]; embeddedRoute?: boolean }>()
-const emit = defineEmits<{ open: [] }>()
-// The MapKit bridge serves one live map at a time.
-const apple = Capacitor.getPlatform() === 'ios' && Capacitor.isNativePlatform() && !props.embeddedRoute
+const emit = defineEmits<{ open: []; ready: [] }>()
+const apple = Capacitor.getPlatform() === 'ios' && Capacitor.isNativePlatform()
 const android = Capacitor.getPlatform() === 'android' && Capacitor.isNativePlatform()
 const native = apple || android
 const mounted = ref(false)
@@ -345,8 +344,10 @@ onMounted(() => {
 })
 
 watch(() => mounted.value && useLeaflet.value, active => {
-  if (active) startLeaflet()
-  else stopLeaflet()
+  if (active) {
+    startLeaflet()
+    if (apple && !props.preview && !route.value) emit('ready')
+  } else stopLeaflet()
 }, { flush: 'post' })
 watch(() => [props.mine, props.partner], draw)
 watch(route, drawRoute)
@@ -373,7 +374,7 @@ onBeforeUnmount(() => {
 <template>
   <div class="duo-map dn-local-button-colors" :class="{ 'duo-map--preview': preview, 'duo-map--route': routePaths, 'duo-map--demo': demoBasemap, 'duo-map--fallback': failed || localFallback }"
     :style="{ '--duo-map-bottom-inset': `${bottomInset}px` }">
-    <DuoAppleLocationMap v-if="mounted && apple && !useLeaflet" :key="String(Boolean(route))" :mine="mine" :partner="partner" :preview="Boolean(preview)" :sheet="sheet" :details-top="detailsTop" :controls="controls" :interactive="interactive" :focus-request="focusRequest" :route="route" :covered="Boolean(route && confirmState.isOpen)" @failed="nativeFailed = true" />
+    <DuoAppleLocationMap v-if="mounted && apple && !useLeaflet" :key="String(Boolean(route))" :mine="mine" :partner="partner" :preview="Boolean(preview)" :sheet="sheet" :details-top="detailsTop" :controls="controls" :interactive="interactive" :focus-request="focusRequest" :route="route" :covered="Boolean(route && confirmState.isOpen)" @failed="nativeFailed = true" @ready="emit('ready')" />
     <DuoAndroidMapPreview v-else-if="mounted && androidConfigured && preview && !useLeaflet" :partner="partner" @failed="nativeFailed = true" />
     <DuoAndroidLocationMap v-else-if="mounted && androidConfigured && !useLeaflet" :key="String(Boolean(route))" :mine="mine" :partner="partner" :details-top="detailsTop" :controls="controls" :interactive="interactive" :focus-request="focusRequest" :route="route" :covered="Boolean(route && confirmState.isOpen)" @failed="nativeFailed = true" />
     <div v-else ref="surface" class="duo-map-surface" :role="preview ? undefined : 'region'"

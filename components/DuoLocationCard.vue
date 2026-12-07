@@ -264,6 +264,7 @@ watch(historyScope, () => {
   if (isOpen.value) closeMap()
 }, { flush: 'sync' })
 async function showMap() {
+  if (closing.value) return
   sheetStop.value = 'half'
   routeError.value = ''
   settingsError.value = ''
@@ -279,7 +280,7 @@ async function showMap() {
   }
   mapReady.value = true
   await nextTick()
-  if (sheet.value) {
+  if (sheet.value && !closing.value) {
     sheetObserver = new ResizeObserver(resizeSheet)
     sheetObserver.observe(sheet.value.parentElement!)
     if (sheetMenu.value) sheetObserver.observe(sheetMenu.value)
@@ -290,7 +291,20 @@ async function showMap() {
 
 const native = Capacitor.isNativePlatform()
 const platform = Capacitor.getPlatform()
-const coverBeforeDismiss = native && (platform === 'android' || platform === 'ios')
+const iosMap = native && platform === 'ios'
+const coverBeforeDismiss = iosMap || (native && platform === 'android')
+const mapRevealed = ref(false)
+const openingMap = computed(() => iosMap && !mapRevealed.value)
+const iosTripVisible = ref(false)
+
+function revealMap() {
+  if (openingMap.value && !closing.value) mapRevealed.value = true
+}
+
+function showTripMap(visible: boolean) {
+  // The trip takes over the single MapKit surface while its details are visible.
+  if (iosMap && !closing.value) iosTripVisible.value = visible
+}
 
 const leaveMapAnimation = (element: HTMLElement) => createAnimation()
   .addElement(element)
@@ -339,6 +353,8 @@ function finishMapDismiss() {
   completingClose = false
   coveringMap.value = false
   mapReady.value = false
+  mapRevealed.value = false
+  iosTripVisible.value = false
   isOpen.value = false
   closing.value = false
   locationTab.value = 'positions'
@@ -498,13 +514,14 @@ async function stop() {
   </section>
 
   <ion-modal :is-open="isOpen" mode="ios" class="location-map-modal"
-    :class="{ 'location-map-modal--ios': native && platform === 'ios', 'location-map-modal--android': native && platform === 'android' }"
+    :class="{ 'location-map-modal--ios': iosMap, 'location-map-modal--android': native && platform === 'android' }"
     :aria-labelledby="titleId" :can-dismiss="coverBeforeDismiss ? canDismissMap : true"
     :leave-animation="coverBeforeDismiss ? leaveMapAnimation : undefined" data-no-swipe
     @didPresent="showMap()" @willDismiss="beginMapDismiss" @didDismiss="finishMapDismiss">
-    <div class="location-map-screen" :class="{ 'is-covering': coveringMap, 'has-full-sheet': sheetStop === 'full' }">
-      <DuoLocationMap v-if="mapReady" class="location-map-full" :mine="ownMarker" :partner="partnerMarker"
-        :details-top="detailsTop" :sheet="sheet" :controls="mapControls" :interactive="!closing" :focus-request="focusRequest" />
+    <div class="location-map-screen" :class="{ 'is-opening': openingMap, 'is-covering': coveringMap, 'has-full-sheet': sheetStop === 'full' }">
+      <DuoLocationMap v-if="mapReady && !iosTripVisible" class="location-map-full" :mine="ownMarker" :partner="partnerMarker"
+        :details-top="detailsTop" :sheet="sheet" :controls="mapControls" :interactive="!closing && !openingMap"
+        :focus-request="focusRequest" @ready="revealMap" />
       <header ref="mapControls" class="location-header">
         <h2 :id="titleId">Lokalizacja</h2>
         <button type="button" class="location-close" aria-label="Zamknij mapę" @click="closeMap">
@@ -513,7 +530,7 @@ async function stop() {
       </header>
       <section v-if="mapReady" ref="sheet" class="location-sheet dn-local-button-colors"
         :class="{ collapsed: !expanded, 'is-full': sheetStop === 'full', dragging: dragHeight !== undefined }"
-        :style="{ height: (dragHeight ?? sheetHeights[sheetStop]) + 'px' }" :aria-labelledby="detailsTitleId">
+        :style="{ height: (dragHeight ?? sheetHeights[sheetStop]) + 'px' }" :aria-labelledby="detailsTitleId" :inert="openingMap">
         <button ref="sheetHandle" class="sheet-handle dn-button-preview" type="button" :aria-expanded="expanded" :aria-controls="detailsBodyId"
           :aria-label="sheetStop === 'full' ? 'Zwiń panel lokalizacji' : 'Rozwiń panel lokalizacji'" @click="toggleSheet"
           @keydown.up.prevent="stepSheet(1)" @keydown.down.prevent="stepSheet(-1)"
@@ -629,7 +646,8 @@ async function stop() {
             <LazyDuoLocationHistory v-if="historyAvailable && visitedTabs.has('history') && !closing"
               v-show="locationTab === 'history'" embedded :scope="historyScope" :title-id="detailsTitleId"
               :visible="expanded && locationTab === 'history'" :read-only="!native" :person="ownIdentity"
-              :partner="activePair ? partnerIdentity : undefined" @expand="setSheetStop('full')" @close="closeMap" />
+              :partner="activePair ? partnerIdentity : undefined" @expand="setSheetStop('full')" @close="closeMap"
+              @trip-visible="showTripMap" />
             <DuoLocationPlaces v-if="activePair && visitedTabs.has('places') && !closing"
               v-show="locationTab === 'places'" :uid="activePair.uid" :available="placesAvailable" @expand="setSheetStop('full')" />
           </div>
@@ -704,7 +722,9 @@ async function stop() {
 .location-map-modal--android { --location-native-top: 26px; --backdrop-opacity: 0; }
 .location-map-screen { position: relative; width: 100%; height: 100%; overflow: hidden; isolation: isolate; background: var(--dn-cream); }
 .location-map-screen::after { content: ''; position: absolute; inset: 0; z-index: 700; background: var(--dn-bg); opacity: 0; pointer-events: none; transition: opacity 300ms ease-in-out; }
-.location-map-screen.is-covering::after { opacity: 1; pointer-events: auto; }
+.location-map-screen:is(.is-opening, .is-covering)::after { opacity: 1; pointer-events: auto; }
+.location-map-screen.is-opening::after { transition: none; }
+.location-map-modal--ios .location-map-screen:not(.is-covering) .location-header { z-index: 710; }
 .location-map-screen > .location-map-full { position: absolute; inset: 0; height: 100%; --duo-map-controls-offset: 62px; }
 .has-full-sheet .location-map-full :deep(.leaflet-top.leaflet-right) {
   top: calc(var(--location-controls-safe-top) + var(--duo-map-controls-offset));
@@ -786,7 +806,7 @@ html.dn-native-location-map-full .location-map-modal--ios .location-sheet {
 html.dn-native-location-map-full .location-map-modal--android .location-sheet {
   --location-glass-fill: 76%;
 }
-.location-sheet.dragging { transition: none; }
+.location-sheet.dragging, .is-opening .location-sheet { transition: none; }
 .sheet-handle {
   display: grid;
   justify-items: center;

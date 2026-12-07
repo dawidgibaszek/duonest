@@ -8,6 +8,7 @@ import android.location.LocationManager;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
+import androidx.core.content.ContextCompat;
 import com.google.android.gms.location.ActivityTransitionResult;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -19,7 +20,7 @@ public final class DuoMovementReceiver extends BroadcastReceiver {
             return;
         }
         if (Intent.ACTION_BOOT_COMPLETED.equals(intent.getAction())) {
-            restoreHistoryMotion(context);
+            restoreHistory(context);
             return;
         }
         if (!Intent.ACTION_MY_PACKAGE_REPLACED.equals(intent.getAction())) return;
@@ -39,12 +40,18 @@ public final class DuoMovementReceiver extends BroadcastReceiver {
             }
         }
         DuoLocationWorker.removeLegacyMovementCredentials(context);
-        restoreHistoryMotion(context);
+        restoreHistory(context);
     }
 
-    private void restoreHistoryMotion(Context context) {
+    private void restoreHistory(Context context) {
         if (DuoHistoryStore.grant(context) == null || !DuoLocationWorker.canLocateInBackground(context) ||
             !DuoHistoryService.hasPrecisePermission(context) || !DuoHistoryService.notificationsEnabled(context)) return;
+        try {
+            ContextCompat.startForegroundService(context, new Intent(context, DuoHistoryService.class));
+            return;
+        } catch (IllegalStateException | SecurityException ignored) {
+            // A movement transition can wake the recorder if the system restricts this launch.
+        }
         var subscription = DuoHistoryService.subscribeMotion(context);
         if (subscription == null) return;
         var pending = goAsync();

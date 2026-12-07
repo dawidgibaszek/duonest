@@ -5,7 +5,7 @@ import type { DuoMapPin } from '~/utils/duoMapPin'
 import { inlineMapClip, type MapFrame, type MapRoute } from '~/utils/duoMapRoute'
 
 const props = defineProps<{ mine: DuoMapPin | null; partner: DuoMapPin | null; preview: boolean; detailsTop?: number; sheet?: HTMLElement; controls?: HTMLElement; interactive?: boolean; focusRequest?: { role: 'mine' | 'partner'; token: number }; route?: MapRoute; covered?: boolean }>()
-const emit = defineEmits<{ failed: [] }>()
+const emit = defineEmits<{ failed: []; ready: [] }>()
 const host = ref<HTMLElement>()
 const image = ref('')
 const id = useId()
@@ -26,6 +26,7 @@ let failureListener: PluginListenerHandle | undefined
 type MapRender = Parameters<typeof maps.render>[0]
 let pendingRender: MapRender | undefined
 let rendering = false
+let ready = false
 
 function sameIdentity(previous: DuoMapPin | null, current: DuoMapPin | null) {
   return previous?.name === current?.name && previous?.avatar === current?.avatar && previous?.color === current?.color
@@ -55,6 +56,11 @@ function flushRender() {
   }).then(() => {
     if (visiblePins) sentPins = visiblePins
     if (visibleRoute) sentRoute = visibleRoute
+    // The full-screen panel's material is installed with the first visible frame that includes its bounds.
+    if (!ready && !stopped && visiblePins && current.sheet) {
+      ready = true
+      emit('ready')
+    }
   }).catch(() => {
     if (!stopped) emit('failed')
   }).finally(() => {
@@ -137,6 +143,8 @@ onMounted(async () => {
   }
   resizeObserver = new ResizeObserver(update)
   resizeObserver.observe(surface)
+  const sheetViewport = props.route && surface.closest('.location-sheet-body')
+  if (sheetViewport) resizeObserver.observe(sheetViewport)
   visibilityObserver = new IntersectionObserver(([entry]) => {
     visible = Boolean(entry?.isIntersecting)
     update()

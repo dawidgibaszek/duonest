@@ -232,12 +232,8 @@ final class DuoLocationPlugin: CAPPlugin, CAPBridgedPlugin, CLLocationManagerDel
     @objc func stopHistory(_ call: CAPPluginCall) {
         DispatchQueue.main.async {
             let history = DuoLocationHistory.shared
-            if let expected = call.getDouble("expectedExpiresAt"), history.status["expiresAt"] as? Double != expected {
-                call.resolve()
-                return
-            }
             do {
-                try history.stop()
+                try history.stop(expectedExpiresAt: call.getDouble("expectedExpiresAt"))
                 call.resolve()
             } catch {
                 call.reject("Nie udało się usunąć lokalnej kolejki historii lokalizacji.")

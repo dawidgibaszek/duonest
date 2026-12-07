@@ -22,7 +22,6 @@ interface Stop extends TimeRange {
   lng: number
 }
 
-const oldestObservationMs = 98 * 24 * 60 * 60_000
 const futureClockToleranceMs = 30_000
 const maxGapSeconds = 75
 const maxPlausibleSpeedMps = 120
@@ -34,7 +33,7 @@ function isNumberBetween(value: unknown, min: number, max: number): value is num
 
 function isLocationPoint(value: unknown, now: number): value is LocationPoint {
   return Array.isArray(value) && value.length === 6 && Number.isSafeInteger(value[0]) &&
-    isNumberBetween(value[0], now - oldestObservationMs, now + futureClockToleranceMs) &&
+    isNumberBetween(value[0], 1, now + futureClockToleranceMs) &&
     isNumberBetween(value[1], -90, 90) && isNumberBetween(value[2], -180, 180) &&
     isNumberBetween(value[3], 0, 100_000) && activities.includes(value[4]) &&
     isNumberBetween(value[5], 0, 1)
@@ -65,8 +64,34 @@ function elapsedSeconds(from: LocationPoint, to: LocationPoint) {
   return (to[0] - from[0]) / 1000
 }
 
-function gapMovementThreshold(from: LocationPoint, to: LocationPoint) {
-  return Math.max(250, 4 * (from[3] + to[3]))
+function hasIndependentPositions(points: LocationPoint[], requireGap: boolean) {
+  let origin = points[0]
+  let second: LocationPoint | undefined
+  let hasGap = false
+  let hasThreeSites = false
+  let leftArea = false
+  for (let index = 1; index < points.length; index++) {
+    const previous = points[index - 1]
+    const point = points[index]
+    const seconds = elapsedSeconds(previous, point)
+    if (distanceMeters(previous, point) - previous[3] - point[3] > maxPlausibleSpeedMps * seconds) {
+      origin = point
+      second = undefined
+      hasGap = false
+      hasThreeSites = false
+      leftArea = false
+      continue
+    }
+    if (seconds > maxGapSeconds) hasGap = true
+    const fromOrigin = distanceMeters(origin, point)
+    if (fromOrigin > Math.max(250, 4 * (origin[3] + point[3]))) leftArea = true
+    if (fromOrigin > Math.max(50, 2 * (origin[3] + point[3]))) {
+      if (!second) second = point
+      else if (distanceMeters(second, point) > Math.max(50, 2 * (second[3] + point[3]))) hasThreeSites = true
+    }
+    if ((!requireGap || hasGap) && hasThreeSites && leftArea) return true
+  }
+  return false
 }
 
 function orderedObservations(input: readonly LocationPoint[]) {
@@ -139,6 +164,28 @@ function edgeActivity(from: LocationPoint, to: LocationPoint, speed: number): Lo
 export function processLocationTrip(input: readonly LocationPoint[]) {
   const points = orderedObservations(input)
   if (points.length < 3) return null
+  const trip = measureTrip(points)
+  if (trip || !hasIndependentPositions(points, false)) return trip
+  if (points.slice(1).some((point, index) => {
+    const previous = points[index]
+    return isGap(previous, point, elapsedSeconds(previous, point), distanceMeters(previous, point))
+  })) return null
+
+  // During a slow walk each individual step can be smaller than GPS uncertainty.
+  // Remeasure between observed positions far enough apart to distinguish movement.
+  const spaced = [points[0]]
+  for (let index = 1; index < points.length - 1; index++) {
+    const anchor = spaced[spaced.length - 1]
+    const point = points[index]
+    const next = points[index + 1]
+    if (distanceMeters(anchor, point) > Math.max(12, anchor[3] + point[3]) ||
+        elapsedSeconds(anchor, next) > maxGapSeconds) spaced.push(point)
+  }
+  spaced.push(points[points.length - 1])
+  return spaced.length >= 3 && spaced.length < points.length ? measureTrip(spaced) : null
+}
+
+function measureTrip(points: LocationPoint[]) {
   const first = points[0]
   const leftStartArea = points.some(point =>
     distanceMeters(first, point) >= Math.max(25, 0.8 * (first[3] + point[3])))
@@ -160,7 +207,6 @@ export function processLocationTrip(input: readonly LocationPoint[]) {
   let movingSeconds = 0
   let stoppedSeconds = 0
   let gapSeconds = 0
-  let confirmedGapMoves = 0
 
   edges.forEach(({ seconds, meters, missing }, edgeIndex) => {
     const index = edgeIndex + 1
@@ -168,8 +214,6 @@ export function processLocationTrip(input: readonly LocationPoint[]) {
     const to = points[index]
     if (missing) {
       gapSeconds += seconds
-      const accuracy = from[3] + to[3]
-      if (meters > gapMovementThreshold(from, to) && meters - accuracy <= maxPlausibleSpeedMps * seconds) confirmedGapMoves++
       gaps.push({ startedAt: from[0], endedAt: to[0] })
       timeline.push({ speedMps: null, distanceMeters: distance })
       return
@@ -200,13 +244,7 @@ export function processLocationTrip(input: readonly LocationPoint[]) {
     timeline.push({ speedMps: speed, distanceMeters: distance })
   })
   const enoughCoverage = distance >= 35 && movingSeconds >= 15 && movingEdges >= 2
-  if (!enoughCoverage) {
-    if (confirmedGapMoves < 2) return null
-    // Two distinct locations away from the origin rule out a repeated jump to one bad fix.
-    const distant = points.filter(point => distanceMeters(first, point) > gapMovementThreshold(first, point))
-    const firstDistant = distant[0]
-    if (!firstDistant || !distant.some(point => distanceMeters(firstDistant, point) > gapMovementThreshold(firstDistant, point))) return null
-  }
+  if (!enoughCoverage && (!gaps.length || !hasIndependentPositions(points, true))) return null
 
   // A noisy position affects up to two adjacent speeds. Require more supporting observations.
   let maxSpeedMps: number | null = null

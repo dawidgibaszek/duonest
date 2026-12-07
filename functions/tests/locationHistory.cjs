@@ -47,6 +47,10 @@ test('history upload validates native point tuples, strict schema and bounded si
   ]) assert.throws(() => parseLocationTrip(invalid, now), { status: 400 })
   const long = withPoints(Array.from({ length: 1200 }, (_, index) => [now - 1500 + index, 0, 0, 0, 'unknown', 0]))
   assert.equal(parseLocationTrip(long, now).payload.points.length, 1200)
+  const ahead = uploadBody(now + 90_000)
+  assert.throws(() => parseLocationTrip(ahead, now, now + day), { status: 503 })
+  assert.throws(() => parseLocationTrip(ahead, now, now + 10_000), { status: 400 })
+  assert.deepEqual(parseLocationTrip(ahead, now + 90_000, now + day).payload, ahead.payload)
 })
 
 const loopback = /^(127\.0\.0\.1|localhost):(\d+)$/
@@ -229,6 +233,7 @@ test('history enforces live consent, retention, private storage and revocable le
     assert.deepEqual((await legacyTrip.get()).data(), legacyRecord)
     assert.deepEqual((await legacy.get()).data(), { ...legacyConsent, expiresAt: 0, tokenHash: null })
     await api({ action: 'deleteAll' })
+    assert.equal((await status()).hasHistory, false)
     assert.equal((await status()).shareHistory, false)
     assert.equal((await status()).hasLegacyHistory, undefined)
     await assert.rejects(upload(newBearer), { status: 401 })
@@ -241,8 +246,15 @@ test('history enforces live consent, retention, private storage and revocable le
 
     const afterDelete = credential((await start()).token)
     const newest = uploadBody()
+    // A fully populated native trip can arrive a day after the phone recorded it.
+    newest.payload.points = Array.from({ length: 1_200 }, (_, index) => [
+      now - day - (1_199 - index) * 5_000, 52, 21 + index * 0.0007, 8, 'vehicle', 0.9
+    ])
     refs.push(trips.doc(newest.tripId))
     await upload(afterDelete, newest)
+    await upload(afterDelete, newest)
+    assert.deepEqual((await api(list)).trips.map(trip => trip.payload), [newest.payload])
+    await assert.rejects(upload(afterDelete, uploadBody(Date.now() + 90_000)), { status: 503 })
     await shareHistory(true)
     process.env.DUO_LOCATION_HISTORY_ENABLED = 'false'
     await assert.rejects(readAsPartner(partnerList), { status: 403 })
@@ -263,6 +275,18 @@ test('history enforces live consent, retention, private storage and revocable le
     await revokeHistoryDevice(db, afterDelete)
     assert.equal((await consent.get()).get('tokenHash'), null)
     await assert.rejects(upload(afterDelete, newest), { status: 401 })
+
+    // Simulate the server clock moving behind an earlier erasure watermark.
+    const watermark = Date.now() + day
+    await consent.update({ retentionCutoff: watermark })
+    const finalBearer = credential((await start()).token)
+    const finalTrip = uploadBody()
+    refs.push(trips.doc(finalTrip.tripId))
+    await upload(finalBearer, finalTrip)
+    const finalDetail = { ...detail, tripId: finalTrip.tripId }
+    assert.equal((await api(finalDetail)).trip.receivedAt, watermark)
+    await api({ action: 'deleteAll' })
+    await assert.rejects(api(finalDetail), { status: 404 })
   } finally {
     for (const [index, key] of settings.entries()) {
       if (previous[index] === undefined) delete process.env[key]

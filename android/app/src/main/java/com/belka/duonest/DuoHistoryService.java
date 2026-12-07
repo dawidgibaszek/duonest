@@ -71,7 +71,14 @@ public final class DuoHistoryService extends Service {
     private final Runnable permissionCheck = new Runnable() {
         @Override public void run() {
             if (!checkSession()) return;
-            configureSampling();
+            try {
+                if (detector == null) detector = new DuoHistoryTrip(DuoHistoryStore.recover(DuoHistoryService.this, session));
+                recoverInterruptedTrip();
+                configureSampling();
+            } catch (IOException unavailable) {
+                // Retry reading the checkpoint before collecting any new fixes.
+                resolveStart(0);
+            }
             main.postDelayed(this, Math.min(20_000, Math.max(100, session.expiresAt() - System.currentTimeMillis())));
         }
     };
@@ -165,7 +172,7 @@ public final class DuoHistoryService extends Service {
             removeUpdates();
             ready = false;
             completed = null;
-            detector = new DuoHistoryTrip(DuoHistoryStore.recover(this, grant));
+            detector = null;
             lastCheckpoint = 0;
         }
         session = grant;
@@ -173,8 +180,10 @@ public final class DuoHistoryService extends Service {
             motionAt = intent.getLongExtra(ACTIVITY_ELAPSED, 0);
             motionType = intent.getIntExtra(ACTIVITY_TYPE, DetectedActivity.UNKNOWN);
         }
-        resolveStart(0);
-        startResult = result;
+        if (result != null) {
+            resolveStart(0);
+            startResult = result;
+        }
         try {
             Notification notice = notification();
             if (Build.VERSION.SDK_INT >= 29) startForeground(NOTICE, notice, ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION);
@@ -259,7 +268,7 @@ public final class DuoHistoryService extends Service {
         long age = SystemClock.elapsedRealtime() - motionAt;
         boolean motionCandidate = motionAt > 0 && age < MOTION_BURST &&
             motionType != DetectedActivity.STILL && motionType != DetectedActivity.UNKNOWN;
-        boolean moving = detector.moving() || motionCandidate;
+        boolean moving = detector.needsPreciseFix(System.currentTimeMillis()) || motionCandidate;
         PowerManager power = getSystemService(PowerManager.class);
         BatteryManager battery = getSystemService(BatteryManager.class);
         int batteryLevel = battery == null ? -1 : battery.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY);
@@ -293,8 +302,11 @@ public final class DuoHistoryService extends Service {
             fused.requestLocationUpdates(request, listener, Looper.getMainLooper()).addOnCompleteListener(result -> {
                 if (callback != listener) return;
                 if (!result.isSuccessful()) {
+                    // Retry a failed registration on the next permission check, including after a sampler change.
+                    callback = null;
+                    sampler = null;
+                    ready = false;
                     resolveStart(0);
-                    stopSelf();
                     return;
                 }
                 ready = true;
@@ -321,8 +333,9 @@ public final class DuoHistoryService extends Service {
         for (Location fix : batch) {
             long age = SystemClock.elapsedRealtime() - TimeUnit.NANOSECONDS.toMillis(fix.getElapsedRealtimeNanos());
             if (age < 0 || age > 120_000 || !fix.hasAccuracy() ||
-                fix.getTime() >= session.expiresAt() || fix.getTime() <= 0 ||
-                !Double.isFinite(fix.getLatitude()) || !Double.isFinite(fix.getLongitude()) ||
+                fix.getTime() >= session.expiresAt() || fix.getTime() <= 0 || fix.getTime() > System.currentTimeMillis() + 30_000 ||
+                !Double.isFinite(fix.getLatitude()) || Math.abs(fix.getLatitude()) > 90 ||
+                !Double.isFinite(fix.getLongitude()) || Math.abs(fix.getLongitude()) > 180 ||
                 !Float.isFinite(fix.getAccuracy())) continue;
             double speed = fix.hasSpeed() && Float.isFinite(fix.getSpeed()) ? fix.getSpeed() : -1;
             if (Build.VERSION.SDK_INT >= 26 && fix.hasSpeedAccuracy() && fix.getSpeedAccuracyMetersPerSecond() > 3) speed = -1;
@@ -351,6 +364,17 @@ public final class DuoHistoryService extends Service {
         completed = null;
         lastCheckpoint = SystemClock.elapsedRealtime();
         return true;
+    }
+
+    private void recoverInterruptedTrip() {
+        try {
+            saveCompleted();
+            if (completed != null) return;
+            completed = detector.recover(System.currentTimeMillis());
+            saveCompleted();
+        } catch (IOException ignored) {
+            // Retry the completed trip on the next service check or location fix.
+        }
     }
 
     private DuoHistoryTrip.Point point(Location fix, double speed) {

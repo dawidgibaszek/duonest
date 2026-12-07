@@ -2,7 +2,7 @@ import { App } from '@capacitor/app'
 import { Capacitor } from '@capacitor/core'
 import { FirebaseMessaging } from '@capacitor-firebase/messaging'
 import { computed, ref, watch, watchEffect } from 'vue'
-import { isAuthLoading, isLoggingOut } from '~/composables/duo/state'
+import { authUser, isAuthLoading, isLoggingOut } from '~/composables/duo/state'
 import { observeDuoLocation, retryLocationStop, stopDuoLocation, useDuoLocation } from '~/composables/useDuoLocation'
 import { locationHistoryApi, nativeHistoryStatus, stopLocationHistory, type LocationHistoryStatus } from '~/composables/useDuoLocationHistory'
 import { needsPairingOnboarding, useDuoPersonalization } from '~/composables/useDuoPersonalization'
@@ -24,10 +24,9 @@ export default defineNuxtPlugin(() => {
   })
   let partnerSession: string | undefined
   let automaticRetryAt = 0
-  watch(pairKey, (key, previous) => {
+  watch(pairKey, () => {
     partnerSession = undefined
     nextMapRequestAt.value = 0
-    if (native && previous && key !== previous) void stopLocationHistory().catch(() => {})
   })
   watch(() => theirPosition.value?.sessionVersion, version => {
     if (!version) return
@@ -148,11 +147,31 @@ export default defineNuxtPlugin(() => {
     onCleanup(() => { cancelled = true })
     const changed = previousDevice && key !== previousDevice
     previousDevice = key
-    if (changed) await stopDuoLocation(false)
+    if (changed) {
+      // Only a resolved account or partnership change invalidates the device's recording.
+      if (native) void stopLocationHistory().catch(() => {})
+      await stopDuoLocation(false)
+    }
     if (!cancelled && key && !onboarding && pid) {
       void retryLocationStop().catch(() => {})
       void resumeSharing().finally(() => refreshSharingConsent().catch(() => {}))
     }
+  }, { immediate: true })
+
+  async function checkHistorySession(key: string) {
+    const local = await nativeHistoryStatus()
+    if (!local.expiresAt || deviceKey.value !== key) return
+    if (!key || (local.uid && local.uid !== authUser.value?.id)) {
+      await stopLocationHistory({ expectedExpiresAt: local.expiresAt })
+      return
+    }
+    const server = await locationHistoryApi<LocationHistoryStatus>({ action: 'status' })
+    if (deviceKey.value === key && (!server.recording || server.expiresAt !== local.expiresAt)) {
+      await stopLocationHistory({ expectedExpiresAt: local.expiresAt })
+    }
+  }
+  watch([foreground, deviceKey], ([visible, key]) => {
+    if (native && visible && key !== undefined) void checkHistorySession(key).catch(() => {})
   }, { immediate: true })
 
   const refresh = () => {
@@ -160,18 +179,12 @@ export default defineNuxtPlugin(() => {
     clock.value = Date.now()
     if (foreground.value) void refreshLocationStatus()
     if (!needsPairingOnboarding.value) void resumeSharing().finally(() => refreshSharingConsent().catch(() => {}))
-    if (native && foreground.value && pairKey.value) {
-      const currentPair = pairKey.value
-      void nativeHistoryStatus().then(async local => {
-        if (!local.active && !local.uid) return
-        const server = await locationHistoryApi<LocationHistoryStatus>({ action: 'status' })
-        if (pairKey.value === currentPair && (!server.recording || server.expiresAt !== local.expiresAt)) {
-          await stopLocationHistory({ expectedExpiresAt: local.expiresAt })
-        }
-      }).catch(() => {})
-    }
   }
-  window.addEventListener('online', refresh)
+  const onOnline = () => {
+    refresh()
+    if (native && foreground.value && deviceKey.value !== undefined) void checkHistorySession(deviceKey.value).catch(() => {})
+  }
+  window.addEventListener('online', onOnline)
   let tick: ReturnType<typeof setInterval> | undefined
   watch(() => mapInForeground.value ? 5_000 : previewVisible.value && theirPosition.value ? 60_000 : 0, interval => {
     clearInterval(tick)
@@ -214,7 +227,7 @@ export default defineNuxtPlugin(() => {
     if (foreground.value) void refreshLocationStatus()
   }
   if (import.meta.hot) import.meta.hot.dispose(() => {
-    window.removeEventListener('online', refresh)
+    window.removeEventListener('online', onOnline)
     clearInterval(tick)
     document.removeEventListener('visibilitychange', visibility)
   })

@@ -23,6 +23,22 @@ public class DuoHistoryTripTest {
         assertFalse(detector.moving());
     }
 
+    @Test public void coarseMovementRequestsGpsWithoutRecordingCoarseCoordinates() {
+        DuoHistoryTrip detector = new DuoHistoryTrip(null);
+        detector.accept(point(0, 0, 120, "unknown"), -1);
+        detector.accept(point(35, 40, 100, "unknown"), -1);
+        assertFalse(detector.needsPreciseFix(START + 35_000));
+        detector.accept(point(70, 800, 110, "unknown"), -1);
+        assertTrue(detector.needsPreciseFix(START + 70_000));
+        assertFalse(detector.needsPreciseFix(START + 160_000));
+        assertNull(detector.active());
+        for (int seconds = 80; seconds <= 110; seconds += 15) {
+            detector.accept(point(seconds, seconds * 12, 12, "unknown"), -1);
+        }
+        assertTrue(detector.recording());
+        assertEquals(START + 80_000, detector.active().points().get(0).time());
+    }
+
     @Test public void shortTrafficStopDoesNotEndTripAndFinalStopEndsAtArrival() {
         DuoHistoryTrip detector = new DuoHistoryTrip(null);
         detector.accept(point(0, 0, 8, "unknown"), 0);
@@ -40,6 +56,19 @@ public class DuoHistoryTripTest {
         assertNotNull(ended);
         assertEquals(START + 120_000, ended.points().get(ended.points().size() - 1).time());
         assertFalse(detector.recording());
+    }
+
+    @Test public void unconfirmedDepartureReleasesGpsWhenAccurateFixesStop() {
+        DuoHistoryTrip detector = new DuoHistoryTrip(null);
+        detector.accept(point(0, 0, 8, "unknown"), -1);
+        detector.accept(point(35, 100, 8, "unknown"), -1);
+        detector.accept(point(300, 150, 100, "unknown"), -1);
+        assertNull(detector.recover(START + 634_999));
+        assertTrue(detector.needsPreciseFix(START + 634_999));
+        assertNull(detector.recover(START + 635_000));
+        assertFalse(detector.needsPreciseFix(START + 635_000));
+        detector.accept(point(640, 200, 8, "unknown"), -1);
+        assertFalse(detector.moving());
     }
 
     @Test public void restoresActiveIdAndIgnoresDuplicateOutOfOrderAndImpossibleFix() {
@@ -70,6 +99,22 @@ public class DuoHistoryTripTest {
         assertFalse(detector.recording());
     }
 
+    @Test public void anInterruptedLongTripCompletesWithoutAnotherUsableFix() {
+        DuoHistoryTrip detector = new DuoHistoryTrip(null);
+        for (int seconds = 0; seconds <= 4_400; seconds += 10) {
+            assertNull(detector.accept(point(seconds, seconds * 20, 10, "vehicle"), 20));
+        }
+        var saved = detector.active();
+        assertNotNull(saved);
+        detector = new DuoHistoryTrip(saved);
+        assertNull(detector.accept(point(4_420, 88_000, 90, "stationary"), 0));
+        assertNull(detector.recover(START + 4_999_999));
+        assertTrue(detector.recording());
+        assertEquals(saved, detector.recover(START + 5_000_000));
+        assertNull(detector.recover(START + 5_010_000));
+        assertFalse(detector.recording());
+    }
+
     @Test public void sparseAccurateFixesStillStartAndCompleteALongVehicleTrip() {
         DuoHistoryTrip detector = new DuoHistoryTrip(null);
         for (int seconds = 0; seconds <= 4_400; seconds += 22) {
@@ -84,5 +129,31 @@ public class DuoHistoryTripTest {
         assertNotNull(ended);
         assertEquals(START, ended.points().get(0).time());
         assertEquals(START + 4_422_000, ended.points().get(ended.points().size() - 1).time());
+    }
+
+    @Test public void startsAndEndsTripWithOneAccurateFixEveryThreeMinutes() {
+        DuoHistoryTrip detector = new DuoHistoryTrip(null);
+        for (int seconds = 0; seconds <= 3_600; seconds += 180) {
+            assertNull(detector.accept(point(seconds, seconds * 20, 12, "unknown"), -1));
+        }
+        assertTrue(detector.recording());
+        assertNull(detector.accept(point(3_780, 72_000, 12, "unknown"), -1));
+        assertNull(detector.accept(point(3_960, 72_000, 12, "unknown"), -1));
+        var ended = detector.accept(point(4_140, 72_000, 12, "unknown"), -1);
+        assertNotNull(ended);
+        assertEquals(START, ended.points().get(0).time());
+        assertFalse(detector.recording());
+    }
+
+    @Test public void distantStationaryFixesAndSessionGapsDoNotStartTrips() {
+        DuoHistoryTrip detector = new DuoHistoryTrip(null);
+        for (int seconds = 0; seconds < 1_800; seconds += 180) {
+            detector.accept(point(seconds, seconds % 360 == 0 ? 0 : 80, 35, "unknown"), -1);
+        }
+        assertFalse(detector.recording());
+        for (int seconds = 2_400; seconds <= 4_800; seconds += 600) {
+            detector.accept(point(seconds, seconds * 20, 12, "vehicle"), 20);
+        }
+        assertFalse(detector.moving());
     }
 }

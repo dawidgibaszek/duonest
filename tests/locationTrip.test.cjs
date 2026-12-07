@@ -17,6 +17,7 @@ function approximately(actual, expected) {
 test('validates the wire version, route bounds and point shape without echoing private input', () => {
   const body = { version: 1, tripId, points: [point(0, 0), point(10, 15), point(20, 30)] }
   assert.deepEqual(parseTripUpload(body, start + 30000), { tripId, points: body.points })
+  assert.deepEqual(parseTripUpload(body, start + 100 * 86_400_000).points, body.points)
   for (const invalid of [
     { ...body, version: 2 },
     { ...body, tripId: '../private' },
@@ -136,4 +137,34 @@ test('does not treat isolated or repeating jumps with missing samples as trips',
   const points = [point(0, 0), point(88, 2200), point(176, 0), point(264, 0)]
   assert.equal(processLocationTrip(points), null)
   assert.equal(processLocationTrip([...points, point(352, 2200), point(440, 0)]), null)
+  // Two unrelated clusters separated by an impossible jump cannot corroborate each other.
+  assert.equal(processLocationTrip([point(0, 0), point(90, 100), point(180, 90_000), point(270, 90_100)]), null)
+})
+
+test('keeps an hour of sparse walking fixes while leaving unobserved distance unknown', () => {
+  const points = Array.from({ length: 42 }, (_, index) => point(index * 90, index * 120))
+  const route = processLocationTrip(points)
+  assert.deepEqual(route.points, points)
+  assert.equal(route.gapSeconds, 41 * 90)
+  assert.equal(route.distanceMeters, 0)
+})
+
+test('keeps an hour of continuous walking with steps smaller than the GPS uncertainty', () => {
+  const points = Array.from({ length: 721 }, (_, i) => point(i * 5, i * 5, 'walking', 20))
+  const trip = processLocationTrip(points)
+  assert.equal(trip.startedAt, points[0][0])
+  assert.equal(trip.endedAt, points.at(-1)[0])
+  approximately(trip.distanceMeters, 3600)
+  assert.equal(trip.gapSeconds, 0)
+  assert.equal(trip.activity, 'walking')
+})
+
+test('one measured section and a gap can corroborate a trip', () => {
+  for (const [middle, measured] of [[point(30, 100), 100], [point(150, 900), 100]]) {
+    const points = [point(0, 0), middle, point(180, 1_000)]
+    const route = processLocationTrip(points)
+    assert.deepEqual(route.points, points)
+    assert.equal(route.gapSeconds, 150)
+    approximately(route.distanceMeters, measured)
+  }
 })

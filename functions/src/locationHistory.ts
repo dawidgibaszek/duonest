@@ -45,7 +45,7 @@ function inRange(value: unknown, min: number, max: number): value is number {
   return typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max
 }
 
-export function parseLocationTrip(body: unknown, now = Date.now()) {
+export function parseLocationTrip(body: unknown, now = Date.now(), leaseExpiresAt = now) {
   if (!fields(body, ['version', 'tripId', 'payload']) || body.version !== 3 ||
       !fields(body.payload, ['version', 'tripId', 'points']) || body.payload.version !== 1) throw invalidRequest()
   const id = tripId(body.tripId)
@@ -56,11 +56,16 @@ export function parseLocationTrip(body: unknown, now = Date.now()) {
     if (!Array.isArray(point) || point.length !== 6) throw invalidRequest()
     const [capturedAt, latitude, longitude, accuracy, activity, confidence] = point
     const timestamp = time(capturedAt)
-    if (timestamp <= previous || timestamp > now + 30_000 ||
+    if (timestamp <= previous ||
         !inRange(latitude, -90, 90) || !inRange(longitude, -180, 180) ||
         !inRange(accuracy, 0, 70) || !activities.has(activity) ||
         !inRange(confidence, 0, 1)) throw invalidRequest()
     previous = timestamp
+  }
+  if (previous > now + 30_000) {
+    // Both native queues retry a temporary failure. A phone clock slightly ahead must not discard the trip.
+    if (previous - 30_000 < leaseExpiresAt) throw new DuoDataError(503, 'location_history_clock_ahead')
+    throw invalidRequest()
   }
   return { tripId: id, payload: { version: 1, tripId: id, points } }
 }
@@ -156,7 +161,7 @@ export async function uploadLocationHistory(db: Firestore, auth: Auth, header: s
   const account = await activeAccount(auth, uid)
   if (!account || !Number.isFinite(initial.authenticatedAt) ||
       (Date.parse(account.tokensValidAfterTime ?? '') || 0) > initial.authenticatedAt) throw invalidSession()
-  const parsed = parseLocationTrip(body)
+  const parsed = parseLocationTrip(body, Date.now(), initial.expiresAt)
   return db.runTransaction(async tx => {
     const data = (await tx.get(ref)).data()
     const now = Date.now()
@@ -312,8 +317,9 @@ export async function manageLocationHistory(
         tx.update(legacy, { ...stopped, ownerKeyId: FieldValue.delete(),
           retentionCutoff: Math.max(old.get('retentionCutoff') ?? 0, now + 1) })
       }
-      tx.set(ref, { ...stopped, shareHistory: false, sharingPartnershipId: null,
-        retentionCutoff: Math.max(cutoff, now + 1) }, { merge: true })
+      // Uploads can be stamped at the previous cutoff when the server clock is behind it.
+      tx.set(ref, { ...stopped, initialized: false, shareHistory: false, sharingPartnershipId: null,
+        retentionCutoff: Math.max(cutoff, now) + 1 }, { merge: true })
       return { ok: true }
     }
 

@@ -80,6 +80,28 @@ struct DuoHistoryUploadBody: Encodable {
     }
 }
 
+enum DuoHistoryUploadResult {
+    case accepted, invalidTrip, invalidSession, retry
+
+    static let responseLimit = 4096
+
+    init(status: Int, data: Data, payloadBytes: Int64) {
+        struct Reply: Decodable {
+            let accepted: Bool?
+            let error: String?
+        }
+        let reply = data.count <= Self.responseLimit ? try? JSONDecoder().decode(Reply.self, from: data) : nil
+        switch status {
+        case 200..<300 where reply?.accepted == true: self = .accepted
+        case 400 where reply?.error == "location_history_request_invalid": self = .invalidTrip
+        case 413 where payloadBytes > 384 * 1024: self = .invalidTrip
+        case 401 where reply?.error == "location_history_session_invalid": self = .invalidSession
+        case 403 where reply?.error == "location_history_unavailable": self = .invalidSession
+        default: self = .retry
+        }
+    }
+}
+
 struct DuoHistoryTripDetector: Codable {
     private(set) var trip: DuoHistoryTrip?
     private(set) var anchor: DuoHistoryPoint?
@@ -88,12 +110,20 @@ struct DuoHistoryTripDetector: Codable {
     private var movingAnchor: DuoHistoryPoint?
 
     static let maximumGap: Int64 = 15 * 60_000
+    var awaitingMovementConfirmation: Bool { candidate != nil }
+    var latestFixAt: Int64? {
+        trip?.points.last?.capturedAt ?? candidate?.capturedAt ?? anchor?.capturedAt
+    }
+    var interruptionDeadline: Int64? {
+        trip?.points.last.map { $0.capturedAt + Self.maximumGap + 1 }
+    }
+
     mutating func record(_ point: DuoHistoryPoint, speed: Double?) -> DuoHistoryTrip? {
+        if let latestFixAt, point.capturedAt - latestFixAt < 5_000 { return nil }
         if let previous = trip?.points.last {
             let elapsed = point.capturedAt - previous.capturedAt
-            guard elapsed >= 5_000 else { return nil }
             if elapsed > Self.maximumGap {
-                let finished = finish()
+                let finished = finish(endingAt: lastMovingAt)
                 anchor = point
                 return finished
             }
@@ -110,9 +140,12 @@ struct DuoHistoryTripDetector: Codable {
                 return finished
             }
             // A completed packet is bounded by the current upload schema.
-            if let trip, trip.points.count == 1_200 {
-                self.trip = DuoHistoryTrip(points: [point])
-                return trip
+            if let trip, trip.points.count > 1_200 {
+                var packet = trip
+                packet.points.removeLast(2)
+                // Share the boundary and keep three fixes in a publishable continuation.
+                self.trip = DuoHistoryTrip(points: Array(trip.points.suffix(3)))
+                return packet
             }
             return nil
         }
@@ -122,32 +155,36 @@ struct DuoHistoryTripDetector: Codable {
             return nil
         }
         let elapsed = point.capturedAt - anchor.capturedAt
-        guard elapsed >= 5_000 else { return nil }
-        if elapsed > Self.maximumGap {
+        if point.capturedAt - (candidate?.capturedAt ?? anchor.capturedAt) > Self.maximumGap {
             self.anchor = point
             candidate = nil
             return nil
         }
-        guard anchor.distance(to: point) > max(24, anchor.accuracy + point.accuracy) else {
+        let distanceFromAnchor = anchor.distance(to: point)
+        guard distanceFromAnchor > max(24, anchor.accuracy + point.accuracy) else {
             candidate = nil
             if speed.map({ $0 < 0.6 }) == true, elapsed > 25_000,
-               anchor.distance(to: point) < max(8, anchor.accuracy) {
+               distanceFromAnchor < max(8, anchor.accuracy) {
                 self.anchor = point
             }
             return nil
         }
         guard let candidate else {
+            guard distanceFromAnchor <= max(100, 95 * Double(elapsed) / 1000) else { return nil }
             self.candidate = point
             return nil
         }
         let candidateElapsed = point.capturedAt - candidate.capturedAt
-        guard candidateElapsed >= 5_000 else { return nil }
-        if candidateElapsed > 90_000 || candidate.distance(to: point) > max(100, 95 * Double(candidateElapsed) / 1000) {
-            self.candidate = point
+        let displacement = candidate.distance(to: point)
+        guard displacement <= max(100, 95 * Double(candidateElapsed) / 1000) else { return nil }
+        // Widely spaced background fixes need measurable displacement to confirm continued movement.
+        if candidateElapsed > 90_000 && displacement <= max(24, candidate.accuracy + point.accuracy) {
+            self.anchor = point
+            self.candidate = nil
             return nil
         }
         let moved = speed.map { $0 >= 0.9 } ?? false
-        guard moved || candidate.distance(to: point) > max(12, candidate.accuracy + point.accuracy) else { return nil }
+        guard moved || displacement > max(12, candidate.accuracy + point.accuracy) else { return nil }
         trip = DuoHistoryTrip(points: [anchor, candidate, point])
         self.candidate = nil
         movingAnchor = point
@@ -156,7 +193,7 @@ struct DuoHistoryTripDetector: Codable {
     }
 
     mutating func recover(at timestamp: Int64) -> DuoHistoryTrip? {
-        guard let last = trip?.points.last, timestamp - last.capturedAt > Self.maximumGap else { return nil }
+        guard let deadline = interruptionDeadline, timestamp >= deadline else { return nil }
         return finish(endingAt: lastMovingAt)
     }
 

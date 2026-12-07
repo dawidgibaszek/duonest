@@ -13,10 +13,9 @@ import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
 import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.Comparator;
 import java.util.List;
 import java.util.UUID;
+import javax.crypto.AEADBadTagException;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -64,14 +63,22 @@ final class DuoHistoryStore {
     private DuoHistoryStore() {}
 
     static synchronized Grant grant(Context context) {
+        try {
+            return readGrant(context);
+        } catch (IOException temporarilyUnavailable) {
+            return null;
+        }
+    }
+
+    static synchronized Grant readGrant(Context context) throws IOException {
         if (!loaded) {
-            loaded = true;
             try {
                 var stored = read(context, GRANT, DIR);
                 cachedGrant = stored == null ? null : Grant.decode(stored);
             } catch (JSONException | RuntimeException ignored) {
                 cachedGrant = null;
             }
+            loaded = true;
         }
         if (cachedGrant == null || cachedGrant.expiresAt() <= System.currentTimeMillis() ||
             !allowedEndpoint(context, cachedGrant.endpoint())) {
@@ -85,7 +92,7 @@ final class DuoHistoryStore {
         if (!allowedEndpoint(context, grant.endpoint())) {
             throw new IOException("Invalid history configuration");
         }
-        Grant old = grant(context);
+        Grant old = readGrant(context);
         if (!grant.matches(old)) clear(context);
         try {
             write(context, GRANT, DIR, grant.encode());
@@ -127,7 +134,7 @@ final class DuoHistoryStore {
 
     static synchronized String readSavedPlaces(Context context, String uid) throws IOException {
         String name = accountFile("places-", uid);
-        if (!file(context, name).exists()) return "[]";
+        if (!hasAtomicFile(file(context, name))) return "[]";
         JSONObject entry = read(context, name, uid, false);
         if (entry == null) throw new IOException("Unable to read saved places");
         try {
@@ -164,28 +171,40 @@ final class DuoHistoryStore {
         }
     }
 
-    static synchronized DuoHistoryTrip.Trip recover(Context context, Grant grant) {
+    static synchronized DuoHistoryTrip.Trip recover(Context context, Grant grant) throws IOException {
+        if (!grant.matches(readGrant(context))) return null;
         JSONObject data = read(context, ACTIVE_TRIP, grant.token());
         if (data == null) return null;
         try {
-            String id = data.getString("tripId");
-            // An old queue entry can still mark a checkpoint as already completed.
-            if (!validId(id) || file(context, PENDING_TRIP + id).exists()) {
+            DuoHistoryTrip.Trip trip = decodeTrip(data);
+            if (data.optBoolean("completed")) {
+                DuoHistoryTrip.Trip next = data.has("next") ? decodeTrip(data.getJSONObject("next")) : null;
+                queueCompleted(context, grant, trip, next);
+                return next;
+            }
+            // Older checkpoints used the presence of the queue entry as the completion marker.
+            if (file(context, PENDING_TRIP + trip.id()).exists()) {
                 new AtomicFile(file(context, ACTIVE_TRIP)).delete();
                 return null;
             }
-            JSONArray points = data.getJSONArray("points");
-            List<DuoHistoryTrip.Point> result = new ArrayList<>();
-            for (int i = 0; i < points.length(); i++) {
-                JSONArray p = points.getJSONArray(i);
-                result.add(new DuoHistoryTrip.Point(p.getLong(0), p.getDouble(1), p.getDouble(2),
-                    p.getDouble(3), p.getString(4), p.getDouble(5)));
-            }
-            return new DuoHistoryTrip.Trip(id, result);
+            return trip;
         } catch (JSONException ignored) {
             new AtomicFile(file(context, ACTIVE_TRIP)).delete();
             return null;
         }
+    }
+
+    private static DuoHistoryTrip.Trip decodeTrip(JSONObject data) throws JSONException {
+        String id = data.getString("tripId");
+        if (!validId(id)) throw new JSONException("Invalid trip ID");
+        JSONArray points = data.getJSONArray("points");
+        List<DuoHistoryTrip.Point> result = new ArrayList<>();
+        for (int i = 0; i < points.length(); i++) {
+            JSONArray p = points.getJSONArray(i);
+            result.add(new DuoHistoryTrip.Point(p.getLong(0), p.getDouble(1), p.getDouble(2),
+                p.getDouble(3), p.getString(4), p.getDouble(5)));
+        }
+        return new DuoHistoryTrip.Trip(id, result);
     }
 
     static synchronized void checkpoint(Context context, Grant grant, DuoHistoryTrip.Trip trip) throws IOException {
@@ -198,21 +217,33 @@ final class DuoHistoryStore {
     }
 
     static synchronized boolean complete(Context context, Grant grant, DuoHistoryTrip.Trip trip, DuoHistoryTrip.Trip active) throws IOException {
-        if (!grant.matches(grant(context))) return false;
+        if (!grant.matches(readGrant(context))) return false;
         if (trip.points().size() < 3) {
             checkpoint(context, grant, active);
             return true;
         }
-        File pending = file(context, PENDING_TRIP + trip.id());
-        if (!pending.exists()) write(context, pending.getName(), grant.token(), encodeUpload(trip));
-        checkpoint(context, grant, active);
-        File[] list = pendingFiles(context, PENDING_TRIP);
-        if (list.length > MAX_PENDING) {
-            Arrays.sort(list, Comparator.comparingLong(File::lastModified));
-            for (int i = 0; i < list.length - MAX_PENDING; i++) new AtomicFile(list[i]).delete();
+        // Persist both sides of a rollover before publishing the finished trip to a worker.
+        try {
+            JSONObject closed = encodeTrip(trip).put("completed", true);
+            if (active != null) closed.put("next", encodeTrip(active));
+            write(context, ACTIVE_TRIP, grant.token(), closed);
+        } catch (JSONException error) {
+            throw new IOException(error);
         }
-        DuoHistoryUpload.schedule(context, trip.id(), false);
+        queueCompleted(context, grant, trip, active);
         return true;
+    }
+
+    private static void queueCompleted(Context context, Grant grant, DuoHistoryTrip.Trip trip, DuoHistoryTrip.Trip active) throws IOException {
+        File pending = file(context, PENDING_TRIP + trip.id());
+        if (!pending.exists()) {
+            if (pendingFiles(context, PENDING_TRIP).length >= MAX_PENDING) {
+                throw new IOException("History queue is full");
+            }
+            write(context, pending.getName(), grant.token(), encodeUpload(trip));
+        }
+        checkpoint(context, grant, active);
+        DuoHistoryUpload.schedule(context, trip.id(), false);
     }
 
     static synchronized void resumePending(Context context) {
@@ -224,16 +255,19 @@ final class DuoHistoryStore {
         }
     }
 
-    static synchronized JSONObject upload(Context context, String id, Grant grant) {
-        if (!validId(id) || !grant.matches(grant(context))) return null;
+    static synchronized JSONObject upload(Context context, String id, Grant grant) throws IOException {
+        if (!validId(id) || !grant.matches(readGrant(context))) return null;
         JSONObject body = read(context, PENDING_TRIP + id, grant.token());
-        if (body == null || body.optInt("version") != 3 || !id.equals(body.optString("tripId"))) return null;
+        if (body == null) return null;
         JSONObject payload = body.optJSONObject("payload");
-        return payload != null && payload.optInt("version") == 1 && id.equals(payload.optString("tripId")) &&
-            payload.optJSONArray("points") != null ? body : null;
+        if (body.optInt("version") == 3 && id.equals(body.optString("tripId")) &&
+            payload != null && payload.optInt("version") == 1 && id.equals(payload.optString("tripId")) &&
+            payload.optJSONArray("points") != null) return body;
+        new AtomicFile(file(context, PENDING_TRIP + id)).delete();
+        return null;
     }
 
-    static synchronized Grant revocation(Context context, String id) {
+    static synchronized Grant revocation(Context context, String id) throws IOException {
         if (!validId(id)) return null;
         try {
             JSONObject stored = read(context, REVOKE + id, DIR);
@@ -295,21 +329,30 @@ final class DuoHistoryStore {
         return matches == null ? new File[0] : matches;
     }
 
-    private static JSONObject read(Context context, String name, String binding) {
+    private static JSONObject read(Context context, String name, String binding) throws IOException {
         return read(context, name, binding, true);
     }
 
-    private static JSONObject read(Context context, String name, String binding, boolean deleteCorrupt) {
+    private static boolean hasAtomicFile(File path) {
+        // After an interrupted write on older Android versions, openRead restores the .bak file.
+        return path.exists() || new File(path.getPath() + ".bak").exists();
+    }
+
+    private static JSONObject read(Context context, String name, String binding, boolean deleteCorrupt) throws IOException {
         File path = file(context, name);
-        if (!path.exists()) return null;
+        if (!hasAtomicFile(path)) return null;
         AtomicFile file = new AtomicFile(path);
         try {
             String sealed = new String(file.readFully(), StandardCharsets.US_ASCII);
             String cleartext = DuoLocationSecret.decrypt(DIR + "/" + name, binding, sealed);
-            return cleartext == null ? null : new JSONObject(cleartext);
-        } catch (IOException | GeneralSecurityException | JSONException | RuntimeException ignored) {
+            if (cleartext != null) return new JSONObject(cleartext);
             if (deleteCorrupt) file.delete();
             return null;
+        } catch (AEADBadTagException | JSONException | IllegalArgumentException corrupt) {
+            if (deleteCorrupt) file.delete();
+            return null;
+        } catch (GeneralSecurityException | RuntimeException unavailable) {
+            throw new IOException(unavailable);
         }
     }
 

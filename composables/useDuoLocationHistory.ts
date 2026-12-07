@@ -70,6 +70,9 @@ export const nativeHistoryStatus = () => historyNative.historyStatus()
 export const locationHistoryApi = <T>(body: object) =>
   getFirebaseBridge().callApi<T>('/api/location/history', body)
 
+let starting = false
+let recordingRevision = 0
+
 export async function resumeLocationHistory(expiresAt: number) {
   const auth = getFirebaseBridge().auth
   const uid = auth.currentUser?.uid
@@ -87,6 +90,7 @@ export async function resumeLocationHistory(expiresAt: number) {
 }
 
 export async function stopLocationHistory({ revoke = false, expectedExpiresAt }: { revoke?: boolean; expectedExpiresAt?: number } = {}) {
+  if (expectedExpiresAt === undefined) recordingRevision++
   // The native implementation also sends a scoped revocation when available.
   const nativeStop = isNativeHistory() ? historyNative.stopHistory({ expectedExpiresAt }) : Promise.resolve()
   const accountStop = revoke && getFirebaseBridge().auth?.currentUser
@@ -102,10 +106,13 @@ export async function startLocationHistory(profile: HistoryProfile) {
   const auth = getFirebaseBridge().auth
   const uid = auth.currentUser?.uid
   if (!uid || !isNativeHistory()) throw new Error('history_native_required')
-  if (auth.currentUser?.uid !== uid) throw new Error('history_account_changed')
-  const credential = await locationHistoryApi<LocationHistoryStatus & { token: string }>({ action: 'start' })
-  if (auth.currentUser?.uid !== uid) throw new Error('history_account_changed')
+  if (starting) throw new Error('history_start_pending')
+  starting = true
+  const revision = recordingRevision
+  let credential: (LocationHistoryStatus & { token: string }) | undefined
   try {
+    credential = await locationHistoryApi<LocationHistoryStatus & { token: string }>({ action: 'start' })
+    if (auth.currentUser?.uid !== uid || revision !== recordingRevision) throw new Error('history_session_changed')
     await historyNative.startHistory({
       uid,
       token: credential.token,
@@ -113,13 +120,20 @@ export async function startLocationHistory(profile: HistoryProfile) {
       profile,
       endpoint: NATIVE_API_ORIGIN + '/api/location/history/upload'
     })
-    if (auth.currentUser?.uid !== uid) {
-      await stopLocationHistory()
-      throw new Error('history_account_changed')
-    }
+    if (auth.currentUser?.uid !== uid || revision !== recordingRevision) throw new Error('history_session_changed')
     return credential
   } catch (error) {
-    if (auth.currentUser?.uid === uid) await stopLocationHistory({ revoke: true }).catch(() => {})
+    if (credential) {
+      await Promise.allSettled([
+        stopLocationHistory({ expectedExpiresAt: credential.expiresAt }),
+        fetch('/api/location/history/revoke', {
+          method: 'POST', headers: { Authorization: `Bearer ${uid}:${credential.token}` },
+          redirect: 'error', signal: AbortSignal.timeout(10_000)
+        })
+      ])
+    }
     throw error
+  } finally {
+    starting = false
   }
 }

@@ -29,7 +29,7 @@ final class DuoLocationHistory: NSObject, @preconcurrency CLLocationManagerDeleg
     private var sampling = false
     private var recentSpeed: Double?
     private var lastCapturedAt: Int64 = 0
-    private var warmup: DispatchWorkItem?
+    private var samplingTimeout: DispatchWorkItem?
     private var expiration: DispatchWorkItem?
     private var endServiceSession: (() -> Void)?
     private var batteryMonitoringWasEnabled: Bool?
@@ -41,7 +41,10 @@ final class DuoLocationHistory: NSObject, @preconcurrency CLLocationManagerDeleg
 
     private override init() {
         super.init()
-        sync.unauthorized = { [weak self] in try? self?.stop(revoke: false) }
+        sync.unauthorized = { [weak self] rejected in
+            guard let self, self.grant == rejected else { return }
+            try? self.clearRecording(revoke: false)
+        }
         sync.freedQueueSlot = { [weak self] in self?.resumeAfterStorageFailure() }
         NotificationCenter.default.addObserver(self, selector: #selector(energyChanged(_:)),
                                                name: Notification.Name.NSProcessInfoPowerStateDidChange, object: nil)
@@ -65,43 +68,49 @@ final class DuoLocationHistory: NSObject, @preconcurrency CLLocationManagerDeleg
         do { previous = try DuoHistoryStore.restore() }
         catch { return }
         guard let previous else {
-            try? stop(revoke: false)
+            try? clearRecording(revoke: false)
             return
         }
         grant = previous
         guard previous.isValid, permissionAvailable else {
-            try? stop(revoke: true)
+            try? clearRecording(revoke: true)
             return
         }
         do {
             detector = try DuoHistoryStore.loadDetector(previous)
-            if let tripId = detector.trip?.tripId, DuoHistoryStore.hasQueued(tripId, grant: previous) {
-                detector = DuoHistoryTripDetector()
-            }
-        } catch {
-            // A damaged checkpoint must not prevent syncing already completed trips.
+        } catch is DecodingError {
             detector = DuoHistoryTripDetector()
+        } catch {
+            // Retry unreadable protected files on unlock without replacing the checkpoint.
+            grant = nil
+            return
         }
         beganAt = previous.beganAt
-        lastCapturedAt = detector.trip?.points.last?.capturedAt ?? detector.anchor?.capturedAt ?? 0
+        lastCapturedAt = detector.latestFixAt ?? 0
         let completed = detector.recover(at: now)
         if completed != nil { persist(completed) }
         guard grant == previous else { return }
         beginMonitoring(previous)
         sync.restore(previous)
-        if detector.trip != nil { startSampling() }
+        if detector.trip != nil || detector.awaitingMovementConfirmation { startSampling() }
     }
 
     func becameActive() {
         restore()
         if activation != nil { resolvePermission() }
         guard currentGrant() != nil else { return }
+        sync.sendNext()
         if storageUnavailable { resumeAfterStorageFailure() }
         guard !storageUnavailable else { return }
-        if let completed = detector.recover(at: now) { persist(completed) }
+        if let completed = detector.recover(at: now) {
+            persist(completed)
+            if sampling {
+                tuneSampler()
+                scheduleSamplingTimeout()
+            }
+        }
         guard !storageUnavailable else { return }
         startMotion(allowPrompt: true)
-        sync.sendNext()
         if !sampling { startSampling() }
     }
 
@@ -116,7 +125,8 @@ final class DuoLocationHistory: NSObject, @preconcurrency CLLocationManagerDeleg
         }
         activation = Activation(grant: grant, complete: complete)
         let timeout = DispatchWorkItem { [weak self] in
-            self?.finishActivation("W ustawieniach DuoNest włącz lokalizację „Zawsze” i dokładne położenie.")
+            guard let self, self.activation?.grant.id == grant.id else { return }
+            self.finishActivation("W ustawieniach DuoNest włącz lokalizację „Zawsze” i dokładne położenie.")
         }
         activationTimeout = timeout
         DispatchQueue.main.asyncAfter(deadline: .now() + 40, execute: timeout)
@@ -172,9 +182,15 @@ final class DuoLocationHistory: NSObject, @preconcurrency CLLocationManagerDeleg
         callback?(message)
     }
 
-    func stop(revoke: Bool = true) throws {
-        finishActivation("Rejestrowanie zostało zatrzymane.")
-        try clearRecording(revoke: revoke)
+    func stop(expectedExpiresAt: Double?) throws {
+        if expectedExpiresAt == nil || activation?.grant.expiresAt == expectedExpiresAt {
+            finishActivation("Rejestrowanie zostało zatrzymane.")
+        }
+        if let expectedExpiresAt {
+            let installed = try grant ?? DuoHistoryStore.restore()
+            guard installed?.expiresAt == expectedExpiresAt else { return }
+        }
+        try clearRecording(revoke: true)
     }
 
     private func clearRecording(revoke: Bool) throws {
@@ -235,7 +251,7 @@ final class DuoLocationHistory: NSObject, @preconcurrency CLLocationManagerDeleg
     private func currentGrant() -> DuoHistoryGrant? {
         guard let grant else { return nil }
         guard grant.isValid, permissionAvailable else {
-            try? stop(revoke: true)
+            try? clearRecording(revoke: true)
             return nil
         }
         return grant
@@ -285,22 +301,33 @@ final class DuoLocationHistory: NSObject, @preconcurrency CLLocationManagerDeleg
         sampler.showsBackgroundLocationIndicator = true
         tuneSampler()
         sampler.startUpdatingLocation()
-        scheduleIdleStop()
+        scheduleSamplingTimeout()
     }
 
-    private func scheduleIdleStop() {
-        warmup?.cancel()
+    private func scheduleSamplingTimeout() {
+        samplingTimeout?.cancel()
+        let delay = detector.interruptionDeadline.map { max(0, Double($0 - now) / 1000) } ?? 90
         let work = DispatchWorkItem { [weak self] in
-            guard let self, self.detector.trip == nil else { return }
+            guard let self, self.sampling, self.currentGrant() != nil else { return }
+            if let end = self.detector.trip?.points.last, let deadline = self.detector.interruptionDeadline {
+                let timestamp = self.now
+                guard timestamp >= deadline else {
+                    self.scheduleSamplingTimeout()
+                    return
+                }
+                let completed = self.detector.recover(at: timestamp)
+                self.persist(completed)
+                if !self.storageUnavailable { self.updateBoundary(with: end) }
+            }
             self.stopSampling()
         }
-        warmup = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 90, execute: work)
+        samplingTimeout = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
     }
 
     private func stopSampling() {
-        warmup?.cancel()
-        warmup = nil
+        samplingTimeout?.cancel()
+        samplingTimeout = nil
         if sampling {
             sampler.stopUpdatingLocation()
             sampler.allowsBackgroundLocationUpdates = false
@@ -320,7 +347,7 @@ final class DuoLocationHistory: NSObject, @preconcurrency CLLocationManagerDeleg
     private func tuneSampler() {
         guard sampling, let grant else { return }
         let activity = recentMotion?.activity
-        let stationary = recentSpeed.map { $0 <= 0.6 } ?? (activity?.stationary == true)
+        let stationary = activity?.stationary == true || recentSpeed.map { $0 <= 0.6 } == true
         let economy = powerLimited || grant.profile == "economy"
         let vehicle = activity?.automotive == true && activity?.stationary != true
         sampler.pausesLocationUpdatesAutomatically = detector.trip == nil
@@ -413,9 +440,8 @@ final class DuoLocationHistory: NSObject, @preconcurrency CLLocationManagerDeleg
         if manager === monitor {
             startSampling()
             sync.sendNext()
-            return
         }
-        guard manager === sampler, sampling else { return }
+        guard (manager === sampler || manager === monitor), sampling else { return }
         for fix in locations.sorted(by: { $0.timestamp < $1.timestamp }) {
             let actualTime = fix.timestamp.timeIntervalSince1970 * 1000
             guard actualTime.isFinite, actualTime >= Double(beganAt), actualTime <= min(Double(now + 30_000), grant.expiresAt),
@@ -434,6 +460,7 @@ final class DuoLocationHistory: NSObject, @preconcurrency CLLocationManagerDeleg
                                         longitude: longitude, accuracy: accuracy,
                                         activity: activity, confidence: confidence)
             let wasTraveling = detector.trip != nil
+            let hadCandidate = detector.awaitingMovementConfirmation
             let supportedSpeed = speed.map { max(0, $0 - fix.speedAccuracy) }
             let completed = detector.record(point, speed: supportedSpeed)
             let traveling = detector.trip != nil
@@ -441,7 +468,9 @@ final class DuoLocationHistory: NSObject, @preconcurrency CLLocationManagerDeleg
             if !traveling, let anchor = detector.anchor { updateBoundary(with: anchor) }
             persist(completed)
             guard !storageUnavailable else { break }
-            if wasTraveling && !traveling { scheduleIdleStop() }
+            if wasTraveling != traveling || (!hadCandidate && detector.awaitingMovementConfirmation) {
+                scheduleSamplingTimeout()
+            }
             guard self.grant == grant else { return }
         }
         tuneSampler()
@@ -455,6 +484,8 @@ final class DuoLocationHistory: NSObject, @preconcurrency CLLocationManagerDeleg
 
     func locationManager(_ manager: CLLocationManager, didVisit visit: CLVisit) {
         guard manager === monitor, currentGrant() != nil else { return }
+        sync.sendNext()
+        guard !storageUnavailable else { return }
         if visit.departureDate != .distantFuture { startSampling() }
         else if let end = detector.trip?.points.last,
                 visit.horizontalAccuracy >= 0, visit.horizontalAccuracy <= 70,
@@ -468,11 +499,10 @@ final class DuoLocationHistory: NSObject, @preconcurrency CLLocationManagerDeleg
                 stopSampling()
             }
         }
-        sync.sendNext()
     }
 
     func locationManagerDidPauseLocationUpdates(_ manager: CLLocationManager) {
-        guard manager === sampler, currentGrant() != nil else { return }
+        guard manager === sampler, sampling, currentGrant() != nil else { return }
         if let latest = detector.trip?.points.last {
             if let completed = detector.finishAfterObservedStop(at: latest.capturedAt) {
                 persist(completed)
