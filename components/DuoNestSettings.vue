@@ -357,6 +357,47 @@
               <span>Wyloguj się</span>
             </button>
           </section>
+
+          <section class="rl-section" :aria-labelledby="sessionsTitleId">
+            <div class="rl-section-head">
+              <h3 :id="sessionsTitleId" ref="sessionsTitle" class="rl-section-title" tabindex="-1">
+                <span class="rl-row-icon rl-row-icon--sm" aria-hidden="true"><ion-icon :icon="ioniconsDesktopOutline" /></span>
+                Sesje
+              </h3>
+            </div>
+            <p v-if="sessionsLoading" class="rl-desc" role="status">Wczytywanie sesji…</p>
+            <div v-else-if="sessionsLoadError">
+              <p class="rl-banner rl-banner--error" role="alert">Nie udało się wczytać sesji.</p>
+              <button type="button" class="dn-button-secondary" @click="refreshAccountSessions">Spróbuj ponownie</button>
+            </div>
+            <template v-else>
+              <p v-if="sessionEndError" class="rl-banner rl-banner--error" role="alert">{{ sessionEndError }}</p>
+              <p v-if="accountSessions.length === 0" class="rl-desc">Brak aktywnych sesji.</p>
+              <ul v-else class="rl-list rl-session-list" role="list">
+                <li v-for="session in accountSessions" :key="session.id" class="rl-toggle-row rl-session-row">
+                  <span class="rl-row-icon rl-row-icon--sm" aria-hidden="true"><ion-icon :icon="sessionDevices[session.kind].icon" /></span>
+                  <div class="rl-row-body">
+                    <strong class="rl-row-title">{{ session.name }}</strong>
+                    <span class="rl-row-sub">
+                      {{ sessionDevices[session.kind].label }}<template v-if="session.id === currentAccountSessionId"> · To urządzenie</template>
+                    </span>
+                    <span class="rl-row-sub">Ostatnia aktywność
+                      <time :datetime="new Date(session.lastActiveAt).toISOString()">{{ sessionDateFormat.format(session.lastActiveAt) }}</time>
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    class="dn-button-secondary rl-session-end"
+                    :disabled="endingSessionId !== null"
+                    :aria-label="'Zakończ sesję na urządzeniu ' + session.name"
+                    @click="handleEndAccountSession(session)"
+                  >
+                    {{ endingSessionId === session.id ? 'Kończenie…' : 'Zakończ' }}
+                  </button>
+                </li>
+              </ul>
+            </template>
+          </section>
         </div>
       </ion-content>
     </ion-modal>
@@ -941,6 +982,74 @@ const handleManualConnect = async () => {
 }
 
 const { confirm } = useConfirm()
+const { loadAccountSessions, endAccountSession, currentAccountSessionId } = useAccountSessions()
+type AccountSession = Awaited<ReturnType<typeof loadAccountSessions>>[number]
+const accountSessions = ref<AccountSession[]>([])
+const sessionsTitleId = useId()
+const sessionsTitle = ref<HTMLHeadingElement | null>(null)
+const sessionsLoading = ref(false)
+const sessionsLoadError = ref(false)
+const sessionEndError = ref('')
+const endingSessionId = ref<string | null>(null)
+let sessionLoadSequence = 0
+const sessionDateFormat = new Intl.DateTimeFormat('pl-PL', { dateStyle: 'medium', timeStyle: 'short' })
+const sessionDevices: Record<AccountSession['kind'], { label: string; icon: string }> = {
+  phone: { label: 'Telefon', icon: ioniconsPhonePortraitOutline },
+  tablet: { label: 'Tablet', icon: ioniconsTabletPortraitOutline },
+  computer: { label: 'Komputer', icon: ioniconsDesktopOutline },
+  unknown: { label: 'Urządzenie', icon: ioniconsHelpCircleOutline }
+}
+
+async function refreshAccountSessions() {
+  const sequence = ++sessionLoadSequence
+  sessionsLoading.value = true
+  sessionsLoadError.value = false
+  sessionEndError.value = ''
+  try {
+    const sessions = await loadAccountSessions()
+    if (sequence === sessionLoadSequence) accountSessions.value = sessions
+  } catch {
+    if (sequence === sessionLoadSequence) sessionsLoadError.value = true
+  } finally {
+    if (sequence === sessionLoadSequence) sessionsLoading.value = false
+  }
+}
+
+watch(() => props.isOpen, open => {
+  if (open) void refreshAccountSessions()
+  else sessionLoadSequence++
+}, { immediate: true })
+
+async function handleEndAccountSession(session: AccountSession) {
+  if (endingSessionId.value !== null) return
+  const current = session.id === currentAccountSessionId.value
+  const confirmed = await confirm({
+    title: 'Zakończyć sesję?',
+    message: current ? 'Nastąpi wylogowanie z aplikacji na tym urządzeniu.' : 'Na tym urządzeniu trzeba będzie zalogować się ponownie.',
+    itemHighlight: session.name,
+    confirmText: 'Zakończ sesję',
+    type: 'danger',
+    icon: 'logout'
+  })
+  if (!confirmed || !props.isOpen || endingSessionId.value !== null) return
+
+  endingSessionId.value = session.id
+  sessionEndError.value = ''
+  try {
+    await endAccountSession(session.id)
+    sessionLoadSequence++
+    sessionsLoading.value = false
+    accountSessions.value = accountSessions.value.filter(item => item.id !== session.id)
+    if (!current && props.isOpen) {
+      await nextTick()
+      sessionsTitle.value?.focus({ preventScroll: true })
+    }
+  } catch {
+    sessionEndError.value = 'Nie udało się zakończyć sesji. Spróbuj ponownie.'
+  } finally {
+    endingSessionId.value = null
+  }
+}
 
 const musicSuccessMessage = ref('')
 
@@ -1820,6 +1929,23 @@ const handleSignOut = async () => {
   display: flex;
   flex-direction: column;
 }
+
+.rl-session-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.nest-settings-stack .rl-session-row { padding-block: 10px; }
+.rl-session-row .rl-row-title { font-weight: 700; }
+.rl-session-end {
+  flex: none;
+  min-height: 44px;
+  padding-inline: 10px;
+  border: 1px solid var(--dn-line);
+  font-size: .8125rem;
+}
+.rl-session-end:focus-visible { outline: 2px solid var(--dn-ink); outline-offset: 2px; }
 
 .rl-toggle-row {
   display: flex;

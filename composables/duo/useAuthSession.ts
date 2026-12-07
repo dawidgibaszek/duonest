@@ -2,6 +2,7 @@ import { stopDuoLocation } from '~/composables/useDuoLocation'
 import { isNativeHistory, nativeHistoryStatus, stopLocationHistory } from '~/composables/useDuoLocationHistory'
 import { trackDuoEmailVerified, trackDuoSignup } from '~/composables/useDuoAnalytics'
 import { needsPairingOnboarding } from '~/composables/useDuoPersonalization'
+import { closeLocalAccountSession, connectAccountSession, disconnectAccountSession } from '~/composables/useAccountSessions'
 import { getFirebaseBridge } from '../useFirebaseBridge'
 import { stopPartnershipRealtime } from './useRealtimeSync'
 import { detachNativePushOnLogout, isNativeApp } from '../usePushNotifications'
@@ -145,6 +146,7 @@ export function useAuthSession(options: {
       }).catch(() => {})
     }
     if (!user) {
+      disconnectAccountSession()
       clearTimeout(restoreTimer)
       authUser.value = null
       authSession.value = null
@@ -173,6 +175,9 @@ export function useAuthSession(options: {
     }
     if (syncProfile || isAuthLoading.value || currentUser.value.auth_user_id !== user.id) {
       void syncUserProfileWithAuth(user)
+    } else {
+      const firebaseUser = getDb().auth.currentUser
+      if (firebaseUser) void connectAccountSession(firebaseUser, () => { void signOutUser() }).catch(() => {})
     }
   }
 
@@ -230,6 +235,9 @@ export function useAuthSession(options: {
     const stillSignedIn = () => !isLoggingOut.value && authUser.value?.id === user.id &&
       firebaseUser?.uid === user.id && bridge.auth.currentUser === firebaseUser
     try {
+      if (!firebaseUser) return false
+      await connectAccountSession(firebaseUser, () => { void signOutUser() })
+      if (!stillSignedIn()) return false
       const member = await bridge.syncAccount(true)
       if (!stillSignedIn()) return false
       if (!member?.profile_id) throw new Error('Missing account profile')
@@ -377,13 +385,14 @@ export function useAuthSession(options: {
     try {
       // Network cleanup must not prevent the local Firebase session from signing out.
       await Promise.race([
-        Promise.allSettled([unsubscribeDevicePush(), revokeWidgetAccess(), stopDuoLocation(true), stopLocationHistory()]),
+        Promise.allSettled([closeLocalAccountSession(), unsubscribeDevicePush(), revokeWidgetAccess(), stopDuoLocation(true), stopLocationHistory()]),
         new Promise<void>(resolve => { pushTimeout = setTimeout(resolve, 2500) })
       ])
       const bridge = getDb()
       const result = await bridge.auth.signOut()
       if (result?.error && bridge.auth.currentUser) throw result.error
 
+      disconnectAccountSession(true)
       profileSyncInFlight = null
       acceptSession(null, false)
       if (typeof window !== 'undefined' && window.location.pathname !== '/welcome') {

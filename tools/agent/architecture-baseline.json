@@ -21,14 +21,14 @@
       "MODULES",
       "SECURITY"
     ],
-    "sha256": "2bb53bc86d186ef93cfc5436ea0d9fe248c21b7ae946f1484230fa20978ac628"
+    "sha256": "3eb613a3bd59eb25014c0caa1432406d97fb1f6cf424bb29c71f4b76799198e8"
   },
   "firestore.rules": {
     "notes": [
       "DATABASE",
       "SECURITY"
     ],
-    "sha256": "2e55aa2f25862427bd098fa503f4621f2fa775922bcf444296212baa48bdb1cb"
+    "sha256": "93c49be9042192254b794b3e63d85de7016081f2066c4192f186399a6b0b8240"
   },
   "firestore.indexes.json": {
     "notes": [

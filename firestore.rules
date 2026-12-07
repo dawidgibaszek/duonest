@@ -76,6 +76,11 @@ service cloud.firestore {
       allow get: if signedIn() && request.auth.uid == uid;
     }
 
+    match /account_sessions/{uid}/devices/{sessionId} {
+      allow get: if signedIn() && request.auth.uid == uid
+        && (resource == null || request.auth.token.auth_time == resource.data.authTime);
+    }
+
     function validSelection(selection, allowed) {
       return selection is list && selection.size() == selection.toSet().size() && selection.hasOnly(allowed);
     }

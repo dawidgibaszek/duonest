@@ -15,6 +15,7 @@ tags:
 | --- | --- | --- |
 | SPA | `app.vue`, `pages/index.vue`, `pages/tabs.vue`, `nuxt.config.ts` | Nuxt 4, Vue 3, Ionic Vue, Ionicons. Sekcje Organizacji i Rozrywki montują się przy pierwszym wejściu i zachowują stan widoku do opuszczenia głównej nawigacji. |
 | Sesja i stan | `plugins/firebase.client.ts`, `composables/useDuoState.ts` | Firebase JS SDK, `composables/duo/state.ts`, `useAuthSession`, `useRealtimeSync`, `FirebaseBridge`. |
+| Sesje urządzeń | `components/DuoNestSettings.vue`, `composables/useAccountSessions.ts`, `functions/src/accountSessions.ts` | Rejestr sesji, aktywność i wylogowanie wybranej instancji aplikacji. |
 | Auth i parowanie | `pages/login.vue`, `pages/pairing.vue`, `pages/onboarding.vue` | `composables/duo/usePairingSecurity.ts`, `functions/src/duoAccount.ts`, dokumenty członkostwa i reguły. |
 | Dane współdzielone | `pages/tabs/*`, `composables/duo/*` | Bezpośrednie operacje SDK pod Firebase Rules lub mutacje HTTP w `duoMutations.ts`; dla zadań, oszczędności i pet sprawdź transakcje. |
 | Zakupy | `pages/tabs/shopping.vue`, `composables/duo/useShopping.ts` | Wspólne kategorie i kolejność są synchronizowane przez Firestore, także dla zmian zakolejkowanych bez sieci. `clearShoppingCategoryMemory` sprząta dane po rozłączeniu pary. |

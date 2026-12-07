@@ -37,6 +37,7 @@ import { manageLocationHistory, revokeHistoryDevice, uploadLocationHistory } fro
 import { requestPasswordReset, sendVerificationEmail } from './authEmails'
 import { LAST_FM_CALLBACK_PATH } from './lastFmHandoff'
 import { forwardEmailAction, returnFromLastFm } from './webHandoffs'
+import { manageAccountSessions } from './accountSessions'
 
 // Inicjalizacja Firebase Admin
 if (getApps().length === 0) {
@@ -596,6 +597,15 @@ app.post('/api/account/sync', requireAuth, async (req: any, res) => {
     res.json(await syncAccount(db, getRtdb(), decodedUser(req)))
   } catch (err: any) {
     respondToDataError(res, err)
+  }
+})
+
+app.post('/api/account/sessions', requireAuth, limit('account_sessions', 90, 'Odczekaj przed kolejną operacją na sesjach.'), async (req: any, res) => {
+  res.set('Cache-Control', 'private, no-store')
+  try {
+    res.json(await manageAccountSessions(db, req.user, req.body ?? {}))
+  } catch (error) {
+    respondToDataError(res, error)
   }
 })
 
