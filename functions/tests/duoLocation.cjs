@@ -63,8 +63,8 @@ function fixture(platform = 'ios', deliver) {
     claim: (secret, body = { ...sent[sent.length - 1].data, grantId: records.get(recipientGrant)?.grantId }) =>
       claimDuoLocation(db, auth, `Bearer them.${secret}`, body),
     report: (token, locationStatus) => publishDuoLocation(db, auth, `Bearer ${token}`, { locationStatus }),
-    submit: (token, capturedAt = Date.now()) => publishDuoLocation(db, auth, `Bearer ${token}`, {
-      latitude: 52, longitude: 21, accuracy: 100, captured_at: capturedAt
+    submit: (token, capturedAt = Date.now(), metadata = {}) => publishDuoLocation(db, auth, `Bearer ${token}`, {
+      latitude: 52, longitude: 21, accuracy: 100, captured_at: capturedAt, ...metadata
     })
   }
 }
@@ -77,7 +77,8 @@ test('sends one request to the consenting device and accepts exactly one matchin
   assert.deepEqual(await f.request(), {
     status: 'cooldown', retryAt: f.records.get(recipientGrant).initialFixIssuedAt + 40_000, firstFix: true
   })
-  await f.submit(token, Date.now() - 1000)
+  await f.submit(token, Date.now() - 1000, { battery_percent: 67 })
+  assert.equal(f.records.get(target).battery_percent, 67)
   const requested = await f.request()
   assert.equal(requested.status, 'requested')
   assert.deepEqual(await f.request(), { ...requested, status: 'pending' })
@@ -100,6 +101,7 @@ test('sends one request to the consenting device and accepts exactly one matchin
   await assert.rejects(f.claim(deviceSecret), { status: 401 })
   await assert.rejects(f.submit(claim.credential), { status: 401 })
   assert.equal(f.records.get(target).accuracy, 100)
+  assert.equal(Object.hasOwn(f.records.get(target), 'battery_percent'), false)
   assert.deepEqual(f.records.get(requestStatus), { ...projection, status: 'completed' })
   assert.deepEqual(await f.request(), { status: 'cooldown', retryAt: requested.retryAt })
   assert.equal((await f.request('nest', 'map')).status, 'recent')
@@ -388,14 +390,26 @@ test('an in-order request with a duplicate response completes and preserves the 
   const f = fixture('android')
   const previous = Date.now() - 1000
   const first = await f.session('start', continuous)
-  await f.submit(first.token, previous)
+  await f.submit(first.token, previous, { battery_percent: 67 })
   f.records.get(target).updated_at = { toMillis: () => previous }
   assert.equal((await f.request()).status, 'requested')
   const { credential } = await f.claim(first.deviceSecret)
-  assert.deepEqual(await f.submit(credential, previous), { success: true, outcome: 'skipped' })
+  assert.deepEqual(await f.submit(credential, previous, { battery_percent: 90 }), { success: true, outcome: 'skipped' })
   assert.equal(f.records.get(target).captured_at, previous)
+  assert.equal(f.records.get(target).battery_percent, 67)
   assert.equal(f.records.get(requestStatus).status, 'completed')
   await assert.rejects(f.submit(credential), { status: 401 })
+})
+
+test('stores valid battery percentages and ignores optional invalid metadata without dropping a fix', async () => {
+  for (const battery_percent of [0, 100, -1, 101, 42.5, '50', null, undefined]) {
+    const f = fixture()
+    const { token } = await f.session('start')
+    assert.deepEqual(await f.submit(token, Date.now(), { battery_percent }), { success: true, outcome: 'saved' })
+    const fix = f.records.get(target)
+    if (battery_percent === 0 || battery_percent === 100) assert.equal(fix.battery_percent, battery_percent)
+    else assert.equal(Object.hasOwn(fix, 'battery_percent'), false)
+  }
 })
 
 test('native first fix works without FCM and a matching resume can add or retain FCM', async () => {
@@ -652,7 +666,7 @@ test('Firestore watches expose only current fixes and paired clients can read sa
     'android-synthetic-device-registration', { deviceBound: true, ...options })
   const auth = { getUser: async () => ({ disabled: false }) }
   const publish = token => publishDuoLocation(db, auth, `Bearer ${token}`,
-    { latitude: 52, longitude: 21, accuracy: 10, captured_at: Date.now() })
+    { latitude: 52, longitude: 21, accuracy: 10, captured_at: Date.now(), battery_percent: 0 })
 
   try {
     await Promise.all([
@@ -665,7 +679,9 @@ test('Firestore watches expose only current fixes and paired clients can read sa
     assert.equal((await firstWatch()).exists(), false)
     const first = await start()
     assert.equal((await publish(first.token)).outcome, 'saved')
-    assert.equal((await firstWatch()).get('latitude'), 52)
+    const sharedFix = await firstWatch()
+    assert.equal(sharedFix.get('latitude'), 52)
+    assert.equal(sharedFix.get('battery_percent'), 0)
     assert.equal((await request()).get('expires_at').toMillis(), first.sessionExpiresAt)
     assert.equal((await getDocFromServer(doc(partner, parentPath))).get('initial_fix_revision'), 1)
     await assert.rejects(getDocFromServer(doc(outsider, fixPath)), denied)

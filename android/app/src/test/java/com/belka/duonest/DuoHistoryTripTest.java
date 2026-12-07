@@ -69,4 +69,20 @@ public class DuoHistoryTripTest {
         assertEquals(3, ended.points().size());
         assertFalse(detector.recording());
     }
+
+    @Test public void sparseAccurateFixesStillStartAndCompleteALongVehicleTrip() {
+        DuoHistoryTrip detector = new DuoHistoryTrip(null);
+        for (int seconds = 0; seconds <= 4_400; seconds += 22) {
+            double accuracy = seconds % 88 == 0 ? 70 : 80;
+            assertNull(detector.accept(point(seconds, seconds * 23, accuracy, "vehicle"), 23));
+        }
+        assertTrue(detector.recording());
+        DuoHistoryTrip.Trip ended = null;
+        for (int seconds = 4_422; ended == null && seconds <= 4_700; seconds += 22) {
+            ended = detector.accept(point(seconds, 4_400 * 23, 12, "stationary"), 0);
+        }
+        assertNotNull(ended);
+        assertEquals(START, ended.points().get(0).time());
+        assertEquals(START + 4_422_000, ended.points().get(ended.points().size() - 1).time());
+    }
 }

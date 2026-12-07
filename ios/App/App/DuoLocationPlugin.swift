@@ -620,6 +620,7 @@ final class DuoLocationPlugin: CAPPlugin, CAPBridgedPlugin, CLLocationManagerDel
         }
     }
 
+    @MainActor
     private func send(_ fix: CLLocation, place: CLPlacemark?, pending: PendingFix) {
         guard let current = self.pending, current.manager === pending.manager, !current.checkingFailure, upload == nil else { return }
         guard isCurrent(pending) else { finishRequest(.noData); return }

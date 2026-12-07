@@ -20,7 +20,7 @@ const props = withDefaults(defineProps<{
   visible?: boolean
   readOnly?: boolean
 }>(), { visible: true })
-const emit = defineEmits<{ close: [] }>()
+const emit = defineEmits<{ close: []; expand: [] }>()
 const { confirm } = useConfirm()
 const recordingAvailabilityId = useId()
 const changesAvailabilityId = useId()
@@ -461,10 +461,15 @@ watch(viewing, () => {
 })
 watch(day, () => { if (summaryOpen.value) void loadPeriod(); else void loadList() })
 watch(period, () => { if (summaryOpen.value) void loadPeriod() })
-watch([subviewOpen, detail], ([open], [wasOpen]) => {
+watch([subviewOpen, detail], async ([open], [wasOpen]) => {
   if (!props.embedded || !props.visible) return
   if (open) {
-    if (!wasOpen) embeddedBack.value?.focus({ preventScroll: true })
+    if (!wasOpen) {
+      emit('expand')
+      await nextTick()
+      if (!props.visible || !subviewOpen.value) return
+      embeddedBack.value?.focus({ preventScroll: true })
+    }
     embeddedBack.value?.parentElement?.scrollIntoView({ block: 'start' })
   } else if (wasOpen) historyRoot.value?.focus()
 }, { flush: 'post' })
@@ -541,23 +546,23 @@ onBeforeUnmount(() => {
         <template v-else>
           <h3>Zarejestrowane podróże</h3>
           <dl class="period-totals">
-            <div class="period-distance"><dt>Dystans</dt><dd>{{ km(periodSummary.distanceMeters) }}</dd></div>
+            <div class="period-distance"><dt>Dystans z pomiarów</dt><dd>{{ periodSummary.distanceMeters ? km(periodSummary.distanceMeters) : 'Brak pomiaru' }}</dd></div>
             <div><dt>Podróże</dt><dd>{{ periodSummary.count }}</dd></div>
             <div><dt>Czas podróży</dt><dd>{{ numberFormat.format(periodSummary.durationSeconds / 3600) }} godz.</dd></div>
-            <div><dt>Najdłuższa podróż</dt><dd>{{ km(periodSummary.longestMeters) }}</dd></div>
-            <div><dt>Średnia długość</dt><dd>{{ km(periodSummary.averageMeters ?? 0) }}</dd></div>
+            <div v-if="periodSummary.longestMeters"><dt>Najdłuższy zmierzony dystans</dt><dd>{{ km(periodSummary.longestMeters) }}</dd></div>
+            <div v-if="periodSummary.averageMeters !== undefined"><dt>Średni zmierzony dystans</dt><dd>{{ km(periodSummary.averageMeters) }}</dd></div>
             <div v-if="periodSummary.gapSeconds"><dt>Przerwy w pomiarach</dt><dd>{{ Math.ceil(periodSummary.gapSeconds / 60) }} min</dd></div>
           </dl>
-          <h3>Dystans w dniach z pomiarami</h3>
-          <ul class="period-chart">
+          <h3 v-if="summaryDays.length">Dystans w dniach z pomiarami</h3>
+          <ul v-if="summaryDays.length" class="period-chart">
             <li v-for="[date, distance] in summaryDays" :key="date">
               <span>{{ dayStamp.format(date) }}</span>
               <span class="period-bar" aria-hidden="true"><i :style="{ inlineSize: distance * 100 / maxSummaryDay + '%' }" /></span>
               <strong>{{ km(distance) }}</strong>
             </li>
           </ul>
-          <h3>Dystans według aktywności</h3>
-          <dl class="period-activities">
+          <h3 v-if="periodSummary.activities.length">Dystans według aktywności</h3>
+          <dl v-if="periodSummary.activities.length" class="period-activities">
             <div v-for="[kind, distance] in periodSummary.activities" :key="kind"><dt>{{ labels[kind as HistoryActivity] ?? 'Podróż' }}</dt><dd>{{ km(distance) }}</dd></div>
           </dl>
         </template>
@@ -672,7 +677,7 @@ onBeforeUnmount(() => {
         </button>
       </div>
       <template v-else>
-        <div v-if="!cursor && trips.length" class="history-total">{{ trips.length }} · {{ km(dailyDistance) }} w zapisanych podróżach</div>
+        <div v-if="!cursor && trips.length" class="history-total">{{ trips.length }}<template v-if="dailyDistance"> · {{ km(dailyDistance) }} z pomiarów</template></div>
         <p v-if="trips.length && !filteredTrips.length" class="history-empty">Brak podróży pasujących do filtra.</p>
         <ol v-if="filteredTrips.length" class="history-timeline">
           <li v-for="trip in filteredTrips" :key="trip.tripId">
@@ -681,7 +686,7 @@ onBeforeUnmount(() => {
               <span class="history-trip-copy">
                 <small>{{ timeFormat.format(trip.startedAt) }}–{{ timeFormat.format(trip.endedAt) }}</small>
                 <strong>{{ labels[trip.activity] ?? labels.unknown }}</strong>
-                <span>{{ km(trip.distanceMeters) }} · {{ tripMinutes(trip) }} min<template v-if="trip.gapSeconds"> · przerwy w pomiarach</template></span>
+                <span><template v-if="trip.distanceMeters">{{ km(trip.distanceMeters) }} · </template>{{ tripMinutes(trip) }} min<template v-if="trip.gapSeconds"> · przerwy w pomiarach</template></span>
               </span>
               <svg v-if="trip.thumbnail" class="history-trip-route" viewBox="0 0 48 48" aria-hidden="true">
                 <path :d="trip.thumbnail" />
@@ -703,13 +708,13 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .history-screen { position: absolute; inset: 0; z-index: 620; display: flex; flex-direction: column; isolation: isolate; background: var(--dn-bg); color: var(--dn-ink); }
-.history-screen--embedded { position: static; display: block; }
-.history-screen--embedded .history-scroll { overflow: visible; padding: 0; }
-.history-screen--embedded .history-message { border-radius: 12px; }
-.history-screen--embedded .detail-tools { padding: 10px 0 0; }
+.history-screen--embedded { position: static; display: block; background: transparent; }
+.history-screen--embedded .history-scroll { overflow: visible; padding: 0; background: transparent; }
+.history-screen--embedded .history-message { border: 1px solid var(--location-glass-edge); border-radius: 12px; background: var(--location-glass-control); }
+.history-screen--embedded .detail-tools { padding: 10px 0 0; background: transparent; }
 .history-inline-header { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
 .history-inline-header h4 { margin: 0; font-size: 1.125rem; font-weight: 750; }
-.history-inline-header .history-icon { border-radius: 12px; background: var(--dn-bg); }
+.history-inline-header .history-icon { background: var(--location-glass-control); border-color: var(--location-glass-edge); }
 .history-screen .dn-button-primary { --dn-button-surface: var(--dn-ink); --dn-button-ink: var(--dn-bg); }
 .history-screen .dn-button-secondary { --dn-button-surface: var(--dn-bg); border: 1px solid var(--dn-line); }
 .history-header { display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px; align-items: center; gap: 8px; padding: calc(var(--location-controls-safe-top, env(safe-area-inset-top)) + 6px) max(env(safe-area-inset-right), 12px) 7px max(env(safe-area-inset-left), 12px); border-bottom: 1px solid var(--dn-line); background: var(--dn-bg); }
@@ -811,42 +816,46 @@ select { min-height: 44px; padding: 5px 10px; }
 .history-preference-actions { display: contents; }
 .detail-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; padding: 8px max(16px, calc((100% - 660px) / 2)) max(8px, env(safe-area-inset-bottom)); background: var(--dn-bg); border-top: 1px solid var(--dn-line); }
 .history-danger { --dn-button-surface: transparent; --dn-button-ink: var(--dn-danger); min-height: 44px; color: var(--dn-danger); padding: 2px 6px; border: 0; background: transparent; text-align: start; }
-.history-screen--embedded .history-filters { gap: 6px; }
+.history-screen--embedded .history-filters { gap: 8px; }
 .history-screen--embedded .history-people {
   gap: 3px;
   padding: 3px;
-  border: 0;
-  border-radius: 14px;
-  background: color-mix(in srgb, var(--dn-cream) 55%, var(--dn-bg));
+  border: 1px solid var(--location-glass-edge);
+  border-radius: 24px;
+  background: var(--location-glass-control);
 }
 .history-screen--embedded .history-people button {
   border: 1px solid transparent;
-  border-radius: 11px;
+  border-radius: 20px;
   font-size: .875rem;
   font-weight: 650;
 }
 .history-screen--embedded .history-people button[aria-pressed="true"] {
-  border-color: var(--dn-line);
-  background: var(--dn-bg);
+  border-color: var(--location-glass-edge);
+  background: var(--dn-cream);
   color: var(--dn-ink);
   font-weight: 750;
 }
-.history-screen--embedded .history-actions { display: flex; flex-wrap: wrap; gap: 0 6px; }
+.history-screen--embedded .history-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .history-screen--embedded .history-actions .period-open {
   width: auto;
+  flex: 1 1 auto;
+  justify-content: center;
   min-height: 44px;
-  padding: 4px 8px;
+  padding: 4px 10px;
   gap: 6px;
-  border: 0;
-  border-radius: 9px;
-  background: transparent;
+  border: 1px solid var(--location-glass-edge);
+  border-radius: 999px;
+  background: var(--location-glass-control);
   font-size: .8125rem;
 }
+.history-screen--embedded .period-open span { flex: initial; }
 .history-screen--embedded .period-open ion-icon { font-size: 1rem; }
 .history-screen--embedded .history-day {
   gap: 2px;
-  border: 1px solid var(--dn-line);
-  border-radius: 12px;
+  border: 1px solid var(--location-glass-edge);
+  border-radius: 16px;
+  background: var(--location-glass-control);
 }
 .history-screen--embedded .history-day .history-icon {
   height: 44px;
@@ -866,11 +875,11 @@ select { min-height: 44px; padding: 5px 10px; }
   font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
-.history-screen--embedded .history-activity { gap: 8px; color: var(--dn-muted); font-size: .8125rem; }
+.history-screen--embedded .history-activity { gap: 8px; color: var(--location-glass-muted); font-size: .8125rem; }
 .history-screen--embedded .history-activity select {
   min-width: 0;
   max-width: 72%;
-  background: var(--dn-bg);
+  background: var(--location-glass-control);
   font-size: .875rem;
 }
 .history-screen--embedded :is(input[type="date"], select):focus-visible {
@@ -883,7 +892,8 @@ select { min-height: 44px; padding: 5px 10px; }
   .history-screen--embedded .history-people button[aria-pressed="false"]:hover { background: var(--dn-canvas); }
 }
 .history-screen--embedded .dn-button-primary { background: var(--dn-ink); color: var(--dn-bg); }
-.history-screen--embedded .dn-button-secondary { background: var(--dn-bg); }
+.history-screen--embedded .dn-button-secondary { background: var(--location-glass-control); border-color: var(--location-glass-edge); }
+.history-screen--embedded :is(.history-empty, .history-preferences) p { color: var(--location-glass-muted); font-size: .8125rem; }
 .history-screen--embedded .dn-button-secondary:hover:not(:disabled) { background: var(--dn-soft); }
 .history-screen--embedded :is(.dn-button-primary, .dn-button-secondary):disabled {
   background: var(--dn-canvas);
@@ -896,19 +906,25 @@ select { min-height: 44px; padding: 5px 10px; }
 .history-screen--embedded .history-empty {
   gap: 4px;
   margin: 12px 0 0;
-  padding: 12px 0 0;
-  border: 0;
-  border-top: 1px solid var(--dn-line);
-  border-radius: 0;
-  background: transparent;
-  color: var(--dn-muted);
+  padding: 12px;
+  border: 1px solid var(--location-glass-edge);
+  border-radius: 16px;
+  background: var(--location-glass-control);
+  color: var(--location-glass-muted);
   font-size: .875rem;
 }
 .history-screen--embedded .history-empty h3 { color: var(--dn-ink); font: 750 .9375rem/1.35 var(--dn-sans, system-ui); }
 .history-screen--embedded .history-total { padding: 10px 0 4px; }
-.history-screen--embedded .history-timeline { gap: 0; margin-bottom: 4px; }
-.history-screen--embedded .history-timeline li + li { border-top: 1px solid var(--dn-line); }
-.history-screen--embedded .history-trip { min-height: 66px; padding: 8px 4px; border: 0; border-radius: 9px; background: transparent; }
+.history-screen--embedded .history-timeline {
+  gap: 0;
+  margin-bottom: 4px;
+  overflow: hidden;
+  border: 1px solid var(--location-glass-edge);
+  border-radius: 18px;
+  background: var(--location-glass-control);
+}
+.history-screen--embedded .history-timeline li + li { border-top: 1px solid var(--location-glass-edge); }
+.history-screen--embedded .history-trip { min-height: 66px; padding: 9px 11px; border: 0; border-radius: 0; background: transparent; }
 .history-screen--embedded .history-trip-route { flex-basis: 40px; height: 40px; }
 .history-screen--embedded .history-trip-icon { flex-basis: 36px; font-size: 18px; }
 @media (hover: hover) {
@@ -925,10 +941,10 @@ select { min-height: 44px; padding: 5px 10px; }
   width: 100%;
   min-width: 0;
   min-height: 44px;
-  border: 1px solid var(--dn-line);
+  border: 1px solid var(--location-glass-edge);
   border-radius: 12px;
   color: var(--dn-ink);
-  background: var(--dn-bg);
+  background: var(--location-glass-control);
   font-size: .875rem;
   font-weight: 500;
 }
@@ -948,7 +964,8 @@ select { min-height: 44px; padding: 5px 10px; }
   gap: 4px 12px;
   padding: 12px;
   border-bottom: 0;
-  border-radius: 12px;
+  border-radius: 16px;
+  background: var(--location-glass-control);
 }
 .history-screen--embedded .period-distance dt { color: var(--dn-ink); font-weight: 700; }
 .history-screen--embedded .period-distance dd { margin: 0; font: 800 1.75rem/1.1 var(--dn-sans, system-ui); }
@@ -966,12 +983,11 @@ select { min-height: 44px; padding: 5px 10px; }
   line-height: 1.45;
 }
 .history-screen--embedded .history-preferences {
-  padding: 12px 0;
-  margin: 0;
-  border: 0;
-  border-top: 1px solid var(--dn-line);
-  border-radius: 0;
-  background: transparent;
+  padding: 12px;
+  margin: 0 0 8px;
+  border: 1px solid var(--location-glass-edge);
+  border-radius: 16px;
+  background: var(--location-glass-control);
   gap: 8px;
   font-size: .875rem;
 }

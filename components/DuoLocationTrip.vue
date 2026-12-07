@@ -40,7 +40,7 @@ const cursor = computed(() => (time.value - props.trip.startedAt) * 400 / totalD
 const statistics = computed(() => {
   const trip = props.trip
   return [
-    { label: 'Dystans', value: km(trip.distanceMeters) },
+    { label: trip.gapSeconds ? 'Dystans z pomiarów' : 'Dystans', value: trip.distanceMeters ? km(trip.distanceMeters) : 'Brak pomiaru' },
     { label: 'Czas podróży', value: duration(totalDuration.value / 1000) },
     ...(trip.movingSeconds === undefined ? [] : [{ label: 'W ruchu', value: duration(trip.movingSeconds) }]),
     ...(trip.stoppedSeconds === undefined ? [] : [{ label: 'Na postoju', value: trip.stoppedSeconds ? duration(trip.stoppedSeconds) : '0 min' }]),
@@ -123,7 +123,7 @@ onBeforeUnmount(pause)
             <strong>{{ timeLabel(time) }}</strong>
             <span v-if="frame">
               {{ labels[frame.activity] }}<template v-if="frame.sample?.speedMps != null"> · {{ kph(frame.sample.speedMps) }}</template>
-              <template v-if="frame.distanceMeters !== undefined"> · {{ km(frame.distanceMeters) }}</template>
+              <template v-if="trip.distanceMeters && frame.distanceMeters !== undefined"> · {{ km(frame.distanceMeters) }}</template>
             </span>
             <span v-else>Przerwa w pomiarach</span>
           </div>
@@ -217,4 +217,10 @@ onBeforeUnmount(pause)
 .trip-layout :is(button, select, input):focus-visible { outline: 2px solid var(--dn-ink); outline-offset: 2px; }
 .trip-events button span { flex: 1; }
 .trip-events button small { color: var(--dn-muted); text-align: end; }
+.trip-layout--embedded :is(.trip-map-panel, .trip-chart, .trip-replay select, .trip-events button) {
+  border-color: var(--location-glass-edge);
+  background: var(--location-glass-control);
+}
+.trip-layout--embedded .trip-events button:hover { background: var(--dn-canvas); }
+.trip-layout--embedded :is(.trip-endpoints, .trip-stats dt, .trip-replay-caption span) { color: var(--location-glass-muted); }
 </style>

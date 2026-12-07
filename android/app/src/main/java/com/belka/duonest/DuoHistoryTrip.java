@@ -60,7 +60,7 @@ final class DuoHistoryTrip {
     }
 
     Trip accept(Point point, double speed) {
-        if (point.accuracy() <= 0 || point.accuracy() > 65) return null;
+        if (point.accuracy() <= 0 || point.accuracy() > 70) return null;
         if (id == null) {
             considerStart(point, speed);
             return null;
@@ -103,7 +103,8 @@ final class DuoHistoryTrip {
     }
 
     private void considerStart(Point point, double speed) {
-        if (anchor == null || point.time() - anchor.time() > ANCHOR_MAX_AGE_MS) {
+        Point latestStartFix = candidate != null ? candidate : anchor;
+        if (latestStartFix == null || point.time() - latestStartFix.time() > ANCHOR_MAX_AGE_MS) {
             anchor = point;
             candidate = null;
             return;

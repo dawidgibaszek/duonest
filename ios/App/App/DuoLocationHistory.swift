@@ -98,6 +98,8 @@ final class DuoLocationHistory: NSObject, @preconcurrency CLLocationManagerDeleg
         guard currentGrant() != nil else { return }
         if storageUnavailable { resumeAfterStorageFailure() }
         guard !storageUnavailable else { return }
+        if let completed = detector.recover(at: now) { persist(completed) }
+        guard !storageUnavailable else { return }
         startMotion(allowPrompt: true)
         sync.sendNext()
         if !sampling { startSampling() }
@@ -281,9 +283,13 @@ final class DuoLocationHistory: NSObject, @preconcurrency CLLocationManagerDeleg
         sampling = true
         sampler.allowsBackgroundLocationUpdates = true
         sampler.showsBackgroundLocationIndicator = true
-        sampler.pausesLocationUpdatesAutomatically = true
         tuneSampler()
         sampler.startUpdatingLocation()
+        scheduleIdleStop()
+    }
+
+    private func scheduleIdleStop() {
+        warmup?.cancel()
         let work = DispatchWorkItem { [weak self] in
             guard let self, self.detector.trip == nil else { return }
             self.stopSampling()
@@ -317,6 +323,7 @@ final class DuoLocationHistory: NSObject, @preconcurrency CLLocationManagerDeleg
         let stationary = recentSpeed.map { $0 <= 0.6 } ?? (activity?.stationary == true)
         let economy = powerLimited || grant.profile == "economy"
         let vehicle = activity?.automotive == true && activity?.stationary != true
+        sampler.pausesLocationUpdatesAutomatically = detector.trip == nil
         let distance: CLLocationDistance
         if stationary || detector.trip == nil { distance = kCLDistanceFilterNone }
         else if economy { distance = vehicle ? 60 : 35 }
@@ -434,7 +441,7 @@ final class DuoLocationHistory: NSObject, @preconcurrency CLLocationManagerDeleg
             if !traveling, let anchor = detector.anchor { updateBoundary(with: anchor) }
             persist(completed)
             guard !storageUnavailable else { break }
-            if wasTraveling && !traveling { stopSampling(); break }
+            if wasTraveling && !traveling { scheduleIdleStop() }
             guard self.grant == grant else { return }
         }
         tuneSampler()
@@ -466,8 +473,15 @@ final class DuoLocationHistory: NSObject, @preconcurrency CLLocationManagerDeleg
 
     func locationManagerDidPauseLocationUpdates(_ manager: CLLocationManager) {
         guard manager === sampler, currentGrant() != nil else { return }
-        if let latest = detector.trip?.points.last,
-           let completed = detector.finishAfterObservedStop(at: latest.capturedAt) { persist(completed) }
+        if let latest = detector.trip?.points.last {
+            if let completed = detector.finishAfterObservedStop(at: latest.capturedAt) {
+                persist(completed)
+            } else {
+                stopSampling()
+                startSampling()
+                return
+            }
+        }
         stopSampling()
     }
 

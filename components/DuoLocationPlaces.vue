@@ -15,6 +15,7 @@ const kinds = { home: 'Dom', work: 'Praca', study: 'Uczelnia', fitness: 'Siłown
 const icons = { home: homeOutline, work: briefcaseOutline, study: schoolOutline, fitness: barbellOutline, favorite: heartOutline }
 const places = shallowRef<LocationPlace[]>()
 const editing = ref(false)
+const emit = defineEmits<{ expand: [] }>()
 const selected = shallowRef<LocationPlace>()
 const name = ref('')
 const radius = ref(150)
@@ -76,6 +77,7 @@ function edit(place?: LocationPlace) {
   positionSource.value = 'current'
   editing.value = true
   error.value = ''
+  emit('expand')
 }
 
 async function findAddress() {
@@ -160,8 +162,8 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="location-places">
-    <p v-if="available">Zapisane miejsca i ich adresy pozostają na tym telefonie.</p>
-    <p v-else :id="availabilityId">Miejsca są przechowywane na telefonie. Możesz je wyświetlać i dodawać w aplikacji DuoNest na iOS lub Androidzie.</p>
+    <p v-if="available && !editing" class="place-intro">Zapisane miejsca i ich adresy pozostają na tym telefonie.</p>
+    <p v-else-if="!available" :id="availabilityId" class="place-intro">Miejsca są przechowywane na telefonie. Możesz je wyświetlać i dodawać w aplikacji DuoNest na iOS lub Androidzie.</p>
     <p v-if="error" class="places-error" role="alert">{{ error }}</p>
     <p v-if="!places && busy" role="status">Otwieram zapisane miejsca…</p>
     <button v-else-if="available && !places" type="button" class="dn-button-secondary" @click="load">Spróbuj ponownie</button>
@@ -231,24 +233,24 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.location-places { color: var(--dn-ink); }
-.location-places h3 { margin: 0 0 4px; font: 600 1.2rem/1.2 var(--dn-serif); }
-.location-places p { margin: 0; color: var(--dn-muted); font-size: .88rem; line-height: 1.45; }
+.location-places { display: grid; gap: 10px; color: var(--dn-ink); }
+.location-places h3 { margin: 0; font: 700 1rem/1.26 var(--dn-sans, system-ui); }
+.location-places p { margin: 0; color: var(--location-glass-muted); font-size: .8125rem; line-height: 1.45; }
 .location-places button { min-height: 44px; }
-.location-places .place-empty, .place-form, .place-list { margin-top: 12px; }
-.place-add { margin-top: 8px; }
+.location-places :is(.place-intro, .place-empty) { padding: 12px; border: 1px solid var(--location-glass-edge); border-radius: 16px; background: var(--location-glass-control); }
 .location-places .places-error { margin: 12px 0; padding: 12px; color: var(--dn-cream-ink); background: var(--dn-cream); border-radius: 12px; }
-.place-list { display: grid; gap: 8px; list-style: none; padding: 0; }
-.place-list button { --dn-button-surface: var(--dn-bg); width: 100%; color: inherit; border: 1px solid var(--dn-line); border-radius: 12px; padding: 10px 12px; display: flex; align-items: center; gap: 12px; text-align: left; overflow-wrap: anywhere; }
+.place-list { display: grid; overflow: hidden; list-style: none; padding: 0; margin: 0; border: 1px solid var(--location-glass-edge); border-radius: 18px; background: var(--location-glass-control); }
+.place-list li + li { border-top: 1px solid var(--location-glass-edge); }
+.place-list button { --dn-button-surface: transparent; width: 100%; color: inherit; border: 0; padding: 9px 11px; display: flex; align-items: center; gap: 11px; text-align: left; overflow-wrap: anywhere; }
 .place-list button:hover { --dn-button-surface: var(--dn-canvas); }
-.place-list ion-icon { flex: 0 0 20px; padding: 10px; border-radius: 50%; background: var(--dn-cream); color: var(--dn-cream-ink); font-size: 20px; }
-.place-list small { display: block; color: var(--dn-muted); }
+.place-list ion-icon { flex: none; width: 44px; height: 44px; padding: 11px; border-radius: 50%; background: var(--dn-cream); color: var(--dn-cream-ink); }
+.place-list small { display: block; color: var(--location-glass-muted); }
 .place-form { display: grid; gap: 12px; }
-.place-form label { display: grid; gap: 4px; max-width: 360px; }
-.place-form :is(input:not([type="radio"]), select) { min-width: 0; min-height: 44px; padding: 4px 10px; border: 1px solid var(--dn-line); border-radius: 10px; background: var(--dn-canvas); color: var(--dn-ink); }
+.place-form label { display: grid; gap: 4px; min-width: 0; }
+.place-form :is(input:not([type="radio"]), select) { min-width: 0; min-height: 44px; padding: 4px 10px; border: 1px solid var(--location-glass-edge); border-radius: 12px; background: var(--location-glass-control); color: var(--dn-ink); }
 .place-form fieldset { display: grid; min-width: 0; gap: 6px; margin: 0; padding: 0; border: 0; }
 .place-form legend { margin-bottom: 4px; padding: 0; }
-.place-form .place-source { grid-template-columns: repeat(2, minmax(0, 1fr)); max-width: 360px; }
+.place-form .place-source { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .place-form :is(.place-source, .place-address-matches) label {
   display: flex;
   align-items: center;
@@ -256,19 +258,20 @@ onBeforeUnmount(() => {
   max-width: none;
   gap: 8px;
   padding: 6px 9px;
-  border: 1px solid var(--dn-line);
-  border-radius: 10px;
+  border: 1px solid var(--location-glass-edge);
+  border-radius: 12px;
+  background: var(--location-glass-control);
   overflow-wrap: anywhere;
   font-size: .875rem;
 }
 .place-form input[type="radio"] { flex: none; width: 16px; height: 16px; margin: 0; accent-color: var(--dn-ink); }
 .place-form label:has(input[type="radio"]:checked) { background: var(--dn-canvas); }
-.place-address-search { display: grid; gap: 6px; max-width: 360px; }
+.place-address-search { display: grid; gap: 6px; min-width: 0; }
 .place-address-controls { display: grid; grid-template-columns: minmax(0, 1fr) max-content; gap: 6px; }
-.place-address-controls button { border: 1px solid var(--dn-line); border-radius: 10px; background: var(--dn-bg); padding-inline: 12px; }
+.place-address-controls button, .place-actions .dn-button-secondary { border: 1px solid var(--location-glass-edge); background: var(--location-glass-control); padding-inline: 12px; }
 .place-address-controls button:disabled { background: var(--dn-canvas); color: var(--dn-muted); }
 .location-places .place-address-search .places-error { margin: 0; padding: 8px; }
 .place-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .place-add, .place-actions .dn-button-primary { background: var(--dn-ink); color: var(--dn-bg); }
-.place-add:disabled { background: var(--dn-canvas); color: var(--dn-muted); opacity: 1; cursor: default; }
+.place-add:disabled { background: var(--location-glass-control); color: var(--location-glass-muted); opacity: 1; cursor: default; }
 </style>

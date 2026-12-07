@@ -14,6 +14,7 @@ export interface DuoPosition {
   latitude: number
   longitude: number
   accuracy: number
+  battery_percent?: number
   captured_at: number
   expires_at: number
   sessionVersion?: string
@@ -396,7 +397,7 @@ async function startSharing(action: 'start' | 'resume', newPushToken?: string, r
       if (!await confirm({
         title: isNative() ? 'Włączyć udostępnianie lokalizacji?' : 'Udostępnić pozycję na godzinę?',
         message: isNative()
-          ? 'Osoba z Twojej pary może prosić o nowy odczyt, także gdy telefon jest zablokowany. Otwarta mapa odświeża pozycję automatycznie, a aktywny widżet może prosić o pomiar co około 15 minut. Możesz wyłączyć udostępnianie w dowolnym momencie.'
+          ? 'Osoba z Twojej pary może prosić o nowy odczyt, także gdy telefon jest zablokowany. Otwarta mapa odświeża pozycję automatycznie, a aktywny widżet może prosić o pomiar co około 15 minut. Odczyt może też zawierać poziom baterii. Możesz wyłączyć udostępnianie w dowolnym momencie.'
           : 'Przeglądarka przekaże jeden odczyt osobie z Twojej pary. Pozycja zniknie po godzinie lub po zatrzymaniu udostępniania.',
         confirmText: isNative() ? 'Włącz udostępnianie' : 'Udostępnij na godzinę',
         type: 'info'

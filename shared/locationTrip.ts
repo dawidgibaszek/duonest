@@ -26,6 +26,7 @@ const oldestObservationMs = 98 * 24 * 60 * 60_000
 const futureClockToleranceMs = 30_000
 const maxGapSeconds = 75
 const maxPlausibleSpeedMps = 120
+const maxRecordedAccuracyMeters = 70
 
 function isNumberBetween(value: unknown, min: number, max: number): value is number {
   return typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max
@@ -64,8 +65,12 @@ function elapsedSeconds(from: LocationPoint, to: LocationPoint) {
   return (to[0] - from[0]) / 1000
 }
 
+function gapMovementThreshold(from: LocationPoint, to: LocationPoint) {
+  return Math.max(250, 4 * (from[3] + to[3]))
+}
+
 function orderedObservations(input: readonly LocationPoint[]) {
-  const ordered = input.filter(point => point[3] <= 65)
+  const ordered = input.filter(point => point[3] <= maxRecordedAccuracyMeters)
     .sort((a, b) => a[0] - b[0] || a[3] - b[3] || b[5] - a[5] ||
       a[1] - b[1] || a[2] - b[2] || activities.indexOf(a[4]) - activities.indexOf(b[4]))
   const unique: LocationPoint[] = []
@@ -155,6 +160,7 @@ export function processLocationTrip(input: readonly LocationPoint[]) {
   let movingSeconds = 0
   let stoppedSeconds = 0
   let gapSeconds = 0
+  let confirmedGapMoves = 0
 
   edges.forEach(({ seconds, meters, missing }, edgeIndex) => {
     const index = edgeIndex + 1
@@ -162,6 +168,8 @@ export function processLocationTrip(input: readonly LocationPoint[]) {
     const to = points[index]
     if (missing) {
       gapSeconds += seconds
+      const accuracy = from[3] + to[3]
+      if (meters > gapMovementThreshold(from, to) && meters - accuracy <= maxPlausibleSpeedMps * seconds) confirmedGapMoves++
       gaps.push({ startedAt: from[0], endedAt: to[0] })
       timeline.push({ speedMps: null, distanceMeters: distance })
       return
@@ -191,7 +199,14 @@ export function processLocationTrip(input: readonly LocationPoint[]) {
     }
     timeline.push({ speedMps: speed, distanceMeters: distance })
   })
-  if (distance < 35 || movingSeconds < 15 || movingEdges < 2) return null
+  const enoughCoverage = distance >= 35 && movingSeconds >= 15 && movingEdges >= 2
+  if (!enoughCoverage) {
+    if (confirmedGapMoves < 2) return null
+    // Two distinct locations away from the origin rule out a repeated jump to one bad fix.
+    const distant = points.filter(point => distanceMeters(first, point) > gapMovementThreshold(first, point))
+    const firstDistant = distant[0]
+    if (!firstDistant || !distant.some(point => distanceMeters(firstDistant, point) > gapMovementThreshold(firstDistant, point))) return null
+  }
 
   // A noisy position affects up to two adjacent speeds. Require more supporting observations.
   let maxSpeedMps: number | null = null
@@ -207,7 +222,8 @@ export function processLocationTrip(input: readonly LocationPoint[]) {
   const endedAt = points[points.length - 1][0]
   return {
     startedAt, endedAt, distanceMeters: distance, movingSeconds, stoppedSeconds, gapSeconds,
-    averageSpeedMps: distance / ((endedAt - startedAt) / 1000), movingSpeedMps: distance / movingSeconds,
+    averageSpeedMps: enoughCoverage ? distance / ((endedAt - startedAt) / 1000) : undefined,
+    movingSpeedMps: enoughCoverage ? distance / movingSeconds : undefined,
     maxSpeedMps, activity, points, segments, stops, gaps, timeline
   }
 }

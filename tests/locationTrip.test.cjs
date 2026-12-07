@@ -113,3 +113,27 @@ test('a vehicle crossing the antimeridian follows the shorter geodesic', () => {
   assert.equal(route.gapSeconds, 0)
   assert.equal(route.activity, 'vehicle')
 })
+
+test('keeps a recorded 100 km drive at the upper end of supported GPS accuracy', () => {
+  const points = Array.from({ length: 251 }, (_, index) => point(index * 16, index * 400, 'vehicle', 70))
+  const upload = parseTripUpload({ version: 1, tripId, points }, points.at(-1)[0])
+  const route = processLocationTrip(upload.points)
+  approximately(route.distanceMeters, 100000)
+  assert.equal(route.gapSeconds, 0)
+})
+
+test('keeps a sparsely recorded bus ride without drawing a route or estimating missing distance', () => {
+  const points = Array.from({ length: 46 }, (_, index) => point(index * 88, index * 2200, 'vehicle', 40))
+  const route = processLocationTrip(points)
+  assert.equal(route.endedAt, points.at(-1)[0])
+  assert.equal(route.gapSeconds, 45 * 88)
+  assert.equal(route.distanceMeters, 0)
+  assert.equal(route.movingSpeedMps, undefined)
+  assert.deepEqual(route.segments, [])
+})
+
+test('does not treat isolated or repeating jumps with missing samples as trips', () => {
+  const points = [point(0, 0), point(88, 2200), point(176, 0), point(264, 0)]
+  assert.equal(processLocationTrip(points), null)
+  assert.equal(processLocationTrip([...points, point(352, 2200), point(440, 0)]), null)
+})

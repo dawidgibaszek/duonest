@@ -10,6 +10,7 @@ import android.location.Geocoder;
 import android.location.Location;
 import android.location.LocationManager;
 import android.net.Uri;
+import android.os.BatteryManager;
 import android.os.Build;
 import android.os.CancellationSignal;
 import android.os.Looper;
@@ -433,6 +434,11 @@ public final class DuoLocationWorker extends Worker {
             result.put("accuracy", fix.hasAccuracy() ? fix.getAccuracy() : 0);
             result.put("captured_at", fix.getTime());
             result.put("address", address);
+            BatteryManager battery = context.getSystemService(BatteryManager.class);
+            if (battery != null) {
+                int percent = battery.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY);
+                if (percent >= 0 && percent <= 100) result.put("battery_percent", percent);
+            }
             long geocodeBudget = Math.min(3_000, expires - System.currentTimeMillis() - 2_000);
             if (!isStopped() && geocodeBudget > 0 && Geocoder.isPresent()) {
                 FutureTask<List<Address>> lookup = new FutureTask<>(() ->

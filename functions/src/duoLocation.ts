@@ -420,7 +420,7 @@ export async function claimDuoLocation(db: Firestore, auth: Auth, header: string
 }
 
 function position(body: Record<string, unknown>, now: number, earliest: number) {
-  const { latitude, longitude, accuracy, captured_at } = body
+  const { latitude, longitude, accuracy, captured_at, battery_percent } = body
   if (typeof latitude !== 'number' || !Number.isFinite(latitude) || Math.abs(latitude) > 90 ||
       typeof longitude !== 'number' || !Number.isFinite(longitude) || Math.abs(longitude) > 180 ||
       typeof accuracy !== 'number' || !Number.isFinite(accuracy) || accuracy < 0 || accuracy > 50_000 ||
@@ -434,7 +434,11 @@ function position(body: Record<string, unknown>, now: number, earliest: number) 
     const value = source?.[field]
     return [field, typeof value === 'string' ? value.trim().slice(0, 100) : '']
   }))
-  return { latitude, longitude, accuracy, captured_at, address }
+  const battery = typeof battery_percent === 'number' && Number.isInteger(battery_percent) &&
+    battery_percent >= 0 && battery_percent <= 100
+    ? { battery_percent }
+    : {}
+  return { latitude, longitude, accuracy, captured_at, address, ...battery }
 }
 
 export async function publishDuoLocation(db: Firestore, auth: Auth, header: string, body: Record<string, unknown>) {

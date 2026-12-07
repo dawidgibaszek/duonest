@@ -121,6 +121,7 @@ final class LocationPushService: NSObject, CLLocationPushServiceExtension, CLLoc
         DispatchQueue.main.asyncAfter(deadline: .now() + 3) { self.send(fix, place: nil, attempt: attempt) }
     }
 
+    @MainActor
     private func send(_ fix: CLLocation, place: CLPlacemark?, attempt: UUID) {
         guard self.attempt == attempt, upload == nil, !checkingFailure else { return }
         guard let credential, isCurrent else { finish(); return }

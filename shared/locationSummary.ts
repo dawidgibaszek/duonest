@@ -28,12 +28,15 @@ export function summarizeLocationTrips(trips: readonly SummaryTrip[], from: numb
   let durationSeconds = 0
   let gapSeconds = 0
   let longestMeters = 0
+  let measuredTrips = 0
   for (const trip of trips) {
     if (trip.startedAt < from || trip.startedAt >= to || seen.has(trip.tripId)) continue
     seen.add(trip.tripId)
     distanceMeters += trip.distanceMeters
     durationSeconds += (trip.endedAt - trip.startedAt) / 1000
     gapSeconds += trip.gapSeconds ?? 0
+    if (trip.distanceMeters <= 0) continue
+    measuredTrips++
     longestMeters = Math.max(longestMeters, trip.distanceMeters)
     const date = new Date(trip.startedAt)
     date.setHours(0, 0, 0, 0)
@@ -46,7 +49,7 @@ export function summarizeLocationTrips(trips: readonly SummaryTrip[], from: numb
   }
   return {
     distanceMeters, durationSeconds, gapSeconds, longestMeters, count: seen.size,
-    averageMeters: seen.size ? distanceMeters / seen.size : undefined,
+    averageMeters: measuredTrips ? distanceMeters / measuredTrips : undefined,
     days: [...days].sort(([a], [b]) => a - b),
     activities: [...activities].sort((a, b) => b[1] - a[1])
   }

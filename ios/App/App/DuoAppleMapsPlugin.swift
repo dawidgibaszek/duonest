@@ -36,6 +36,7 @@ final class DuoAppleMapsPlugin: CAPPlugin, CAPBridgedPlugin, MKMapViewDelegate {
     private var mapId: String?
     private var container: MapSurface?
     private var map: MKMapView?
+    private var sheetMaterial: UIVisualEffectView?
     private var webAppearance: (opaque: Bool, background: UIColor?, scrollBackground: UIColor?)?
     private var fitButton: UIButton?
     private var bottomOcclusion: CGFloat = 0
@@ -174,13 +175,16 @@ final class DuoAppleMapsPlugin: CAPPlugin, CAPBridgedPlugin, MKMapViewDelegate {
             if self.mapId != id { self.installMap(id: id, webView: webView, inline: call.getBool("inline") == true) }
             let cover = self.rect(call.getObject("cover"))
             let sheet = self.rect(call.getObject("sheet"))
-            // Sheet movement changes touch routing and fit padding only.
             let surface = self.inlineRoute ? visible : frame.intersection(webView.bounds)
             self.container?.frame = surface
             self.container?.updateTouchArea(visible, controls: cover, sheet: sheet)
             self.container?.isUserInteractionEnabled = call.getBool("interactive") ?? true
             self.container?.isHidden = false
             self.map?.frame = frame.offsetBy(dx: -surface.minX, dy: -surface.minY)
+            self.sheetMaterial?.isHidden = sheet?.isEmpty ?? true
+            if let sheet, !sheet.isEmpty {
+                self.sheetMaterial?.frame = sheet.offsetBy(dx: -surface.minX, dy: -surface.minY)
+            }
             self.bottomOcclusion = max(0, frame.maxY - min(sheet?.minY ?? visible.maxY, visible.maxY))
             let controlsTop = self.inlineRoute ? 12 : max(12, (cover?.minY ?? 12) - visible.minY) + 2
             self.fitButton?.frame = CGRect(x: max(0, visible.maxX - surface.minX - 56), y: controlsTop, width: 44, height: 44)
@@ -275,6 +279,7 @@ final class DuoAppleMapsPlugin: CAPPlugin, CAPBridgedPlugin, MKMapViewDelegate {
         container?.removeFromSuperview()
         container = nil
         map = nil
+        sheetMaterial = nil
         fitButton = nil
         mapId = nil
         bottomOcclusion = 0
@@ -300,6 +305,22 @@ final class DuoAppleMapsPlugin: CAPPlugin, CAPBridgedPlugin, MKMapViewDelegate {
         mapView.pointOfInterestFilter = .excludingAll
         mapView.accessibilityLabel = inline ? "Mapa podróży" : "Mapa Waszych pozycji"
         wrapper.addSubview(mapView)
+        if !inline {
+            let material = UIVisualEffectView(effect: UIBlurEffect(style: .systemUltraThinMaterialLight))
+            material.overrideUserInterfaceStyle = .light
+            material.layer.cornerRadius = 28 // Matches the location panel in the WebView.
+            material.clipsToBounds = true
+            material.isUserInteractionEnabled = false
+            material.isHidden = true
+            #if compiler(>=6.2)
+            if #available(iOS 26.0, *) {
+                material.cornerConfiguration = .fixed(28)
+                material.effect = UIGlassEffect()
+            }
+            #endif
+            wrapper.addSubview(material)
+            sheetMaterial = material
+        }
 
         let button = UIButton(type: .system)
         button.setImage(UIImage(systemName: "location.viewfinder"), for: .normal)

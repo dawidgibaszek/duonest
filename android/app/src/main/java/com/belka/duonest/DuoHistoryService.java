@@ -270,10 +270,10 @@ public final class DuoHistoryService extends Service {
         if (!moving) {
             desired = new Sampler(economy ? 60_000 : 35_000, economy ? 25 : 16, Priority.PRIORITY_BALANCED_POWER_ACCURACY);
         } else if (detector.stopping()) {
-            desired = new Sampler(economy ? 25_000 : 15_000, 0, Priority.PRIORITY_BALANCED_POWER_ACCURACY);
+            desired = new Sampler(economy ? 25_000 : 15_000, 0, Priority.PRIORITY_HIGH_ACCURACY);
         } else {
             long interval = economy ? 22_000 : profileInterval(precise);
-            desired = new Sampler(interval, 0, lowPower ? Priority.PRIORITY_BALANCED_POWER_ACCURACY : Priority.PRIORITY_HIGH_ACCURACY);
+            desired = new Sampler(interval, 0, Priority.PRIORITY_HIGH_ACCURACY);
         }
         if (desired.equals(sampler)) return;
         removeUpdates();

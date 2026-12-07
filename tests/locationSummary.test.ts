@@ -38,3 +38,14 @@ test('summary counts measured distance once and preserves gaps and activity spli
   assert.deepEqual(summary.activities, [['vehicle', 400], ['walking', 100]])
   assert.equal(summarizeLocationTrips([], from, to).averageMeters, undefined)
 })
+
+test('counts trips with only gaps without adding a zero distance to the average', () => {
+  const { from, to } = locationPeriodBounds('2026-04-04', 'day')
+  const gap = { tripId: 'gap', startedAt: from, endedAt: from + 900_000, distanceMeters: 0, gapSeconds: 900, segments: [] }
+  const measured = { ...gap, tripId: 'measured', distanceMeters: 1000, gapSeconds: 0 }
+  const summary = summarizeLocationTrips([gap, measured], from, to)
+  assert.equal(summary.count, 2)
+  assert.equal(summary.gapSeconds, 900)
+  assert.equal(summary.averageMeters, 1000)
+  assert.deepEqual(summarizeLocationTrips([gap], from, to).days, [])
+})

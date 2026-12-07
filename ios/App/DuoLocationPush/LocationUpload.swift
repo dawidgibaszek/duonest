@@ -3,6 +3,7 @@ import Darwin
 import Foundation
 import OSLog
 import Security
+import UIKit
 
 // Both processes read this file before collecting or sending a fix.
 struct LocationSharingGrant: Codable, Equatable {
@@ -216,8 +217,9 @@ enum LocationUpload {
         return .failed
     }
 
+    @MainActor
     static func request(_ fix: CLLocation, place: CLPlacemark?, credential: String) -> URLRequest? {
-        let body: [String: Any] = [
+        var body: [String: Any] = [
             "latitude": fix.coordinate.latitude,
             "longitude": fix.coordinate.longitude,
             "accuracy": fix.horizontalAccuracy,
@@ -225,6 +227,14 @@ enum LocationUpload {
             "address": ["street": place?.thoroughfare ?? "", "number": place?.subThoroughfare ?? "",
                         "city": place?.locality ?? place?.subAdministrativeArea ?? "", "country": place?.country ?? ""]
         ]
+        let device = UIDevice.current
+        let wasMonitoring = device.isBatteryMonitoringEnabled
+        if !wasMonitoring { device.isBatteryMonitoringEnabled = true }
+        let level = device.batteryLevel
+        if !wasMonitoring { device.isBatteryMonitoringEnabled = false }
+        if (0...1).contains(level) {
+            body["battery_percent"] = Int((level * 100).rounded())
+        }
         return post("update", body: body, credential: credential)
     }
 
