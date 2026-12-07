@@ -460,7 +460,6 @@ defineExpose({ trigger, foamPosition, aimAtFood, aimAtTickle, aimAtBall, batAtBa
 watch([canvas, () => props.active], async ([surface, active]) => {
   if (player) {
     if (!active) {
-      if (props.cachePreview) frameAvailable.value = false
       player.stopRendering()
     } else if (status.value !== 'error' && !(props.still && frameAvailable.value && hasRenderedOutfit.value)) {
       player.startRendering()
@@ -543,9 +542,12 @@ watch([canvas, () => props.active], async ([surface, active]) => {
           lastWidth = width
           lastHeight = height
           lastRatio = ratio
-          if (props.cachePreview) frameAvailable.value = false
+          const redraw = frameAvailable.value && props.active && !props.still && !!document.timeline?.currentTime
+          // Rive redraws synchronously on resize when no animation frame is queued.
+          if (redraw) player?.stopRendering()
+          else if (props.cachePreview) frameAvailable.value = false
           player?.resizeDrawingSurfaceToCanvas(ratio)
-          if (props.cachePreview && props.active && props.still && status.value === 'ready') player?.startRendering()
+          if (redraw || (props.cachePreview && props.active && props.still && status.value === 'ready')) player?.startRendering()
         }
         resizeObserver = new ResizeObserver(resize)
         resizeObserver.observe(surface)

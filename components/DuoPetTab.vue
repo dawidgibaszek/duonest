@@ -92,7 +92,7 @@
                   :key="`${species}:${characterAttempt}`"
                   :species="species"
                   class="briar-animation"
-                  :active="active && (iosWidgetPortrait || (!wardrobeOpen && !shopOpen)) && !editorOpen && !fridgeOpen && !arcadeOpen && !activeGame"
+                  :active="active && !activeGame"
                   :sleeping="sleeping"
                   :mood="petStatus.mood"
                   :dirt="petDirt"
