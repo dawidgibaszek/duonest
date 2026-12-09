@@ -7,7 +7,8 @@
  *
  */
 
-import { randomInt, randomUUID } from 'node:crypto'
+import { createHash, randomInt, randomUUID } from 'node:crypto'
+import type { Firestore } from 'firebase-admin/firestore'
 import { createPetCareState } from './petCare'
 import { readPetWallet } from './petWallet'
 import { PET_WARDROBE_OWNED_FIELD } from './petWardrobe'
@@ -16,6 +17,7 @@ import { stopHistoryForPair } from './locationHistory'
 import { isCurrentPairingCode, normalizePairingCode, PAIRING_CODE_ALPHABET, PAIRING_CODE_LENGTH } from './pairingCode'
 import { DuoDataError } from './partnershipAccess'
 import { projectPartnerProfile } from './partnerProfile'
+import { checkCommunityText, userBlockRef } from './communityTerms'
 
 export interface DecodedUser {
   uid: string
@@ -33,6 +35,8 @@ type Db = any
 type Rtdb = any
 
 const nowIso = () => new Date().toISOString()
+export const accountDeletionRef = (db: Firestore, uid: string) =>
+  db.collection('account_deletions').doc(createHash('sha256').update(uid).digest('hex'))
 async function allocatePairingCode(db: Db, tx: any, exclude: ReadonlySet<string> = new Set()) {
   for (let attempt = 0; attempt < 12; attempt++) {
     const code = Array.from({ length: PAIRING_CODE_LENGTH }, () =>
@@ -106,7 +110,8 @@ export async function mirrorMembership(db: Db, rtdb: Rtdb, uid: string) {
   const snapshot = await db.collection('members').doc(uid).get()
   const data = snapshot.data()
   const revision = snapshot.updateTime ?? snapshot.readTime
-  await rtdb.ref(`members/${uid}`).transaction((current: any) => {
+  const memberRef = rtdb.ref(`members/${uid}`)
+  await memberRef.transaction((current: any) => {
     if (current?.revision_seconds > revision.seconds ||
         (current?.revision_seconds === revision.seconds && current?.revision_nanos >= revision.nanoseconds)) return
     return {
@@ -116,6 +121,8 @@ export async function mirrorMembership(db: Db, rtdb: Rtdb, uid: string) {
       revision_nanos: revision.nanoseconds
     }
   })
+  // An older mirror can finish after deletion. The revocation for its old pair remains in RTDB.
+  if ((await accountDeletionRef(db, uid).get()).exists) await memberRef.remove()
 }
 
 function syncMembershipNow(db: Db, rtdb: Rtdb | null, uid: string) {
@@ -152,6 +159,9 @@ export async function syncAccount(db: Db, rtdb: Rtdb | null, user: DecodedUser):
   const memberRef = db.collection('members').doc(user.uid)
 
   const result = await db.runTransaction(async (tx: any) => {
+    if ((await tx.get(accountDeletionRef(db, user.uid))).exists) {
+      throw new DuoDataError(409, 'account_deletion_pending')
+    }
     const stored = (await tx.get(profileRef)).data()
     if (stored?.auth_user_id && stored.auth_user_id !== user.uid) {
       return { profile_id: null, partnership_id: null }
@@ -316,11 +326,17 @@ export async function pairWithCode(
 
   const myUpdates: any = { partnership_id: partnershipId, points: 0, updated_at: created }
   const cleanName = String(displayName || '').trim().slice(0, 60)
+  checkCommunityText(cleanName)
   if (cleanName) myUpdates.name = cleanName
 
   // Atomic: re-check that neither person is in an active nest, then write everything.
   // Prevents two people pairing with the same partner at the same moment.
   const paired = await db.runTransaction(async (tx: any) => {
+    const deleting = await Promise.all([user.uid, partner.auth_user_id].map(uid => tx.get(accountDeletionRef(db, uid))))
+    if (deleting.some(snapshot => snapshot.exists)) return null
+    const blocks = await tx.getAll(userBlockRef(db, user.uid, partner.auth_user_id),
+      userBlockRef(db, partner.auth_user_id, user.uid))
+    if (blocks.some(snapshot => snapshot.exists)) return { error: 'partner_unavailable' }
     const [myDocs, partnerDocs] = await Promise.all([
       Promise.all(myRefs.map((ref: any) => tx.get(ref))),
       Promise.all(partnerRefs.map((ref: any) => tx.get(ref)))
@@ -378,20 +394,32 @@ export async function pairWithCode(
 }
 
 export async function disconnectPartnership(
-  db: Db, rtdb: Rtdb | null, user: DecodedUser, expectedPartnershipId?: string
+  db: Db, rtdb: Rtdb | null, user: DecodedUser, expectedPartnershipId?: string, blockPartner = false
 ): Promise<{ success: boolean }> {
-  const me = await loadMyProfile(db, user)
-  if (!me) return { success: true }
+  const me = expectedPartnershipId
+    ? await pickCanonicalProfile(db, (await findProfilesForUid(db, user.uid)).filter(profile =>
+      profile.partnership_id === expectedPartnershipId))
+    : await loadMyProfile(db, user)
+  if (!me) {
+    if (blockPartner) throw new DuoDataError(409, 'Gniazdko nie jest już aktywne.')
+    return { success: true }
+  }
   const profileRef = db.collection('profiles').doc(me.docId)
   const result = await db.runTransaction(async (tx: any) => {
     const current = (await tx.get(profileRef)).data()
-    if (current?.auth_user_id !== user.uid) return null
+    if (!current || (current.auth_user_id !== user.uid &&
+        (profileRef.id !== user.uid || current.auth_user_id))) return null
     const pid = current.partnership_id
     if (typeof pid !== 'string' || (expectedPartnershipId && pid !== expectedPartnershipId)) return null
 
     const nestRef = db.collection('partnerships').doc(pid)
     const nest = (await tx.get(nestRef)).data()
     if (!nest || ![nest.partner1_id, nest.partner2_id].includes(profileRef.id)) return null
+    const partnerId = nest.partner1_id === profileRef.id ? nest.partner2_id : nest.partner1_id
+    const peer = blockPartner ? (await tx.get(db.collection('profiles').doc(partnerId))).data() : null
+    if (blockPartner && (!peer?.auth_user_id || peer.auth_user_id === user.uid || peer.partnership_id !== pid)) {
+      throw new DuoDataError(409, 'Nie udało się potwierdzić drugiego konta w Gniazdku.')
+    }
 
     const profiles = await tx.get(db.collection('profiles').where('partnership_id', '==', pid))
     const ids = new Map<string, string>([[user.uid, profileRef.id]])
@@ -409,9 +437,12 @@ export async function disconnectPartnership(
     // Block the old RTDB channel before Firestore commits, even if membership mirroring fails.
     if (!rtdb) throw new DuoDataError(503, 'Nie można teraz rozłączyć Gniazdka.')
     await rtdb.ref(`revoked_partnerships/${pid}`).set({ requested_by: user.uid })
+    if (peer) tx.set(userBlockRef(db, user.uid, peer.auth_user_id), {
+      uid: peer.auth_user_id, name: String(peer.name ?? '').trim().slice(0, 60), createdAt: nowIso()
+    })
     for (const [uid, next] of freshCodes) tx.create(next.ref, { uid })
     for (const doc of profiles.docs) {
-      const next = freshCodes.get(doc.data()?.auth_user_id)
+      const next = freshCodes.get(doc.id === profileRef.id ? user.uid : doc.data()?.auth_user_id)
       if (next) tx.update(doc.ref, {
         partnership_id: null, points: 0, pairing_code: next.code, legacy_pairing_code: null, updated_at: nowIso()
       })
@@ -428,6 +459,7 @@ export async function disconnectPartnership(
     }
     return [...ids.keys()]
   })
+  if (!result && blockPartner) throw new DuoDataError(409, 'Gniazdko nie jest już aktywne.')
   await Promise.all((result || [user.uid]).map((uid: string) => syncMembershipNow(db, rtdb, uid)))
   return { success: true }
 }

@@ -302,7 +302,7 @@
               <ion-icon :icon="ioniconsCloseOutline" @click.stop="savedSortOption = 'recent'" />
             </span>
           </div>
-          <button type="button" class="summary-reset-btn" @click="resetSavedFilters">
+          <button type="button" class="dn-button-link summary-reset-btn" @click="resetSavedFilters">
             <span>Resetuj</span>
           </button>
         </div>
@@ -1593,6 +1593,11 @@
             </div>
           </div>
 
+          <label class="import-ai-consent">
+            <input v-model="importAiConsent" type="checkbox" :disabled="isFetchingImport">
+            <span>Zgadzam się na przekazanie tekstu przepisu do Groq w celu uporządkowania go przez AI. Wybierz tę opcję tylko dla publicznych przepisów bez prywatnych danych.</span>
+          </label>
+
           <!-- Error message if any -->
           <div v-if="importErrorMessage" class="import-error-banner" role="alert">
             <ion-icon :icon="ioniconsAlertCircleOutline" />
@@ -2782,6 +2787,7 @@ const handleCreateCustomMeal = async () => {
 // --- IMPORT RECIPE FROM LINK / TIKTOK ---
 const showImportModal = ref(false)
 const importUrlInput = ref('')
+const importAiConsent = ref(false)
 const isFetchingImport = ref(false)
 const importErrorMessage = ref('')
 const importedRecipePreview = ref<any | null>(null)
@@ -2790,6 +2796,7 @@ const isSavingImportedRecipe = ref(false)
 
 const openImportRecipeModal = () => {
   importUrlInput.value = ''
+  importAiConsent.value = false
   importErrorMessage.value = ''
   importedRecipePreview.value = null
   importTargetDate.value = ''
@@ -2823,7 +2830,7 @@ const handleFetchRecipeFromUrl = async () => {
   importErrorMessage.value = ''
   try {
     const res = await getFirebaseBridge().callApi<{ success: boolean; recipe?: any; error?: string; errorCode?: string }>(
-      '/api/meals/import', { url: cleanUrl }, 25_000
+      '/api/meals/import', { url: cleanUrl, allowGroq: importAiConsent.value }, 25_000
     )
 
     if (res && res.success && res.recipe) {
@@ -5709,6 +5716,24 @@ onMounted(() => {
 
 .import-link-input-box .modal-input {
   flex: 1;
+}
+
+.import-ai-consent {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-height: 44px;
+  margin-top: 16px;
+  color: var(--dn-ink);
+  font-size: .875rem;
+  line-height: 1.5;
+}
+
+.import-ai-consent input {
+  flex: 0 0 20px;
+  height: 20px;
+  margin: 0;
+  accent-color: var(--dn-ink);
 }
 
 .import-error-banner {

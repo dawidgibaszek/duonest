@@ -226,11 +226,18 @@
               <ion-icon :icon="ioniconsSearchOutline" />
               <span>Wyszukaj film lub serial</span>
             </button>
-            <button type="button" class="manual-fallback-btn" @click="openManualAddModal">
+            <button type="button" class="dn-button-link manual-fallback-btn" @click="openManualAddModal">
               Wpisz tytuł ręcznie
             </button>
           </div>
         </div>
+        <section class="movie-credits" aria-label="O danych filmowych">
+          <h2>O danych filmowych</h2>
+          <a href="https://www.themoviedb.org" target="_blank" rel="noopener noreferrer">
+            <img src="/tmdb-logo.svg" width="124" height="16" alt="The Movie Database (TMDB)">
+          </a>
+          <p lang="en">This product uses the TMDB API but is not endorsed or certified by TMDB.</p>
+        </section>
       </main>
 
       <!-- ========================================================== -->
@@ -345,7 +352,7 @@
                 </span>
                 <button
                   type="button"
-                  class="results-manual-link"
+                  class="dn-button-link results-manual-link"
                   @click="openManualAddWithTitle(tmdbSearchQuery)"
                 >
                   Nie ma na liście? Dodaj ręcznie &rarr;
@@ -944,7 +951,7 @@
                 <p>Nie macie żadnych planowanych filmów w tej kategorii.</p>
                 <button
                   type="button"
-                  class="switch-to-tmdb-btn"
+                  class="dn-button-link switch-to-tmdb-btn"
                   @click="randomSource = 'tmdb'"
                 >
                   Wylosuj z bazy &rarr;
@@ -2602,6 +2609,28 @@ onMounted(() => {
 </script>
 
 <style scoped>
+.movie-credits {
+  padding: 16px;
+  color: var(--dn-ink);
+  text-align: center;
+  font-size: .875rem;
+}
+
+.movie-credits h2 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.movie-credits a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+
+.movie-credits p {
+  margin: 0;
+}
+
 .dn-page-header,.movies-main-wrapper {
   max-width: 880px;
   margin-inline: auto;

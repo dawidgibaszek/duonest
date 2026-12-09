@@ -8,6 +8,8 @@ tags:
 
 # Android release
 
+For Google Play, use the upload bundle and signing instructions under [[STORE_RELEASE#Google Play]].
+
 DuoNest hosts a signed Android APK on `duonestapp.pl`. Start **Android release APK** in GitHub Actions on `main`. The build job produces an unsigned APK and runs Android unit tests. A separate job verifies the artifact checksum, package and signing certificate. Download the `duonest-android-signed` artifact for publication. [Workflow](../../.github/workflows/android-release.yml)
 
 The shared release key is held in Secret Manager in project `duonest-38dc2`. The signing job uses short-lived federation scoped to this repository, workflow, manual dispatches on `main` and the `android-release` environment. The build job uses the Android Maps configuration without access to the release key. Keep the signing job and its secret version pinned. Use this same key on every release and keep any recovery copy encrypted and outside the repository. Treat a rotation as a separate user-approved release decision.

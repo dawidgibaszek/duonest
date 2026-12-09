@@ -4,7 +4,7 @@ import { Capacitor } from '@capacitor/core'
 import { alertCircleOutline, barChartOutline, bicycleOutline, carOutline, chevronBackOutline, chevronForwardOutline, ellipseOutline, footstepsOutline, helpCircleOutline, lockClosedOutline, refreshOutline, walkOutline } from 'ionicons/icons'
 import { getFirebaseBridge } from '~/composables/useFirebaseBridge'
 import { isNativeHistory, locationHistoryApi, nativeHistoryStatus, resumeLocationHistory, startLocationHistory, stopLocationHistory, type StoredLocationTrip, type HistoryActivity, type HistoryProfile, type LocationHistoryStatus, type LocationTrip, type LocationTripSummary, type NativeHistoryStatus } from '~/composables/useDuoLocationHistory'
-import { nativeLocation } from '~/composables/useDuoLocation'
+import { androidBackgroundLocationDisclosure, backgroundLocationAvailable, nativeLocation } from '~/composables/useDuoLocation'
 import { useConfirm } from '~/composables/useConfirm'
 import { parseTripUpload, processLocationTrip } from '../shared/locationTrip'
 import { historyThumbnailPath } from '~/utils/duoHistoryReplay'
@@ -22,7 +22,6 @@ const props = withDefaults(defineProps<{
 }>(), { visible: true })
 const emit = defineEmits<{ close: []; expand: []; tripVisible: [visible: boolean] }>()
 const { confirm } = useConfirm()
-const recordingAvailabilityId = useId()
 const changesAvailabilityId = useId()
 const deleteAvailabilityId = useId()
 const labels: Record<HistoryActivity, string> = {
@@ -44,7 +43,9 @@ const activity = ref<HistoryActivity | ''>('')
 const status = shallowRef<LocationHistoryStatus>()
 const device = shallowRef<NativeHistoryStatus>({ active: false })
 const deviceActive = computed(() => device.value.active)
-const canResume = computed(() => Capacitor.getPlatform() === 'android' && status.value?.available &&
+const nativeHistory = isNativeHistory()
+const canRecord = computed(() => nativeHistory && backgroundLocationAvailable.value)
+const canResume = computed(() => canRecord.value && Capacitor.getPlatform() === 'android' && status.value?.available &&
   status.value.recording && !device.value.active && !device.value.suspended && !!device.value.uid &&
   device.value.uid === getFirebaseBridge().auth.currentUser?.uid && device.value.expiresAt === status.value.expiresAt)
 type HistoryRow = LocationTripSummary & { thumbnail: string }
@@ -62,7 +63,6 @@ const period = ref<LocationPeriod>('week')
 const periodSummary = shallowRef<ReturnType<typeof summarizeLocationTrips>>()
 const viewing = ref<'self' | 'partner'>('self')
 const displayPerson = computed(() => viewing.value === 'partner' && props.partner ? props.partner : props.person)
-const canRecord = isNativeHistory()
 const shareHistory = ref(false)
 const tripShared = ref(false)
 const canShareTrip = computed(() => viewing.value === 'self' && !!props.partner && status.value?.shareHistory === false)
@@ -296,13 +296,38 @@ function showSummary() {
   void loadPeriod()
 }
 
+function confirmHistoryLocation(title: string, confirmText: string) {
+  return confirm({
+    title,
+    message: Capacitor.getPlatform() === 'android'
+      ? `${androidBackgroundLocationDisclosure} Dane o ruchu pomagają rozpoznać rodzaj podróży, jeśli udzielisz osobnej zgody.`
+      : 'DuoNest pobiera dokładną lokalizację, aby zapisywać Twoje podróże w tle, również gdy nie korzystasz z aplikacji. Dane o ruchu pomagają rozpoznać rodzaj podróży, jeśli udzielisz osobnej zgody. Druga osoba zobaczy trasy po włączeniu udostępniania historii lub wybranej podróży. Rejestrowanie możesz zatrzymać w dowolnym momencie.',
+    confirmText,
+    cancelText: 'Nie teraz',
+    type: 'info'
+  })
+}
+
+async function openHistoryLocationSettings() {
+  const scope = props.scope
+  if (!canRecord.value || !await confirmHistoryLocation('Dostęp do lokalizacji dla historii', 'Otwórz ustawienia')) return
+  if (alive && active && scope === props.scope) await nativeLocation.openSettings().catch(() => {})
+}
+
 async function save(action: 'start' | 'resume' | 'stop' | 'privacy') {
   if (props.readOnly || saving.value) return
   const scope = props.scope
   saving.value = true
-  error.value = ''
-  notice.value = ''
   try {
+    if (action === 'start' || action === 'resume') {
+      if (!canRecord.value || (action === 'resume' && !canResume.value)) return
+      const resume = action === 'resume'
+      const accepted = await confirmHistoryLocation(resume ? 'Wznowić historię podróży?' : 'Włączyć historię podróży?',
+        resume ? 'Wznów rejestrowanie' : 'Włącz rejestrowanie')
+      if (!accepted || !alive || !active || props.readOnly || scope !== props.scope) return
+    }
+    error.value = ''
+    notice.value = ''
     if (action === 'resume') {
       if (!canResume.value || !status.value) return
       await resumeLocationHistory(status.value.expiresAt)
@@ -598,12 +623,12 @@ onBeforeUnmount(() => {
     <div v-else-if="settings" class="history-scroll history-privacy">
       <div v-if="loading && !status" class="history-skeleton" role="status" aria-label="Wczytuję ustawienia"><span/><span/><span/></div>
       <template v-else-if="status">
-        <section v-if="canRecord || embedded" class="history-preferences">
+        <section v-if="nativeHistory || embedded" class="history-preferences">
           <div class="history-preference-title">
             <h3>Rejestrowanie podróży</h3>
             <span v-if="deviceActive && status.recording && !device.suspended && device.state !== 'storageUnavailable'" class="history-recording">Włączone</span>
           </div>
-          <p v-if="!canRecord" :id="recordingAvailabilityId" class="history-preference-note">Rejestrowanie wymaga dostępu do lokalizacji w tle. Włączysz je w aplikacji DuoNest na iOS lub Androidzie.</p>
+          <p v-if="!canRecord" class="history-preference-note">W tej wersji możesz przeglądać zapisane podróże.</p>
           <template v-else>
             <p>Po włączeniu DuoNest zapisuje Twoje podróże także w tle, przy wygaszonym ekranie.</p>
             <p v-if="status.recording && device.state === 'storageUnavailable'" role="status">Rejestrowanie wstrzymane. Telefon spróbuje wznowić je, gdy będzie mógł zapisywać lub zsynchronizować dane.</p>
@@ -613,8 +638,8 @@ onBeforeUnmount(() => {
             <p v-else-if="status.recording" role="status">Historia jest aktywna na innym urządzeniu lub ten telefon wymaga ponownego włączenia. Włączenie tutaj zakończy poprzednią sesję.</p>
             <p v-if="!status.available">Nowe sesje rejestrowania są obecnie niedostępne.</p>
           </template>
-          <label v-if="!deviceActive && !canResume">Dokładność rejestrowania
-            <select v-model="profile" :disabled="saving || !canRecord" :aria-describedby="!canRecord ? recordingAvailabilityId : undefined">
+          <label v-if="canRecord && !deviceActive && !canResume">Dokładność rejestrowania
+            <select v-model="profile" :disabled="saving">
               <option value="economy">Oszczędna</option>
               <option value="balanced">Zrównoważona</option>
               <option value="precise">Wysoka</option>
@@ -623,12 +648,11 @@ onBeforeUnmount(() => {
           </label>
           <div class="history-preference-actions">
             <button v-if="canResume" type="button" class="dn-button-primary" :disabled="saving" @click="save('resume')">Wznów rejestrowanie</button>
-            <button v-else-if="!canRecord || (status.available && !(deviceActive && status.recording))" type="button" class="dn-button-primary"
-              :disabled="saving || !canRecord" :aria-describedby="!canRecord ? recordingAvailabilityId : undefined" @click="save('start')">Włącz rejestrowanie podróży</button>
-            <button v-if="status.recording || deviceActive" type="button" class="dn-button-secondary" :disabled="saving || !canRecord"
-              :aria-describedby="!canRecord ? recordingAvailabilityId : undefined" @click="save('stop')">Zatrzymaj rejestrowanie</button>
-            <button type="button" class="dn-button-secondary" :disabled="!canRecord"
-              :aria-describedby="!canRecord ? recordingAvailabilityId : undefined" @click="nativeLocation.openSettings().catch(() => {})">Otwórz ustawienia telefonu</button>
+            <button v-else-if="canRecord && status.available && !(deviceActive && status.recording)" type="button" class="dn-button-primary"
+              :disabled="saving" @click="save('start')">Włącz rejestrowanie podróży</button>
+            <button v-if="nativeHistory && (status.recording || deviceActive)" type="button" class="dn-button-secondary" :disabled="saving"
+              @click="save('stop')">Zatrzymaj rejestrowanie</button>
+            <button v-if="canRecord" type="button" class="dn-button-secondary" @click="openHistoryLocationSettings">Otwórz ustawienia telefonu</button>
           </div>
           <small v-if="status.recording && status.expiresAt > 0">Sesja ważna do {{ new Date(status.expiresAt).toLocaleString('pl-PL') }}.</small>
         </section>
@@ -698,7 +722,7 @@ onBeforeUnmount(() => {
         <DuoNestIcon v-if="!embedded" name="location" tile />
         <h3>{{ viewing === 'partner' ? 'Brak udostępnionych podróży' : 'Brak zarejestrowanych podróży' }}</h3>
         <p v-if="viewing === 'partner'">Podróże pojawiają się tutaj po zakończeniu i synchronizacji z telefonu.</p>
-        <p v-else>Wybierz inny dzień lub włącz rejestrowanie podróży {{ canRecord ? 'w ustawieniach' : 'w aplikacji na telefonie' }}.</p>
+        <p v-else>{{ canRecord ? 'Wybierz inny dzień lub włącz rejestrowanie podróży w ustawieniach.' : 'Wybierz inny dzień.' }}</p>
         <button type="button" class="dn-button-secondary history-retry" @click="refreshVisibleHistory">
           <ion-icon :icon="refreshOutline" aria-hidden="true" /> Sprawdź ponownie
         </button>

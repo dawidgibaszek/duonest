@@ -15,8 +15,10 @@ final class MetricKitDiagnostics: NSObject, MXMetricManagerSubscriber {
     }
 
     private struct State: Codable {
-        var enabled = true
+        var consentedAt: Date?
         var reports: [Report] = []
+
+        var enabled: Bool { consentedAt != nil }
     }
 
     private let queue = DispatchQueue(label: "com.belka.duonest.diagnostics")
@@ -27,7 +29,8 @@ final class MetricKitDiagnostics: NSObject, MXMetricManagerSubscriber {
     override private init() {
         super.init()
         if let data = try? Data(contentsOf: file), let saved = try? JSONDecoder().decode(State.self, from: data) {
-            state = saved
+            if saved.enabled { state = saved }
+            else { try? FileManager.default.removeItem(at: file) }
         }
     }
 
@@ -43,7 +46,7 @@ final class MetricKitDiagnostics: NSObject, MXMetricManagerSubscriber {
         try queue.sync {
             guard enabled != state.enabled else { return }
             var updated = state
-            updated.enabled = enabled
+            updated.consentedAt = enabled ? Date() : nil
             if !enabled { updated.reports.removeAll() }
             try save(updated)
             if enabled { MXMetricManager.shared.add(self) }
@@ -80,10 +83,10 @@ final class MetricKitDiagnostics: NSObject, MXMetricManagerSubscriber {
         day(Date().addingTimeInterval(-7 * 86400))
     }
 
-    private func append(_ reports: [Report]) {
+    private func append(_ reports: [Report], collectedSince: Date) {
         guard !reports.isEmpty else { return }
         queue.async {
-            guard self.state.enabled else { return }
+            guard let consentedAt = self.state.consentedAt, collectedSince >= consentedAt else { return }
             var updated = self.state
             updated.reports = Array((updated.reports + reports).filter { $0.day >= Self.oldestDay() }.suffix(24))
             guard (try? self.save(updated)) != nil else { return }
@@ -94,8 +97,8 @@ final class MetricKitDiagnostics: NSObject, MXMetricManagerSubscriber {
     }
 
     func didReceive(_ payloads: [MXMetricPayload]) {
-        append(payloads.compactMap { payload in
-            guard !payload.includesMultipleApplicationVersions, let metadata = payload.metaData else { return nil }
+        for payload in payloads {
+            guard !payload.includesMultipleApplicationVersions, let metadata = payload.metaData else { continue }
             var values: [String: Double] = [
                 "cpuSeconds": payload.cpuMetrics?.cumulativeCPUTime.converted(to: .seconds).value,
                 "gpuSeconds": payload.gpuMetrics?.cumulativeGPUTime.converted(to: .seconds).value,
@@ -110,10 +113,11 @@ final class MetricKitDiagnostics: NSObject, MXMetricManagerSubscriber {
                 Self.addHistogram(responsiveness.histogrammedApplicationHangTime, prefix: "hang", values: &values)
             }
             values = values.filter { $0.value.isFinite && $0.value >= 0 }
-            guard !values.isEmpty else { return nil }
-            return Report(id: UUID().uuidString, day: Self.day(payload.timeStampEnd), version: payload.latestApplicationVersion,
-                          build: metadata.applicationBuildVersion, kind: "metrics", values: values)
-        })
+            guard !values.isEmpty else { continue }
+            let report = Report(id: UUID().uuidString, day: Self.day(payload.timeStampEnd), version: payload.latestApplicationVersion,
+                                build: metadata.applicationBuildVersion, kind: "metrics", values: values)
+            append([report], collectedSince: payload.timeStampBegin)
+        }
     }
 
     private static func addHistogram(_ histogram: MXHistogram<UnitDuration>, prefix: String, values: inout [String: Double]) {
@@ -132,7 +136,7 @@ final class MetricKitDiagnostics: NSObject, MXMetricManagerSubscriber {
     }
 
     func didReceive(_ payloads: [MXDiagnosticPayload]) {
-        append(payloads.flatMap { payload in
+        for payload in payloads {
             var reports: [String: Report] = [:]
 
             func add(_ diagnostics: [MXDiagnostic]?, as key: String) {
@@ -153,7 +157,7 @@ final class MetricKitDiagnostics: NSObject, MXMetricManagerSubscriber {
             add(payload.cpuExceptionDiagnostics, as: "cpuExceptions")
             add(payload.diskWriteExceptionDiagnostics, as: "diskWriteExceptions")
             if #available(iOS 16.0, *) { add(payload.appLaunchDiagnostics, as: "launchDiagnostics") }
-            return Array(reports.values)
-        })
+            append(Array(reports.values), collectedSince: payload.timeStampBegin)
+        }
     }
 }

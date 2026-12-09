@@ -110,14 +110,14 @@
               <button v-else-if="canStartLocation" type="button" class="dn-button-primary rl-full-btn"
                 :disabled="locationSharingStarting" @click="startSharing">
                 <ion-icon :icon="ioniconsLocationOutline" aria-hidden="true" />
-                {{ locationSharingStarting ? 'Włączanie…' : isLocationNativeApp ? 'Włącz udostępnianie' : 'Udostępnij na godzinę' }}
+                {{ locationSharingStarting ? 'Włączanie…' : 'Włącz udostępnianie' }}
               </button>
 
               <button v-if="canRetryFirstFix" type="button" class="dn-button-secondary rl-full-btn"
                 :disabled="locationSharingStarting || locationSharingStopping" @click="retryFirstFix">
                 Ponów odczyt mojej pozycji
               </button>
-              <button v-if="isLocationNativeApp" type="button" class="dn-button-secondary rl-full-btn"
+              <button v-if="canStartLocation" type="button" class="dn-button-secondary rl-full-btn"
                 @click="openSystemLocationSettings">
                 <ion-icon :icon="ioniconsSettingsOutline" aria-hidden="true" />
                 {{ locationSettingsButtonLabel }}
@@ -275,9 +275,11 @@
               </div>
               <p v-if="pairingError" class="rl-error">{{ pairingError }}</p>
             </template>
-            <button v-else type="button" class="rl-danger-link" @click="handleDisconnect">
+            <button v-else type="button" class="dn-button-link rl-danger-link" @click="handleDisconnect">
               Rozłącz konto pary
             </button>
+            <DuoCommunitySafety :partnership-id="partnership?.id" />
+            <p class="rl-desc pair-help">W sprawie DuoNest napisz na <a href="mailto:kontakt@duonestapp.pl">kontakt@duonestapp.pl</a>.</p>
           </section>
 
           <!-- ACCOUNT -->
@@ -398,6 +400,7 @@
               </ul>
             </template>
           </section>
+          <DuoLegalLinks />
         </div>
       </ion-content>
     </ion-modal>
@@ -685,7 +688,7 @@
                   <ion-spinner v-if="musicLoading" name="crescent" />
                   <span v-else>Zaloguj przez Last.fm</span>
                 </button>
-                <button type="button" class="rl-link rl-link--center" @click="showManualNickInput = !showManualNickInput">
+                <button type="button" class="dn-button-link rl-link rl-link--center" @click="showManualNickInput = !showManualNickInput">
                   {{ showManualNickInput ? 'Ukryj' : 'Albo wpisz login Last.fm' }}
                 </button>
                 <div v-if="showManualNickInput" class="rl-inline-form">
@@ -759,12 +762,14 @@
                   <a href="https://www.last.fm/settings/applications" target="_blank" rel="noopener noreferrer">Połącz ponownie Spotify w Last.fm</a>.
                 </p>
 
-                <button type="button" class="rl-danger-link" :disabled="musicLoading" @click="disconnectMusic">
+                <button type="button" class="dn-button-link rl-danger-link" :disabled="musicLoading" @click="disconnectMusic">
                   Odłącz konto muzyczne
                 </button>
               </template>
             </section>
-
+            <section v-if="isEditProfileModalOpen" class="rl-section" aria-label="Usuwanie konta">
+              <DuoAccountDeletion />
+            </section>
           </div>
         </div>
         <footer class="rl-profile-footer">
@@ -882,7 +887,7 @@ const {
 const locationSharingStopping = ref(false)
 const {
   sharing: isLocationSharing, myPosition: hasSharedPosition, updatingSharing: locationSharingStarting,
-  sharingError: locationSharingError, isLocationNativeApp,
+  sharingError: locationSharingError,
   isLocationStatusOn, isLocationAttentionNeeded, locationStatusLabel, locationModeInfo, locationSettingsButtonLabel,
   deadlineLabel, pendingStop, canStartLocation, refreshLocationStatus, openLocationSettings, startSharing, stopSharing,
   canRetryFirstFix, retryFirstFix
@@ -1525,6 +1530,12 @@ const handleSignOut = async () => {
 
 <style scoped>
 
+.pair-help a {
+  color: var(--dn-ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
 .nest-settings-modal,
 .nest-profile-modal {
   --background: var(--dn-canvas);
@@ -1703,8 +1714,6 @@ const handleSignOut = async () => {
 .rl-icon-btn:disabled,
 .rl-danger-link:disabled { opacity: .45; }
 
-.rl-link,
-.rl-danger-link,
 .rl-eye { --dn-button-surface: transparent; }
 .rl-eye { --dn-button-ink: var(--dn-muted); }
 

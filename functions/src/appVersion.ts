@@ -30,13 +30,13 @@ export function normalizeIosUpdateUrl(value: string) {
     if (url.hostname === 'apps.apple.com' || url.hostname === 'testflight.apple.com') return url.href
     if (url.href === 'https://duonestapp.pl/') return url.href
   } catch {
-    // An empty Remote Config parameter uses the TestFlight fallback.
+    // An empty Remote Config parameter uses the DuoNest website.
   }
   return null
 }
 
 export function getIosUpdateUrl(value: string) {
-  return normalizeIosUpdateUrl(value) ?? 'https://apps.apple.com/app/testflight/id899247664'
+  return normalizeIosUpdateUrl(value) ?? 'https://duonestapp.pl/'
 }
 
 export function normalizeAndroidUpdateUrl(value: string) {

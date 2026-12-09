@@ -45,5 +45,5 @@ export async function handleMealsImport(body: any) {
   const rawUrl = typeof body?.url === 'string' ? body.url.trim() : ''
   if (!rawUrl) return recipeImportFailure('invalid_link')
   if (rawUrl.length > 2048) return recipeImportFailure('link_too_long')
-  return await processRecipeImport(rawUrl)
+  return await processRecipeImport(rawUrl, body?.allowGroq === true)
 }

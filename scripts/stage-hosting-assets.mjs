@@ -7,7 +7,16 @@ const html = (await readdir(output, { recursive: true }))
   .map(path => path.replaceAll('\\', '/'))
   .filter(path => path.endsWith('.html') && path !== '200.html')
   .sort()
-if (html.join(',') !== '404.html,admin/index.html,index.html') {
+const expectedPages = [
+  '404.html',
+  'admin/index.html',
+  'index.html',
+  'polityka-prywatnosci/index.html',
+  'pomoc/index.html',
+  'regulamin/index.html',
+  'usun-konto/index.html'
+]
+if (html.join(',') !== expectedPages.join(',')) {
   throw new Error(`Unexpected pages in the Hosting build: ${html.join(', ')}`)
 }
 await rm(new URL('200.html', output), { force: true })

@@ -145,6 +145,9 @@
               <button type="button" class="dn-auth-link" @click="switchMode('login')">Zaloguj się</button>
             </p>
           </footer>
+          <div class="dn-auth-footer">
+            <DuoLegalLinks />
+          </div>
         </main>
       </div>
     </ion-content>

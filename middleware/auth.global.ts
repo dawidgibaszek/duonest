@@ -2,8 +2,9 @@ import { Capacitor } from '@capacitor/core'
 import { DUO_FEATURES, type DuoFeature } from '~/utils/duoPersonalization'
 import { LAST_FM_CALLBACK_PATH, readLastFmReturn } from '~/utils/lastFmLogin'
 import { isMinigameInviteUrl } from '~/functions/src/minigameInvite'
+import { readCommunityTerms } from '~/composables/useCommunityTerms'
 
-export default defineNuxtRouteMiddleware((to) => {
+export default defineNuxtRouteMiddleware(async (to) => {
   if (to.path === LAST_FM_CALLBACK_PATH && (import.meta.dev || Capacitor.isNativePlatform() ||
       (to.query.native === '1' && readLastFmReturn(to.query.state, to.query.token)))) return
 
@@ -29,7 +30,7 @@ export default defineNuxtRouteMiddleware((to) => {
     return
   }
 
-  const { isAuthenticated, needsEmailVerification, isPaired, isAuthLoading, initializeClientState } = useDuoState()
+  const { authUser, isAuthenticated, needsEmailVerification, isPaired, isAuthLoading, initializeClientState } = useDuoState()
   initializeClientState()
   if (isAuthLoading.value) {
     const query = isMinigameInviteUrl(to.fullPath) ? { gameInvite: to.fullPath } : undefined
@@ -50,6 +51,15 @@ export default defineNuxtRouteMiddleware((to) => {
       return navigateTo('/verify-email', { replace: true })
     }
     return
+  }
+
+  if (to.path === '/zasady-spolecznosci') return
+  if (authUser.value?.id) {
+    const terms = await readCommunityTerms(authUser.value.id).catch(() => null)
+    if (!terms?.accepted) {
+      const query = isMinigameInviteUrl(to.fullPath) ? { gameInvite: to.fullPath } : undefined
+      return navigateTo({ path: '/zasady-spolecznosci', query }, { replace: true })
+    }
   }
 
   // 4. Authenticated users without a partner -> must go to /pairing

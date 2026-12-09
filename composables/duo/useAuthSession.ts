@@ -3,6 +3,7 @@ import { isNativeHistory, nativeHistoryStatus, stopLocationHistory } from '~/com
 import { trackDuoEmailVerified, trackDuoSignup } from '~/composables/useDuoAnalytics'
 import { needsPairingOnboarding } from '~/composables/useDuoPersonalization'
 import { closeLocalAccountSession, connectAccountSession, disconnectAccountSession } from '~/composables/useAccountSessions'
+import { ACCOUNT_DELETION_RECEIPT_KEY, type AccountDeletionResult } from '~/utils/accountDeletion'
 import { getFirebaseBridge } from '../useFirebaseBridge'
 import { stopPartnershipRealtime } from './useRealtimeSync'
 import { detachNativePushOnLogout, isNativeApp } from '../usePushNotifications'
@@ -48,6 +49,7 @@ let profileSyncInFlight: { uid: string; promise: Promise<boolean> } | null = nul
 let retryDelay = 1500
 let restoreTimer: ReturnType<typeof setTimeout> | undefined
 let restorableSessionConfirmed = false
+let deletionInFlight = false
 
 export const requiresVerifiedEmail = (user: any) => Boolean(user && !user.email_confirmed_at &&
   (!user.providers || user.providers.includes('password')))
@@ -377,7 +379,7 @@ export function useAuthSession(options: {
     } catch (_) {}
   }
 
-  const signOutUser = async () => {
+  const endSession = async (deletionStatus?: AccountDeletionResult) => {
     if (isLoggingOut.value) return
     isLoggingOut.value = true
     clearTimeout(restoreTimer)
@@ -396,6 +398,9 @@ export function useAuthSession(options: {
       profileSyncInFlight = null
       acceptSession(null, false)
       if (typeof window !== 'undefined' && window.location.pathname !== '/welcome') {
+        if (deletionStatus) {
+          try { localStorage.setItem(ACCOUNT_DELETION_RECEIPT_KEY, JSON.stringify(deletionStatus)) } catch (_) {}
+        }
         window.location.replace('/welcome')
       }
     } catch {
@@ -404,6 +409,20 @@ export function useAuthSession(options: {
       clearTimeout(pushTimeout)
       isLoggingOut.value = false
       if (isAuthLoading.value) scheduleRestoreRetry(retrySessionRestore)
+    }
+  }
+
+  const signOutUser = async () => {
+    if (!deletionInFlight) await endSession()
+  }
+
+  const deleteUserAccount = async (password: string) => {
+    if (isLoggingOut.value || deletionInFlight) throw new Error('auth/requires-recent-login')
+    deletionInFlight = true
+    try {
+      await endSession(await getDb().deleteAccount(password))
+    } finally {
+      deletionInFlight = false
     }
   }
 
@@ -517,6 +536,7 @@ export function useAuthSession(options: {
     signInWithEmail,
     signUpWithEmail,
     signOutUser,
+    deleteUserAccount,
     requestPasswordReset,
     completePasswordReset,
     changeUserPassword,

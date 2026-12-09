@@ -483,6 +483,7 @@ public final class DuoLocationPlugin extends Plugin {
             : (state == PermissionState.DENIED ? "denied" : "prompt");
         String grant = DuoLocationWorker.grant(getContext());
         JSObject result = new JSObject()
+            .put("backgroundLocation", true)
             .put("movement", false)
             .put("grantId", grant)
             .put("active", state == PermissionState.GRANTED && grant != null)

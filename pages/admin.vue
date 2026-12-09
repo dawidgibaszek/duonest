@@ -49,7 +49,7 @@
             :request="adminRequest"
             :minimum="publishedSettings"
             :refresh-id="refreshId"
-            :pane="section === 'wardrobe' || section === 'food' ? 'history' : section"
+            :pane="section === 'wardrobe' || section === 'food' || section === 'community' ? 'history' : section"
             @expired="handleExpired"
           />
 
@@ -65,6 +65,14 @@
 
           <DuoAdminPetFood
             v-if="dashboard.canPublish === true && section === 'food'"
+            class="admin-card"
+            :request="adminRequest"
+            :refresh-id="refreshId"
+            @expired="handleExpired"
+          />
+
+          <DuoAdminCommunityReports
+            v-if="dashboard.canPublish === true && section === 'community'"
             class="admin-card"
             :request="adminRequest"
             :refresh-id="refreshId"
@@ -215,9 +223,9 @@ const historyError = ref('')
 const refreshId = ref(0)
 const sectionOptions = [
   ['overview', 'Przegląd'], ['releases', 'Wydania'], ['diagnostics', 'Diagnostyka'],
-  ['history', 'Historia zmian'], ['wardrobe', 'Garderoba'], ['food', 'Jedzenie']
+  ['history', 'Historia zmian'], ['wardrobe', 'Garderoba'], ['food', 'Jedzenie'], ['community', 'Zgłoszenia']
 ] as const
-const sections = computed(() => sectionOptions.filter(([key]) => (key !== 'wardrobe' && key !== 'food') || dashboard.value?.canPublish === true))
+const sections = computed(() => sectionOptions.filter(([key]) => !['wardrobe', 'food', 'community'].includes(key) || dashboard.value?.canPublish === true))
 const section = ref<typeof sectionOptions[number][0]>('overview')
 const diagnosticsPlatform = ref<DiagnosticsPlatform>('ios')
 const buildFilter = ref('')
@@ -340,7 +348,7 @@ async function loadDashboard() {
   const data = await adminRequest<Dashboard>('/dashboard')
   window.clearTimeout(expiryTimer)
   dashboard.value = data
-  if ((section.value === 'wardrobe' || section.value === 'food') && data.canPublish !== true) section.value = 'overview'
+  if (['wardrobe', 'food', 'community'].includes(section.value) && data.canPublish !== true) section.value = 'overview'
   if (!builds.value.includes(buildFilter.value)) buildFilter.value = ''
   expiryTimer = window.setTimeout(() => {
     resetDashboard()

@@ -464,7 +464,7 @@
           <div class="withdraw-toggle-row">
             <button
               type="button"
-              class="toggle-link-btn"
+              class="dn-button-link toggle-link-btn"
               @click="isWithdrawal = !isWithdrawal"
             >
               <ion-icon :icon="isWithdrawal ? ioniconsCashOutline : ioniconsArrowUndoOutline" />
@@ -1393,7 +1393,6 @@ const handleRefresh = async (event: any) => {
 .deposit-quick-row { display: grid; gap: 5px; }
 .withdraw-toggle-row { display: flex; justify-content: center; }
 .toggle-link-btn {
-  --dn-button-surface: var(--dn-button-state, transparent);
   --dn-button-ink: var(--dn-accent-ink);
   display: inline-flex;
   align-items: center;

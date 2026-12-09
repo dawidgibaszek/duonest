@@ -393,8 +393,8 @@ onBeforeUnmount(() => {
     <div v-if="failed || localFallback" class="duo-map-unavailable" role="status">
       <ion-icon :icon="mapOutline" aria-hidden="true" />
       <span>{{ tiles || localFallback ? 'Brak podkładu mapy' : 'Mapa chwilowo niedostępna' }}</span>
-      <button v-if="tiles && !preview" type="button" @click="tiles.redraw()">Ponów</button>
-      <button v-else-if="localFallback && online && !preview" type="button" @click="retryNative">Ponów</button>
+      <button v-if="tiles && !preview" type="button" class="dn-button-link" @click="tiles.redraw()">Ponów</button>
+      <button v-else-if="localFallback && online && !preview" type="button" class="dn-button-link" @click="retryNative">Ponów</button>
     </div>
   </div>
 </template>

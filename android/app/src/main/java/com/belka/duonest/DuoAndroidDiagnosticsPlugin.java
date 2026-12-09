@@ -78,7 +78,8 @@ public final class DuoAndroidDiagnosticsPlugin extends Plugin {
         }
         if (version == null) return;
         synchronized (lock) {
-            enabled = preferences.getBoolean("enabled", true);
+            enabled = preferences.getBoolean("enabled", false);
+            if (!enabled) preferences.edit().remove("queue").apply();
             String release = version + ":" + build;
             if (!release.equals(preferences.getString("release", ""))) {
                 // Process exit records have no version. Only attribute exits observed within this release.

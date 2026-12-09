@@ -124,6 +124,8 @@
     }
   ],
   "fieldOverrides": [
+    { "collectionGroup": "blocked_users", "fieldPath": "uid", "indexes": [{ "order": "ASCENDING", "queryScope": "COLLECTION_GROUP" }] },
+    { "collectionGroup": "account_deletions", "fieldPath": "expiresAt", "ttl": true, "indexes": [] },
     { "collectionGroup": "location_sharing_grants", "fieldPath": "deleteAfter", "ttl": true, "indexes": [] },
     { "collectionGroup": "location_sharing_epochs", "fieldPath": "expiresAt", "ttl": true, "indexes": [] },
     { "collectionGroup": "location_sharing_receipts", "fieldPath": "expiresAt", "ttl": true, "indexes": [] },

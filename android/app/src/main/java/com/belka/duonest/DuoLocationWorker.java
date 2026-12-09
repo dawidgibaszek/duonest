@@ -156,8 +156,8 @@ public final class DuoLocationWorker extends Worker {
     }
 
     static boolean canLocateInBackground(Context context) {
-        return Build.VERSION.SDK_INT < 29 || ContextCompat.checkSelfPermission(context,
-            Manifest.permission.ACCESS_BACKGROUND_LOCATION) == PackageManager.PERMISSION_GRANTED;
+        return Build.VERSION.SDK_INT < 29 ||
+            ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_BACKGROUND_LOCATION) == PackageManager.PERMISSION_GRANTED;
     }
 
     public static synchronized void enqueue(Context context, Map<String, String> push) {
@@ -202,6 +202,7 @@ public final class DuoLocationWorker extends Worker {
     }
 
     @NonNull @Override public Result doWork() {
+        // An update can retain requests queued by a build distributed outside Google Play.
         Context context = getApplicationContext();
         String grant = getInputData().getString(GRANT);
         String request = getInputData().getString(REQUEST);

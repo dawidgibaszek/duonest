@@ -9,6 +9,7 @@ import { legacyPetWardrobeCatalog, legacyPetWardrobeItem, legacyPetWardrobeItems
 import { documentId, DuoDataError } from './partnershipAccess'
 import { deletePetFood, listPetFood, savePetFood } from './petFoodCatalog'
 import { listPetSpecies } from './petSpecies'
+import { listCommunityReports, reviewCommunityReport } from './communityModeration'
 
 const ADMIN_ORIGIN = 'https://duonestapp.pl'
 const SESSION_COOKIE = '__session'
@@ -72,7 +73,7 @@ function wardrobeError(res: Response, error: unknown) {
   return res.status(503).json({ error: 'Garderoba jest chwilowo niedostępna.' })
 }
 
-export function createAdminRouter(db: Firestore) {
+export function createAdminRouter(db: Firestore, getRtdb: () => Parameters<typeof reviewCommunityReport>[1] = () => null) {
   const admin = Router()
 
   admin.use((req, res, next) => {
@@ -134,6 +135,23 @@ export function createAdminRouter(db: Firestore) {
     }
   }
   admin.use(requireSession)
+
+  admin.get('/community-reports', requirePublishingAdmin, async (_req, res) => {
+    try {
+      return res.json(await listCommunityReports(db))
+    } catch {
+      return res.status(503).json({ error: 'Nie udało się odczytać zgłoszeń.' })
+    }
+  })
+
+  admin.post('/community-reports/:id', requirePublishingAdmin, async (req, res) => {
+    try {
+      return res.json(await reviewCommunityReport(db, getRtdb(), getAuth(), res.locals.adminUid, req.params.id, req.body?.action))
+    } catch (error) {
+      return res.status(error instanceof DuoDataError ? error.status : 503)
+        .json({ error: error instanceof DuoDataError ? error.message : 'Nie udało się zapisać decyzji.' })
+    }
+  })
 
   const food = Router()
   food.use(requirePublishingAdmin)

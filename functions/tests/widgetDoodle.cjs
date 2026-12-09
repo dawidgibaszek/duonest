@@ -5,14 +5,14 @@ const { handlePushAction, notifyDailyDoodleWidgets } = require('../lib/pushCore'
 test('ending a live drawing sends a silent push to both native platforms', async () => {
   const { db, messaging, sent } = pushFixture(false)
   await handlePushAction(db, messaging,
-    { profileId: 'mine', partnershipId: 'nest', name: 'Alex' }, 'send', { action: 'DOODLE_DRAWING_STOP' })
+    { profileId: 'mine', partnershipId: 'nest' }, 'send', { action: 'DOODLE_DRAWING_STOP' })
 
   assert.equal(sent.length, 2)
   const ios = sent.find(message => message.token === 'ios')
   const android = sent.find(message => message.token === 'android')
   for (const message of [ios, android]) {
     assert.deepEqual(message.data, {
-      widget: 'doodle', action: 'DOODLE_DRAWING_STOP', senderName: 'Alex', recipientProfileId: 'partner'
+      widget: 'doodle', action: 'DOODLE_DRAWING_STOP', recipientProfileId: 'partner'
     })
     assert.equal(message.notification, undefined)
   }
@@ -42,17 +42,17 @@ function pushFixture(enabled = true, settings = {}) {
 
 test('personal drawing updates and clears wake only the recipient with no stable document ID', async () => {
   const { db, sent, recipients, messaging } = pushFixture(false)
-  await notifyDailyDoodleWidgets(db, messaging, 'nest', 'outsider', '', true)
+  await notifyDailyDoodleWidgets(db, messaging, 'nest', 'outsider', true)
   assert.deepEqual(recipients, [])
 
   for (const hasStrokes of [true, true, false]) {
-    await notifyDailyDoodleWidgets(db, messaging, 'nest', 'mine', 'Alex', hasStrokes)
+    await notifyDailyDoodleWidgets(db, messaging, 'nest', 'mine', hasStrokes)
   }
   assert.equal(recipients.filter(name => name === 'widget_push_tokens').length, 3)
   for (const platform of ['android', 'ios']) {
     const messages = sent.filter(message => message.token === platform)
     assert.deepEqual(messages.map(message => message.data), ['DOODLE_SAVE', 'DOODLE_SAVE', 'DOODLE_CLEAR'].map(action => ({
-      widget: 'doodle', action, senderName: 'Alex', recipientProfileId: 'partner'
+      widget: 'doodle', action, recipientProfileId: 'partner'
     })))
     assert.ok(messages.every(message => message.notification === undefined))
   }
@@ -60,7 +60,7 @@ test('personal drawing updates and clears wake only the recipient with no stable
 
 test('personal completion sends only a visible alert and old save payloads still wake Android', async () => {
   const { db, messaging, sent } = pushFixture()
-  const caller = { profileId: 'mine', partnershipId: 'nest', name: 'Alex' }
+  const caller = { profileId: 'mine', partnershipId: 'nest' }
   const complete = payload => handlePushAction(db, messaging, caller, 'send', { action: 'DOODLE_SAVE', payload })
 
   await complete({})
@@ -79,8 +79,8 @@ test('personal completion sends only a visible alert and old save payloads still
 test('sharing a nonempty drawing alerts the partner and respects muted notifications', async () => {
   for (const muted of [false, true]) {
     const { db, sent, messaging } = pushFixture(true, { nudges: !muted })
-    await notifyDailyDoodleWidgets(db, messaging, 'nest', 'mine', 'Alex', true, true)
-    await notifyDailyDoodleWidgets(db, messaging, 'nest', 'mine', 'Alex', false, false)
+    await notifyDailyDoodleWidgets(db, messaging, 'nest', 'mine', true, true)
+    await notifyDailyDoodleWidgets(db, messaging, 'nest', 'mine', false, false)
     const alerts = sent.filter(message => message.notification)
     assert.equal(alerts.length, muted ? 0 : 2)
     assert.equal(sent.filter(message => !message.notification).length, 4)

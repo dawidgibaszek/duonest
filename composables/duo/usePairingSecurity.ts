@@ -230,7 +230,7 @@ export function usePairingSecurity(options: {
     }
   }
 
-  const disconnectPartnership = async (): Promise<boolean> => {
+  const disconnectPartnership = async (blockPartnershipId?: string): Promise<boolean> => {
     const bridge = getDb()
     if (!bridge) {
       options.triggerToast('Brak połączenia. Spróbuj ponownie.', { type: 'warning' })
@@ -238,16 +238,16 @@ export function usePairingSecurity(options: {
     }
 
     try {
-      await bridge.disconnectPartnership()
+      await bridge.disconnectPartnership(blockPartnershipId)
     } catch (err) {
       // Do not pretend it worked – after a reload the nest would come back.
       console.warn('Błąd podczas rozłączania związku:', err)
-      options.triggerToast('Nie udało się rozłączyć kont.', { type: 'warning' })
+      options.triggerToast(blockPartnershipId ? 'Nie udało się zablokować kontaktu.' : 'Nie udało się rozłączyć kont.', { type: 'warning' })
       return false
     }
 
     clearPartnershipData()
-    options.triggerToast('Konta zostały rozłączone.', { type: 'warning' })
+    options.triggerToast(blockPartnershipId ? 'Kontakt został zablokowany.' : 'Konta zostały rozłączone.', { type: 'warning' })
 
     if (typeof window !== 'undefined') {
       navigateTo('/pairing', { replace: true })

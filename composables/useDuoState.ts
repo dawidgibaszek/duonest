@@ -248,6 +248,7 @@ export const useDuoState = () => {
     signInWithEmail: auth.signInWithEmail,
     signUpWithEmail: auth.signUpWithEmail,
     signOutUser: auth.signOutUser,
+    deleteUserAccount: auth.deleteUserAccount,
     requestPasswordReset: auth.requestPasswordReset,
     completePasswordReset: auth.completePasswordReset,
     changeUserPassword: auth.changeUserPassword,

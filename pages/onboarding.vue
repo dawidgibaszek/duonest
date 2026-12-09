@@ -8,7 +8,7 @@
             <span class="setup-count">Krok {{ stepIndex + 1 }} z {{ steps.length }}</span>
           </div>
 
-          <ol class="setup-progress" aria-label="Kroki konfiguracji">
+          <ol class="setup-progress" :style="{ '--setup-columns': steps.length }" aria-label="Kroki konfiguracji">
             <li v-for="(item, index) in steps" :key="item.id"
               :aria-current="item.id === step ? 'step' : undefined" :class="{ reached: index <= stepIndex }">
               <DuoNestIcon :name="item.icon" tile />
@@ -39,7 +39,7 @@
               </div>
 
               <DuoAuthField v-model="name" label="Imię lub pseudonim" autocomplete="nickname" maxlength="60"
-                :disabled="busy" @keydown.enter.prevent="goNext" />
+                :disabled="busy" @keydown.enter.prevent="goNext()" />
 
               <fieldset class="setup-group">
                 <legend>Kolor akcentu profilu</legend>
@@ -116,19 +116,24 @@
             </div>
 
             <div v-else-if="step === 'location'" class="dn-auth-card setup-card">
-              <p v-if="isLocationNativeApp">Osoba z Twojej pary może odświeżać Twoją pozycję także w tle, jeśli zezwolisz na to w systemie. Mapa i widżet mogą prosić o odczyt automatycznie. Możesz wyłączyć udostępnianie w dowolnym momencie.</p>
+              <p v-if="canStartLocation">Osoba z Twojej pary może odświeżać Twoją pozycję, również w tle po udzieleniu zgody w ustawieniach telefonu. Mapa i widżet mogą prosić o odczyt automatycznie. Udostępnianie pozostaje włączone, dopóki go nie zatrzymasz.</p>
               <p v-else>Gdy obie osoby udostępniają świeżą pozycję, mapa pokazuje odległość między odczytami.</p>
-              <p>Udostępnianie wygaśnie automatycznie. Możesz je zatrzymać wcześniej na mapie lub w ustawieniach Gniazdka.</p>
               <p v-if="locationAllowed" class="setup-status" role="status">
                 <ion-icon :icon="checkmarkCircle" aria-hidden="true" /> Udostępnianie pozycji jest włączone na tym urządzeniu.
               </p>
-              <p v-else-if="!canStartLocation" class="setup-hint">Udostępnianie pozycji włączysz w aplikacji na telefonie.</p>
-              <button v-else type="button" class="dn-auth-btn dn-auth-btn--outline" :disabled="busy" @click="enableLocation">
-                {{ locationBusy ? 'Włączanie…' : isLocationNativeApp ? 'Włącz udostępnianie' : 'Udostępnij na godzinę' }}
+              <template v-if="needsAndroidLocationSettings">
+                <p class="setup-hint">Aby odświeżać pozycję w tle, wybierz „Zezwalaj cały czas” w uprawnieniach DuoNest.</p>
+                <button type="button" class="dn-auth-btn dn-auth-btn--outline" :disabled="busy" @click="manageAndroidLocationPermission">
+                  Otwórz ustawienia lokalizacji
+                </button>
+              </template>
+              <p v-else-if="!canStartLocation" class="setup-hint">{{ locationModeInfo.sub }}</p>
+              <button v-else-if="!locationAllowed" type="button" class="dn-auth-btn dn-auth-btn--outline" :disabled="busy" @click="enableLocation">
+                {{ locationBusy ? 'Włączanie…' : 'Włącz udostępnianie' }}
               </button>
             </div>
 
-            <div v-else class="dn-auth-card setup-card">
+            <div v-else-if="step === 'push'" class="dn-auth-card setup-card">
               <p>DuoNest używa powiadomień, żeby informować o gestach, zmianach we wspólnych planach i innych aktualizacjach, gdy aplikacja jest zamknięta.</p>
               <p>W ustawieniach możesz wybrać rodzaje powiadomień lub wyłączyć je na tym urządzeniu.</p>
               <p v-if="pushAllowed" class="setup-status" role="status">
@@ -140,7 +145,32 @@
                 {{ pushBusy ? 'Sprawdzanie…' : 'Zezwól na powiadomienia' }}
               </button>
             </div>
+
+            <section v-else-if="telemetryChoice" class="dn-auth-card setup-card setup-telemetry" aria-label="Dobrowolne ustawienia prywatności">
+              <label v-if="usageAnalytics.available" class="setup-telemetry-choice">
+                <ion-icon :icon="barChartOutline" aria-hidden="true" />
+                <span>
+                  <strong>Analityka użytkowania</strong>
+                  <span>Pozwala sprawdzić, które ekrany i funkcje są najczęściej używane. Dane otrzymuje Firebase Analytics.</span>
+                </span>
+                <input v-model="telemetryChoice.analytics" type="checkbox" :disabled="busy" />
+              </label>
+              <label v-if="diagnostics.available" class="setup-telemetry-choice">
+                <ion-icon :icon="pulseOutline" aria-hidden="true" />
+                <span>
+                  <strong>Raporty diagnostyczne</strong>
+                  <span>Przesyłają informacje o awariach i wydajności, które pomagają znaleźć usterki.</span>
+                </span>
+                <input v-model="telemetryChoice.diagnostics" type="checkbox" :disabled="busy" />
+              </label>
+              <p class="setup-hint">Możesz zakończyć bez zgody i w dowolnym momencie zmienić wybór w ustawieniach prywatności.</p>
+              <button v-if="canEnableBothTelemetryOptions" type="button" class="dn-auth-btn dn-auth-btn--outline setup-telemetry-enable"
+                :disabled="busy" @click="goNext({ analytics: true, diagnostics: true })">
+                Włącz obie i zakończ
+              </button>
+            </section>
           </div>
+          <DuoAccountDeletion v-if="step === 'profile'" />
         </main>
       </div>
     </ion-content>
@@ -153,9 +183,9 @@
           <button v-if="stepIndex > 0" type="button" class="dn-auth-btn dn-auth-btn--outline" :disabled="busy" @click="goBack">
             <ion-icon :icon="chevronBack" aria-hidden="true" /> Cofnij
           </button>
-          <button type="button" class="dn-auth-btn" :disabled="busy" @click="goNext">
+          <button type="button" class="dn-auth-btn" :disabled="busy" @click="goNext()">
             {{ nextLabel }}
-            <ion-icon :icon="step === 'push' ? checkmark : chevronForward" aria-hidden="true" />
+            <ion-icon :icon="lastStep ? checkmark : chevronForward" aria-hidden="true" />
           </button>
         </div>
       </div>
@@ -167,7 +197,7 @@
 import { App } from '@capacitor/app'
 import { Capacitor } from '@capacitor/core'
 import { useBackButton } from '@ionic/vue'
-import { checkmark, checkmarkCircle, chevronBack, chevronForward } from 'ionicons/icons'
+import { barChartOutline, checkmark, checkmarkCircle, chevronBack, chevronForward, pulseOutline } from 'ionicons/icons'
 import { computed, nextTick, ref, watch } from 'vue'
 import { normalizeGenderIdentity, type GenderIdentity, type GrammaticalGender } from '~/functions/src/duoGrammar'
 import { GENDER_OPTIONS, GRAMMAR_OPTIONS } from '~/composables/duo/useGrammar'
@@ -177,14 +207,18 @@ import { featureSelectionUpdate, starterNestCards, type DuoFeature, type NestCar
 import { translateAppError } from '~/utils/errorTranslator'
 import { connectMusic, MUSIC_SERVICES, type MusicConnection } from '~/composables/useMusic'
 
-const steps = [
+const usageAnalytics = useDuoAnalytics()
+const diagnostics = useDuoDiagnostics()
+const allSteps = [
   { id: 'profile', label: 'Profil', icon: 'settings-profile', title: 'Twój profil', description: 'Ustaw, jak DuoNest ma się do Ciebie zwracać i jak widzi Cię druga osoba.' },
   { id: 'tabs', label: 'Zakładki', icon: 'shortcuts', title: 'Twoje zakładki', description: 'Wybierz funkcje do swojego menu. W każdej chwili możesz zmienić ten wybór w ustawieniach.' },
   { id: 'music', label: 'Muzyka', icon: 'music', title: 'Połącz muzykę', description: 'Pokaż drugiej osobie, czego słuchasz.' },
   { id: 'location', label: 'Lokalizacja', icon: 'location', title: 'Udostępniać lokalizację?', description: 'Możesz pokazywać swoją pozycję wyłącznie drugiej osobie w Waszym Gniazdku.' },
-  { id: 'push', label: 'Powiadomienia', icon: 'settings-notifications', title: 'Włączyć powiadomienia?', description: 'Otrzymuj powiadomienia z Waszego Gniazdka na telefonie.' }
+  { id: 'push', label: 'Powiadomienia', icon: 'settings-notifications', title: 'Włączyć powiadomienia?', description: 'Otrzymuj powiadomienia z Waszego Gniazdka na telefonie.' },
+  { id: 'privacy', label: 'Prywatność', icon: 'settings-privacy', title: 'Pomóc ulepszać DuoNest?', description: 'Wybierz, czy chcesz pomagać w rozwijaniu aplikacji i naprawianiu usterek.' }
 ] as const
-type Step = typeof steps[number]['id']
+type Step = typeof allSteps[number]['id']
+const steps = allSteps.filter(item => item.id !== 'privacy' || usageAnalytics.available || diagnostics.available)
 
 const profileColors = [
   { hex: '#f080b3', label: 'Różowy' },
@@ -200,8 +234,8 @@ const { currentUser, currentUserAccentColor, isPaired, partnership, updateMyProf
 const { onboardingStage, enabledFeatures } = useDuoPersonalization()
 const { ownAvatarImage } = useDuoAvatars()
 const { refreshMusicStatus, connectMusicUsername, setMusicService, errorMessage: musicError } = useMusic()
-const { canStartLocation, sharing: locationSharing, sharingError, startSharing, isLocationNativeApp, hasRememberedSharing,
-  permissionState: locationPermission } = useDuoLocation()
+const { canStartLocation, localContinuousSharing, sharingError, startSharing, hasRememberedSharing, locationModeInfo,
+  permissionState: locationPermission, openLocationSettings, refreshLocationStatus } = useDuoLocation()
 const { isNativeApp: isPushNativeApp, permission: pushPermission, requestPermission,
   saveNativePushPreference, hasSavedNativePushForCurrentAccount } = usePushNotifications()
 
@@ -217,6 +251,7 @@ const step = ref<Step>(!startingFromProfile && rememberedStep &&
   (tabsSaved || rememberedStep === 'profile' || rememberedStep === 'tabs') ? rememberedStep : resumeStep)
 const stepIndex = computed(() => steps.findIndex(item => item.id === step.value))
 const activeStep = computed(() => steps[stepIndex.value]!)
+const lastStep = computed(() => stepIndex.value === steps.length - 1)
 const content = ref<{ $el: HTMLIonContentElement } | null>(null)
 const stepPanel = ref<HTMLElement | null>(null)
 
@@ -235,21 +270,39 @@ const musicAccount = ref<MusicConnection | null>(null)
 const musicBusy = ref(false)
 const checkingMusic = ref(false)
 const locationBusy = ref(false)
-const locationAllowed = computed(() => locationSharing.value || (locationPermission.value !== 'denied' && hasRememberedSharing()))
+const locationAllowed = computed(() => canStartLocation.value && locationPermission.value !== 'denied' &&
+  (localContinuousSharing.value || hasRememberedSharing('continuous')))
+const needsAndroidLocationSettings = computed(() => Capacitor.getPlatform() === 'android' &&
+  canStartLocation.value && (locationPermission.value === 'denied' ||
+    (locationAllowed.value && locationPermission.value === 'whenInUse')))
 const pushBusy = ref(false)
 const pushChoice = ref(loadFromStorage(pushChoiceKey, false))
 const pushAllowed = computed(() => isPushNativeApp.value && pushChoice.value && pushPermission.value !== 'denied')
+type TelemetryChoice = { analytics: boolean; diagnostics: boolean }
+const telemetryChoice = ref<TelemetryChoice>()
+const hasSelectedTelemetry = computed(() => Boolean(telemetryChoice.value?.analytics || telemetryChoice.value?.diagnostics))
+const canEnableBothTelemetryOptions = computed(() => usageAnalytics.available && diagnostics.available && !hasSelectedTelemetry.value)
 const saving = ref(false)
 const error = ref('')
-const busy = computed(() => saving.value || avatarBusy.value || musicBusy.value || locationBusy.value || pushBusy.value)
+const busy = computed(() => saving.value || avatarBusy.value || musicBusy.value || locationBusy.value || pushBusy.value ||
+  (step.value === 'privacy' && usageAnalytics.saving.value))
 const musicFormBusy = computed(() => busy.value || checkingMusic.value)
 const returnedFromLastFm = computed(() => router.currentRoute.value.path === '/onboarding' && router.currentRoute.value.query.music === 'connected')
 const nextLabel = computed(() => {
   if (saving.value) return 'Zapisywanie…'
-  if (step.value === 'push') return 'Zakończ'
-  if ((step.value === 'music' && !musicAccount.value) || (step.value === 'location' && !locationAllowed.value)) return 'Pomiń'
+  if (step.value === 'privacy') return hasSelectedTelemetry.value ? 'Zapisz wybór' : 'Zakończ bez zgody'
+  if (lastStep.value) return 'Zakończ'
+  if ((step.value === 'music' && !musicAccount.value) || (step.value === 'location' && !locationAllowed.value) ||
+      (step.value === 'push' && !pushAllowed.value)) return 'Pomiń'
   return 'Dalej'
 })
+
+watch(step, current => {
+  if (current === 'location') void refreshLocationStatus()
+  if (current === 'privacy' && !telemetryChoice.value) {
+    telemetryChoice.value = { analytics: usageAnalytics.enabled.value, diagnostics: diagnostics.enabled.value }
+  }
+}, { immediate: true })
 
 watch([step, returnedFromLastFm], async ([current, connected]) => {
   if (current !== 'music' || (musicAccount.value && !connected) || checkingMusic.value) return
@@ -362,11 +415,24 @@ async function enableLocation() {
   locationBusy.value = true
   try {
     if (await startSharing() === false) return
-    if (!locationSharing.value) {
+    if (!locationAllowed.value) {
       error.value = sharingError.value || 'Nie udało się włączyć udostępniania lokalizacji.'
       return
     }
     await addNestCard('location')
+  } catch (err) {
+    error.value = translateAppError(err)
+  } finally {
+    locationBusy.value = false
+  }
+}
+
+async function manageAndroidLocationPermission() {
+  if (busy.value) return
+  error.value = ''
+  locationBusy.value = true
+  try {
+    await openLocationSettings()
   } catch (err) {
     error.value = translateAppError(err)
   } finally {
@@ -389,7 +455,7 @@ async function enablePush() {
   }
 }
 
-async function goNext() {
+async function goNext(telemetryOverride?: TelemetryChoice) {
   if (busy.value) return
   error.value = ''
   const partnershipId = partnership.value?.id
@@ -422,6 +488,15 @@ async function goNext() {
       await openStep(next.id)
       return
     }
+    const choice = telemetryOverride ?? telemetryChoice.value
+    if (choice) {
+      await Promise.all([
+        usageAnalytics.available && choice.analytics !== usageAnalytics.enabled.value
+          ? usageAnalytics.setEnabled(choice.analytics) : undefined,
+        diagnostics.available && choice.diagnostics !== diagnostics.enabled.value
+          ? diagnostics.setEnabled(choice.diagnostics) : undefined
+      ])
+    }
     const cards = currentUser.value.nest_cards ?? starterNestCards(enabledFeatures.value)
     // Firebase Messaging can register only after Firestore confirms completion.
     if (isPushNativeApp.value && (pushChoice.value || !hasSavedNativePushForCurrentAccount())) {
@@ -449,7 +524,7 @@ async function goNext() {
 .setup-count { color: var(--dn-accent-ink); font-size: 13px; font-weight: 750; }
 .setup-progress {
   display: grid;
-  grid-template-columns: repeat(5, minmax(max-content, 1fr));
+  grid-template-columns: repeat(var(--setup-columns), minmax(0, 1fr));
   gap: 4px;
   min-width: 0;
   margin: 0;
@@ -476,9 +551,17 @@ async function goNext() {
 }
 .setup-progress .nest-icon { font-size: 16px; }
 .setup-progress-label {
-  white-space: nowrap;
-  overflow-wrap: normal;
-  word-break: normal;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 430px) {
+  .setup-progress-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
 }
 .setup-step, .setup-card { display: grid; gap: 12px; }
 .setup-step:focus { outline: none; }
@@ -492,6 +575,24 @@ async function goNext() {
 .setup-card > p { margin: 0; color: var(--dn-ink-soft); line-height: 1.5; }
 .setup-card a { color: var(--dn-accent-ink); text-decoration: underline; }
 .setup-card > .dn-auth-btn { width: 100%; }
+.setup-telemetry { gap: 0; }
+.setup-telemetry-choice {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: start;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--dn-line);
+  color: var(--dn-ink);
+  cursor: pointer;
+}
+.setup-telemetry-choice:first-child { padding-top: 0; }
+.setup-telemetry-choice ion-icon { margin-top: 2px; font-size: 20px; }
+.setup-telemetry-choice strong { display: block; margin-bottom: 4px; }
+.setup-telemetry-choice span span { display: block; color: var(--dn-ink-soft); font-size: 14px; line-height: 1.45; }
+.setup-telemetry-choice input { width: 20px; height: 20px; margin: 0; accent-color: var(--dn-ink); }
+.setup-telemetry .setup-hint { margin-top: 12px; }
+.setup-telemetry .setup-telemetry-enable { margin: 14px 0 0; }
 .setup-avatar-row { display: flex; align-items: center; gap: 12px; }
 .setup-avatar {
   display: grid;

@@ -21,7 +21,7 @@
       "MODULES",
       "SECURITY"
     ],
-    "sha256": "3eb613a3bd59eb25014c0caa1432406d97fb1f6cf424bb29c71f4b76799198e8"
+    "sha256": "bb0ef772b4dba0cf15c4f3d7a1f0955b8bb2476878bdbe27006f827695438db5"
   },
   "firestore.rules": {
     "notes": [
@@ -34,7 +34,7 @@
     "notes": [
       "DATABASE"
     ],
-    "sha256": "d134081072c1204b6b9874fb6410c3f88db5f5f429785efb0564752a2d0c56ee"
+    "sha256": "7341f73ed3bf3d3fc1c086681c3325f16d042b7e0dd6214ac69a7d2dd0056dfa"
   },
   "database.rules.json": {
     "notes": [

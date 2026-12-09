@@ -62,6 +62,7 @@
                 Wyloguj się i użyj innego konta
               </button>
             </p>
+            <DuoAccountDeletion />
           </footer>
         </div>
       </div>

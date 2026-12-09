@@ -9,6 +9,10 @@ tags:
 
 # Przepływy danych i kontrakty
 
+## Usuwanie konta
+
+Edycja profilu i ekrany konfiguracji konta otwierają ten sam formularz potwierdzenia. Firebase ponownie uwierzytelnia wybrane konto. Dla konta powiązanego z Apple klient odwołuje poświadczenie Apple przed wysłaniem `POST /api/account/delete`. Functions zapisuje żądanie przed rozpoczęciem usuwania. Usunięcie konta usuwa również wspólne Gniazdko i jego dane. Drugie konto oraz jego prywatna historia pozostają dostępne. Klient kończy sesję po potwierdzeniu ukończenia lub przyjęcia żądania przez serwer. [Formularz](../../components/DuoAccountDeletion.vue), [bridge](../../composables/useFirebaseBridge.ts), [handler](../../functions/src/accountDeletion.ts).
+
 ## Zakończenie zadania od interfejsu do Firestore
 
 ```mermaid
@@ -62,7 +66,7 @@ Rekordy Solo liczone według pogłaskań są zapisywane jako `strokeScores` obok
 
 Źródła kontraktów to [rejestr tras](../../functions/src/index.ts), [zakupy](../../composables/duo/useShopping.ts), [kalendarz](../../functions/src/calendarCore.ts), [konto i parowanie](../../functions/src/duoAccount.ts), [lokalizacja](../../functions/src/duoLocation.ts), [widgety](../../functions/src/widgetAccess.ts), [powiadomienia](../../functions/src/pushCore.ts) i [serwer gier](../../minigames/server.mjs).
 
-Zgoda lokalizacji jest niezależna w obu kierunkach i przypisana do wybranej instalacji. Serwer łączy żądania z mapy i widżetów. Przy autoryzacji żądania urządzenie wymienia sekret instalacji na ważne przez krótki czas poświadczenie wyniku. Mapa odbiera pomiar i stan przez Firestore, a widżet przez autoryzowany endpoint. Harmonogram Firebase wykonuje próby dla aktywnych subskrypcji. [[ios-location-widget]].
+Zgoda lokalizacji jest niezależna w obu kierunkach i przypisana do wybranej instalacji. Onboarding, mapa i ustawienia uruchamiają udostępnianie bez limitu godziny na iOS i Androidzie z obsługą odczytów w tle. Przeglądarka korzysta z odczytów udostępnionych przez aplikację mobilną. Serwer łączy żądania z mapy i widżetów. Przy autoryzacji żądania urządzenie wymienia sekret instalacji na ważne przez krótki czas poświadczenie wyniku. Mapa odbiera pomiar i stan przez Firestore, a widżet przez autoryzowany endpoint. Harmonogram Firebase wykonuje próby dla aktywnych subskrypcji. [[ios-location-widget]].
 
 Aplikacja na iOS i Androidzie przekazuje status zwierzaka oraz portret po zapisaniu sesji widżetu dla bieżącego konta i pary. Jeśli widżet jest zainstalowany, a para z włączoną funkcją zwierzaka nie ma jeszcze zapisu opieki, aplikacja inicjalizuje go przez istniejącą akcję `pet/read`. Widżet odświeża stan także przez `GET /api/widget/pet`. [Mostek natywny](../../plugins/native-widget.client.ts), [renderowanie portretu](../../components/DuoPetWidgetRenderer.client.vue), [odczyt danych](../../functions/src/petWidget.ts).
 

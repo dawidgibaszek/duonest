@@ -214,7 +214,7 @@
                     <div class="nx-level-row nx-level-row--meta">
                       <span>{{ goal.is_completed ? 'Zrealizowano' : `${Math.min(getGoalCurrentPoints(goal), goal.target_points)} / ${goal.target_points} pkt` }}</span>
                       <span v-if="!goal.is_completed">{{ isGoalReady(goal) ? 'Gotowe' : `${getGoalProgressPct(goal)}%` }}</span>
-                      <button v-else type="button" class="nx-text-btn" @click="handleReactivateMilestone(goal)">Ustaw ponownie</button>
+                      <button v-else type="button" class="dn-button-link nx-text-btn" @click="handleReactivateMilestone(goal)">Ustaw ponownie</button>
                     </div>
                     <button v-if="isGoalReady(goal)" type="button" class="dn-button-primary nx-claim" @click="handleClaimMilestone(goal)">
                       <ion-icon :icon="ioniconsGiftOutline" />
@@ -329,7 +329,7 @@
           <section v-if="card === 'today'" class="nx-section nx-agenda dn-local-button-colors">
             <div class="nx-section-head">
               <h3 class="nx-section-title">Plan dnia</h3>
-              <NuxtLink v-if="isFeatureEnabled('tasks')" to="/tabs/tasks" class="nx-link">Zadania</NuxtLink>
+              <NuxtLink v-if="isFeatureEnabled('tasks')" to="/tabs/tasks" class="dn-button-link nx-link">Zadania</NuxtLink>
             </div>
 
             <div v-if="isFeatureEnabled('calendar')" class="nx-week" role="group" aria-label="Dni tygodnia">

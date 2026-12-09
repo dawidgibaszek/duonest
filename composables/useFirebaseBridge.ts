@@ -12,11 +12,16 @@ import {
   reload,
   signInWithPopup,
   signInWithCredential,
+  reauthenticateWithCredential,
+  reauthenticateWithPopup,
+  revokeAccessToken,
+  EmailAuthProvider,
   getAdditionalUserInfo,
   GoogleAuthProvider,
   OAuthProvider
 } from 'firebase/auth'
 import { Capacitor } from '@capacitor/core'
+import type { AccountDeletionResult } from '~/utils/accountDeletion'
 import { trackDuoSignup } from '~/composables/useDuoAnalytics'
 import { getDuoFirebase } from '~/utils/firebaseInstance'
 import { PRESENCE_RENEW_MS, PRESENCE_SESSION_PREFIX } from '~/utils/duoPresence'
@@ -93,6 +98,8 @@ export interface BridgeUser {
     [key: string]: any
   }
 }
+
+export type AccountDeletionProvider = 'apple' | 'google' | 'password'
 
 export interface BridgeSession {
   access_token: string
@@ -1006,9 +1013,63 @@ export class FirebaseBridge {
     }
   }
 
-  public async disconnectPartnership() {
-    await this.callApi('/api/pairing/disconnect')
+  public async disconnectPartnership(blockPartnershipId?: string) {
+    if (blockPartnershipId) await this.callApi('/api/community', { action: 'block', partnershipId: blockPartnershipId })
+    else await this.callApi('/api/pairing/disconnect')
     this.accountSyncCache = null
+  }
+
+  public accountDeletionProvider(): AccountDeletionProvider | null {
+    const user: FirebaseUser | null = this.auth.currentUser
+    const providers = user?.providerData.map(({ providerId }) => providerId) ?? []
+    if (providers.includes('apple.com')) return 'apple'
+    if (providers.includes('password')) return 'password'
+    if (providers.includes('google.com')) return 'google'
+    return null
+  }
+
+  public async deleteAccount(password: string) {
+    const user: FirebaseUser | null = this.auth.currentUser
+    const provider = this.accountDeletionProvider()
+    if (!user || !provider) throw new Error('auth/requires-recent-login')
+
+    if (provider === 'password') {
+      if (!user.email || !password) throw new Error('auth/invalid-credential')
+      await reauthenticateWithCredential(user, EmailAuthProvider.credential(user.email, password))
+    } else if (Capacitor.isNativePlatform()) {
+      const { FirebaseAuthentication } = await import('@capacitor-firebase/authentication')
+      if (provider === 'apple') {
+        const { credential } = await FirebaseAuthentication.signInWithApple({ skipNativeAuth: true })
+        const ios = Capacitor.getPlatform() === 'ios'
+        try {
+          if (!credential?.idToken) throw new Error('auth/popup-closed-by-user')
+          const apple = new OAuthProvider('apple.com').credential({ idToken: credential.idToken, rawNonce: credential.nonce })
+          await reauthenticateWithCredential(user, apple)
+          const token = ios ? credential.authorizationCode : credential.accessToken
+          if (!token) throw new Error('Missing Apple revocation credential')
+          await FirebaseAuthentication.revokeAccessToken({ token })
+        } finally {
+          if (!ios) await FirebaseAuthentication.signOut().catch(() => {})
+        }
+      } else {
+        const { credential } = await signInWithNativeGoogle(FirebaseAuthentication)
+        if (!credential?.idToken) throw new Error('auth/popup-closed-by-user')
+        await reauthenticateWithCredential(user, GoogleAuthProvider.credential(credential.idToken, credential.accessToken))
+      }
+    } else {
+      const result = await reauthenticateWithPopup(user, createFirebaseOAuthProvider(provider))
+      if (provider === 'apple') {
+        const token = OAuthProvider.credentialFromResult(result)?.accessToken
+        if (!token) throw new Error('Missing Apple revocation credential')
+        await revokeAccessToken(this.auth, token)
+      }
+    }
+
+    if (this.auth.currentUser?.uid !== user.uid) throw new Error('auth/user-mismatch')
+    const result = await this.callApi<AccountDeletionResult>('/api/account/delete', {}, 120_000)
+    if (result?.deleted !== true && result?.pending !== true) throw new Error('Account deletion was not confirmed')
+    this.accountSyncCache = null
+    return result
   }
 }
 

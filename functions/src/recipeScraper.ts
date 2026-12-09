@@ -718,7 +718,7 @@ async function scrapeRecipeWebsite(targetUrl: string): Promise<ScrapedRecipeData
 // -------------------------------------------------------------
 // MAIN ENTRYPOINT: processRecipeImport
 // -------------------------------------------------------------
-export async function processRecipeImport(rawUrl: string): Promise<{
+export async function processRecipeImport(rawUrl: string, allowGroq = false): Promise<{
   success: boolean
   recipe?: ScrapedRecipeData
   error?: string
@@ -767,7 +767,7 @@ export async function processRecipeImport(rawUrl: string): Promise<{
     }
 
     // 4. AI formatting via Groq (graceful fallback if Groq is unconfigured or unavailable)
-    if (recipe) {
+    if (allowGroq) {
       const formattingBudget = isTikTok ? 8500 - (Date.now() - startedAt) : undefined
       recipe = await formatRecipeWithGroq(recipe, formattingBudget)
     }

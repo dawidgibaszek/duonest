@@ -1,5 +1,5 @@
 <template>
   <ion-page>
-    <DuoDownload />
+    <DuoDownload local-legal-links />
   </ion-page>
 </template>

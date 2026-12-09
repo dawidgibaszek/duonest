@@ -15,7 +15,7 @@ const props = defineProps<{ partnerName: string; openFromWidget?: boolean; stand
 const emit = defineEmits<{ mapClosed: [] }>()
 const {
   mapVisible, nextMapRequestAt, mapRequestBusy, mapRequestPending, refreshAttempt, pendingStop, myPosition, theirPosition, distance, sharing, sharingError, updatingSharing, clock, awaitingFirstFix, deadlineLabel,
-  activePair, isLocationAttentionNeeded, locationStatusLabel, locationModeInfo, locationSettingsButtonLabel,
+  activePair, backgroundLocationAvailable, canStartLocation, isLocationAttentionNeeded, locationStatusLabel, locationModeInfo, locationSettingsButtonLabel,
   refreshLocationStatus, openLocationSettings, startSharing, stopSharing, partnerLocationRequestMessage,
   partnerLocationReadFailed, canRetryFirstFix, retryFirstFix
 } = useDuoLocation()
@@ -615,12 +615,12 @@ async function stop() {
                   <template v-if="native">
                     <strong>{{ locationModeInfo.title }}</strong>
                     <p>{{ locationModeInfo.sub }}</p>
-                    <p v-if="sharing">Odczyt pozycji może też zawierać poziom baterii.</p>
+                    <p v-if="sharing && backgroundLocationAvailable">Odczyt pozycji może też zawierać poziom baterii.</p>
                     <p v-if="deadlineLabel">Udostępnianie do {{ deadlineLabel }}</p>
                   </template>
                   <template v-else>
                     <strong>{{ sharing ? locationStatusLabel : 'Zarządzaj w aplikacji' }}</strong>
-                    <p :id="webPrivacyId">Udostępnianie wymaga uprawnień do lokalizacji w tle. Zgodą możesz zarządzać w aplikacji DuoNest na iOS lub Androidzie.</p>
+                    <p :id="webPrivacyId">Udostępnianiem własnej pozycji możesz zarządzać w aplikacji DuoNest na telefonie.</p>
                   </template>
                 </div>
               </div>
@@ -632,12 +632,11 @@ async function stop() {
                 :disabled="!native || stopping || updatingSharing" :aria-describedby="!native ? webPrivacyId : undefined" @click="stop">
                 {{ stopping ? 'Zatrzymuję…' : (sharing || myPosition) ? 'Zatrzymaj udostępnianie' : 'Usuń ostatni odczyt' }}
               </button>
-              <button v-else type="button" class="dn-button-primary" :disabled="!native || updatingSharing"
-                :aria-describedby="!native ? webPrivacyId : undefined" @click="startSharing">
+              <button v-else-if="canStartLocation" type="button" class="dn-button-primary" :disabled="updatingSharing"
+                @click="startSharing">
                 {{ updatingSharing ? 'Włączam…' : 'Włącz udostępnianie' }}
               </button>
-              <button type="button" class="dn-button-secondary" :disabled="!native"
-                :aria-describedby="!native ? webPrivacyId : undefined" @click="openSystemLocationSettings">
+              <button v-if="canStartLocation" type="button" class="dn-button-secondary" @click="openSystemLocationSettings">
                 <ion-icon :icon="ioniconsSettingsOutline" aria-hidden="true" />
                 {{ native ? locationSettingsButtonLabel : 'Ustawienia lokalizacji w telefonie' }}
               </button>

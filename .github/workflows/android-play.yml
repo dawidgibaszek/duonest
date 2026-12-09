@@ -1,0 +1,115 @@
+name: Android Google Play AAB
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: android-play-release
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    outputs:
+      artifact_id: ${{ steps.unsigned.outputs.artifact-id }}
+      bundle_sha256: ${{ steps.checksum.outputs.bundle_sha256 }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install Android SDK
+        run: sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+      - name: Build web assets and sync Android
+        run: |
+          npm ci
+          npm run android:build
+      - name: Build and test the unsigned Play bundle
+        env:
+          MAPS_API_KEY: ${{ secrets.DUONEST_ANDROID_MAPS_API_KEY }}
+        run: |
+          : "${MAPS_API_KEY:?DUONEST_ANDROID_MAPS_API_KEY is missing}"
+          test -s android/app/google-services.json
+          bash android/gradlew -p android --no-daemon :app:testDebugUnitTest :app:bundleRelease
+      - name: Record bundle checksum
+        id: checksum
+        run: |
+          bundle=android/app/build/outputs/bundle/release/app-release.aab
+          echo "bundle_sha256=$(sha256sum "$bundle" | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+      - name: Upload unsigned artifact
+        id: unsigned
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: duonest-play-unsigned
+          path: android/app/build/outputs/bundle/release/app-release.aab
+          if-no-files-found: error
+          retention-days: 2
+
+  sign:
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: android-play
+    steps:
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
+        with:
+          artifact-ids: ${{ needs.build.outputs.artifact_id }}
+          path: unsigned
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Sign and verify the Play bundle
+        shell: bash
+        env:
+          EXPECTED_BUNDLE_SHA256: ${{ needs.build.outputs.bundle_sha256 }}
+          EXPECTED_UPLOAD_CERT_SHA256: ${{ vars.DUONEST_PLAY_UPLOAD_CERT_SHA256 }}
+          UPLOAD_KEY_BASE64: ${{ secrets.DUONEST_PLAY_UPLOAD_KEY_BASE64 }}
+          UPLOAD_KEY_PASSWORD: ${{ secrets.DUONEST_PLAY_UPLOAD_KEY_PASSWORD }}
+          UPLOAD_KEY_ALIAS: ${{ vars.DUONEST_PLAY_UPLOAD_KEY_ALIAS }}
+        run: |
+          set -euo pipefail
+          umask 077
+          : "${UPLOAD_KEY_BASE64:?DUONEST_PLAY_UPLOAD_KEY_BASE64 is missing}"
+          : "${UPLOAD_KEY_PASSWORD:?DUONEST_PLAY_UPLOAD_KEY_PASSWORD is missing}"
+          [[ "$UPLOAD_KEY_ALIAS" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$ ]]
+          [[ "$EXPECTED_UPLOAD_CERT_SHA256" =~ ^[0-9a-f]{64}$ ]]
+          [[ "$EXPECTED_UPLOAD_CERT_SHA256" != '6d534d61fb58c2121c2ac9e55d4c8457d81ce29cae89279ad882ddb9e82d1cab' ]]
+
+          bundle=unsigned/app-release.aab
+          [[ "$(sha256sum "$bundle" | cut -d ' ' -f 1)" == "$EXPECTED_BUNDLE_SHA256" ]]
+          signing_dir="$(mktemp -d "$RUNNER_TEMP/duonest-play.XXXXXX")"
+          trap 'rm -f -- "$signing_dir/upload.p12"; rmdir -- "$signing_dir"' EXIT
+          printf '%s' "$UPLOAD_KEY_BASE64" | base64 --decode > "$signing_dir/upload.p12"
+          unset UPLOAD_KEY_BASE64
+
+          key_args=(-keystore "$signing_dir/upload.p12" -storetype PKCS12 -storepass:env UPLOAD_KEY_PASSWORD)
+          actual="$(keytool -exportcert "${key_args[@]}" -alias "$UPLOAD_KEY_ALIAS" | sha256sum | cut -d ' ' -f 1)"
+          [[ "$actual" == "$EXPECTED_UPLOAD_CERT_SHA256" ]]
+
+          mkdir release
+          output=release/DuoNest-Play.aab
+          jarsigner "${key_args[@]}" -signedjar "$output" "$bundle" "$UPLOAD_KEY_ALIAS"
+          jarsigner -verify -strict "${key_args[@]}" "$output" "$UPLOAD_KEY_ALIAS"
+          sha256sum "$output"
+      - name: Upload signed Play artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: duonest-play-signed
+          path: release/DuoNest-Play.aab
+          if-no-files-found: error
+          retention-days: 14

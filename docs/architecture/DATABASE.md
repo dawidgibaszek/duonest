@@ -13,7 +13,7 @@ tags:
 
 | Obszar | Ścieżki i granice |
 | --- | --- |
-| Tożsamość | `members/{uid}` odwzorowuje konto Auth na `profiles/{id}` i aktywną parę. W `partner_profiles/{id}` znajduje się projekcja danych partnera. |
+| Tożsamość | `members/{uid}` odwzorowuje konto Auth na `profiles/{id}` i aktywną parę. W `partner_profiles/{id}` znajduje się projekcja danych partnera. `account_deletions/{requestId}` przechowuje żądanie usunięcia. Po jego zakończeniu krótki znacznik w tej kolekcji ma 24-godzinny TTL. |
 | Sesje aplikacji | `account_sessions/{uid}/devices/{sessionId}` przechowuje nazwę i rodzaj urządzenia, czas otwarcia i ostatniej aktywności oraz oznaczenie zakończenia. Backend zapisuje dokumenty, a klient może obserwować dokument własnego konta powiązany z czasem logowania. [[SECURITY]]. |
 | Właściciel danych | `partnerships/{pid}` posiada członków pary. Kolekcje takie jak `tasks`, `events`, `shopping_items`, `meals`, `daily_doodles`, `savings_goals` i `savings_contributions` odwołują się do pary przez `partnership_id`. |
 | Kategorie zakupów | `partnerships/{pid}/shopping_categories` przechowuje wybory według znormalizowanej nazwy produktu (`p_…`), definicje kategorii (`c_…`) i kolejność kategorii (`layout`). Zmiana nazwy zapisuje `display_name` w definicji, zachowując klucz używany przez produkty, zapamiętane przypisania i kolejność. Produkty mają pole `sort_position`, a starsze wpisy bez tej wartości zachowują kolejność od najnowszego. Funkcja `clearShoppingCategoryMemory` usuwa subkolekcję po usunięciu pary. |

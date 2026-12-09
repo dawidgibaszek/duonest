@@ -82,8 +82,8 @@
             <table>
               <thead><tr>
                 <th scope="col">Akcja</th>
-                <th scope="col" :aria-sort="rankBy === 'users' ? 'descending' : 'none'"><button type="button" @click="rankBy = 'users'">Użytkownicy</button></th>
-                <th scope="col" :aria-sort="rankBy === 'count' ? 'descending' : 'none'"><button type="button" @click="rankBy = 'count'">Wykonania</button></th>
+                <th scope="col" :aria-sort="rankBy === 'users' ? 'descending' : 'none'"><button type="button" class="dn-button-link" @click="rankBy = 'users'">Użytkownicy</button></th>
+                <th scope="col" :aria-sort="rankBy === 'count' ? 'descending' : 'none'"><button type="button" class="dn-button-link" @click="rankBy = 'count'">Wykonania</button></th>
               </tr></thead>
               <tbody>
                 <tr v-for="item in rankedFeatures" :key="item.name">

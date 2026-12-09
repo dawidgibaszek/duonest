@@ -17,7 +17,7 @@
           ],
           "$msgId": {
             ".write": "auth != null && root.child('members').child(auth.uid).child('partnership_id').isString() && !root.child('revoked_partnerships').child(root.child('members').child(auth.uid).child('partnership_id').val()).exists() && $channel === 'duonest_channel_' + root.child('members').child(auth.uid).child('partnership_id').val() && ((!data.exists() && newData.exists() && newData.child('payload').child('senderId').val() === root.child('members').child(auth.uid).child('profile_id').val()) || (data.exists() && !newData.exists() && data.child('ts').isNumber() && data.child('ts').val() <= now - 600000))",
-            ".validate": "newData.child('event').val() === 'duo_sync' && newData.child('ts').isNumber() && newData.child('ts').val() >= now - 5000 && newData.child('ts').val() <= now && (newData.child('payload').child('action').val() === 'HEARTBEAT' || newData.child('payload').child('action').val() === 'DOODLE_LIVE_STROKE' || newData.child('payload').child('action').val() === 'DOODLE_DRAWING_STATUS')",
+            ".validate": "newData.child('event').val() === 'duo_sync' && newData.child('ts').isNumber() && newData.child('ts').val() >= now - 5000 && newData.child('ts').val() <= now && (newData.child('payload').child('action').val() === 'HEARTBEAT' || (root.child('community_terms').child(auth.uid).val() === 1 && (newData.child('payload').child('action').val() === 'DOODLE_LIVE_STROKE' || newData.child('payload').child('action').val() === 'DOODLE_DRAWING_STATUS')))",
             "event": {
               ".validate": "newData.val() === 'duo_sync'"
             },

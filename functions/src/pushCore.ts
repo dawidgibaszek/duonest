@@ -21,7 +21,7 @@ import { connect } from 'http2'
 import type { Messaging } from 'firebase-admin/messaging'
 import webpush from 'web-push'
 import { formatPartnerAction } from './pushFormatter'
-import { isMinigameRoomId, MINIGAME_INVITE_MAX_AGE_MS, MINIGAME_LABELS, minigameInviteCollection, minigameInviteUrl, type MinigameName } from './minigameInvite'
+import { isMinigameRoomId, MINIGAME_INVITE_MAX_AGE_MS, minigameInviteCollection, minigameInviteUrl, type MinigameName } from './minigameInvite'
 
 type Db = any
 
@@ -29,9 +29,6 @@ export interface PushCaller {
   uid: string
   profileId: string
   partnershipId: string | null
-  name: string | null
-  gender?: string | null
-  grammatical_gender?: string | null
 }
 
 export interface PushResult {
@@ -67,12 +64,6 @@ export function isAllowedPushEndpoint(endpoint: string) {
   } catch {
     return false
   }
-}
-
-export function sanitizePushUrl(raw: any): string {
-  if (typeof raw !== 'string') return '/tabs/nest'
-  const clean = raw.trim()
-  return clean.startsWith('/') && !clean.startsWith('//') && !clean.includes('\\') ? clean : '/tabs/nest'
 }
 
 let vapidReady: boolean | null = null
@@ -359,8 +350,8 @@ export async function notifyMinigameInvite(db: Db, messaging: Messaging, pid: st
   })
   if (!recipient) return
   return deliverToProfile(db, messaging, recipient, {
-    title: `${MINIGAME_LABELS[game]} · Zaproszenie do gry`,
-    body: 'Utworzono poczekalnię. Druga osoba czeka na Twoje dołączenie.',
+    title: 'Zaproszenie do gry',
+    body: 'W Salonie gier czeka zaproszenie do wspólnej gry.',
     url: minigameInviteUrl(game, roomId),
     category: 'minigames',
     action: 'MINIGAME_INVITE',
@@ -379,19 +370,16 @@ async function send(db: Db, messaging: Messaging, caller: PushCaller, body: any)
   const widgets = WIDGET_ACTIONS.has(action)
     ? refreshPartnerWidgets(db, messaging, partnerId, action, caller, body?.payload)
     : Promise.resolve()
-  const formatted = formatPartnerAction(action, body?.payload, caller.name || '', caller.gender, caller.grammatical_gender)
+  const formatted = formatPartnerAction(action, body?.payload)
   if (!formatted) {
     await widgets
     return ok({ success: true, message: 'Action ignored (no notification needed)' })
   }
 
-  const [result] = await Promise.all([deliverToProfile(db, messaging, partnerId, {
-    title: String(formatted.title).slice(0, 120),
-    body: String(formatted.body).slice(0, 400),
-    url: sanitizePushUrl(formatted.url),
-    category: formatted.category,
-    action
-  }, true), widgets])
+  const [result] = await Promise.all([
+    deliverToProfile(db, messaging, partnerId, { ...formatted, action }, true),
+    widgets
+  ])
   return ok({ success: true, ...result })
 }
 
@@ -426,25 +414,24 @@ async function refreshPartnerWidgets(
   caller: PushCaller,
   payload?: any
 ) {
-  const senderName = caller.name || ''
   if (action === 'DOODLE_SAVE' || action === 'DOODLE_WIDGET_SYNC') {
     const doodleId = cleanDoodleId(payload?.doodleId)
     // Personal drawings send a visible save alert without an ID. Their writes wake the widgets.
     if (action === 'DOODLE_SAVE' && !doodleId) return
-    await wakePartnerApps(db, messaging, partnerId, 'DOODLE_SAVE', senderName, {
+    await wakePartnerApps(db, messaging, partnerId, 'DOODLE_SAVE', {
       androidOnly: true,
       doodleId
     })
   } else if (action === 'DOODLE_DRAWING_STOP') {
-    await wakePartnerApps(db, messaging, partnerId, action, senderName)
+    await wakePartnerApps(db, messaging, partnerId, action)
   } else if (action !== 'DOODLE_DRAWING_STATUS') {
     await Promise.all([
       pushWidgetReloads(db, partnerId),
       pushWidgetReloads(db, caller.profileId),
-      wakePartnerApps(db, messaging, partnerId, action, senderName)
+      wakePartnerApps(db, messaging, partnerId, action)
     ])
   } else {
-    await wakePartnerApps(db, messaging, partnerId, action, senderName)
+    await wakePartnerApps(db, messaging, partnerId, action)
   }
 }
 
@@ -454,18 +441,16 @@ export async function notifySavedDoodle(
   db: Db,
   messaging: Messaging,
   partnershipId: string,
-  meta?: { doodleId?: string; authorId?: string; authorName?: string }
+  documentId: string
 ) {
   const nest = (await db.collection('partnerships').doc(partnershipId).get()).data()
   if (!nest) return
-  const doodleId = cleanDoodleId(meta?.doodleId)
-  const authorId = typeof meta?.authorId === 'string' ? meta.authorId : ''
-  const authorName = typeof meta?.authorName === 'string' ? meta.authorName : ''
+  const doodleId = cleanDoodleId(documentId)
   const recipients = new Set<string>([nest.partner1_id, nest.partner2_id])
   await Promise.all([...recipients].filter(id => typeof id === 'string' && id).map(id =>
     Promise.all([
       pushWidgetReloads(db, id),
-      wakePartnerApps(db, messaging, id, 'DOODLE_SAVE', authorId && id !== authorId ? authorName : '', { doodleId })
+      wakePartnerApps(db, messaging, id, 'DOODLE_SAVE', { doodleId })
     ])
   ))
 }
@@ -475,7 +460,6 @@ export async function notifyDailyDoodleWidgets(
   messaging: Messaging,
   partnershipId: string,
   authorId: string,
-  authorName: string,
   hasStrokes: boolean,
   shared = false
 ) {
@@ -484,11 +468,11 @@ export async function notifyDailyDoodleWidgets(
   await Promise.all([
     pushWidgetReloads(db, partnerId),
     // Repeated saves use the same document ID. Omit it so Android fetches each revision.
-    wakePartnerApps(db, messaging, partnerId, hasStrokes ? 'DOODLE_SAVE' : 'DOODLE_CLEAR', authorName)
+    wakePartnerApps(db, messaging, partnerId, hasStrokes ? 'DOODLE_SAVE' : 'DOODLE_CLEAR')
   ])
   if (shared && hasStrokes) {
     const action = 'DOODLE_SAVE'
-    const notification = formatPartnerAction(action, {}, authorName)
+    const notification = formatPartnerAction(action)
     if (notification) await deliverToProfile(db, messaging, partnerId, { ...notification, action }, true)
   }
 }
@@ -552,7 +536,6 @@ async function wakePartnerApps(
   messaging: Messaging,
   partnerId: string,
   action: string,
-  senderName: string,
   options?: WakeWidgetOptions
 ) {
   if (!messaging) return
@@ -566,7 +549,6 @@ async function wakePartnerApps(
     const data: Record<string, string> = {
       widget: 'doodle',
       action,
-      senderName: senderName.slice(0, 60),
       recipientProfileId: partnerId,
       ...(doodleId ? { doodleId } : {})
     }
@@ -698,9 +680,9 @@ async function pushWidgetReloads(db: Db, partnerId: string) {
 /** A targeted test verifies the current installation, even on a multi-device account. */
 async function test(db: Db, messaging: Messaging, caller: PushCaller, body: any): Promise<PushResult> {
   const notification: OutgoingNotification = {
-    title: String(body?.title || 'DuoNest · Powiadomienie testowe').slice(0, 120),
-    body: String(body?.body || 'To jest powiadomienie testowe z DuoNest.').slice(0, 400),
-    url: sanitizePushUrl(body?.url),
+    title: 'Powiadomienie testowe',
+    body: 'Powiadomienia z DuoNest działają na tym urządzeniu.',
+    url: '/tabs/nest',
     category: 'nudges',
     action: 'TEST',
     vibrate: Array.isArray(body?.vibrate) ? body.vibrate.filter((v: any) => typeof v === 'number').slice(0, 10) : undefined,

@@ -16,11 +16,10 @@ export async function initializeDuoAnalytics() {
   if (!available || saving.value) return
   saving.value = true
   try {
-    // Closed beta default. Keep explicit choices so changing this default later
-    // does not mistake automatic collection for a user decision.
-    const allow = localStorage.getItem(consentKey) !== 'no'
+    const allow = localStorage.getItem(consentKey) === 'yes'
     await applyConsent(allow)
     enabled.value = allow
+    if (!allow) clearPendingEvents()
     if (allow && screen) trackDuoScreen(screen)
   } catch {
     // Analytics setup must not delay startup or prevent use of the app.
@@ -38,6 +37,11 @@ async function applyConsent(allow: boolean) {
   if (allow) await FirebaseAnalytics.setEnabled({ enabled: true })
 }
 
+function clearPendingEvents() {
+  localStorage.removeItem(verificationKey)
+  localStorage.removeItem(pairingKey)
+}
+
 async function setEnabled(allow: boolean) {
   if (!available || saving.value) return
   saving.value = true
@@ -45,10 +49,7 @@ async function setEnabled(allow: boolean) {
   try {
     await applyConsent(allow)
     localStorage.setItem(consentKey, allow ? 'yes' : 'no')
-    if (!allow) {
-      localStorage.removeItem(verificationKey)
-      localStorage.removeItem(pairingKey)
-    }
+    if (!allow) clearPendingEvents()
     enabled.value = allow
     if (!allow) lastScreen = undefined
     else if (screen) trackDuoScreen(screen)

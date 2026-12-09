@@ -20,21 +20,22 @@ test('reads the public caption after resolving a short TikTok share URL', async 
     assert.equal(url.href, video)
     return response('<script id="__UNIVERSAL_DATA_FOR_REHYDRATION__">' + JSON.stringify(payload) + '</script>')
   })
-  t.mock.method(formatter, 'formatRecipeWithGroq', async (recipe, budget) => {
+  const format = t.mock.method(formatter, 'formatRecipeWithGroq', async (recipe, budget) => {
     assert.ok(budget > 0 && budget <= 8500)
     return recipe
   })
 
-  const result = await processRecipeImport(shortLink)
+  const result = await processRecipeImport(shortLink, true)
   assert.equal(result.success, true)
   assert.equal(result.recipe.recipeUrl, video)
   assert.equal(result.recipe.title, 'Makaron z pomidorami')
   assert.equal(result.recipe.instructions, caption)
   assert.deepEqual(result.recipe.ingredients, [{ name: '200 g makaronu' }])
   assert.equal(request.mock.callCount(), 2)
+  assert.equal(format.mock.callCount(), 1)
 })
 
-test('uses TikWM when the public page has no caption', async t => {
+test('uses TikWM without sending a recipe to Groq when consent is absent', async t => {
   t.mock.method(external, 'fetchPublicUrl', async url => {
     if (typeof url !== 'string') return response('', 403)
     if (url.startsWith('https://www.tikwm.com/')) {
@@ -42,11 +43,12 @@ test('uses TikWM when the public page has no caption', async t => {
     }
     return Response.json({ embed_type: 'video' })
   })
-  t.mock.method(formatter, 'formatRecipeWithGroq', async recipe => recipe)
+  const format = t.mock.method(formatter, 'formatRecipeWithGroq', async recipe => recipe)
   const result = await processRecipeImport(video)
   assert.equal(result.success, true)
   assert.equal(result.recipe.instructions, caption)
   assert.equal(result.recipe.imageUrl, 'https://www.tikwm.com/cover.jpg')
+  assert.equal(format.mock.callCount(), 0)
 })
 
 test('reports missing captions when TikWM is throttled and oEmbed only returns a player', async t => {
@@ -58,6 +60,6 @@ test('reports missing captions when TikWM is throttled and oEmbed only returns a
   const format = t.mock.method(formatter, 'formatRecipeWithGroq', async recipe => recipe)
   const result = await processRecipeImport(video)
   assert.equal(result.success, false)
-  assert.match(result.error, /odczytać opisu z TikToka/)
+  assert.equal(result.errorCode, 'video_unavailable')
   assert.equal(format.mock.callCount(), 0)
 })

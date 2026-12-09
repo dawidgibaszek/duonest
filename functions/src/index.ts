@@ -38,6 +38,9 @@ import { requestPasswordReset, sendVerificationEmail } from './authEmails'
 import { LAST_FM_CALLBACK_PATH } from './lastFmHandoff'
 import { forwardEmailAction, returnFromLastFm } from './webHandoffs'
 import { manageAccountSessions } from './accountSessions'
+import { beginAccountDeletion, completeAccountDeletion, getAccountDeletionStatus } from './accountDeletion'
+import { manageCommunity } from './communityModeration'
+import { checkCommunityText, requireCommunityTerms } from './communityTerms'
 
 // Inicjalizacja Firebase Admin
 if (getApps().length === 0) {
@@ -80,12 +83,23 @@ export const provisionDuoProfile = region('europe-west1').runWith({ failurePolic
     })
     if (!user) return
     if (user.disabled || (!user.email && !user.providerData.length)) return
-    await syncAccount(db, getRtdb(), {
-      uid: user.uid,
-      email: user.email,
-      name: user.displayName,
-      email_verified: user.emailVerified
-    })
+    try {
+      await syncAccount(db, getRtdb(), {
+        uid: user.uid,
+        email: user.email,
+        name: user.displayName,
+        email_verified: user.emailVerified
+      })
+    } catch (error) {
+      if (!(error instanceof DuoDataError) || error.message !== 'account_deletion_pending') throw error
+    }
+  })
+
+export const resumeAccountDeletion = region('europe-west1')
+  .runWith({ serviceAccount: apiServiceAccount, failurePolicy: true, timeoutSeconds: 540 })
+  .firestore.document('account_deletions/{requestId}').onCreate(async snapshot => {
+    const uid = snapshot.get('uid')
+    if (typeof uid === 'string') await completeAccountDeletion(db, getRtdb(), auth, uid)
   })
 
 export const syncDuoMembership = region('europe-west1').runWith({ failurePolicy: true })
@@ -120,13 +134,7 @@ export const refreshSavedDoodleWidgets = region('europe-west1')
     if (Date.now() - Date.parse(context.timestamp) > 24 * 60 * 60_000) return
     const pid = snapshot.get('partnership_id')
     if (typeof pid === 'string' && pid && !pid.includes('/')) {
-      const authorId = snapshot.get('author_id')
-      const authorName = snapshot.get('author_name')
-      await notifySavedDoodle(db, getMessaging(), pid, {
-        doodleId: snapshot.id,
-        authorId: typeof authorId === 'string' ? authorId : '',
-        authorName: typeof authorName === 'string' ? authorName : ''
-      })
+      await notifySavedDoodle(db, getMessaging(), pid, snapshot.id)
     }
   })
 
@@ -136,13 +144,11 @@ export const refreshDailyDoodleWidgets = region('europe-west1')
     if (!after.exists || Date.now() - Date.parse(context.timestamp) > 24 * 60 * 60_000) return
     const pid = after.get('partnership_id')
     const authorId = after.get('author_id')
-    const authorName = after.get('author_name')
     const strokes = after.get('strokes')
     const sharedAt = after.get('shared_at')
     if (typeof pid !== 'string' || !pid || pid.includes('/') ||
         typeof authorId !== 'string' || !authorId || !Array.isArray(strokes)) return
-    await notifyDailyDoodleWidgets(db, getMessaging(), pid, authorId,
-      typeof authorName === 'string' ? authorName : '', strokes.length > 0,
+    await notifyDailyDoodleWidgets(db, getMessaging(), pid, authorId, strokes.length > 0,
       typeof sharedAt === 'string' && sharedAt === after.get('updated_at') && sharedAt !== before.get('shared_at'))
   })
 
@@ -282,7 +288,7 @@ app.use((req, res, next) => {
   }
   return (petPortrait ? parsePetPortraitJson : wardrobeItem ? parseWardrobeJson : parseJson)(req, res, next)
 })
-app.use('/api/admin', createAdminRouter(db))
+app.use('/api/admin', createAdminRouter(db, getRtdb))
 
 // Middleware uwierzytelniania tokenu Firebase
 async function requireAuth(req: any, res: any, next: any) {
@@ -410,6 +416,7 @@ app.post('/api/avatar', requireAuth, express.raw({ type: AVATAR_MIME_TYPES, limi
   res.set('Cache-Control', 'no-store')
   if (!allowPush(`avatar:${req.user.uid}`, 10)) return res.status(429).json({ error: 'avatar_rate_limited' })
   try {
+    await requireCommunityTerms(db, req.user.uid)
     const type = req.get('Content-Type')?.split(';', 1)[0].trim().toLowerCase()
     if (!isAvatarMimeType(type)) throw new DuoDataError(415, 'Wybierz zdjęcie w obsługiwanym formacie.')
     const image = req.rawBody ?? req.body
@@ -456,6 +463,10 @@ app.post('/api/calendar/subscription', requireAuth, async (req: any, res) => {
 
 app.post('/api/duo/mutate', requireAuth, async (req: any, res) => {
   try {
+    if (['tasks/edit', 'savings/create', 'savings/update', 'savings/deposit', 'meals/save'].includes(req.body?.action)) {
+      await requireCommunityTerms(db, req.user.uid)
+      checkCommunityText(req.body)
+    }
     const result = await mutateDuoData(db, req.user.uid, req.body)
     if (req.body?.action === 'pet/wardrobe') {
       const snapshot = result as PetWardrobeSnapshot
@@ -509,10 +520,7 @@ for (const action of PUSH_ACTIONS) {
       const result = await handlePushAction(db, getMessaging(), {
         uid: req.user.uid,
         profileId: profile.id,
-        partnershipId: profile.partnership_id || null,
-        name: profile.name || null,
-        gender: profile.gender || null,
-        grammatical_gender: profile.grammatical_gender || null
+        partnershipId: profile.partnership_id || null
       }, action, req.body || {})
       res.status(result.status).json(result.body)
     } catch (err: any) {
@@ -592,6 +600,15 @@ app.post('/api/location/history', requireAuth, limit('location_history', 180, 'O
   }
 })
 
+app.post('/api/community', requireAuth, limit('community', 25, 'Odczekaj chwilę przed kolejną operacją.'), async (req: any, res) => {
+  res.set('Cache-Control', 'no-store')
+  try {
+    return res.json(await manageCommunity(db, getRtdb(), req.user.uid, req.body ?? {}))
+  } catch (error) {
+    return respondToDataError(res, error)
+  }
+})
+
 app.post('/api/account/sync', requireAuth, async (req: any, res) => {
   try {
     res.json(await syncAccount(db, getRtdb(), decodedUser(req)))
@@ -609,12 +626,34 @@ app.post('/api/account/sessions', requireAuth, limit('account_sessions', 90, 'Od
   }
 })
 
+app.post('/api/account/delete', requireAuth, async (req: any, res) => {
+  res.set('Cache-Control', 'private, no-store')
+  try {
+    const result = await beginAccountDeletion(db, req.user.uid, req.user.auth_time)
+    return res.status(result.deleted ? 200 : 202).json(result)
+  } catch (error) {
+    return respondToDataError(res, error)
+  }
+})
+
+app.post('/api/account/deletion-status', limit('account_deletion_status', 60, 'Odczekaj chwilę przed kolejnym sprawdzeniem.'), async (req, res) => {
+  res.set('Cache-Control', 'private, no-store')
+  try {
+    const status = await getAccountDeletionStatus(db, req.body?.receipt)
+    if (!status) return res.sendStatus(404)
+    return res.json(status)
+  } catch (error) {
+    return respondToDataError(res, error)
+  }
+})
+
 app.post('/api/pairing/pair', requireAuth, async (req: any, res) => {
   try {
     // Only password accounts must confirm the address (Apple may hide the e-mail)
     if (req.user.firebase?.sign_in_provider === 'password' && req.user.email_verified !== true) {
       return res.status(403).json({ error: 'email_not_verified' })
     }
+    await requireCommunityTerms(db, req.user.uid)
     const retryAfter = await pairingRetryAfter(db, req.user.uid)
     if (retryAfter) {
       res.set('Retry-After', String(retryAfter))

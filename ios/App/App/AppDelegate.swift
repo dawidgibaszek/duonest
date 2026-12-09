@@ -1,5 +1,6 @@
 import UIKit
 import Capacitor
+import FirebaseAnalytics
 import FirebaseAppCheck
 import FirebaseCore
 import FirebaseMessaging
@@ -20,6 +21,14 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
         AppCheck.setAppCheckProviderFactory(DuoAppCheckProviderFactory())
         FirebaseApp.configure()
+        // Earlier beta builds enabled Firebase collection without an explicit choice.
+        let analyticsMigration = "duonest.analytics.opt-in-migrated"
+        if !UserDefaults.standard.bool(forKey: analyticsMigration) {
+            Analytics.setAnalyticsCollectionEnabled(false)
+            Analytics.setConsent([.analyticsStorage: .denied])
+            Analytics.resetAnalyticsData()
+            UserDefaults.standard.set(true, forKey: analyticsMigration)
+        }
         MetricKitDiagnostics.shared.start()
         DuoLocationPlugin.shared.restoreSharing()
         DuoLocationHistory.shared.restore()

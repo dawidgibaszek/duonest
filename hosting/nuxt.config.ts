@@ -13,9 +13,10 @@ export default defineNuxtConfig({
   alias: { '~': repo, '@': repo },
   vite: { vue: { template: { transformAssetUrls: { includeAbsolute: false } } } },
   css: [join(repo, 'assets/css/main.css'), join(repo, 'assets/css/auth.css')],
+  runtimeConfig: { public: { appCheckRecaptchaSiteKey: process.env.NUXT_PUBLIC_APP_CHECK_RECAPTCHA_SITE_KEY || '' } },
   components: [{
     path: join(repo, 'components'),
-    pattern: 'Duo{Admin*,NestDisclosure,PetCharacter,PetItemArt,PetRarityBadge,Download}.vue'
+    pattern: 'Duo{Admin*,NestDisclosure,PetCharacter,PetItemArt,PetRarityBadge,Download,LegalLinks}.vue'
   }],
   app: {
     head: {
@@ -34,7 +35,7 @@ export default defineNuxtConfig({
   },
   nitro: {
     output: { publicDir: output },
-    prerender: { crawlLinks: false, routes: ['/', '/admin'] }
+    prerender: { crawlLinks: false, routes: ['/', '/admin', '/polityka-prywatnosci', '/regulamin', '/pomoc', '/usun-konto'] }
   },
   routeRules: { '/admin': { ssr: false } },
   hooks: {

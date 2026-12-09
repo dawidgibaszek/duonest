@@ -1,5 +1,6 @@
 import { Capacitor } from '@capacitor/core'
 import { duoLocationNative } from '~/utils/duoLocationNative'
+import { backgroundLocationAvailable } from '~/composables/useDuoLocation'
 import { getFirebaseBridge } from '~/composables/useFirebaseBridge'
 import { NATIVE_API_ORIGIN } from '~/utils/duoApiClient'
 
@@ -76,7 +77,7 @@ let recordingRevision = 0
 export async function resumeLocationHistory(expiresAt: number) {
   const auth = getFirebaseBridge().auth
   const uid = auth.currentUser?.uid
-  if (!uid || Capacitor.getPlatform() !== 'android') throw new Error('history_native_required')
+  if (!uid || Capacitor.getPlatform() !== 'android' || !backgroundLocationAvailable.value) throw new Error('history_native_required')
   const status = await locationHistoryApi<LocationHistoryStatus>({ action: 'status' })
   if (!status.recording || status.expiresAt !== expiresAt || auth.currentUser?.uid !== uid) {
     throw new Error('history_session_changed')
@@ -105,7 +106,7 @@ export async function stopLocationHistory({ revoke = false, expectedExpiresAt }:
 export async function startLocationHistory(profile: HistoryProfile) {
   const auth = getFirebaseBridge().auth
   const uid = auth.currentUser?.uid
-  if (!uid || !isNativeHistory()) throw new Error('history_native_required')
+  if (!uid || !isNativeHistory() || !backgroundLocationAvailable.value) throw new Error('history_native_required')
   if (starting) throw new Error('history_start_pending')
   starting = true
   const revision = recordingRevision

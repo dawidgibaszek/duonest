@@ -197,7 +197,7 @@
           </button>
         </form>
 
-        <button type="button" class="wi-manual" @click="isAddSheetOpen = false">
+        <button type="button" class="dn-button-link wi-manual" @click="isAddSheetOpen = false">
           Wolę wpisać ręcznie
         </button>
       </ion-content>

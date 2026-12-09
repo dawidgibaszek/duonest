@@ -11,23 +11,28 @@
         <span class="update-icon"><ion-icon :icon="arrowDownOutline" /></span>
       </div>
       <h1 id="duo-update-title" ref="heading" tabindex="-1">Czas na aktualizację</h1>
-      <p>Dostępna jest nowa wersja DuoNest. Zaktualizuj aplikację, aby dalej z niej korzystać.</p>
+      <p v-if="websiteUpdate">Ta wersja DuoNest wymaga aktualizacji. Sprawdź dostępność wydania na stronie DuoNest.</p>
+      <p v-else>Zaktualizuj DuoNest, aby dalej korzystać z aplikacji.</p>
       <a
         v-if="url"
         class="dn-button-primary update-link"
         :href="url"
         target="_blank"
         rel="noopener noreferrer"
-      >Przejdź do aktualizacji</a>
+      >{{ websiteUpdate ? 'Sprawdź dostępność' : 'Przejdź do aktualizacji' }}</a>
+      <p v-if="websiteUpdate" class="update-help">
+        Potrzebujesz pomocy? <a href="mailto:kontakt@duonestapp.pl">kontakt@duonestapp.pl</a>
+      </p>
     </div>
   </main>
 </template>
 
 <script setup lang="ts">
-import { ref, watchEffect } from 'vue'
+import { computed, ref, watchEffect } from 'vue'
 import { arrowDownOutline } from 'ionicons/icons'
 
-defineProps<{ checking: boolean; url?: string }>()
+const props = defineProps<{ checking: boolean; url?: string }>()
+const websiteUpdate = computed(() => props.url === 'https://duonestapp.pl/')
 
 const heading = ref<HTMLElement>()
 watchEffect(() => heading.value?.focus({ preventScroll: true }), { flush: 'post' })
@@ -101,5 +106,13 @@ watchEffect(() => heading.value?.focus({ preventScroll: true }), { flush: 'post'
 .update-link {
   width: 100%;
   text-decoration: none;
+}
+
+.update-card .update-help {
+  margin: 16px auto 0;
+}
+
+.update-help a {
+  color: var(--dn-ink);
 }
 </style>

@@ -18,6 +18,8 @@
           </a>
         </div>
         <p class="download-availability">Android · wersja {{ androidVersion }} (build {{ androidBuild }})</p>
+        <p v-if="localLegalLinks" class="download-location">Na wspólnej mapie możecie odświeżać wzajemnie swoją pozycję także wtedy, gdy druga osoba nie korzysta z aplikacji. Po włączeniu wybranej funkcji i nadaniu uprawnień DuoNest pobiera lokalizację w tle do odczytów na mapie i w widżecie oraz do zapisywania historii podróży.</p>
+        <DuoLegalLinks :local="localLegalLinks" />
       </div>
     </main>
   </ion-content>
@@ -25,6 +27,8 @@
 
 <script setup lang="ts">
 import { logoApple, logoAndroid } from 'ionicons/icons'
+
+defineProps<{ localLegalLinks?: boolean }>()
 
 const androidVersion = '1.0.14'
 const androidBuild = 14
@@ -85,4 +89,5 @@ const androidBuild = 14
 .download-badge small { font-size: 10px; }
 .download-badge strong { font-size: 17px; }
 .download-card .download-availability { margin: 20px 0 0; font-size: 13px; }
+.download-card .download-location { max-width: 46ch; margin: 20px auto 16px; font-size: 14px; line-height: 1.5; }
 </style>

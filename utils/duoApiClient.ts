@@ -4,6 +4,11 @@ import { getToken, type AppCheck } from 'firebase/app-check'
 
 export const NATIVE_API_ORIGIN = 'https://duonestapp.pl'
 
+export function resolveWebAppCheckSiteKey(appId: string | undefined, hostname: string, configuredKey?: string) {
+  return configuredKey || (appId === '1:273218538953:web:f8daf30bf01ae40a66ec18' &&
+    ['duonestapp.pl', 'www.duonestapp.pl'].includes(hostname) ? '6LfURTUuAAAAAGT3XuoOJNZ0oUj7qhxP2Y9UYRLk' : '')
+}
+
 export function installDuoApiFetch(appCheck?: AppCheck) {
   const native = Capacitor.isNativePlatform()
   let appInfo: ReturnType<typeof App.getInfo> | undefined

@@ -6,6 +6,10 @@ service cloud.firestore {
       return request.auth != null;
     }
 
+    function acceptedCommunityTerms() {
+      return signedIn() && get(/databases/$(database)/documents/community_terms/$(request.auth.uid)).data.version == 1;
+    }
+
     function memberPath() {
       return /databases/$(database)/documents/members/$(request.auth.uid);
     }
@@ -39,12 +43,12 @@ service cloud.firestore {
     }
 
     function samePartnership() {
-      return inPartnership(resource.data.partnership_id)
+      return acceptedCommunityTerms() && inPartnership(resource.data.partnership_id)
         && request.resource.data.partnership_id == resource.data.partnership_id;
     }
 
     function newShared(id) {
-      return request.resource.data.id == id
+      return acceptedCommunityTerms() && request.resource.data.id == id
         && inPartnership(request.resource.data.partnership_id);
     }
 
@@ -55,7 +59,8 @@ service cloud.firestore {
     }
 
     function text(value, limit) {
-      return value == null || (value is string && value.size() <= limit);
+      return value == null || (value is string && value.size() <= limit
+        && (limit > 3000 || !value.matches('(?is)(^|.*[^\\p{L}\\p{N}])(zabiję\\s+cię|zabije\\s+cie|zamorduję\\s+cię|zamorduje\\s+cie|zgwałcę\\s+cię|zgwalce\\s+cie|kill\\s+yourself)($|[^\\p{L}\\p{N}].*)')));
     }
 
     function textField(data, fields, key, limit) {
@@ -93,6 +98,7 @@ service cloud.firestore {
       allow list: if signedIn() && resource.data.get('auth_user_id', null) == request.auth.uid;
 
       allow update: if signedIn() && resource.data.get('auth_user_id', null) == request.auth.uid
+        && (!writtenFields().hasAny(['name', 'current_mood', 'mood_note', 'love_note']) || acceptedCommunityTerms())
         && changedOnly([
           'name', 'avatar_color', 'current_mood', 'mood_note', 'mood_updated_at',
           'love_note', 'gender', 'grammatical_gender',
@@ -146,7 +152,7 @@ service cloud.firestore {
 
     match /partnerships/{pid} {
       allow get: if inPartnership(pid);
-      allow update: if inPartnership(pid)
+      allow update: if acceptedCommunityTerms() && inPartnership(pid)
         && changedOnly(['nest_name', 'anniversary_date', 'pet_name', 'updated_at'])
         && textField(request.resource.data, writtenFields(), 'nest_name', 60)
         && textField(request.resource.data, writtenFields(), 'anniversary_date', 10)
@@ -162,11 +168,11 @@ service cloud.firestore {
 
       match /shopping_categories/{productKey} {
         function validCategoryName(name) {
-          return name is string && name.size() > 0 && name.size() <= 60;
+          return name is string && name.size() > 0 && text(name, 60);
         }
 
         allow read: if inPartnership(pid);
-        allow create, update: if inPartnership(pid)
+        allow create, update: if acceptedCommunityTerms() && inPartnership(pid)
           && ((productKey.matches('p_[A-Za-z0-9_-]{1,600}')
             && request.resource.data.keys().hasOnly(['category'])
             && validCategoryName(request.resource.data.category))
@@ -625,7 +631,7 @@ service cloud.firestore {
       }
 
       allow read: if inPartnership(resource.data.partnership_id);
-      allow create: if inPartnership(request.resource.data.partnership_id)
+      allow create: if acceptedCommunityTerms() && inPartnership(request.resource.data.partnership_id)
         && validDailyDoodle(request.resource.data)
         && (!request.resource.data.keys().hasAny(['shared_at']) || validShare(request.resource.data));
       allow update: if samePartnership()

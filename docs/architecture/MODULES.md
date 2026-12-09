@@ -20,7 +20,7 @@ tags:
 | Dane współdzielone | `pages/tabs/*`, `composables/duo/*` | Bezpośrednie operacje SDK pod Firebase Rules lub mutacje HTTP w `duoMutations.ts`; dla zadań, oszczędności i pet sprawdź transakcje. |
 | Zakupy | `pages/tabs/shopping.vue`, `composables/duo/useShopping.ts` | Wspólne kategorie i kolejność są synchronizowane przez Firestore, także dla zmian zakolejkowanych bez sieci. `clearShoppingCategoryMemory` sprząta dane po rozłączeniu pary. |
 | Firebase Functions | `functions/src/index.ts` | Express, Firebase Admin, funkcje HTTP, triggery Auth/Firestore, harmonogram widżetów lokalizacji i powiadomienia. Logika domenowa w plikach obok. |
-| Publiczny Hosting | `hosting/nuxt.config.ts`, `hosting/pages/index.vue`, `firebase.json` | `scripts/stage-hosting-assets.mjs` składa pliki publikacji, a Hosting kieruje API i obsługę linków akcji do Functions. |
+| Publiczny Hosting | `hosting/nuxt.config.ts`, `hosting/pages/`, `firebase.json` | Skrypt `scripts/stage-hosting-assets.mjs` składa stronę pobrania, politykę prywatności, regulamin i pomoc. Hosting kieruje API i obsługę linków akcji do Functions. |
 | Panel administracyjny | `pages/admin.vue`, `functions/src/adminAccess.ts` | Router admin ma sesję i role niezależne od przebiegu zwykłej sesji aplikacji. |
 | Minigry | `minigames/server.mjs`, `minigames/room.mjs`, `composables/useMinigame.ts` | Osobny serwer Colyseus i transport WebSocket. Serwer udostępnia odczyt lobby Duo dla Pamięciówki, Sudoku i Głaskanki oraz rekordy Głaskanki według wersji zasad. Pokój uwierzytelnia gracza i rozlicza wynik w Firebase. |
 | Android | `android/app/src/main/java/com/belka/duonest/MainActivity.java` | Capacitor, Java, natywne pluginy, WorkManager, FCM, widżety i instrumentacyjne testy widgetów. |

@@ -132,6 +132,7 @@
             </section>
           </template>
 
+          <DuoCommunitySafety v-if="authUser" class="dn-auth-card" />
           <!-- FOOTER: SESSION -->
           <footer class="dn-auth-footer">
             <span class="session-line" v-if="currentUser.email || authUser?.email">
@@ -141,6 +142,7 @@
               Wyloguj się
             </button>
             <DuoLocationHistoryAccess :enabled="Boolean(authUser)" previous-history-only button-class="dn-auth-link dn-auth-link--muted" />
+            <DuoAccountDeletion v-if="authUser" />
           </footer>
         </main>
 

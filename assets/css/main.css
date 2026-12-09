@@ -295,6 +295,23 @@ button {
   outline-offset: -2px;
 }
 
+/* Text links keep their surface clear in every interaction state. */
+:is(.dn-button-link, .dn-auth-link) {
+  --dn-button-surface: transparent;
+  background: transparent !important;
+  box-shadow: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+:is(.dn-button-link, .dn-auth-link):is(:hover, :active):not(:disabled) {
+  text-decoration-thickness: 2px;
+}
+
+:is(.dn-button-link, .dn-auth-link):focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 3px;
+}
+
 ion-input .input-clear-icon,
 .dn-input-clear {
   --dn-button-surface: transparent;
