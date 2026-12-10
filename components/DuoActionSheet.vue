@@ -299,7 +299,6 @@ onUnmounted(() => {
   display: flex;
   flex-direction: column;
   box-sizing: border-box;
-  animation: duoSheetSlideUp 0.28s cubic-bezier(0.16, 1, 0.3, 1) forwards;
   max-height: 85vh;
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
@@ -319,21 +318,6 @@ onUnmounted(() => {
 }
 
 .sheet-expanded .sheet-cancel-container { margin-top: auto; padding-top: 18px; }
-
-@media (prefers-reduced-motion: reduce) {
-  .duo-action-sheet-card { animation: none; transition: none; }
-}
-
-@keyframes duoSheetSlideUp {
-  0% {
-    transform: translateY(100%);
-    opacity: 0.7;
-  }
-  100% {
-    transform: translateY(0);
-    opacity: 1;
-  }
-}
 
 /* TOP HANDLE PILL */
 .sheet-handle {
@@ -574,20 +558,31 @@ onUnmounted(() => {
 }
 
 /* TRANSITIONS */
-.duo-sheet-fade-enter-active,
-.duo-sheet-fade-leave-active {
-  transition: opacity 0.22s ease;
+.duo-sheet-fade-enter-active {
+  transition: opacity 280ms ease-out;
 }
 
-.duo-sheet-fade-enter-from,
+.duo-sheet-fade-leave-active {
+  transition: background-color 106ms ease-out, opacity 220ms cubic-bezier(0.32, 0, 0.67, 1);
+}
+
+.duo-sheet-fade-enter-from { opacity: 0; }
 .duo-sheet-fade-leave-to {
   opacity: 0;
+  background-color: transparent;
+}
+
+.duo-sheet-fade-enter-active .duo-action-sheet-card {
+  transition: transform 280ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .duo-sheet-fade-leave-active .duo-action-sheet-card {
-  transition: transform 0.2s cubic-bezier(0.4, 0, 1, 1), opacity 0.18s ease;
+  transition: transform 220ms cubic-bezier(0.32, 0, 0.67, 1);
+}
+
+.duo-sheet-fade-enter-from .duo-action-sheet-card,
+.duo-sheet-fade-leave-to .duo-action-sheet-card {
   transform: translateY(100%);
-  opacity: 0;
 }
 
 /* DESKTOP RESPONSIVENESS */
@@ -602,24 +597,24 @@ onUnmounted(() => {
     border-radius: 24px;
     max-width: 440px;
     border: 1px solid rgba(229, 230, 232, 0.9);
-    animation: duoModalScaleUp 0.24s cubic-bezier(0.16, 1, 0.3, 1) forwards;
     padding: 18px 20px 20px 20px;
   }
 
-  @keyframes duoModalScaleUp {
-    0% {
-      transform: scale(0.94) translateY(12px);
-      opacity: 0;
-    }
-    100% {
-      transform: scale(1) translateY(0);
-      opacity: 1;
-    }
+  .duo-sheet-fade-enter-from .duo-action-sheet-card,
+  .duo-sheet-fade-leave-to .duo-action-sheet-card {
+    transform: translateY(8px) scale(0.97);
   }
+}
 
+@media (prefers-reduced-motion: reduce) {
+  .duo-sheet-fade-enter-active { transition: opacity 140ms ease-out; }
+  .duo-sheet-fade-leave-active { transition: background-color 84ms ease-out, opacity 140ms ease-out; }
+  .duo-action-sheet-card,
+  .duo-sheet-fade-enter-active .duo-action-sheet-card,
   .duo-sheet-fade-leave-active .duo-action-sheet-card {
-    transform: scale(0.95) translateY(8px);
-    opacity: 0;
+    transition: none;
   }
+  .duo-sheet-fade-enter-from .duo-action-sheet-card,
+  .duo-sheet-fade-leave-to .duo-action-sheet-card { transform: none; }
 }
 </style>

@@ -358,24 +358,37 @@ onUnmounted(() => {
 /* ========================================================== */
 /* TRANSITIONS                                                */
 /* ========================================================== */
-.duo-confirm-fade-enter-active,
+.duo-confirm-fade-enter-active {
+  transition: opacity 220ms ease-out;
+}
+
 .duo-confirm-fade-leave-active {
-  transition: opacity 0.22s ease;
+  transition: background-color 100ms ease-out, opacity 200ms cubic-bezier(0.32, 0, 0.67, 1);
 }
 
-.duo-confirm-fade-enter-active .duo-confirm-card,
+.duo-confirm-fade-enter-active .duo-confirm-card {
+  transition: transform 220ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
 .duo-confirm-fade-leave-active .duo-confirm-card {
-  transition: transform 0.24s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.22s ease;
+  transition: transform 200ms cubic-bezier(0.32, 0, 0.67, 1);
 }
 
-.duo-confirm-fade-enter-from,
+.duo-confirm-fade-enter-from { opacity: 0; }
 .duo-confirm-fade-leave-to {
   opacity: 0;
+  background-color: transparent;
 }
 
 .duo-confirm-fade-enter-from .duo-confirm-card,
 .duo-confirm-fade-leave-to .duo-confirm-card {
-  transform: translateY(24px);
-  opacity: 0;
+  transform: translateY(12px) scale(0.98);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .duo-confirm-fade-enter-active { transition: opacity 140ms ease-out; }
+  .duo-confirm-fade-leave-active { transition: background-color 84ms ease-out, opacity 140ms ease-out; }
+  .duo-confirm-fade-enter-from .duo-confirm-card,
+  .duo-confirm-fade-leave-to .duo-confirm-card { transform: none; }
 }
 </style>
