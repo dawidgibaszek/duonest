@@ -4,7 +4,8 @@
       <div
         v-if="isOpen"
         class="duo-action-sheet-overlay"
-        :class="section ? ['section-page', `section-page--${section}`, 'dn-pastel-actions'] : undefined"
+        :class="[{ 'sheet-dragging': dragging }, section && ['section-page', `section-page--${section}`, 'dn-pastel-actions']]"
+        :style="{ '--sheet-drag-progress': dragStartHeight ? dragOffset / dragStartHeight : 0 }"
         role="dialog"
         aria-modal="true"
         :aria-labelledby="(title || header) ? titleId : undefined"
@@ -12,7 +13,7 @@
       >
         <div
           class="duo-action-sheet-card"
-          :class="{ 'sheet-plain-buttons': plainButtons, 'sheet-expanded': expanded, 'sheet-dragging': dragging }"
+          :class="{ 'sheet-plain-buttons': plainButtons, 'sheet-expanded': expanded }"
           :style="{ '--sheet-drag-offset': dragOffset + 'px', '--sheet-drag-height': dragHeight ? dragHeight + 'px' : undefined }"
           ref="cardRef"
           @pointerdown="startDrag"
@@ -219,7 +220,7 @@ function startDrag(event: PointerEvent) {
 function moveDrag(event: PointerEvent) {
   if (event.pointerId !== dragPointer) return
   const offset = event.clientY - dragStartY
-  dragOffset.value = Math.max(0, offset)
+  dragOffset.value = Math.min(dragStartHeight, Math.max(0, offset))
   dragHeight.value = offset < 0 && !expanded.value ? dragStartHeight - offset : 0
 }
 
@@ -236,7 +237,7 @@ function finishDrag(event: PointerEvent) {
   const distance = event.clientY - dragStartY
   if (distance > 55) {
     dragging.value = false
-    dragOffset.value = Math.max(distance, dragOffset.value)
+    dragOffset.value = Math.min(dragStartHeight, Math.max(distance, dragOffset.value))
     dragHeight.value = 0
     dragPointer = null
     handleCancelClick()
@@ -279,10 +280,11 @@ onUnmounted(() => {
   flex-direction: column;
   justify-content: flex-end;
   align-items: center;
-  background: rgba(28, 27, 25, 0.32);
+  background-color: rgba(28, 27, 25, calc(0.32 * (1 - var(--sheet-drag-progress, 0))));
   padding: 0;
   box-sizing: border-box;
   touch-action: manipulation;
+  transition: background-color 180ms ease-out;
 }
 
 /* SHEET CARD */
@@ -306,7 +308,11 @@ onUnmounted(() => {
   transition: translate 180ms ease-out;
 }
 
-.duo-action-sheet-card.sheet-dragging {
+.sheet-dragging {
+  transition: none;
+}
+
+.sheet-dragging .duo-action-sheet-card {
   height: var(--sheet-drag-height, auto);
   max-height: var(--sheet-expanded-height);
   transition: none;
@@ -563,12 +569,12 @@ onUnmounted(() => {
 }
 
 .duo-sheet-fade-leave-active {
-  transition: background-color 106ms ease-out, opacity 220ms cubic-bezier(0.32, 0, 0.67, 1);
+  --sheet-dismiss-motion: 220ms cubic-bezier(0.32, 0, 0.67, 1);
+  transition: background-color var(--sheet-dismiss-motion);
 }
 
 .duo-sheet-fade-enter-from { opacity: 0; }
 .duo-sheet-fade-leave-to {
-  opacity: 0;
   background-color: transparent;
 }
 
@@ -577,12 +583,15 @@ onUnmounted(() => {
 }
 
 .duo-sheet-fade-leave-active .duo-action-sheet-card {
-  transition: transform 220ms cubic-bezier(0.32, 0, 0.67, 1);
+  transition: transform var(--sheet-dismiss-motion), opacity var(--sheet-dismiss-motion);
 }
 
-.duo-sheet-fade-enter-from .duo-action-sheet-card,
-.duo-sheet-fade-leave-to .duo-action-sheet-card {
+.duo-sheet-fade-enter-from .duo-action-sheet-card {
   transform: translateY(100%);
+}
+
+.duo-sheet-fade-leave-to .duo-action-sheet-card {
+  transform: translateY(calc(100% - var(--sheet-drag-offset, 0px)));
 }
 
 /* DESKTOP RESPONSIVENESS */
@@ -604,17 +613,22 @@ onUnmounted(() => {
   .duo-sheet-fade-leave-to .duo-action-sheet-card {
     transform: translateY(8px) scale(0.97);
   }
+
+  .duo-sheet-fade-leave-to .duo-action-sheet-card { opacity: 0; }
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .duo-action-sheet-overlay,
+  .duo-action-sheet-card { transition: none; }
   .duo-sheet-fade-enter-active { transition: opacity 140ms ease-out; }
-  .duo-sheet-fade-leave-active { transition: background-color 84ms ease-out, opacity 140ms ease-out; }
-  .duo-action-sheet-card,
-  .duo-sheet-fade-enter-active .duo-action-sheet-card,
-  .duo-sheet-fade-leave-active .duo-action-sheet-card {
-    transition: none;
+  .duo-sheet-fade-leave-active {
+    --sheet-dismiss-motion: 140ms ease-out;
+    transition: background-color var(--sheet-dismiss-motion);
   }
+  .duo-sheet-fade-enter-active .duo-action-sheet-card { transition: none; }
+  .duo-sheet-fade-leave-active .duo-action-sheet-card { transition: opacity var(--sheet-dismiss-motion); }
   .duo-sheet-fade-enter-from .duo-action-sheet-card,
   .duo-sheet-fade-leave-to .duo-action-sheet-card { transform: none; }
+  .duo-sheet-fade-leave-to .duo-action-sheet-card { opacity: 0; }
 }
 </style>

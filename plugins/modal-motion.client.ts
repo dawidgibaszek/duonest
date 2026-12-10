@@ -1,12 +1,18 @@
 import { createAnimation, type ModalDragEventDetail } from '@ionic/core'
 
+function getDismissDuration(reducedMotion: boolean) {
+  return reducedMotion ? 140 : 220
+}
+
 function modalLeave(modal: HTMLIonModalElement) {
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
   const animation = createAnimation()
-    .duration(reducedMotion ? 140 : 220)
+    .duration(getDismissDuration(reducedMotion))
     .easing(reducedMotion ? 'ease-out' : 'cubic-bezier(0.32, 0, 0.67, 1)')
-  const content = modal.shadowRoot?.querySelector<HTMLElement>('[part~="content"]')
-  const backdrop = modal.shadowRoot?.querySelector<HTMLElement>('[part~="backdrop"]')
+  const root = modal.shadowRoot
+  const content = root?.querySelector<HTMLElement>('[part~="content"]')
+  const shadow = root?.querySelector<HTMLElement>('.modal-shadow')
+  const backdrop = root?.querySelector<HTMLElement>('[part~="backdrop"]')
 
   if (content) {
     const style = getComputedStyle(content)
@@ -14,6 +20,7 @@ function modalLeave(modal: HTMLIonModalElement) {
     const bottom = modal.getBoundingClientRect().bottom
     const isSheet = modal.classList.contains('modal-sheet') || bounds.bottom >= bottom - 1
     const panel = createAnimation().addElement(content)
+    if (shadow) panel.addElement(shadow)
 
     if (!reducedMotion) {
       const distance = isSheet ? Math.max(0, bottom - bounds.top) : 16
@@ -26,11 +33,7 @@ function modalLeave(modal: HTMLIonModalElement) {
   }
 
   if (backdrop) {
-    animation.addAnimation(createAnimation().addElement(backdrop).easing('linear').keyframes([
-      { offset: 0, opacity: getComputedStyle(backdrop).opacity, easing: 'ease-out' },
-      { offset: reducedMotion ? 0.6 : 0.48, opacity: '0' },
-      { offset: 1, opacity: '0' }
-    ]))
+    animation.addAnimation(createAnimation().addElement(backdrop).fromTo('opacity', getComputedStyle(backdrop).opacity, '0'))
   }
 
   return animation
@@ -72,12 +75,12 @@ export default defineNuxtPlugin((nuxtApp) => {
     if (!(slide?.effect instanceof KeyframeEffect) || slide.effect.getKeyframes().at(-1)?.transform !== 'translateY(100%)') return
 
     const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    const panelDuration = reducedMotion ? 140 : 220
+    const duration = getDismissDuration(reducedMotion)
     // Speed up the release Ionic already started so its own dismissal and cleanup still run.
-    speedUpAnimation(root?.querySelector('[part~="backdrop"]'), 'backdropAnimation', reducedMotion ? 84 : 106)
-    speedUpAnimation(content, 'wrapperAnimation', panelDuration)
-    speedUpAnimation(root?.querySelector('.modal-shadow'), 'wrapperAnimation', panelDuration)
-    speedUpAnimation(modal.querySelector('.ion-page'), 'contentAnimation', panelDuration)
+    speedUpAnimation(root?.querySelector('[part~="backdrop"]'), 'backdropAnimation', duration)
+    speedUpAnimation(content, 'wrapperAnimation', duration)
+    speedUpAnimation(root?.querySelector('.modal-shadow'), 'wrapperAnimation', duration)
+    speedUpAnimation(modal.querySelector('.ion-page'), 'contentAnimation', duration)
   }, { capture: true, signal: events.signal })
 
   nuxtApp.vueApp.onUnmount(() => events.abort())
