@@ -107,8 +107,8 @@
                 :disabled="locationSharingStopping || locationSharingStarting" @click="stopLocationFromSettings">
                 {{ locationSharingStopping ? 'Zatrzymywanie…' : pendingStop && !isLocationSharing ? 'Ponów usunięcie odczytu' : 'Zatrzymaj udostępnianie lokalizacji' }}
               </button>
-              <button v-else-if="canStartLocation" type="button" class="dn-button-primary rl-full-btn"
-                :disabled="locationSharingStarting" @click="startSharing">
+              <button v-else-if="canStartLocation || isMobileUiPreview" type="button" class="dn-button-primary rl-full-btn"
+                :disabled="!canStartLocation || locationSharingStarting" @click="startSharing">
                 <ion-icon :icon="ioniconsLocationOutline" aria-hidden="true" />
                 {{ locationSharingStarting ? 'Włączanie…' : 'Włącz udostępnianie' }}
               </button>
@@ -117,10 +117,10 @@
                 :disabled="locationSharingStarting || locationSharingStopping" @click="retryFirstFix">
                 Ponów odczyt mojej pozycji
               </button>
-              <button v-if="canStartLocation" type="button" class="dn-button-secondary rl-full-btn"
-                @click="openSystemLocationSettings">
+              <button v-if="canStartLocation || isMobileUiPreview" type="button" class="dn-button-secondary rl-full-btn"
+                :disabled="!canStartLocation" @click="openSystemLocationSettings">
                 <ion-icon :icon="ioniconsSettingsOutline" aria-hidden="true" />
-                {{ locationSettingsButtonLabel }}
+                {{ isMobileUiPreview ? 'Ustawienia lokalizacji w telefonie' : locationSettingsButtonLabel }}
               </button>
               <DuoLocationHistoryAccess :enabled="isOpen" button-class="dn-button-secondary rl-full-btn" />
             </div>
@@ -161,10 +161,10 @@
             </div>
 
             <button
-              v-if="pushPermission !== 'denied' && isPushSupported && (!isMasterPushChecked || (isPushNativeApp && !nativeRegistered))"
+              v-if="isPushSupported ? pushPermission !== 'denied' && (!isMasterPushChecked || (isPushNativeApp && !nativeRegistered)) : isMobileUiPreview"
               type="button"
               class="dn-button-primary rl-full-btn"
-              :disabled="isPushSubscribing || isTestingPush"
+              :disabled="!isPushSupported || isPushSubscribing || isTestingPush"
               @click="requestPushPermission()"
             >
               {{ isMasterPushChecked ? 'Ponów rejestrację' : 'Zezwól na powiadomienia' }}
@@ -213,12 +213,13 @@
             </DuoNestDisclosure>
           </section>
 
-          <section v-if="diagnostics.available || usageAnalytics.available" class="rl-section">
+          <section v-if="isMobileUiPreview || diagnostics.available || usageAnalytics.available" class="rl-section">
             <div class="rl-section-head">
               <h3 class="rl-section-title"><DuoNestIcon name="settings-privacy" tile />Prywatność</h3>
             </div>
+            <p v-if="isMobileUiPreview" class="rl-desc">Te zgody możesz zmienić w aplikacji mobilnej.</p>
             <div class="rl-list">
-              <div v-if="diagnostics.available" class="rl-toggle-row">
+              <div v-if="diagnostics.available || isMobileUiPreview" class="rl-toggle-row">
                 <span class="rl-row-body">
                   <span class="rl-row-title">Wysyłaj raporty diagnostyczne</span>
                   <span class="rl-row-sub">Pomóż nam poprawiać wydajność DuoNest. Raporty nie zawierają treści z aplikacji ani danych konta.</span>
@@ -226,12 +227,12 @@
                 <ion-toggle
                   aria-label="Wysyłaj raporty diagnostyczne"
                   :checked="diagnostics.enabled.value"
-                  :disabled="diagnosticsSaving"
+                  :disabled="!diagnostics.available || diagnosticsSaving"
                   @ionChange="handleDiagnosticsToggle"
                 />
               </div>
               <p v-if="diagnostics.available && diagnosticsError" class="rl-error" role="alert">{{ diagnosticsError }}</p>
-              <div v-if="usageAnalytics.available" class="rl-toggle-row">
+              <div v-if="usageAnalytics.available || isMobileUiPreview" class="rl-toggle-row">
                 <span class="rl-row-body">
                   <span class="rl-row-title">Udostępniaj statystyki użycia</span>
                   <span class="rl-row-sub">Pomóż nam rozwijać najczęściej używane funkcje. Treści i dane konta nie są przesyłane.</span>
@@ -239,7 +240,7 @@
                 <ion-toggle
                   aria-label="Udostępniaj statystyki użycia"
                   :checked="usageAnalytics.enabled.value"
-                  :disabled="usageAnalytics.saving.value"
+                  :disabled="!usageAnalytics.available || usageAnalytics.saving.value"
                   @ionChange="handleAnalyticsToggle"
                 />
               </div>
@@ -275,10 +276,17 @@
               </div>
               <p v-if="pairingError" class="rl-error">{{ pairingError }}</p>
             </template>
-            <button v-else type="button" class="dn-button-link rl-danger-link" @click="handleDisconnect">
-              Rozłącz konto pary
-            </button>
-            <DuoCommunitySafety :partnership-id="partnership?.id" />
+            <DuoNestDisclosure class="settings-inline-disclosure">
+              <template #summary>
+                <DuoNestIcon name="settings-privacy" />
+                <span>{{ partnership ? 'Bezpieczeństwo w parze' : 'Bezpieczeństwo' }}</span>
+              </template>
+              <DuoCommunitySafety :partnership-id="partnership?.id" />
+              <button v-if="partnership" type="button" class="dn-button-link rl-danger-link settings-pair-disconnect" @click="handleDisconnect">
+                <ion-icon :icon="ioniconsUnlinkOutline" aria-hidden="true" />
+                Rozłącz konto pary
+              </button>
+            </DuoNestDisclosure>
             <p class="rl-desc pair-help">W sprawie DuoNest napisz na <a href="mailto:kontakt@duonestapp.pl">kontakt@duonestapp.pl</a>.</p>
           </section>
 
@@ -804,6 +812,7 @@ import { MUSIC_SERVICES, useMusic } from '~/composables/useMusic'
 import { useConfirm } from '~/composables/useConfirm'
 import { normalizeGenderIdentity } from '~/functions/src/duoGrammar'
 import { translateAppError } from '~/utils/errorTranslator'
+import { isMobileUiPreview } from '~/utils/mobileUiPreview'
 import { AVATAR_ACCEPT, AVATAR_MAX_FILE_MB } from '~/utils/avatarStorage'
 import { hslToHex } from '~/utils/duoColors'
 import DuoMusicCard from '~/components/DuoMusicCard.vue'
@@ -822,6 +831,7 @@ const usageAnalytics = useDuoAnalytics()
 const analyticsError = ref('')
 
 async function handleAnalyticsToggle(event: CustomEvent<{ checked: boolean }>) {
+  if (!usageAnalytics.available) return
   analyticsError.value = ''
   try {
     await usageAnalytics.setEnabled(event.detail.checked)
@@ -836,6 +846,7 @@ const diagnosticsSaving = ref(false)
 const diagnosticsError = ref('')
 
 async function handleDiagnosticsToggle(event: CustomEvent<{ checked: boolean }>) {
+  if (!diagnostics.available) return
   diagnosticsSaving.value = true
   diagnosticsError.value = ''
   try {
@@ -1681,6 +1692,21 @@ const handleSignOut = async () => {
 .settings-inline-disclosure { margin-top: 10px; border-top: 1px solid var(--dn-line); }
 .settings-inline-disclosure :deep(.nest-disclosure-trigger) { min-height: 44px; border: 0; color: var(--dn-ink); font-size: 13px; font-weight: 650; }
 :is(.settings-inline-disclosure, .rl-language) :deep(.nest-disclosure-trigger:focus-visible) { outline: 2px solid var(--dn-accent-ink); outline-offset: -2px; }
+.rl-danger-link.settings-pair-disconnect {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 44px;
+  margin: 0;
+  padding: 4px 8px;
+  border-top: 1px solid var(--dn-line);
+  font-size: 13px;
+  font-weight: 650;
+  text-align: start;
+  outline-offset: -2px;
+}
+.settings-pair-disconnect ion-icon { flex: none; font-size: 16px; }
 .settings-notification-options .rl-full-btn { margin-bottom: 4px; }
 
 .nest-settings-stack .rl-code {

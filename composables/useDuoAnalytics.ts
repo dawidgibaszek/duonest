@@ -20,12 +20,12 @@ export async function initializeDuoAnalytics() {
     await applyConsent(allow)
     enabled.value = allow
     if (!allow) clearPendingEvents()
-    if (allow && screen) trackDuoScreen(screen)
   } catch {
     // Analytics setup must not delay startup or prevent use of the app.
   } finally {
     saving.value = false
   }
+  reportCurrentScreen()
 }
 
 async function applyConsent(allow: boolean) {
@@ -52,13 +52,13 @@ async function setEnabled(allow: boolean) {
     if (!allow) clearPendingEvents()
     enabled.value = allow
     if (!allow) lastScreen = undefined
-    else if (screen) trackDuoScreen(screen)
   } catch (error) {
     await applyConsent(previous).catch(() => undefined)
     throw error
   } finally {
     saving.value = false
   }
+  reportCurrentScreen()
 }
 
 export function trackDuoEvent(name: FeatureEvent | OnboardingEvent, method?: 'email' | 'google' | 'apple') {
@@ -66,11 +66,19 @@ export function trackDuoEvent(name: FeatureEvent | OnboardingEvent, method?: 'em
   void FirebaseAnalytics.logEvent({ name, params: method ? { method } : undefined }).catch(() => undefined)
 }
 
-export function trackDuoScreen(name: string) {
+export function trackDuoScreen(name: string | undefined) {
   screen = name
-  if (!available || !enabled.value || name === lastScreen) return
+  if (!name) lastScreen = undefined
+  reportCurrentScreen()
+}
+
+function reportCurrentScreen() {
+  const name = screen
+  if (!available || !enabled.value || saving.value || !name || name === lastScreen) return
   lastScreen = name
-  void FirebaseAnalytics.setCurrentScreen({ screenName: name, screenClassOverride: 'DuoNest' }).catch(() => undefined)
+  void FirebaseAnalytics.setCurrentScreen({ screenName: name, screenClassOverride: 'DuoNest' }).catch(() => {
+    if (lastScreen === name) lastScreen = undefined
+  })
 }
 
 // The marker stays on the device. A verification link often opens outside the app.

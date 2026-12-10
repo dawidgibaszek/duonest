@@ -8,6 +8,7 @@ import { androidBackgroundLocationDisclosure, backgroundLocationAvailable, nativ
 import { useConfirm } from '~/composables/useConfirm'
 import { parseTripUpload, processLocationTrip } from '../shared/locationTrip'
 import { historyThumbnailPath } from '~/utils/duoHistoryReplay'
+import { isMobileUiPreview } from '~/utils/mobileUiPreview'
 import { locationPeriodBounds, summarizeLocationTrips, type LocationPeriod } from '../shared/locationSummary'
 import type { DuoMapPin } from '~/utils/duoMapPin'
 
@@ -623,7 +624,7 @@ onBeforeUnmount(() => {
     <div v-else-if="settings" class="history-scroll history-privacy">
       <div v-if="loading && !status" class="history-skeleton" role="status" aria-label="Wczytuję ustawienia"><span/><span/><span/></div>
       <template v-else-if="status">
-        <section v-if="nativeHistory || embedded" class="history-preferences">
+        <section v-if="nativeHistory || embedded || isMobileUiPreview" class="history-preferences">
           <div class="history-preference-title">
             <h3>Rejestrowanie podróży</h3>
             <span v-if="deviceActive && status.recording && !device.suspended && device.state !== 'storageUnavailable'" class="history-recording">Włączone</span>
@@ -638,8 +639,8 @@ onBeforeUnmount(() => {
             <p v-else-if="status.recording" role="status">Historia jest aktywna na innym urządzeniu lub ten telefon wymaga ponownego włączenia. Włączenie tutaj zakończy poprzednią sesję.</p>
             <p v-if="!status.available">Nowe sesje rejestrowania są obecnie niedostępne.</p>
           </template>
-          <label v-if="canRecord && !deviceActive && !canResume">Dokładność rejestrowania
-            <select v-model="profile" :disabled="saving">
+          <label v-if="(canRecord || isMobileUiPreview) && !deviceActive && !canResume">Dokładność rejestrowania
+            <select v-model="profile" :disabled="saving || !canRecord">
               <option value="economy">Oszczędna</option>
               <option value="balanced">Zrównoważona</option>
               <option value="precise">Wysoka</option>
@@ -648,11 +649,11 @@ onBeforeUnmount(() => {
           </label>
           <div class="history-preference-actions">
             <button v-if="canResume" type="button" class="dn-button-primary" :disabled="saving" @click="save('resume')">Wznów rejestrowanie</button>
-            <button v-else-if="canRecord && status.available && !(deviceActive && status.recording)" type="button" class="dn-button-primary"
-              :disabled="saving" @click="save('start')">Włącz rejestrowanie podróży</button>
+            <button v-else-if="(isMobileUiPreview || (canRecord && status.available)) && !(deviceActive && status.recording)" type="button" class="dn-button-primary"
+              :disabled="saving || !canRecord" @click="save('start')">Włącz rejestrowanie podróży</button>
             <button v-if="nativeHistory && (status.recording || deviceActive)" type="button" class="dn-button-secondary" :disabled="saving"
               @click="save('stop')">Zatrzymaj rejestrowanie</button>
-            <button v-if="canRecord" type="button" class="dn-button-secondary" @click="openHistoryLocationSettings">Otwórz ustawienia telefonu</button>
+            <button v-if="canRecord || isMobileUiPreview" type="button" class="dn-button-secondary" :disabled="!canRecord" @click="openHistoryLocationSettings">Otwórz ustawienia telefonu</button>
           </div>
           <small v-if="status.recording && status.expiresAt > 0">Sesja ważna do {{ new Date(status.expiresAt).toLocaleString('pl-PL') }}.</small>
         </section>

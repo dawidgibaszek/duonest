@@ -6,6 +6,7 @@ import { nativeLocation, useDuoLocation, type DuoPosition } from '~/composables/
 import { isNativeHistory, locationHistoryApi, type LocationHistoryStatus } from '~/composables/useDuoLocationHistory'
 import { batteryDeadOutline, bookmarkOutline, locateOutline, peopleOutline, refreshOutline, shieldCheckmarkOutline, timeOutline } from 'ionicons/icons'
 import { appleMaps } from '~/utils/duoAppleMaps'
+import { isMobileUiPreview } from '~/utils/mobileUiPreview'
 import type { DuoMapPin } from '~/utils/duoMapPin'
 
 const { ownAvatarImage, partnerAvatarImage } = useDuoAvatars()
@@ -632,11 +633,11 @@ async function stop() {
                 :disabled="!native || stopping || updatingSharing" :aria-describedby="!native ? webPrivacyId : undefined" @click="stop">
                 {{ stopping ? 'Zatrzymuję…' : (sharing || myPosition) ? 'Zatrzymaj udostępnianie' : 'Usuń ostatni odczyt' }}
               </button>
-              <button v-else-if="canStartLocation" type="button" class="dn-button-primary" :disabled="updatingSharing"
+              <button v-else-if="canStartLocation || isMobileUiPreview" type="button" class="dn-button-primary" :disabled="!canStartLocation || updatingSharing"
                 @click="startSharing">
                 {{ updatingSharing ? 'Włączam…' : 'Włącz udostępnianie' }}
               </button>
-              <button v-if="canStartLocation" type="button" class="dn-button-secondary" @click="openSystemLocationSettings">
+              <button v-if="canStartLocation || isMobileUiPreview" type="button" class="dn-button-secondary" :disabled="!canStartLocation" @click="openSystemLocationSettings">
                 <ion-icon :icon="ioniconsSettingsOutline" aria-hidden="true" />
                 {{ native ? locationSettingsButtonLabel : 'Ustawienia lokalizacji w telefonie' }}
               </button>

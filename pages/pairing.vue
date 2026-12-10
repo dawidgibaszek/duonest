@@ -183,12 +183,13 @@
                 </button>
                 <h2 id="pair-scanner-title" class="qrs-title">Zeskanuj kod parowania</h2>
                 <button
-                  v-if="isTorchSupported && scanState !== 'blocked'"
+                  v-if="isMobileUiPreview || (isTorchSupported && scanState !== 'blocked')"
                   type="button"
                   class="qrs-round"
                   :class="{ 'qrs-round--on': isTorchOn }"
                   :aria-pressed="isTorchOn"
                   :aria-label="isTorchOn ? 'Wyłącz latarkę' : 'Włącz latarkę'"
+                  :disabled="!isTorchSupported || scanState === 'blocked'"
                   @click="toggleTorch"
                 >
                   <ion-icon :icon="isTorchOn ? ioniconsFlash : ioniconsFlashOutline" />
@@ -227,7 +228,7 @@
                     <span class="qrs-round qrs-round--lg dn-pastel-icon" data-tone="mint"><ion-icon :icon="ioniconsKeypadOutline" /></span>
                     <span>Wpisz kod</span>
                   </button>
-                  <button v-if="hasMultipleCameras" type="button" class="qrs-action dn-button-preview" @click="switchCamera">
+                  <button v-if="hasMultipleCameras || isMobileUiPreview" type="button" class="qrs-action dn-button-preview" :disabled="!hasMultipleCameras" @click="switchCamera">
                     <span class="qrs-round qrs-round--lg dn-pastel-icon" data-tone="rose"><ion-icon :icon="ioniconsCameraReverseOutline" /></span>
                     <span>Obróć</span>
                   </button>
@@ -251,6 +252,10 @@
                     <button type="button" class="dn-auth-btn dn-auth-btn--outline" @click="startScanner">
                       <ion-icon :icon="ioniconsRefreshOutline" />
                       <span>Spróbuj ponownie</span>
+                    </button>
+                    <button v-if="isMobileUiPreview" type="button" class="dn-auth-btn dn-auth-btn--outline" disabled>
+                      <ion-icon :icon="ioniconsCameraReverseOutline" aria-hidden="true" />
+                      <span>Obróć kamerę</span>
                     </button>
                     <button type="button" class="dn-auth-link dn-auth-link--muted" @click="enterCodeManually">
                       Wpisz kod ręcznie
@@ -283,6 +288,7 @@ import { Html5Qrcode } from 'html5-qrcode'
 import { isPairingCode } from '~/functions/src/pairingCode'
 import { useDuoState } from '~/composables/useDuoState'
 import { translateAppError } from '~/utils/errorTranslator'
+import { isMobileUiPreview } from '~/utils/mobileUiPreview'
 
 const {
   authUser,

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { locationHistoryApi, type LocationHistoryStatus } from '~/composables/useDuoLocationHistory'
 import { useDuoAvatars } from '~/composables/useDuoAvatars'
+import { isMobileUiPreview } from '~/utils/mobileUiPreview'
 
 const props = defineProps<{ enabled: boolean; previousHistoryOnly?: boolean; buttonClass?: string }>()
 const { authUser, currentUser, currentUserAccentColor, partnership } = useDuoState()
@@ -29,7 +30,7 @@ watch([() => props.enabled, scope], ([enabled], _, onCleanup) => {
 </script>
 
 <template>
-  <button v-if="visible" type="button" :class="buttonClass" @click="opened = true">Historia podróży</button>
+  <button v-if="visible || (enabled && isMobileUiPreview && !previousHistoryOnly)" type="button" :class="buttonClass" @click="opened = true">Historia podróży</button>
   <ion-modal :is-open="opened" class="history-access-modal" :aria-labelledby="titleId" @willDismiss="opened = false">
     <LazyDuoLocationHistory v-if="opened" :scope="scope" :title-id="titleId" :person="person" @close="opened = false" />
   </ion-modal>

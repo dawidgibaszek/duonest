@@ -22,7 +22,7 @@ tags:
 | Element | Istniejący wzorzec |
 | --- | --- |
 | Pola konta | `DuoAuthField.vue` i style `auth.css`. Sprawdź etykietę i fokus. |
-| Dolne arkusze i potwierdzenia | `DuoActionSheet.vue`, `DuoConfirmModal.vue`, `useSheetTransition.ts`. Sprawdź obsługę dotyku, klawiaturę, kolejność fokusu i ostrożne akcje domyślne. |
+| Dolne arkusze i potwierdzenia | Tło gaśnie przed końcem przejścia panelu. Sprawdź zamknięcie przyciskiem, dotknięciem tła i gestem, a także obsługę klawiatury i kolejność fokusu. [Modale Ionic](../../plugins/modal-motion.client.ts), [arkusze akcji](../../components/DuoActionSheet.vue), [potwierdzenia](../../components/DuoConfirmModal.vue), [sekwencja ekranów](../../composables/useSheetTransition.ts). |
 | Komunikaty i stany | `DuoToast.vue`, `DuoOfflineScreen.vue`, `DuoRequiredUpdate.vue`. Pokaż oczekiwanie, brak danych, błąd lub przerwanie tam, gdzie użytkownik może je napotkać. |
 | Sekcje domu | `DuoSectionMenu.vue`, `DuoSectionBack.vue`, `pages/tabs/nest.vue`. Możliwe są układ i preferencje widoczności użytkownika. |
 | Ruch i ilustracje | `pages/tabs.vue` oraz style auth uwzględniają `prefers-reduced-motion`. Grafika pet używa także Rive. Zachowuj możliwość wykonania podstawowych czynności bez animacji. |

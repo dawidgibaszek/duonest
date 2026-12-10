@@ -1,11 +1,19 @@
 <template>
   <div class="community-safety">
     <template v-if="partnershipId">
-      <h4>Bezpieczeństwo w parze</h4>
-      <div class="community-actions">
-        <button type="button" class="dn-button-secondary" :disabled="busy" @click="startReport('content')">Zgłoś treść</button>
-        <button type="button" class="dn-button-secondary" :disabled="busy" @click="startReport('person')">Zgłoś osobę</button>
-        <button type="button" class="dn-button-secondary" :disabled="busy" @click="block">Zablokuj kontakt</button>
+      <div>
+        <button type="button" class="community-row dn-local-button-colors" :disabled="busy" @click="startReport('content')">
+          <ion-icon :icon="documentTextOutline" aria-hidden="true" />
+          Zgłoś treść
+        </button>
+        <button type="button" class="community-row dn-local-button-colors" :disabled="busy" @click="startReport('person')">
+          <ion-icon :icon="flagOutline" aria-hidden="true" />
+          Zgłoś osobę
+        </button>
+        <button type="button" class="community-row community-row--danger dn-local-button-colors" :disabled="busy" @click="block">
+          <ion-icon :icon="banOutline" aria-hidden="true" />
+          Zablokuj kontakt
+        </button>
       </div>
       <form v-if="kind" class="community-report" :aria-label="kind === 'content' ? 'Zgłoszenie treści' : 'Zgłoszenie osoby'" @submit.prevent="report">
         <label v-if="kind === 'content'">
@@ -41,7 +49,11 @@
       </form>
     </template>
     <details @toggle="loadBlocks">
-      <summary>Zablokowane osoby</summary>
+      <summary class="community-row">
+        <ion-icon :icon="lockClosedOutline" aria-hidden="true" />
+        Zablokowane osoby
+        <ion-icon class="community-chevron" :icon="chevronDownOutline" aria-hidden="true" />
+      </summary>
       <p v-if="loading" role="status">Wczytywanie…</p>
       <ul v-else-if="blocks.length">
         <li v-for="person in blocks" :key="person.id">
@@ -57,6 +69,7 @@
 </template>
 
 <script setup lang="ts">
+import { banOutline, chevronDownOutline, documentTextOutline, flagOutline, lockClosedOutline } from 'ionicons/icons'
 import { getFirebaseBridge } from '~/composables/useFirebaseBridge'
 import { useConfirm } from '~/composables/useConfirm'
 import { useDuoState } from '~/composables/useDuoState'
@@ -152,14 +165,38 @@ async function unblock(id: string) {
 </script>
 
 <style scoped>
-.community-safety, .community-report, .community-report label { display: grid; gap: .55rem; min-width: 0; }
-.community-safety h4, .community-safety p { margin: 0; }
-.community-safety h4 { font-size: .95rem; font-weight: 750; }
+.community-report, .community-report label { display: grid; gap: .55rem; min-width: 0; }
+.community-safety p { margin: 0; }
 .community-actions { display: flex; flex-wrap: wrap; gap: .45rem; }
-.community-safety summary { min-height: 44px; padding-block: .6rem; font-weight: 700; cursor: pointer; }
+.community-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 44px;
+  padding: 4px 8px;
+  border: 0;
+  border-top: 1px solid var(--dn-line);
+  background: transparent;
+  color: var(--dn-ink);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 650;
+  text-align: start;
+  cursor: pointer;
+}
+.community-row--danger { color: var(--dn-danger); }
+.community-row:disabled { opacity: .45; cursor: default; }
+.community-row:is(:hover, :active):not(:disabled) { background: var(--dn-soft); }
+.community-row:focus-visible { outline: 2px solid var(--dn-accent-ink); outline-offset: -2px; }
+.community-row ion-icon { flex: none; font-size: 16px; }
+.community-row::-webkit-details-marker { display: none; }
+.community-chevron { margin-inline-start: auto; }
+details[open] .community-chevron { transform: rotate(180deg); }
+.community-safety details > p { padding: 0 8px 8px 32px; color: var(--dn-muted); font-size: .875rem; }
 .community-safety ul { list-style: none; padding: 0; margin: 0; }
 .community-safety li { display: flex; justify-content: space-between; align-items: center; gap: .75rem; }
-.community-report { padding: .8rem; border: 1px solid var(--dn-line); border-radius: 12px; }
+.community-report { margin-bottom: 8px; padding: .8rem; border: 1px solid var(--dn-line); border-radius: 12px; }
 .community-report select, .community-report textarea {
   width: 100%; min-height: 44px; padding: .5rem; border: 1px solid var(--dn-line);
   border-radius: 8px; background: var(--dn-bg); color: var(--dn-ink); font: inherit;

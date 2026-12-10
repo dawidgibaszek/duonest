@@ -62,7 +62,7 @@ const foreground = ref(true)
 watch([offline, shoppingAvailable, foreground, () => authUser.value?.id, () => partnership.value?.id],
   ([disconnected, ready, active]) => setShoppingConnection(disconnected, ready && active), { immediate: true })
 useDuoDiagnosticsUpload(() => foreground.value && !offline.value && !checking.value &&
-  !requiredUpdate.value && !onboardingActive.value && Boolean(authUser.value?.id))
+  !requiredUpdate.value && !onboardingActive.value && !isAuthLoading.value && !isLoggingOut.value && Boolean(authUser.value?.id))
 let appStateListener: PluginListenerHandle | undefined
 let disposed = false
 

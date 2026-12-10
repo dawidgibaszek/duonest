@@ -29,8 +29,12 @@ final class MetricKitDiagnostics: NSObject, MXMetricManagerSubscriber {
     override private init() {
         super.init()
         if let data = try? Data(contentsOf: file), let saved = try? JSONDecoder().decode(State.self, from: data) {
-            if saved.enabled { state = saved }
-            else { try? FileManager.default.removeItem(at: file) }
+            if saved.enabled {
+                state = saved
+                excludeFromBackup()
+            } else {
+                try? FileManager.default.removeItem(at: file)
+            }
         }
     }
 
@@ -72,7 +76,15 @@ final class MetricKitDiagnostics: NSObject, MXMetricManagerSubscriber {
     private func save(_ updated: State) throws {
         try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         try JSONEncoder().encode(updated).write(to: file, options: .atomic)
+        excludeFromBackup()
         state = updated
+    }
+
+    private func excludeFromBackup() {
+        var storedFile = file
+        var resourceValues = URLResourceValues()
+        resourceValues.isExcludedFromBackup = true
+        try? storedFile.setResourceValues(resourceValues)
     }
 
     private static func day(_ date: Date) -> String {

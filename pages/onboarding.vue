@@ -2,7 +2,7 @@
   <ion-page class="dn-auth-page--entry">
     <ion-content ref="content" class="dn-auth-content">
       <div class="dn-auth-page">
-        <main class="dn-auth-body">
+        <main class="dn-auth-body setup-body">
           <div class="setup-top">
             <DuoAuthBrand />
             <span class="setup-count">Krok {{ stepIndex + 1 }} z {{ steps.length }}</span>
@@ -116,19 +116,18 @@
             </div>
 
             <div v-else-if="step === 'location'" class="dn-auth-card setup-card">
-              <p v-if="canStartLocation">Osoba z Twojej pary może odświeżać Twoją pozycję, również w tle po udzieleniu zgody w ustawieniach telefonu. Mapa i widżet mogą prosić o odczyt automatycznie. Udostępnianie pozostaje włączone, dopóki go nie zatrzymasz.</p>
+              <p v-if="canStartLocation || isMobileUiPreview">Osoba z Twojej pary może odświeżać Twoją pozycję, również w tle po udzieleniu zgody w ustawieniach telefonu. Mapa i widżet mogą prosić o odczyt automatycznie. Udostępnianie pozostaje włączone, dopóki go nie zatrzymasz.</p>
               <p v-else>Gdy obie osoby udostępniają świeżą pozycję, mapa pokazuje odległość między odczytami.</p>
               <p v-if="locationAllowed" class="setup-status" role="status">
                 <ion-icon :icon="checkmarkCircle" aria-hidden="true" /> Udostępnianie pozycji jest włączone na tym urządzeniu.
               </p>
-              <template v-if="needsAndroidLocationSettings">
-                <p class="setup-hint">Aby odświeżać pozycję w tle, wybierz „Zezwalaj cały czas” w uprawnieniach DuoNest.</p>
-                <button type="button" class="dn-auth-btn dn-auth-btn--outline" :disabled="busy" @click="manageAndroidLocationPermission">
-                  Otwórz ustawienia lokalizacji
-                </button>
-              </template>
+              <p v-if="needsAndroidLocationSettings" class="setup-hint">Aby odświeżać pozycję w tle, wybierz „Zezwalaj cały czas” w uprawnieniach DuoNest.</p>
               <p v-else-if="!canStartLocation" class="setup-hint">{{ locationModeInfo.sub }}</p>
-              <button v-else-if="!locationAllowed" type="button" class="dn-auth-btn dn-auth-btn--outline" :disabled="busy" @click="enableLocation">
+              <button v-if="needsAndroidLocationSettings || isMobileUiPreview" type="button" class="dn-auth-btn dn-auth-btn--outline"
+                :disabled="busy || !needsAndroidLocationSettings" @click="manageAndroidLocationPermission">
+                Otwórz ustawienia lokalizacji
+              </button>
+              <button v-if="(isMobileUiPreview || (canStartLocation && !needsAndroidLocationSettings)) && !locationAllowed" type="button" class="dn-auth-btn dn-auth-btn--outline" :disabled="busy || !canStartLocation" @click="enableLocation">
                 {{ locationBusy ? 'Włączanie…' : 'Włącz udostępnianie' }}
               </button>
             </div>
@@ -141,31 +140,32 @@
               </p>
               <p v-else-if="!isPushNativeApp" class="setup-hint">Powiadomienia możesz włączyć w aplikacji na iOS lub Androidzie.</p>
               <p v-else-if="pushPermission === 'denied'" class="setup-hint">Powiadomienia są zablokowane. Zgodę możesz zmienić w ustawieniach telefonu.</p>
-              <button v-else type="button" class="dn-auth-btn dn-auth-btn--outline" :disabled="busy" @click="enablePush">
+              <button v-if="!pushAllowed && (isMobileUiPreview || (isPushNativeApp && pushPermission !== 'denied'))" type="button" class="dn-auth-btn dn-auth-btn--outline" :disabled="busy || !isPushNativeApp" @click="enablePush">
                 {{ pushBusy ? 'Sprawdzanie…' : 'Zezwól na powiadomienia' }}
               </button>
             </div>
 
             <section v-else-if="telemetryChoice" class="dn-auth-card setup-card setup-telemetry" aria-label="Dobrowolne ustawienia prywatności">
-              <label v-if="usageAnalytics.available" class="setup-telemetry-choice">
+              <label v-if="usageAnalytics.available || isMobileUiPreview" class="setup-telemetry-choice">
                 <ion-icon :icon="barChartOutline" aria-hidden="true" />
                 <span>
                   <strong>Analityka użytkowania</strong>
-                  <span>Pozwala sprawdzić, które ekrany i funkcje są najczęściej używane. Dane otrzymuje Firebase Analytics.</span>
+                  <span>Zbiorcze statystyki pomagają sprawdzić, które ekrany i funkcje są najczęściej używane. Nie zawierają imion ani adresów e-mail.</span>
                 </span>
-                <input v-model="telemetryChoice.analytics" type="checkbox" :disabled="busy" />
+                <input v-model="telemetryChoice.analytics" type="checkbox" :disabled="busy || !usageAnalytics.available" />
               </label>
-              <label v-if="diagnostics.available" class="setup-telemetry-choice">
+              <label v-if="diagnostics.available || isMobileUiPreview" class="setup-telemetry-choice">
                 <ion-icon :icon="pulseOutline" aria-hidden="true" />
                 <span>
                   <strong>Raporty diagnostyczne</strong>
-                  <span>Przesyłają informacje o awariach i wydajności, które pomagają znaleźć usterki.</span>
+                  <span>Pomagają wykrywać awarie i problemy z wydajnością. Zapisujemy je anonimowo, bez danych konta i treści z aplikacji.</span>
                 </span>
-                <input v-model="telemetryChoice.diagnostics" type="checkbox" :disabled="busy" />
+                <input v-model="telemetryChoice.diagnostics" type="checkbox" :disabled="busy || !diagnostics.available" />
               </label>
-              <p class="setup-hint">Możesz zakończyć bez zgody i w dowolnym momencie zmienić wybór w ustawieniach prywatności.</p>
-              <button v-if="canEnableBothTelemetryOptions" type="button" class="dn-auth-btn dn-auth-btn--outline setup-telemetry-enable"
-                :disabled="busy" @click="goNext({ analytics: true, diagnostics: true })">
+              <p v-if="isMobileUiPreview" class="setup-hint">Te zgody możesz zmienić w aplikacji mobilnej.</p>
+              <p v-else class="setup-hint">Możesz zakończyć bez zgody i w dowolnym momencie zmienić wybór w ustawieniach prywatności.</p>
+              <button v-if="isMobileUiPreview || canEnableBothTelemetryOptions" type="button" class="dn-auth-btn dn-auth-btn--outline setup-telemetry-enable"
+                :disabled="busy || !canEnableBothTelemetryOptions" @click="goNext({ analytics: true, diagnostics: true })">
                 Włącz obie i zakończ
               </button>
             </section>
@@ -205,6 +205,7 @@ import { loadFromStorage, saveToStorage } from '~/composables/duo/utils'
 import { AVATAR_ACCEPT, AVATAR_MAX_FILE_MB } from '~/utils/avatarStorage'
 import { featureSelectionUpdate, starterNestCards, type DuoFeature, type NestCard } from '~/utils/duoPersonalization'
 import { translateAppError } from '~/utils/errorTranslator'
+import { isMobileUiPreview } from '~/utils/mobileUiPreview'
 import { connectMusic, MUSIC_SERVICES, type MusicConnection } from '~/composables/useMusic'
 
 const usageAnalytics = useDuoAnalytics()
@@ -218,7 +219,7 @@ const allSteps = [
   { id: 'privacy', label: 'Prywatność', icon: 'settings-privacy', title: 'Pomóc ulepszać DuoNest?', description: 'Wybierz, czy chcesz pomagać w rozwijaniu aplikacji i naprawianiu usterek.' }
 ] as const
 type Step = typeof allSteps[number]['id']
-const steps = allSteps.filter(item => item.id !== 'privacy' || usageAnalytics.available || diagnostics.available)
+const steps = allSteps.filter(item => item.id !== 'privacy' || isMobileUiPreview || usageAnalytics.available || diagnostics.available)
 
 const profileColors = [
   { hex: '#f080b3', label: 'Różowy' },
@@ -520,27 +521,27 @@ async function goNext(telemetryOverride?: TelemetryChoice) {
 </script>
 
 <style scoped>
+.setup-body { container-type: inline-size; }
 .setup-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .setup-count { color: var(--dn-accent-ink); font-size: 13px; font-weight: 750; }
 .setup-progress {
   display: grid;
-  grid-template-columns: repeat(var(--setup-columns), minmax(0, 1fr));
-  gap: 4px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 6.5rem), 1fr));
+  gap: 8px;
   min-width: 0;
   margin: 0;
   padding: 0;
   list-style: none;
-  overflow-x: auto;
 }
 .setup-progress li {
   display: grid;
   justify-items: center;
-  gap: 5px;
-  padding: 7px 2px 8px;
+  gap: 6px;
+  padding: 8px 6px 9px;
   border-bottom: 3px solid var(--dn-line);
   border-radius: 15px 15px 6px 6px;
   color: var(--dn-muted);
-  font-size: clamp(10px, 3vw, 12px);
+  font-size: .75rem;
   font-weight: 650;
 }
 .setup-progress li.reached { border-color: var(--dn-accent-press); }
@@ -552,16 +553,13 @@ async function goNext(telemetryOverride?: TelemetryChoice) {
 .setup-progress .nest-icon { font-size: 16px; }
 .setup-progress-label {
   text-align: center;
-  overflow-wrap: anywhere;
+  white-space: nowrap;
 }
-@media (max-width: 430px) {
-  .setup-progress-label {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-  }
+@container (min-width: 18rem) {
+  .setup-progress { grid-template-columns: repeat(3, minmax(max-content, 1fr)); }
+}
+@container (min-width: 28rem) {
+  .setup-progress { grid-template-columns: repeat(var(--setup-columns), minmax(max-content, 1fr)); }
 }
 .setup-step, .setup-card { display: grid; gap: 12px; }
 .setup-step:focus { outline: none; }

@@ -13,6 +13,12 @@ tags:
 
 Edycja profilu i ekrany konfiguracji konta otwierają ten sam formularz potwierdzenia. Firebase ponownie uwierzytelnia wybrane konto. Dla konta powiązanego z Apple klient odwołuje poświadczenie Apple przed wysłaniem `POST /api/account/delete`. Functions zapisuje żądanie przed rozpoczęciem usuwania. Usunięcie konta usuwa również wspólne Gniazdko i jego dane. Drugie konto oraz jego prywatna historia pozostają dostępne. Klient kończy sesję po potwierdzeniu ukończenia lub przyjęcia żądania przez serwer. [Formularz](../../components/DuoAccountDeletion.vue), [bridge](../../composables/useFirebaseBridge.ts), [handler](../../functions/src/accountDeletion.ts).
 
+## Analityka i diagnostyka aplikacji mobilnej
+
+Obie zgody są domyślnie wyłączone i zapisywane osobno. Analityka przesyła zdarzenia oraz stałe nazwy ekranów po włączeniu zgody. Standardowy onboarding prosi o zgodę po utworzeniu konta i sparowaniu, więc lejek obejmuje osoby, które miały zgodę już w chwili zdarzenia. [Zgoda i zdarzenia](../../composables/useDuoAnalytics.ts), [nazwy ekranów](../../plugins/usage-analytics.client.ts), [lejek](../../functions/src/adminAnalytics.ts).
+
+Diagnostyka zapisuje na urządzeniu techniczne pomiary i liczniki. Lokalna zgoda i kolejka raportów są wyłączone z kopii zapasowych. Klient wysyła partie do `POST /api/diagnostics/:platform` podczas aktywnej sesji i potwierdza je po odpowiedzi serwera. Cofnięcie zgody wstrzymuje wysyłkę kolejnych partii i usuwa lokalną kolejkę. Serwer sprawdza sesję, zapisuje dozwolone pola pod losowym identyfikatorem raportu i ustawia wygaśnięcie po 30 dniach. [Wysyłka](../../composables/useDuoDiagnostics.ts), [trasa](../../functions/src/index.ts), [zapis](../../functions/src/nativeDiagnostics.ts).
+
 ## Zakończenie zadania od interfejsu do Firestore
 
 ```mermaid

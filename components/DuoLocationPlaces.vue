@@ -4,6 +4,7 @@ import { briefcaseOutline, heartOutline, homeOutline, schoolOutline, barbellOutl
 import { captureLocation, maxLocationAddressQueryLength, readLocationPlaces, searchLocationAddresses, writeLocationPlaces, type LocationAddressMatch } from '~/composables/useDuoLocationPlaces'
 import { locationPlaceKinds, maxSavedLocationPlaces, type LocationPlace, type LocationPlaceKind } from '../shared/locationPlaces'
 import { useConfirm } from '~/composables/useConfirm'
+import { isMobileUiPreview } from '~/utils/mobileUiPreview'
 
 const props = defineProps<{ uid: string; available: boolean }>()
 const availabilityId = useId()
@@ -82,7 +83,7 @@ function edit(place?: LocationPlace) {
 
 async function findAddress() {
   const query = addressQuery.value.trim()
-  if (!editing.value || !useAddress.value || busy.value || !active.value || query.length < 3) return
+  if (!props.available || !editing.value || !useAddress.value || busy.value || !active.value || query.length < 3) return
   const current = generation
   clearAddressMatches()
   error.value = ''
@@ -96,7 +97,7 @@ async function findAddress() {
 }
 
 async function persist(remove = false) {
-  if (!places.value || busy.value || !active.value) return
+  if (!props.available || !places.value || busy.value || !active.value) return
   const current = generation
   const uid = props.uid
   const previous = selected.value
@@ -182,7 +183,7 @@ onBeforeUnmount(() => {
           <input :id="addressQueryId" v-model="addressQuery" :maxlength="maxLocationAddressQueryLength"
             :disabled="busy" autocomplete="off" enterkeyhint="search" placeholder="Ulica, numer, miasto"
             @input="clearAddressMatches" @keydown.enter.prevent="findAddress">
-          <button type="button" class="dn-button-secondary" :disabled="busy || addressQuery.trim().length < 3" @click="findAddress">
+          <button type="button" class="dn-button-secondary" :disabled="!available || busy || addressQuery.trim().length < 3" @click="findAddress">
             {{ operation === 'search' ? 'Szukam…' : 'Szukaj' }}
           </button>
         </div>
@@ -205,7 +206,7 @@ onBeforeUnmount(() => {
       </label>
       <label>Promień w metrach <input v-model.number="radius" :disabled="busy" type="number" min="50" max="1000" required inputmode="numeric"></label>
       <div class="place-actions">
-        <button type="submit" class="dn-button-primary" :disabled="busy || !name || (useAddress && !addressChoice)">
+        <button type="submit" class="dn-button-primary" :disabled="!available || busy || !name || (useAddress && !addressChoice)">
           {{ selected ? 'Zapisz zmiany' : useAddress ? 'Zapisz miejsce' : 'Zapisz bieżącą pozycję' }}
         </button>
         <button type="button" class="dn-button-secondary" :disabled="busy" @click="closeEditor">Anuluj</button>
@@ -226,8 +227,8 @@ onBeforeUnmount(() => {
           </button>
         </li>
       </ul>
-      <button type="button" class="dn-button-primary place-add" :disabled="!places || places.length >= maxSavedLocationPlaces"
-        :aria-describedby="!available ? availabilityId : undefined" @click="edit()">Dodaj miejsce</button>
+      <button type="button" class="dn-button-primary place-add" :disabled="available ? !places || places.length >= maxSavedLocationPlaces : !isMobileUiPreview"
+        :aria-describedby="!available ? availabilityId : undefined" @click="edit()">{{ isMobileUiPreview ? 'Podgląd dodawania miejsca' : 'Dodaj miejsce' }}</button>
     </template>
   </div>
 </template>

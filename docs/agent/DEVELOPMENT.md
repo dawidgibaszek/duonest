@@ -13,6 +13,8 @@ The root, `functions/` and `minigames/` each use npm and their own lockfile. Use
 
 For emulator-backed app development follow the test mode instructions in the repository README and `scripts/dev.ts`. Check the selected project is a `demo-*` project and all emulator hosts are loopback before starting. Use synthetic data with no cloud or production credentials. For a build without application startup run `npm run build`. The app ordinarily serves as a client SPA and a separate Hosting preset exists.
 
+The local Nuxt browser build shows mobile controls and disables actions that require native plugins or device capabilities. Signed-in, paired test accounts can open `/onboarding` again after completing setup. Use synthetic profiles when replaying onboarding because its forms still save supported preferences.
+
 ## Select checks from the diff
 
 | Change | Baseline verification | Additional evidence |

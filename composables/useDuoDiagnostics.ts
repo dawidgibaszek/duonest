@@ -14,6 +14,8 @@ interface DuoDiagnosticsPlugin {
 const metricKit = registerPlugin<DuoDiagnosticsPlugin>('DuoMetricKit')
 const androidDiagnostics = registerPlugin<DuoDiagnosticsPlugin>('DuoAndroidDiagnostics')
 const enabled = ref(false)
+const changingConsent = ref(false)
+let consentRevision = 0
 
 export function useDuoDiagnostics() {
   const isAndroid = Capacitor.getPlatform() === 'android'
@@ -23,8 +25,15 @@ export function useDuoDiagnostics() {
     Capacitor.isPluginAvailable(isAndroid ? 'DuoAndroidDiagnostics' : 'DuoMetricKit')
 
   async function setEnabled(value: boolean) {
-    await plugin.setEnabled({ enabled: value })
-    enabled.value = value
+    if (!available || changingConsent.value) return
+    changingConsent.value = true
+    consentRevision++
+    try {
+      await plugin.setEnabled({ enabled: value })
+      enabled.value = value
+    } finally {
+      changingConsent.value = false
+    }
   }
 
   return { available, platform, enabled: readonly(enabled), setEnabled, plugin }
@@ -35,17 +44,24 @@ export function useDuoDiagnosticsUpload(canUpload: () => boolean) {
   if (!available) return
 
   let uploading = false
+  let uploadRequested = false
   let disposed = false
   let listener: PluginListenerHandle | undefined
 
   async function upload() {
-    if (disposed || uploading || !enabled.value || !canUpload()) return
+    const revision = consentRevision
+    const canSend = () => !disposed && enabled.value && !changingConsent.value && revision === consentRevision && canUpload()
+    if (!canSend()) return
+    if (uploading) {
+      uploadRequested = true
+      return
+    }
     uploading = true
     try {
       // Each batch holds at most eight reports, with up to 24 kept on the device.
-      for (let batch = 0; batch < 3 && enabled.value && canUpload(); batch++) {
+      for (let batch = 0; batch < 3 && canSend(); batch++) {
         const { reports } = await plugin.getReports()
-        if (!reports.length || disposed || !enabled.value || !canUpload()) break
+        if (!reports.length || !canSend()) break
         await getFirebaseBridge().callApi('/api/diagnostics/' + platform, { reports })
         await plugin.acknowledge({ ids: reports.map(report => report.id) })
       }
@@ -53,15 +69,21 @@ export function useDuoDiagnosticsUpload(canUpload: () => boolean) {
       // Leave the queue intact and retry after the next foreground or network change.
     } finally {
       uploading = false
+      if (uploadRequested) {
+        uploadRequested = false
+        void upload()
+      }
     }
   }
 
-  watch([enabled, canUpload], () => { void upload() })
+  watch([enabled, changingConsent, canUpload], () => { void upload() })
 
   onMounted(async () => {
+    const revision = consentRevision
     try {
       if (platform === 'android') await plugin.markReady?.()
-      enabled.value = (await plugin.getState()).enabled
+      const state = await plugin.getState()
+      if (!disposed && revision === consentRevision) enabled.value = state.enabled
       if (platform === 'ios') {
         const handle = await plugin.addListener('reportsAvailable', () => { void upload() })
         if (disposed) void handle.remove()

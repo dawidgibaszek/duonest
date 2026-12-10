@@ -32,6 +32,7 @@ import { needsPairingOnboarding, useDuoPersonalization } from '~/composables/use
 import { resolvePetSpecies } from '~/functions/src/petSpecies'
 import { isMinigameInviteUrl } from '~/functions/src/minigameInvite'
 import { usePetRive } from '~/utils/petRive'
+import { isMobileUiPreview } from '~/utils/mobileUiPreview'
 
 const showDownload = !import.meta.dev && !Capacitor.isNativePlatform()
 const petRive = showDownload ? undefined : usePetRive()
@@ -62,6 +63,10 @@ watch([canNavigate, isAuthLoading], ([visible, loading]) => {
     : needsEmailVerification.value ? '/verify-email'
       : !isPaired.value ? '/pairing'
         : needsPairingOnboarding.value ? '/onboarding' : '/tabs/nest'
+  if (next === '/tabs/nest' && isMobileUiPreview && router.currentRoute.value.query.mobilePreview === 'onboarding') {
+    void navigateTo('/onboarding', { replace: true })
+    return
+  }
   const invite = router.currentRoute.value.query.gameInvite
   const destination = next === '/tabs/nest' && typeof invite === 'string' && isMinigameInviteUrl(invite) ? invite : next
   void navigateTo(destination, { replace: true })

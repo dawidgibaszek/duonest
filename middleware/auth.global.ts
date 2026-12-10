@@ -3,6 +3,7 @@ import { DUO_FEATURES, type DuoFeature } from '~/utils/duoPersonalization'
 import { LAST_FM_CALLBACK_PATH, readLastFmReturn } from '~/utils/lastFmLogin'
 import { isMinigameInviteUrl } from '~/functions/src/minigameInvite'
 import { readCommunityTerms } from '~/composables/useCommunityTerms'
+import { isMobileUiPreview } from '~/utils/mobileUiPreview'
 
 export default defineNuxtRouteMiddleware(async (to) => {
   if (to.path === LAST_FM_CALLBACK_PATH && (import.meta.dev || Capacitor.isNativePlatform() ||
@@ -33,6 +34,9 @@ export default defineNuxtRouteMiddleware(async (to) => {
   const { authUser, isAuthenticated, needsEmailVerification, isPaired, isAuthLoading, initializeClientState } = useDuoState()
   initializeClientState()
   if (isAuthLoading.value) {
+    if (isMobileUiPreview && to.path === '/onboarding') {
+      return navigateTo({ path: '/', query: { mobilePreview: 'onboarding' } }, { replace: true })
+    }
     const query = isMinigameInviteUrl(to.fullPath) ? { gameInvite: to.fullPath } : undefined
     return navigateTo({ path: '/', query }, { replace: true })
   }
@@ -76,6 +80,8 @@ export default defineNuxtRouteMiddleware(async (to) => {
     if (to.path !== '/onboarding') return navigateTo('/onboarding', { replace: true })
     return
   }
+
+  if (isMobileUiPreview && to.path === '/onboarding') return
 
   // 5. Authenticated and paired users -> if visiting entry or auth routes, redirect to /tabs/nest
   if (['/welcome', '/login', '/register', '/pairing', '/verify-email', '/onboarding'].includes(to.path)) {
