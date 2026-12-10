@@ -12,10 +12,10 @@
             <ion-icon :icon="logoApple" aria-hidden="true" />
             <span><small>Download on the</small><strong>App Store</strong></span>
           </button>
-          <button type="button" class="download-badge dn-button-preview" disabled>
-            <ion-icon :icon="logoAndroid" aria-hidden="true" />
-            <span><small>Niedostępne</small><strong>Android</strong></span>
-          </button>
+          <a class="download-badge dn-button-preview" href="https://play.google.com/apps/internaltest/4701717277142859380">
+            <ion-icon :icon="logoGooglePlaystore" aria-hidden="true" />
+            <span><small>Pobierz w</small><strong>Google Play</strong></span>
+          </a>
         </div>
         <DuoLegalLinks :local="localLegalLinks" />
       </div>
@@ -24,7 +24,7 @@
 </template>
 
 <script setup lang="ts">
-import { logoApple, logoAndroid } from 'ionicons/icons'
+import { logoApple, logoGooglePlaystore } from 'ionicons/icons'
 
 defineProps<{ localLegalLinks?: boolean }>()
 </script>
@@ -75,9 +75,12 @@ defineProps<{ localLegalLinks?: boolean }>()
   min-height: 52px;
   min-width: 145px;
   text-align: left;
+  text-decoration: none;
 }
 
 .download-badge:disabled { opacity: .72; cursor: default; }
+.download-badge[href]:hover { opacity: .88; }
+.download-badge:focus-visible { outline: 2px solid var(--dn-ink); outline-offset: 3px; }
 .download-badge ion-icon { flex: 0 0 auto; font-size: 25px; }
 .download-badge small, .download-badge strong { display: block; line-height: 1.12; color: inherit; }
 .download-badge small { font-size: 10px; }
