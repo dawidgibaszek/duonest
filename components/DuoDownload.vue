@@ -12,12 +12,11 @@
             <ion-icon :icon="logoApple" aria-hidden="true" />
             <span><small>Download on the</small><strong>App Store</strong></span>
           </button>
-          <a class="download-badge dn-button-preview" href="/downloads/DuoNest.apk" download>
+          <button type="button" class="download-badge dn-button-preview" disabled>
             <ion-icon :icon="logoAndroid" aria-hidden="true" />
-            <span><small>Pobierz APK</small><strong>Android</strong></span>
-          </a>
+            <span><small>Niedostępne</small><strong>Android</strong></span>
+          </button>
         </div>
-        <p class="download-availability">Android · wersja {{ androidVersion }} (build {{ androidBuild }})</p>
         <DuoLegalLinks :local="localLegalLinks" />
       </div>
     </main>
@@ -28,9 +27,6 @@
 import { logoApple, logoAndroid } from 'ionicons/icons'
 
 defineProps<{ localLegalLinks?: boolean }>()
-
-const androidVersion = '1.0.14'
-const androidBuild = 14
 </script>
 
 <style scoped>
@@ -79,7 +75,6 @@ const androidBuild = 14
   min-height: 52px;
   min-width: 145px;
   text-align: left;
-  text-decoration: none;
 }
 
 .download-badge:disabled { opacity: .72; cursor: default; }
@@ -87,5 +82,4 @@ const androidBuild = 14
 .download-badge small, .download-badge strong { display: block; line-height: 1.12; color: inherit; }
 .download-badge small { font-size: 10px; }
 .download-badge strong { font-size: 17px; }
-.download-card .download-availability { margin: 20px 0 0; font-size: 13px; }
 </style>
