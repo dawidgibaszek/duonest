@@ -2,7 +2,9 @@ import { App } from '@capacitor/app'
 import { Capacitor } from '@capacitor/core'
 import { getToken, type AppCheck } from 'firebase/app-check'
 
-export const NATIVE_API_ORIGIN = 'https://duonestapp.pl'
+export const NATIVE_API_ORIGIN = import.meta.dev && typeof window !== 'undefined' && window.location.origin === 'http://127.0.0.1:3035'
+  ? window.location.origin
+  : 'https://duonestapp.pl'
 
 export function resolveWebAppCheckSiteKey(appId: string | undefined, hostname: string, configuredKey?: string) {
   return configuredKey || (appId === '1:273218538953:web:f8daf30bf01ae40a66ec18' &&
@@ -22,7 +24,9 @@ export function installDuoApiFetch(appCheck?: AppCheck) {
 
     // Never forward app credentials to a third-party URL or a different port.
     if (url.protocol === window.location.protocol && url.host === window.location.host) {
-      return native ? NATIVE_API_ORIGIN + url.pathname + url.search : url.href
+      return native && !(import.meta.dev && useAppConfig().firebaseUseEmulators)
+        ? NATIVE_API_ORIGIN + url.pathname + url.search
+        : url.href
     }
     return url.origin === NATIVE_API_ORIGIN ? url.href : null
   }

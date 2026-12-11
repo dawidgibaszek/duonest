@@ -40,7 +40,8 @@ final class DuoHistoryStore {
                 !token.matches("[A-Za-z0-9_-]{32,128}") || expiresAt == null || expiresAt <= System.currentTimeMillis() ||
                 profile == null || !profile.matches("economy|balanced|precise") || endpoint == null) return null;
             URI url = URI.create(endpoint);
-            if (!"https".equals(url.getScheme()) || url.getHost() == null || url.getUserInfo() != null ||
+            boolean localVideoEndpoint = "http".equals(url.getScheme()) && "127.0.0.1".equals(url.getHost()) && url.getPort() == 3035;
+            if ((!localVideoEndpoint && !"https".equals(url.getScheme())) || url.getHost() == null || url.getUserInfo() != null ||
                 url.getQuery() != null || url.getFragment() != null || !"/api/location/history/upload".equals(url.getPath())) return null;
             return new Grant(uid, token, endpoint, expiresAt, profile);
         }

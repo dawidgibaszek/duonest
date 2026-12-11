@@ -16,7 +16,8 @@ export default defineNuxtConfig({
   devtools: { enabled: false },
 
   experimental: {
-    appManifest: false
+    appManifest: false,
+    watcher: 'chokidar'
   },
 
   modules: [
@@ -34,6 +35,9 @@ export default defineNuxtConfig({
     }
   ],
 
+  watchers: { chokidar: { depth: 0 } },
+  ignore: ['**/android/**', '**/ios/**', '**/node_modules/**', '**/NVIDIA Corporation/**', '**/.*/**', '**/dist*/**'],
+
   vite: {
     optimizeDeps: {
       include: [
@@ -48,9 +52,7 @@ export default defineNuxtConfig({
       ]
     },
     server: {
-      watch: {
-        usePolling: false
-      }
+      watch: null
     }
   },
 
