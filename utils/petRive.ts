@@ -1,8 +1,8 @@
 import type { RiveFile } from '@rive-app/canvas-lite'
-import { computed, shallowReactive, shallowRef } from 'vue'
+import { shallowReactive, shallowRef } from 'vue'
 import wasmUrl from '@rive-app/canvas-lite/rive.wasm?url'
 import fallbackWasmUrl from '@rive-app/canvas-lite/rive_fallback.wasm?url'
-import { PET_SPECIES, type PetSpecies } from '~/functions/src/petSpecies'
+import type { PetSpecies } from '~/functions/src/petSpecies'
 import { readPetFurColors, type PetFurColors } from '~/functions/src/petWardrobe'
 import { usePetWardrobeAssetUrl } from '~/utils/petWardrobeArt'
 import rabbitPreview from '~/assets/pet-previews/rabbit.webp'
@@ -25,7 +25,6 @@ const rigs = new Map<string, Promise<RiveFile>>()
 const palettes = new Map<string, Promise<PetFurColors>>()
 let pendingManifest: Promise<PetRigManifest> | undefined
 let runtime: Promise<typeof import('@rive-app/canvas-lite')> | undefined
-const speciesList = Object.keys(PET_SPECIES) as PetSpecies[]
 const bundledPreviews = { rabbit: rabbitPreview, cat: catPreview, dog: dogPreview }
 const bundledHeads = { rabbit: rabbitHead, cat: catHead, dog: dogHead }
 export const petAppearanceFrames = shallowReactive(new Map<string, string>())
@@ -44,10 +43,14 @@ export function rememberPetAppearance(key: string, source: HTMLCanvasElement) {
 }
 
 export function loadPetRiveRuntime() {
-  runtime ??= import('@rive-app/canvas-lite').then(module => {
+  runtime ??= import('@rive-app/canvas-lite').then(async module => {
     module.RuntimeLoader.setWasmUrl(wasmUrl)
     module.RuntimeLoader.setWasmFallbackUrl(fallbackWasmUrl)
+    await module.RuntimeLoader.awaitInstance()
     return module
+  }).catch(error => {
+    runtime = undefined
+    throw error
   })
   return runtime
 }
@@ -104,7 +107,8 @@ export function usePetRive() {
     const url = runtimeAsset(`${species}.riv`)!
     const cached = rigs.get(url)
     if (cached) return cached
-    const rig = Promise.all([loadPetRiveRuntime(), fetch(url, { signal: AbortSignal.timeout(15_000) }).then(response => {
+    // Every published version has immutable paths. A new manifest version gets a new URL.
+    const rig = Promise.all([loadPetRiveRuntime(), fetch(url, { cache: 'force-cache', signal: AbortSignal.timeout(15_000) }).then(response => {
       if (!response.ok) throw new Error('Pet rig could not be downloaded')
       return response.arrayBuffer()
     })]).then(([{ RiveFile }, buffer]) => new Promise<RiveFile>((resolve, reject) => {
@@ -161,11 +165,9 @@ export function usePetRive() {
     })
   }
 
-  async function preloadPetRigs(primary: PetSpecies) {
-    await loadPetRig(primary).catch(() => undefined)
-    await Promise.allSettled(speciesList.filter(species => species !== primary).map(loadPetRig))
+  function preloadPetRig(species: PetSpecies) {
+    return Promise.allSettled([loadPetRiveRuntime(), loadPetRig(species)])
   }
 
-  const petPreviewUrls = computed(() => Object.fromEntries(speciesList.map(id => [id, petPreviewUrl(id)])))
-  return { loadPetRig, loadPetRigManifest, petPreviewUrl, petPreviewUrls, bundledPreviews, legacyFurPreviewUrl, readPetFurPalette, resolveFurColors, preloadPetRigs }
+  return { loadPetRig, loadPetRigManifest, petPreviewUrl, bundledPreviews, legacyFurPreviewUrl, readPetFurPalette, resolveFurColors, preloadPetRig }
 }

@@ -232,7 +232,7 @@ export class SudokuRoom extends MinigameRoom {
     this.#stopwatch?.clear()
     const progress = this.#roundProgress()
     const summary = { ...progress, kind, reason,
-      happiness: kind === 'finished' ? gameRewardForMode(rollHappinessReward(), progress.mode) : 0,
+      happiness: kind === 'finished' ? rollHappinessReward() : 0,
       diamonds: kind === 'finished' ? gameRewardForMode(sudokuDiamondReward(this.state.elapsedSeconds, this.state.difficulty), progress.mode) : 0 }
     this.settleRound(async () => {
       const saved = await finishGameResult(this.#entry, summary)

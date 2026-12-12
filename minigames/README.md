@@ -27,7 +27,9 @@ Test tworzy konta w projekcie demonstracyjnym i sprawdza synchronizację, autory
 
 Pamięciówka i Sudoku są dostępne po otwarciu automatu w **Zwierzak → Salon gier**. Pamięciówka dobiera grafiki wyłącznie z aktywnego katalogu garderoby w Firebase. Lobby informuje, gdy w katalogu brakuje różnych grafik dla wybranego rozmiaru planszy i poziomu trudności. Pamięciówka odlicza 120 sekund od startu rundy. Po utracie połączenia w obu grach zegar zatrzymuje się, a rozłączony gracz ma 30 sekund na powrót. Potwierdzone wyjście kończy rundę od razu.
 
-W lobby Pamięciówki, Sudoku i Głaskanki można wybrać Solo lub Duo. Serwer tworzy pokój z jednym lub dwoma miejscami. Nagrody za grę solo wynoszą połowę stawek duo, z zaokrągleniem w dół po zliczeniu wyniku. W Głaskance duo oboje grają na tej samej planszy, a rekordy osobiste pochodzą z rozgrywek solo.
+W lobby Pamięciówki, Sudoku i Głaskanki można wybrać Solo lub Duo. Serwer tworzy pokój z jednym lub dwoma miejscami. W obu trybach ukończona runda zwiększa szczęście wspólnego zwierzaka o losowe 20–40 punktów procentowych, maksymalnie do 100%. W Solo nagrody w monetach i diamentach z Pamięciówki oraz Sudoku wynoszą połowę stawek Duo, z zaokrągleniem w dół po zliczeniu wyniku.
+
+W Głaskance samoczynne schowanie się zwierzaka zabiera sekundę. W Duo trafienie w cudzy kolor odejmuje sekundę ze wspólnej puli. Klienci zgłaszają `pettingPickups: true` przy dołączeniu. Jeśli wszystkie urządzenia obsługują zbieranie nagród, serwer wystawia cele `coin` i `diamond` przez całą rundę bez limitu sztuk. Każde skuteczne zebranie daje jedną sztukę. W Duo nagrody pojawiają się częściej niż w Solo. Obie osoby mogą stuknąć ten sam cel, a serwer zaliczy pierwsze trafienie. Rekordy osobiste pochodzą z rozgrywek Solo. [Zasady Głaskanki](./pettingRules.ts).
 
 ## Dodanie gry
 

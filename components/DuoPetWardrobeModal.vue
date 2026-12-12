@@ -1,15 +1,14 @@
 <script setup lang="ts">
-import {
-  banOutline, checkmarkOutline, closeOutline, colorPaletteOutline, eyeOutline, happyOutline,
-  handLeftOutline, handRightOutline, pawOutline, shirtOutline
-} from 'ionicons/icons'
-import { comparePetWardrobeRarity, fitsPetSpecies, PET_WARDROBE_SLOTS, type PetWardrobeItem, type PetWardrobeOutfit, type PetWardrobeSlot } from '~/functions/src/petWardrobe'
+import { banOutline, checkmarkOutline, storefrontOutline } from 'ionicons/icons'
+import { petCategoryIcons, petCategoryNames } from '~/utils/petWardrobeCategories'
+import { comparePetWardrobeRarity, fitsPetSpecies, isPetWardrobeVisibleInShop, PET_WARDROBE_SLOTS, type PetWardrobeItem, type PetWardrobeOutfit, type PetWardrobeSlot } from '~/functions/src/petWardrobe'
 import type { PetSpecies } from '~/functions/src/petSpecies'
 
 const open = defineModel<boolean>('open', { required: true })
 const category = defineModel<PetWardrobeSlot>('category', { required: true })
 const props = defineProps<{
   active: boolean
+  previewStatus: 'loading' | 'ready' | 'error'
   species: PetSpecies
   available: boolean
   name: string
@@ -21,61 +20,49 @@ const props = defineProps<{
   saving: boolean
   saveFailed: boolean
 }>()
-const emit = defineEmits<{ equip: [slot: PetWardrobeSlot, itemId: string | null]; refresh: [] }>()
+const emit = defineEmits<{ equip: [slot: PetWardrobeSlot, itemId: string | null]; refresh: []; retryPreview: []; shop: [] }>()
+const { closeThen, didDismiss } = useSheetTransition(open)
 
-function outlineIcon(path: string) {
-  return `data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="${path}" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/></svg>`
-}
-const categoryIcons = {
-  pet_fur: colorPaletteOutline,
-  pet_headwear: outlineIcon('M6 15.4l1.6-7.1c.2-1 1-1.6 2-1.6h4.8c1 0 1.8.6 2 1.6l1.6 7.1M6.8 12h10.4M6.1 14.1c-2.4.5-3.6 1.2-3.6 2.3C2.5 18 6.7 19 12 19s9.5-1 9.5-2.6c0-1.1-1.2-1.8-3.6-2.3M6 15.4c3.7.9 8.3.9 12 0'),
-  pet_eyewear: eyeOutline,
-  pet_face: outlineIcon('M6 8.6c2.2-.2 3.8-1.2 6-1.6 2.2.4 3.8 1.4 6 1.6v5.1c0 2.3-3 4-6 4.8-3-.8-6-2.5-6-4.8V8.6ZM6 9H4a2 2 0 0 0-2 2v.7A2.3 2.3 0 0 0 4.3 14H6m12-5h2a2 2 0 0 1 2 2v.7a2.3 2.3 0 0 1-2.3 2.3H18m-9-2.5h6m-6 2.7h6'),
-  pet_expression: happyOutline,
-  pet_neckwear: outlineIcon('M10.4 13.1a10 10 0 0 1-6.9-3.2L6 5.7c2.9 2.5 8.4 2.5 11.4 0l2.5 4.2a8.5 8.5 0 0 1-3.8 2.5m-5.7.7 1.7-1.7 3 .1 1 1-2.2 1.8-3.5-1.2Zm.4.4-1.7 5.2 3.7 1.1 1.1-5.6m1.5-1.1 4.1 3.7-2.6 2.5-3.3-4'),
-  clothes: shirtOutline, pet_left_shoe: pawOutline, pet_right_shoe: pawOutline,
-  pet_left_held_item: handLeftOutline, pet_right_held_item: handRightOutline
-} satisfies Record<PetWardrobeSlot, string>
-const categoryNames = {
-  ...PET_WARDROBE_SLOTS, pet_left_held_item: 'Lewa łapka', pet_right_held_item: 'Prawa łapka'
-}
-const rail = ref<HTMLElement>()
-const visibleSlots = Object.keys(categoryNames) as PetWardrobeSlot[]
+const visibleSlots = Object.keys(PET_WARDROBE_SLOTS) as PetWardrobeSlot[]
 const inventory = ref<HTMLElement>()
-const previewStatus = ref<'loading' | 'ready' | 'error'>('loading')
-const previewKey = ref(0)
+const previewSurface = ref<HTMLElement>()
+const previewTarget = computed(() => presented.value ? previewSurface.value : undefined)
+defineExpose({ previewTarget })
 const keepMounted = ref(false)
 const presented = ref(false)
+const sheetReady = ref(false)
 const selectedItem = computed(() => props.outfit[category.value] ?? null)
-const ownedItems = computed(() => props.items.filter(item =>
-  item.slot === category.value && props.ownedIds.has(item.id) && fitsPetSpecies(item, props.species)).sort(comparePetWardrobeRarity))
-const previewError = computed(() => previewStatus.value === 'error' || (!props.ready && props.loadFailed))
-const previewLoading = computed(() => props.available && !previewError.value && (!props.ready || previewStatus.value === 'loading'))
-
-function centerCategory() {
-  const strip = rail.value
-  const button = strip?.querySelector<HTMLElement>('[aria-pressed="true"]')
-  if (!strip || !button || strip.scrollWidth <= strip.clientWidth) return
-  const offset = button.getBoundingClientRect().left - strip.getBoundingClientRect().left
-  const behavior = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'
-  strip.scrollTo({ left: strip.scrollLeft + offset - (strip.clientWidth - button.offsetWidth) / 2, behavior })
-}
+const inventoryBySlot = computed(() => {
+  const slots = new Map<PetWardrobeSlot, PetWardrobeItem[]>()
+  for (const item of props.items) {
+    if (!props.ownedIds.has(item.id) || !fitsPetSpecies(item, props.species)) continue
+    const list = slots.get(item.slot) ?? []
+    list.push(item)
+    slots.set(item.slot, list)
+  }
+  return slots
+})
+const ownedItems = computed(() => [...(inventoryBySlot.value.get(category.value) ?? [])].sort(comparePetWardrobeRarity))
+const offers = computed(() => props.items.filter(item => item.slot === category.value &&
+  !props.ownedIds.has(item.id) && fitsPetSpecies(item, props.species) && isPetWardrobeVisibleInShop(item))
+  .sort(comparePetWardrobeRarity))
+// A shop teaser should never start a second Rive player for a custom fur palette.
+const samples = computed(() => offers.value
+  .filter(item => item.slot !== 'pet_fur' || (item.furTone && !item.furPalettePath && !item.art && !item.furArt))
+  .slice(0, 3))
+const previewError = computed(() => props.previewStatus === 'error' || (!props.ready && props.loadFailed))
+const previewLoading = computed(() => props.available && !previewError.value && (!props.ready || props.previewStatus === 'loading'))
 
 watch(category, () => {
   if (inventory.value) inventory.value.scrollTop = 0
-  centerCategory()
 }, { flush: 'post' })
-watch(() => props.species, () => {
-  previewStatus.value = 'loading'
-})
 
 function retryPreview() {
   if (!props.ready) {
     emit('refresh')
     return
   }
-  previewStatus.value = 'loading'
-  previewKey.value++
+  emit('retryPreview')
 }
 </script>
 
@@ -83,50 +70,29 @@ function retryPreview() {
   <ion-modal
     :is-open="open"
     :keep-contents-mounted="keepMounted"
-    class="dn-form-sheet-modal dn-pastel-sheet section-page section-page--pet bunny-wardrobe"
+    class="dn-form-sheet-modal dn-pastel-sheet pet-modal bunny-wardrobe"
     :breakpoints="[0, 1]"
     :initial-breakpoint="1"
     :expand-to-scroll="false"
     aria-labelledby="bunny-wardrobe-title"
-    @didPresent="keepMounted = true; presented = true; centerCategory()"
-    @willDismiss="presented = false"
-    @didDismiss="open = false"
+    @willPresent="presented = true"
+    @didPresent="keepMounted = true; sheetReady = true"
+    @willDismiss="presented = false; sheetReady = false"
+    @didDismiss="didDismiss"
   >
-    <ion-header class="dn-form-sheet-header ion-no-border">
-      <div class="dn-form-sheet-handle-spacer" aria-hidden="true" />
-      <ion-toolbar>
-        <div class="dn-form-sheet-heading">
-          <div class="dn-form-sheet-title-row">
-            <DuoNestIcon name="pet" tile />
-            <h2 id="bunny-wardrobe-title" class="dn-form-sheet-title">Garderoba</h2>
-          </div>
-          <button type="button" class="dn-form-sheet-close" aria-label="Zamknij garderobę" @click="open = false">
-            <ion-icon :icon="closeOutline" aria-hidden="true" />
-          </button>
-        </div>
-      </ion-toolbar>
-    </ion-header>
+    <DuoPetSheetHeader title="Garderoba" title-id="bunny-wardrobe-title" close-label="Zamknij garderobę" @close="open = false">
+      <button v-if="available" type="button" class="wardrobe-shop wardrobe-shop-link dn-button-preview" @click="closeThen(() => emit('shop'))">
+        <ion-icon :icon="storefrontOutline" aria-hidden="true" /> Sklep
+      </button>
+    </DuoPetSheetHeader>
 
     <div class="wardrobe-layout">
       <section class="wardrobe-stage" aria-labelledby="bunny-preview-title" :aria-busy="previewLoading">
         <div class="wardrobe-stage-heading">
           <h3 id="bunny-preview-title">{{ name }}</h3>
-          <span>Podgląd</span>
         </div>
         <div class="wardrobe-scene">
-          <div class="wardrobe-platform" aria-hidden="true" />
-          <DuoPetCharacter
-            v-if="available"
-            :key="`${species}:${previewKey}`"
-            :species="species"
-            class="wardrobe-rabbit"
-            :active="active && open && presented"
-            :outfit="outfit"
-            :outfit-ready="ready"
-            cache-preview
-            :items="items"
-            @status="previewStatus = $event"
-          />
+          <div v-if="available" ref="previewSurface" class="wardrobe-rabbit" />
           <Transition name="wardrobe-fade">
             <div v-if="previewLoading || previewError || !available" class="wardrobe-scene-status"
               :class="{ 'is-loading': previewLoading }">
@@ -151,29 +117,18 @@ function retryPreview() {
       </section>
 
       <section class="wardrobe-inventory" aria-labelledby="bunny-inventory-title">
-        <div ref="rail" class="wardrobe-categories" role="group" aria-label="Kategorie garderoby">
-          <button
-            v-for="slot in visibleSlots"
-            :key="slot"
-            type="button"
-            class="wardrobe-category"
-            :aria-label="PET_WARDROBE_SLOTS[slot]"
-            :aria-pressed="category === slot"
-            @click="category = slot"
-          >
-            <ion-icon class="dn-pastel-icon" data-tone="rose" :icon="categoryIcons[slot]" aria-hidden="true" />
-            <span>{{ categoryNames[slot] }}</span>
-          </button>
-        </div>
+        <DuoPetCategories aria-label="Kategorie garderoby" :categories="visibleSlots" :category="category"
+          :inventory="inventoryBySlot" :presented="sheetReady" @select="category = $event" />
         <div class="wardrobe-inventory-heading">
-          <h3 id="bunny-inventory-title">{{ categoryNames[category] }}</h3>
+          <h3 id="bunny-inventory-title">{{ petCategoryNames[category] }}</h3>
+          <span v-if="ready && ownedItems.length">{{ ownedItems.length }} szt.</span>
         </div>
         <div ref="inventory" class="wardrobe-items-scroll ion-content-scroll-host" :aria-busy="available && !ready && !loadFailed">
           <div v-if="ready" :key="category" class="wardrobe-inventory-content">
             <div class="wardrobe-grid">
               <button
                 type="button"
-                class="wardrobe-tile wardrobe-tile--empty"
+                class="wardrobe-tile wardrobe-tile--empty dn-button-preview"
                 :aria-pressed="selectedItem === null"
                 @click="emit('equip', category, null)"
               >
@@ -188,14 +143,14 @@ function retryPreview() {
                 v-for="item in ownedItems"
                 :key="item.id"
                 :type="item.active ? 'button' : undefined"
-                class="wardrobe-tile"
+                class="wardrobe-tile dn-button-preview"
                 :data-pet-rarity="item.rarity"
                 :aria-pressed="item.active ? selectedItem === item.id : undefined"
                 @click="item.active && emit('equip', category, item.id)"
               >
                 <span class="wardrobe-tile-art" aria-hidden="true">
                   <DuoPetItemThumbnail :item="item" :species="species" :active="active && open && presented">
-                    <ion-icon :icon="categoryIcons[category]" />
+                    <ion-icon :icon="petCategoryIcons[category]" />
                   </DuoPetItemThumbnail>
                 </span>
                 <span class="wardrobe-tile-label">{{ item.label }}</span>
@@ -206,7 +161,17 @@ function retryPreview() {
                 </span>
               </component>
             </div>
-            <p v-if="!ownedItems.length" class="wardrobe-empty">Nie masz jeszcze dodatków w tej kategorii.</p>
+            <div v-if="!ownedItems.length" class="wardrobe-empty">
+              <p>Nie masz jeszcze dodatków w tej kategorii.</p>
+              <button v-if="offers.length" type="button" class="wardrobe-offers dn-button-preview" @click="closeThen(() => emit('shop'))">
+                <span v-if="samples.length" class="wardrobe-samples" aria-hidden="true">
+                  <span v-for="item in samples" :key="item.id" :data-pet-rarity="item.rarity">
+                    <DuoPetItemThumbnail :item="item" :species="species" :active="active && open && presented" />
+                  </span>
+                </span>
+                <span class="wardrobe-shop"><ion-icon :icon="storefrontOutline" aria-hidden="true" /> Zobacz w sklepie</span>
+              </button>
+            </div>
           </div>
           <div v-else-if="available && !loadFailed" class="wardrobe-grid" aria-hidden="true">
             <div v-for="slot in 6" :key="slot" class="wardrobe-tile wardrobe-skeleton" />
@@ -220,82 +185,73 @@ function retryPreview() {
 <style scoped>
 .bunny-wardrobe {
   --height: min(860px, calc(100dvh - max(10px, env(safe-area-inset-top, 0px))));
-  --width: min(820px, 100vw);
-  --wardrobe-gutter: clamp(12px, 4vw, 20px);
+  --width: min(920px, 100vw);
+  --wardrobe-gutter: clamp(10px, 3.5vw, 18px);
 }
 .bunny-wardrobe :deep(.ion-delegate-host) { min-height: 0; }
-.bunny-wardrobe .dn-form-sheet-header { flex: none; }
+.wardrobe-shop {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 44px;
+  padding: 8px 14px;
+  border-radius: 14px;
+  color: var(--dn-bg);
+  background: var(--dn-ink);
+  font-size: .875rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+.wardrobe-shop ion-icon { flex: none; font-size: 18px; }
 .wardrobe-layout {
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
   flex: 1 1 0;
   min-height: 0;
-  background: var(--dn-canvas);
+  background: var(--dn-bg);
 }
 .wardrobe-stage {
   position: relative;
-  display: grid;
-  grid-template-rows: auto minmax(0, 1fr) auto;
   min-width: 0;
-  height: clamp(154px, 31dvh, 275px);
-  margin: 10px var(--wardrobe-gutter) 0;
+  height: clamp(142px, 31dvh, 300px);
   overflow: hidden;
-  isolation: isolate;
-  border: 1px solid var(--dn-line);
-  border-radius: 22px;
-  background:
-    radial-gradient(ellipse at 50% 34%, var(--dn-bg), transparent 69%),
-    linear-gradient(170deg, var(--dn-cream, var(--dn-field)), var(--dn-accent));
+  container-type: size;
+  background: var(--dn-cream);
 }
 .wardrobe-stage-heading {
+  position: absolute;
   z-index: 1;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 9px 13px 0;
-  min-width: 0;
+  top: 12px;
+  left: var(--wardrobe-gutter);
+  max-width: 45%;
+  padding: 6px 12px;
+  border-radius: 12px;
+  background: var(--dn-bg);
 }
 .wardrobe-stage-heading h3 {
   margin: 0;
   overflow: hidden;
-  color: var(--dn-ink);
-  font-family: var(--dn-serif);
-  font-size: clamp(17px, 5vw, 23px);
-  font-weight: 600;
-  line-height: 1.15;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-.wardrobe-stage-heading > span {
-  padding: 4px 8px;
-  border: 1px solid var(--dn-line);
-  border-radius: 999px;
-  background: var(--dn-bg);
-  color: var(--dn-muted);
-  font-size: .68rem;
-  font-weight: 650;
+  font-size: .9rem;
+  font-weight: 850;
 }
 .wardrobe-scene {
-  position: relative;
   display: grid;
   place-items: center;
-  min-height: 0;
-  container-type: size;
+  height: 100%;
+  background: url('/pet-rooms/wardrobe.webp') center 84% / cover no-repeat;
 }
-.wardrobe-platform {
-  position: absolute;
-  bottom: 7%;
-  width: min(78%, 38cqh);
-  height: 10%;
-  border-radius: 50%;
-  background: var(--dn-accent-ink);
-  filter: blur(10px);
-  opacity: .19;
+@container (aspect-ratio < 1 / 1) {
+  .wardrobe-scene {
+    background-image: url('/pet-rooms/wardrobe-portrait.webp');
+    align-items: end;
+    padding-bottom: 6cqh;
+  }
 }
 .wardrobe-scene > .wardrobe-rabbit {
-  width: min(100%, 115cqh, 320px);
-  transform: translateY(-3%);
+  width: min(100%, 94cqh, 360px);
 }
 .wardrobe-scene-status {
   position: absolute;
@@ -324,62 +280,38 @@ function retryPreview() {
 .wardrobe-status-pill ion-spinner,
 .wardrobe-save-status ion-spinner { width: 14px; height: 14px; color: var(--dn-accent-ink); }
 .wardrobe-save-status {
-  z-index: 1;
+  position: absolute;
+  bottom: 8px;
+  inset-inline: 8px;
   display: grid;
   place-items: center;
-  min-height: 26px;
+  pointer-events: none;
   color: var(--dn-muted);
-  font-size: .72rem;
+  font-size: .8125rem;
   text-align: center;
 }
-.wardrobe-save-status > span { grid-area: 1 / 1; display: flex; align-items: center; gap: 6px; }
+.wardrobe-save-status > span { background: var(--dn-bg); padding: 6px 10px; border-radius: 12px; grid-area: 1 / 1; display: flex; align-items: center; gap: 6px; }
 .wardrobe-save-status .wardrobe-save-error { color: var(--dn-danger); }
 .wardrobe-inventory {
   display: grid;
-  grid-template-rows: auto auto minmax(0, 1fr);
+  grid-template: auto minmax(0, 1fr) / clamp(82px, 24vw, 108px) minmax(0, 1fr);
   min-width: 0;
   min-height: 0;
 }
-.wardrobe-categories {
-  display: flex;
-  gap: 6px;
-  position: relative;
-  overflow-x: auto;
-  overscroll-behavior-x: contain;
-  padding: 10px var(--wardrobe-gutter) 5px;
-}
-.wardrobe-category {
-  border: 1px solid var(--dn-line);
-  background: var(--dn-bg);
-  color: var(--dn-muted);
-  font: inherit;
-  font-weight: 650;
-  cursor: pointer;
-  transition: background-color .2s ease, color .2s ease, border-color .2s ease, transform .16s ease;
-  display: grid;
-  flex: 0 0 auto;
-  place-items: center;
-  gap: 3px;
-  min-width: 58px;
-  min-height: 52px;
-  padding: 5px 9px;
-  border-radius: 14px;
-  font-size: .69rem;
-  white-space: nowrap;
-}
-.wardrobe-category ion-icon { font-size: 21px; }
-.wardrobe-category[aria-pressed='true'] {
-  border-color: var(--dn-accent-ink);
-  background: var(--dn-accent);
-  color: var(--dn-accent-ink);
-}
 .wardrobe-inventory-heading {
-  padding: 4px var(--wardrobe-gutter);
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 6px;
+  padding: 16px var(--wardrobe-gutter) 8px;
+  color: var(--dn-muted);
+  font-size: .8rem;
 }
 .wardrobe-inventory-heading h3 {
   margin: 0;
   color: var(--dn-ink);
-  font-size: .92rem;
+  font-size: 1rem;
+  font-weight: 800;
   overflow-wrap: anywhere;
 }
 .wardrobe-items-scroll {
@@ -388,23 +320,33 @@ function retryPreview() {
   padding: 5px var(--wardrobe-gutter) calc(14px + env(safe-area-inset-bottom, 0px));
 }
 .wardrobe-inventory-content { animation: wardrobe-in .23s ease-out both; }
-.wardrobe-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.wardrobe-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(103px, 100%), 1fr)); gap: 10px; }
+.wardrobe-tile:only-child {
+  grid-column: 1 / -1;
+  grid-template: auto / auto 1fr auto;
+  gap: 10px;
+  min-height: 64px;
+  padding: 10px 14px;
+  text-align: left;
+}
+.wardrobe-tile:only-child .wardrobe-tile-label { justify-self: start; align-self: center; }
+.wardrobe-tile:only-child .wardrobe-tile-marker { position: static; }
 .wardrobe-tile {
   position: relative;
   display: grid;
-  grid-template-rows: 43px minmax(2.2em, auto) 1fr;
+  grid-template-rows: 64px minmax(2.3em, auto) 1fr;
   justify-items: center;
   align-items: center;
   gap: 4px;
   min-width: 0;
   min-height: 108px;
-  padding: 7px 4px;
+  padding: 10px 4px;
   border: 1px solid var(--pet-rarity-border, var(--dn-line));
   border-radius: 16px;
   background: var(--pet-rarity-card, var(--dn-bg));
   color: var(--dn-ink);
   text-align: center;
-  font-size: .75rem;
+  font-size: .8125rem;
   transition: border-color .18s ease, box-shadow .18s ease, transform .16s ease, background-color .18s ease;
 }
 button.wardrobe-tile { cursor: pointer; }
@@ -416,47 +358,65 @@ button.wardrobe-tile { cursor: pointer; }
 .wardrobe-tile-art {
   display: grid;
   place-items: center;
-  width: min(100%, 52px);
+  width: min(100%, 64px);
   height: 100%;
   color: var(--dn-muted);
   font-size: 22px;
 }
 .wardrobe-tile-art :is(img, svg) { width: 100%; height: 100%; object-fit: contain; }
-.wardrobe-tile-label { align-self: start; font-weight: 650; line-height: 1.15; overflow-wrap: anywhere; }
+.wardrobe-tile-label { align-self: start; font-weight: 750; line-height: 1.2; overflow-wrap: anywhere; }
 .wardrobe-tile-archived { color: var(--dn-muted); font-size: .65rem; }
-.wardrobe-tile :deep(.pet-rarity-badge) { gap: 3px; padding: 2px 5px; font-size: .61rem; }
+.wardrobe-tile :deep(.pet-rarity-badge) { gap: 3px; padding: 3px 5px; font-size: .68rem; }
 .wardrobe-tile :deep(.pet-rarity-badge)::before { width: 4px; height: 4px; }
 .wardrobe-tile-marker {
   position: absolute;
   top: 5px;
   right: 5px;
   display: grid;
-  width: 19px;
-  height: 19px;
+  width: 22px;
+  height: 22px;
   place-items: center;
   border-radius: 50%;
   background: var(--dn-field);
   color: var(--dn-muted);
-  font-size: 12px;
+  font-size: 15px;
 }
 .wardrobe-tile[aria-pressed='true'] .wardrobe-tile-marker {
   background: var(--dn-accent-ink);
   color: var(--dn-bg);
   animation: wardrobe-check .19s ease-out both;
 }
-.wardrobe-empty {
-  margin: 10px 2px 0;
-  color: var(--dn-muted);
-  font-size: .82rem;
+.wardrobe-empty { padding: 12px 0; color: var(--dn-ink-soft); text-align: center; font-size: .9rem; }
+.wardrobe-empty p { text-wrap: balance; }
+.wardrobe-shop-link { background: var(--dn-canvas); color: var(--dn-ink); }
+.wardrobe-offers {
+  display: inline-grid;
+  justify-items: center;
+  gap: 18px;
+  max-width: 100%;
+  padding: 6px;
+  background: transparent;
+  cursor: pointer;
 }
+.wardrobe-samples { display: flex; max-width: 100%; min-width: 0; justify-content: center; padding: 6px 0; }
+.wardrobe-samples > span {
+  width: clamp(54px, 16vw, 82px);
+  min-width: 0;
+  aspect-ratio: 1;
+  background: var(--pet-rarity-card, var(--dn-canvas));
+  border-radius: 16px;
+  padding: 8px;
+  box-shadow: 0 4px 10px rgb(var(--dn-ink-rgb) / .1);
+}
+.wardrobe-samples > span:first-child:not(:only-child) { transform: rotate(-10deg) translateY(4px); }
+.wardrobe-samples > span:last-child:not(:only-child) { transform: rotate(10deg) translateY(4px); }
+.wardrobe-shop:focus-visible, .wardrobe-offers:focus-visible { outline: 2px solid var(--dn-ink); outline-offset: 2px; }
 .wardrobe-skeleton {
   background: linear-gradient(110deg, var(--dn-field) 30%, var(--dn-bg) 48%, var(--dn-field) 66%);
   background-size: 230% 100%;
   animation: wardrobe-shimmer 1.5s ease-in-out infinite;
 }
-.wardrobe-category:focus-visible,
 .wardrobe-tile:focus-visible { outline: 2px solid var(--dn-ink); outline-offset: -3px; }
-.wardrobe-category:active,
 button.wardrobe-tile:active { transform: scale(.965); }
 .wardrobe-fade-enter-active,
 .wardrobe-fade-leave-active { transition: opacity .2s ease; }
@@ -465,25 +425,20 @@ button.wardrobe-tile:active { transform: scale(.965); }
 @keyframes wardrobe-in { from { opacity: 0; transform: translateY(5px); } }
 @keyframes wardrobe-check { from { opacity: 0; transform: scale(.6); } }
 @keyframes wardrobe-shimmer { from { background-position: 100% 0; } to { background-position: -70% 0; } }
-@media (min-width: 680px) {
-  .wardrobe-layout {
-    grid-template: minmax(0, 1fr) / minmax(0, .8fr) minmax(0, 1.2fr);
-    gap: 10px;
-  }
-  .wardrobe-stage { height: auto; margin: 12px 0 14px var(--wardrobe-gutter); }
-  .wardrobe-platform { bottom: calc(50% - min(38cqh, 100px)); height: 22px; width: min(63%, 180px); }
-  .wardrobe-categories {
-    display: grid;
-    grid-template-columns: repeat(6, minmax(0, 1fr));
-    overflow: visible;
-  }
-  .wardrobe-category { min-width: 0; padding-inline: 4px; white-space: normal; }
+@media (min-width: 720px), (min-width: 515px) and (max-height: 500px) {
+  .wardrobe-layout { grid-template: minmax(0, 1fr) / 42% minmax(0, 1fr); }
+  .wardrobe-stage { height: auto; }
+  .wardrobe-inventory { grid-template-columns: 90px minmax(0, 1fr); }
+}
+@media (min-width: 720px) and (min-height: 550px) {
+  .bunny-wardrobe { --height: min(680px, 92dvh); }
 }
 @media (max-width: 355px) {
-  .wardrobe-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .wardrobe-shop { padding-inline: 10px; }
+  .wardrobe-grid { gap: 6px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (prefers-reduced-motion: reduce) {
-  .wardrobe-scene > .wardrobe-rabbit, .wardrobe-category, .wardrobe-tile,
+  .wardrobe-scene > .wardrobe-rabbit, .wardrobe-tile,
   .wardrobe-fade-enter-active, .wardrobe-fade-leave-active { transition: none; }
   .wardrobe-inventory-content, .wardrobe-skeleton, .wardrobe-tile[aria-pressed='true'] .wardrobe-tile-marker { animation: none; }
 }

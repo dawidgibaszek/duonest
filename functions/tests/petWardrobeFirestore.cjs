@@ -109,6 +109,50 @@ test('wardrobe preserves animated artwork, tempo and the static fallback through
   }
 })
 
+test('shop checks the entire cart before charging the pair once', {
+  skip: !emulator && 'Requires a local Firestore emulator'
+}, async () => {
+  const pair = randomUUID()
+  const users = [randomUUID(), randomUUID()]
+  const app = initializeApp({ projectId: 'demo-duonest-pet-cart' }, pair)
+  const db = getFirestore(app)
+  const pairRef = db.doc(`partnerships/${pair}`)
+  const lines = [3, 5, 0].map((priceDiamonds, i) => ({ itemId: 'hat_' + pair.replaceAll('-', '') + i, priceDiamonds }))
+  const catalog = lines.map(line => db.doc(`pet_wardrobe_catalog/${line.itemId}`))
+  const members = users.flatMap(uid => ['profiles', 'members'].map(collection => db.doc(`${collection}/${uid}`)))
+  const checkout = (items, uid = users[0]) => mutateDuoData(db, uid, { action: 'pet/buy-accessory', id: pair, items })
+  try {
+    await pairRef.set({ partner1_id: users[0], partner2_id: users[1], pet_wallet: { coins: 7, diamonds: 7 }, pet_wardrobe_owned_ids: [] })
+    await Promise.all(users.flatMap(uid => [
+      db.doc(`profiles/${uid}`).set({ auth_user_id: uid, partnership_id: pair }),
+      db.doc(`members/${uid}`).set({ profile_id: uid, partnership_id: pair })
+    ]))
+    await Promise.all(catalog.map((doc, i) => doc.set({
+      slot: 'pet_headwear', label: 'Test', active: true, rarity: 'rare', previewPath: 'test.png', priceDiamonds: lines[i].priceDiamonds
+    })))
+    await assert.rejects(checkout([], users[0]), { status: 400 })
+    await assert.rejects(checkout([lines[0], lines[0]]), { status: 400 })
+    await assert.rejects(checkout(lines, randomUUID()), { status: 403 })
+    await assert.rejects(checkout(lines), { status: 409 })
+    await pairRef.update({ 'pet_wallet.diamonds': 10 })
+    await assert.rejects(checkout([lines[0], { ...lines[1], priceDiamonds: 1 }]), { status: 409 })
+    await catalog[2].update({ shopPurchasable: false })
+    await assert.rejects(checkout(lines), { status: 409 })
+    const unchanged = await pairRef.get()
+    assert.deepEqual(unchanged.get('pet_wardrobe_owned_ids'), [])
+    assert.equal(unchanged.get('pet_wallet.diamonds'), 10)
+    await catalog[2].update({ shopPurchasable: true })
+    await Promise.all(users.map(uid => checkout(lines, uid)))
+    const result = await pairRef.get()
+    assert.deepEqual(result.get('pet_wallet'), { coins: 7, diamonds: 2 })
+    assert.deepEqual(result.get('pet_wardrobe_owned_ids'), lines.map(line => line.itemId))
+    assert.equal(result.get('pet_wardrobe_revision'), 1)
+  } finally {
+    await Promise.all([pairRef, ...members, ...catalog].map(doc => doc.delete()))
+    await deleteApp(app)
+  }
+})
+
 test('shop sells accessories to the pair once at the confirmed diamond price', {
   skip: !emulator && 'Requires a local Firestore emulator'
 }, async () => {
@@ -226,6 +270,7 @@ test('wardrobe migrates legacy grants to the pair, locks writes, and clears revo
   } }
   const bulk = (action, id, cursor, filters) => changeAllPetWardrobeGrants(db, auth, { action, itemId: id, cursor, filters })
   const setup = [
+    [db.doc(`community_terms/${uid}`), { version: 1 }],
     [pairRef, { partner1_id: first, partner2_id: second, pet_fur: 'cream', pet_headwear: 'beret' }],
     [db.doc(`members/${uid}`), { profile_id: first, partnership_id: pair }],
     [db.doc(`profiles/${first}`), { auth_user_id: uid, partnership_id: pair, name: 'Łukasz' }],

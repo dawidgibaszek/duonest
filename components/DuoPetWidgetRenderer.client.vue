@@ -20,6 +20,7 @@ import { capturePetWidgetMotion, iosPetWidgetPoseKey } from '~/utils/petWidgetMo
 const { isFeatureEnabled } = useDuoPersonalization()
 const portraitOnly = Capacitor.getPlatform() === 'ios'
 const installed = ref(false)
+const checkedSession = ref<string>()
 const saveLocally = computed(() => portraitOnly || installed.value)
 const savedKey = ref('')
 const savedSleepKey = ref('')
@@ -63,7 +64,7 @@ function needsPublication(pose: string): string {
 }
 
 function motionKey(mood: number) {
-  if (!enabled.value || !ready.value) return ''
+  if (!enabled.value || !ready.value || checkedSession.value !== accountKey.value) return ''
   const wardrobeRevision = partnership.value?.pet_wardrobe_revision ?? 0
   if (revision.value !== undefined && revision.value !== wardrobeRevision) return ''
   const pose = iosPetWidgetPoseKey(cycle.value, species.value, wardrobeRevision,
@@ -84,6 +85,7 @@ const renderKey = computed(() => pendingAwake.value || pendingSleep.value)
 let recording = ''
 
 watch(accountKey, async (key, _, onCleanup) => {
+  checkedSession.value = undefined
   installed.value = false
   if (!key) return
   let current = true
@@ -96,6 +98,7 @@ watch(accountKey, async (key, _, onCleanup) => {
   for (const pose of ['awake', 'asleep']) {
     try { published.value[pose] = localStorage.getItem(`duonest.petWidgetPortrait.${pose}`) ?? '' } catch {}
   }
+  checkedSession.value = key
 }, { immediate: true })
 
 watch([installed, accountKey, state, petEnabled], ([hasWidget, session, pet, enabled]) => {

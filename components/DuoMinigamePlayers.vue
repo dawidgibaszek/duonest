@@ -56,10 +56,11 @@ function playerStatus(slot: 'self' | 'partner', player?: MinigamePlayer) {
   gap: 8px;
   min-width: 0;
   min-height: 66px;
-  padding: 8px;
-  border: 1px solid var(--dn-line);
-  border-radius: 16px;
-  background: var(--dn-bg);
+  padding: 10px 12px;
+  border: 1px solid transparent;
+  border-radius: 20px;
+  background: var(--game-surface);
+  box-shadow: var(--game-shadow);
 }
 .pet-game-players.is-solo { grid-template-columns: 1fr; }
 .pet-game-player-avatar {
@@ -70,12 +71,14 @@ function playerStatus(slot: 'self' | 'partner', player?: MinigamePlayer) {
   height: 34px;
   border: 1px solid var(--dn-line);
   border-radius: 50%;
-  background: var(--dn-soft);
+  background: var(--dn-accent);
   color: var(--dn-ink);
   font-weight: 850;
 }
 .pet-game-player-avatar img { width: 100%; height: 100%; object-fit: cover; border-radius: inherit; }
-.pet-game-players li.is-open { border-style: dashed; }
+.pet-game-players li.is-open { border: 1px dashed #997964; background: var(--dn-cream); }
+.is-ready .pet-game-player-avatar { background: color-mix(in srgb, var(--dn-icon-mint) 24%, white); }
+.is-ready .pet-game-player-copy small { color: #176957; }
 .is-open .pet-game-player-avatar { border-style: dashed; background: transparent; }
 .pet-game-ready {
   position: absolute;

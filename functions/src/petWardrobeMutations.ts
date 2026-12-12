@@ -157,22 +157,37 @@ export async function managePetWardrobe(
   if (access.partnershipId !== id) throw new DuoDataError(403, 'Brak dostępu do zwierzaka.')
 
   if (body.action === 'pet/buy-accessory') {
-    const { itemId } = body
-    if (!isItemId(itemId) || itemId === PET_WARDROBE_BASE_FUR_ID) invalidItem()
-    const [snapshot, meta] = await tx.getAll(db.collection(catalogCollection).doc(itemId), db.doc(catalogMetaPath))
-    const item = snapshot.data() as PetWardrobeItem | undefined
-    if (!item || !isPetWardrobePurchasable(item)) throw new DuoDataError(409, 'Tego dodatku nie można teraz kupić.')
+    // Older clients send one item directly. A cart is one transaction, including retries by either partner.
+    const lines = body.items === undefined ? [body] : body.items
+    if (!Array.isArray(lines) || !lines.length || lines.length > PET_WARDROBE_LIMITS.maxItems ||
+      (body.items !== undefined && body.itemId !== undefined)) invalidItem()
+    const prices = new Map<string, unknown>()
+    for (const line of lines) {
+      const itemId = line?.itemId
+      if (!isItemId(itemId) || itemId === PET_WARDROBE_BASE_FUR_ID || prices.has(itemId)) invalidItem()
+      prices.set(itemId, line.priceDiamonds)
+    }
+    const refs = [...prices.keys()].map(key => db.collection(catalogCollection).doc(key))
+    const [meta, ...snapshots] = await tx.getAll(db.doc(catalogMetaPath), ...refs)
     const ownedIds = await pairWardrobeIds(tx, db, access, meta.get('grantScope'))
-    if (ownedIds.includes(itemId)) return { ownedIds }
-
-    const price = petWardrobePrice(item.priceDiamonds)
-    if (body.priceDiamonds !== price) throw new DuoDataError(409, 'Cena dodatku się zmieniła. Sprawdź ją ponownie.')
+    const purchased = [...ownedIds]
+    let total = 0
+    for (const snapshot of snapshots) {
+      const item = snapshot.data() as PetWardrobeItem | undefined
+      if (!item || !isPetWardrobePurchasable(item)) throw new DuoDataError(409, 'Tego dodatku nie można teraz kupić.')
+      if (ownedIds.includes(snapshot.id)) continue
+      const price = petWardrobePrice(item.priceDiamonds)
+      if (prices.get(snapshot.id) !== price) throw new DuoDataError(409, 'Cena dodatku się zmieniła. Sprawdź ją ponownie.')
+      total += price
+      purchased.push(snapshot.id)
+    }
+    if (purchased.length === ownedIds.length) return { ownedIds }
     const wallet = readPetWallet(access.partnership.pet_wallet)
-    if (wallet.diamonds < price) throw new DuoDataError(409, 'Za mało diamentów na ten dodatek.')
-    const purchased = [...ownedIds, itemId]
+    if (wallet.diamonds < total) throw new DuoDataError(409, lines.length === 1
+      ? 'Za mało diamentów na ten dodatek.' : 'Za mało diamentów na cały koszyk.')
     tx.update(db.collection('partnerships').doc(id), {
       [ownedField]: purchased,
-      pet_wallet: { ...wallet, diamonds: wallet.diamonds - price },
+      pet_wallet: { ...wallet, diamonds: wallet.diamonds - total },
       pet_wardrobe_revision: FieldValue.increment(1)
     })
     return { ownedIds: purchased }

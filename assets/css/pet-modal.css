@@ -1,0 +1,42 @@
+/* Keep preview art in its original colours while isolating the sheets from the app palette. */
+ion-modal.pet-modal,
+.duo-confirm-overlay.section-page--pet {
+  --dn-ink-rgb: 22, 22, 22;
+  --dn-ink: rgb(var(--dn-ink-rgb));
+  --dn-ink-soft: #444;
+  --dn-muted: #606060;
+  --dn-faint: #707070;
+  --dn-line: #dedede;
+  --dn-field-line: #bbb;
+  --dn-canvas: #f5f5f5;
+  --dn-accent: #eee;
+  --dn-accent-deep: #ddd;
+  --dn-accent-press: #ccc;
+  --dn-accent-ink-rgb: var(--dn-ink-rgb);
+  --dn-accent-ink: var(--dn-ink);
+  --dn-soft: var(--dn-canvas);
+  --dn-soft-press: var(--dn-accent-deep);
+  --dn-cream: var(--dn-accent);
+  --dn-cream-deep: var(--dn-accent-deep);
+  --dn-cream-ink: var(--dn-ink);
+  --dn-icon-glyph: var(--dn-ink);
+  --dn-danger: var(--dn-ink);
+  --ion-color-primary: var(--dn-ink);
+  --ion-color-primary-rgb: var(--dn-ink-rgb);
+  --ion-background-color: var(--dn-bg);
+  --ion-text-color: var(--dn-ink);
+  --ion-toolbar-background: var(--dn-bg);
+  color: var(--dn-ink);
+}
+.pet-modal [data-pet-rarity] {
+  --pet-rarity-card: var(--dn-canvas);
+  --pet-rarity-border: var(--dn-line);
+  --pet-rarity-ink: var(--dn-ink);
+  --pet-rarity-badge: var(--dn-bg);
+  --pet-rarity-badge-ink: var(--dn-ink-soft);
+  --pet-rarity-accent: var(--dn-ink);
+}
+.pet-modal .dn-button-primary {
+  --dn-button-surface: var(--dn-ink);
+  --dn-button-ink: var(--dn-bg);
+}

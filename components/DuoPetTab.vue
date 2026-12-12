@@ -1,54 +1,96 @@
 <template>
   <ion-page class="section-page section-page--pet">
-    <ion-header class="ion-no-border" :translucent="true">
-      <ion-toolbar>
-        <div class="dn-page-header">
-          <div class="header-action-row">
-            <h1 class="dn-header-title">Zwierzak</h1>
-            <div class="briar-header-actions">
-              <button type="button" class="dn-header-btn dn-header-btn--soft briar-wardrobe-button" aria-haspopup="dialog" @click="wardrobeOpen = true">
-                <ion-icon :icon="shirtOutline" aria-hidden="true" />
-                Garderoba
-              </button>
-              <button type="button" class="dn-header-btn briar-edit-button" aria-label="Edytuj zwierzaka" aria-haspopup="dialog" :disabled="!partnership" @click="openEditor">
-                <ion-icon :icon="pencilOutline" aria-hidden="true" />
-                <span>Edytuj</span>
-              </button>
-            </div>
-          </div>
-        </div>
-      </ion-toolbar>
-    </ion-header>
-
-    <ion-content :fullscreen="true" class="briar-content">
-      <main class="briar-view">
-        <section class="dn-card briar-home" aria-labelledby="briar-name"
-          @pointerdown="startRoomSwipe" @pointermove="moveOverPet" @pointerup="finishRoomSwipe"
-          @pointercancel="cancelRoomSwipe" @lostpointercapture="cancelRoomSwipe">
+    <ion-content :scroll-y="false" class="briar-content">
+      <main class="briar-view dn-local-button-colors" @keydown.esc="statsOpen = false">
+        <header class="briar-hud">
           <div class="briar-identity">
             <div class="briar-name">
-              <DuoNestIcon name="pet" tile />
-              <h2 id="briar-name" :title="displayName">{{ displayName }}</h2>
-            </div>
-            <div class="briar-wallet-actions">
-              <div class="briar-wallet" role="group" aria-label="Saldo walut">
-                <span class="briar-balance" role="img" :aria-label="`Monety: ${formatPetCurrencyFull(wallet.coins)}`"
-                  :title="formatPetCurrencyFull(wallet.coins)">
-                  <img src="/pet-currencies/coin.webp" alt="" width="22" height="22">
-                  <span>{{ formatPetCurrency(wallet.coins) }}</span>
-                </span>
-                <span class="briar-balance" role="img" :aria-label="`Diamenty: ${formatPetCurrencyFull(wallet.diamonds)}`"
-                  :title="formatPetCurrencyFull(wallet.diamonds)">
-                  <img src="/pet-currencies/diamond.webp" alt="" width="22" height="22">
-                  <span>{{ formatPetCurrency(wallet.diamonds) }}</span>
-                </span>
-              </div>
-              <button type="button" class="briar-shop-button dn-button-preview" aria-label="Otwórz sklep"
-                aria-haspopup="dialog" :disabled="!partnership" @click="shopOpen = true">
-                <ion-icon :icon="storefrontOutline" aria-hidden="true" />
+              <h1 id="briar-name" :title="displayName">{{ displayName }}</h1>
+              <button type="button" class="briar-edit-button" aria-label="Edytuj zwierzaka"
+                aria-haspopup="dialog" :disabled="!partnership" @click="openEditor">
+                <ion-icon :icon="pencilOutline" aria-hidden="true" />
               </button>
+              <span v-if="stats" class="briar-mood">
+                <ion-icon :icon="sleeping ? moonOutline : leafOutline" aria-hidden="true" />
+                {{ petStatus.label }}
+              </span>
             </div>
+            <div class="briar-wallet" role="group" aria-label="Saldo walut">
+              <span class="briar-balance" role="img" :aria-label="`Monety: ${formatPetCurrencyFull(wallet.coins)}`"
+                :title="formatPetCurrencyFull(wallet.coins)">
+                <img src="/pet-currencies/coin.webp" alt="" width="22" height="22">
+                {{ formatPetCurrency(wallet.coins) }}
+              </span>
+              <span class="briar-balance" role="img" :aria-label="`Diamenty: ${formatPetCurrencyFull(wallet.diamonds)}`"
+                :title="formatPetCurrencyFull(wallet.diamonds)">
+                <img src="/pet-currencies/diamond.webp" alt="" width="22" height="22">
+                {{ formatPetCurrency(wallet.diamonds) }}
+              </span>
+            </div>
+            <button type="button" class="briar-shortcut" aria-label="Garderoba" title="Garderoba"
+              aria-haspopup="dialog" @click="wardrobeOpen = true">
+              <ion-icon :icon="shirtOutline" aria-hidden="true" />
+            </button>
+            <button type="button" class="briar-shortcut" aria-label="Otwórz sklep" title="Sklep"
+              aria-haspopup="dialog" :disabled="!partnership" @click="openShop()">
+              <ion-icon :icon="storefrontOutline" aria-hidden="true" />
+            </button>
           </div>
+
+          <div class="briar-stats" :aria-busy="loading || busyAction === 'food'">
+            <DuoNestDisclosure v-if="displayedStats" v-model:expanded="statsOpen"
+              trigger-class="briar-stat-strip" label="Statystyki zwierzaka">
+              <template #summary>
+                <span v-for="stat in statOptions" :key="stat.id" class="briar-stat" :data-tone="stat.tone"
+                  :class="{ 'is-neglected': isNeglected(stat.id, displayedStats[stat.id]) }"
+                  :title="`${stat.label} · ${statPercent.format(displayedStats[stat.id])}%`">
+                  <span class="briar-stat-ring" :style="{ '--briar-stat-level': `${displayedStats[stat.id].toFixed(2)}%` }">
+                    <ion-icon :icon="stat.icon" aria-hidden="true" />
+                  </span>
+                  {{ Math.round(displayedStats[stat.id]) }}%
+                </span>
+              </template>
+              <ul class="briar-stat-details" role="list">
+                <li v-for="stat in statOptions" :key="stat.id" :data-tone="stat.tone"
+                  :class="{ 'is-neglected': isNeglected(stat.id, displayedStats[stat.id]) }">
+                  <ion-icon :icon="stat.icon" aria-hidden="true" />
+                  <span>{{ stat.label }}</span>
+                  <strong aria-hidden="true">{{ statPercent.format(displayedStats[stat.id]) }}%</strong>
+                  <div class="briar-stat-track" role="meter" :aria-label="stat.label"
+                    :aria-valuemin="stat.id === 'health' ? PET_LIMITS.healthMin : 0"
+                    :aria-valuemax="PET_LIMITS.full" :aria-valuenow="displayedStats[stat.id]"
+                    :aria-valuetext="`${statPercent.format(displayedStats[stat.id])}%`">
+                    <span :style="{ width: `${displayedStats[stat.id]}%` }" />
+                  </div>
+                </li>
+              </ul>
+            </DuoNestDisclosure>
+            <p v-else-if="!syncError" class="briar-stats-message" role="status">Wczytywanie statystyk…</p>
+            <p v-if="syncError" class="briar-stats-message" role="alert">
+              Nie udało się pobrać aktualnego stanu zwierzaka.
+              <button type="button" @click="refresh">Odśwież</button>
+            </p>
+          </div>
+          <div :inert="statsOpen" class="briar-room-picker" role="group" aria-label="Wybór pokoju" :aria-busy="bedroomLightingChanging">
+            <button type="button" aria-label="Poprzedni pokój" :disabled="roomNavigationDisabled" @click="changeRoom(-1)">
+              <ion-icon :icon="chevronBackOutline" aria-hidden="true" />
+            </button>
+            <div>
+              <strong aria-live="polite">{{ room.label }}</strong>
+              <div class="briar-room-options">
+                <button v-for="(option, index) in rooms" :key="option.id" type="button" class="briar-room-option"
+                  :aria-label="option.label" :title="option.label" :aria-pressed="roomIndex === index"
+                  :disabled="roomNavigationDisabled" @click="selectRoom(index)" />
+              </div>
+            </div>
+            <button type="button" aria-label="Następny pokój" :disabled="roomNavigationDisabled" @click="changeRoom(1)">
+              <ion-icon :icon="chevronForwardOutline" aria-hidden="true" />
+            </button>
+          </div>
+        </header>
+        <section class="briar-home" aria-labelledby="briar-name"
+          @pointerdown="startRoomSwipe" @pointermove="moveOverPet" @pointerup="finishRoomSwipe"
+          @pointercancel="cancelRoomSwipe" @lostpointercapture="cancelRoomSwipe">
           <div
             class="briar-stage"
             role="group"
@@ -61,15 +103,12 @@
             @keydown.left.prevent="changeRoom(-1)"
             @keydown.right.prevent="changeRoom(1)"
           >
-            <img :key="room.id" :src="room.image" class="briar-scenery" alt="" loading="lazy" decoding="async" draggable="false" />
+            <img :key="room.id" :src="`/pet-rooms/${room.id}-portrait.webp`"
+              class="briar-scenery" alt="" decoding="async" draggable="false" />
             <div v-if="room.id === 'bedroom'" class="briar-window-sky" aria-hidden="true">
               <span class="briar-window-sun"></span>
               <span class="briar-window-moon"></span>
             </div>
-            <span v-if="stats" class="dn-pill briar-mood">
-              <ion-icon class="dn-pastel-icon" :data-tone="sleeping ? 'lilac' : 'mint'" :icon="sleeping ? moonOutline : leafOutline" aria-hidden="true" />
-              {{ petStatus.label }}
-            </span>
             <div v-if="partnerAction" class="briar-partner-action" role="status">
               <img v-if="partnerAvatarImage && !partnerAvatarImgError" :src="partnerAvatarImage"
                 alt="" @error="partnerAvatarImgError = true" />
@@ -83,32 +122,41 @@
               <button
                 type="button"
                 class="briar-pet dn-button-preview"
+                :class="{ 'is-ready': status === 'ready' }"
                 :aria-label="`Pogłaszcz zwierzaka: ${displayName}`"
                 :disabled="status !== 'ready' || sleeping"
                 @click="petBunny"
               >
-                <DuoPetCharacter
-                  ref="character"
-                  :key="`${species}:${characterAttempt}`"
-                  :species="species"
-                  class="briar-animation"
-                  :active="active && !activeGame"
-                  :sleeping="sleeping"
-                  :mood="petStatus.mood"
-                  :dirt="petDirt"
-                  :foam="petFoam"
-                  :bath-reaction="bathReaction"
-                  :outfit="outfit"
-                  :outfit-ready="!partnership || wardrobeReady"
-                  cache-preview
-                  :items="items"
-                  @status="status = $event"
-                />
+                <Teleport :to="previewTarget || 'body'" :disabled="!previewTarget">
+                  <DuoPetCharacter
+                    ref="character"
+                    :key="`${species}:${characterAttempt}`"
+                    :species="species"
+                    class="briar-animation"
+                    :active="(active && !activeGame) || warmingUp"
+                    :sleeping="!previewTarget && sleeping"
+                    :still="!!shopModal?.previewTarget && !shopModal.animatedPreview"
+                    :mood="previewTarget ? PET_STATUSES.calm.mood : petStatus.mood"
+                    :dirt="previewTarget ? undefined : petDirt"
+                    :foam="previewTarget ? undefined : petFoam"
+                    :bath-reaction="previewTarget ? undefined : bathReaction"
+                    :outfit="displayOutfit"
+                    :outfit-ready="!partnership || wardrobeReady"
+                    :hide-placeholder="!previewTarget"
+                    cache-preview
+                    :items="items"
+                    @status="status = $event"
+                  />
+                </Teleport>
                 <span class="briar-pet-touch" aria-hidden="true" />
                 <span v-if="partnerTouch" class="briar-partner-touch" :style="partnerTouch" aria-hidden="true">
                   <ion-icon :icon="handLeftOutline" />
                 </span>
               </button>
+              <div v-if="active && status === 'loading' && !characterError && !previewTarget"
+                class="briar-paws dn-pet-loading" role="status" aria-label="Wczytywanie zwierzaka">
+                <ion-icon v-for="step in 3" :key="step" :icon="paw" aria-hidden="true" />
+              </div>
             </div>
             <DuoPetBath
               v-if="characterArea"
@@ -117,7 +165,7 @@
               :foam-position="id => character?.foamPosition(id)"
               :bathroom="active && room.id === 'bathroom'"
               :ready="status === 'ready'"
-              :disabled="!stats || sleeping || !!busyAction"
+              :disabled="!petLive.foreground.value || !stats || sleeping || !!busyAction"
               :hygiene="stats?.hygiene ?? PET_LIMITS.full"
               :cleaned-dirt="cleanedDirt"
               :cycle="`${partnership?.id ?? ''}:${lastCleanAt ?? 0}`"
@@ -131,76 +179,35 @@
               v-if="room.id === 'bedroom'"
               type="button"
               class="briar-lamp dn-button-preview"
-              aria-label="Światło w sypialni"
-              :aria-pressed="!sleeping"
+              :aria-label="sleeping ? 'Zapal światło w sypialni' : 'Zgaś światło w sypialni'"
               :aria-busy="Boolean(busyAction) || bedroomLightingChanging"
               :aria-describedby="lampError ? 'briar-lamp-error' : undefined"
               :disabled="lampDisabled"
               @click="switchLamp"
             >
-              <svg class="briar-lamp-art" viewBox="0 0 108 126" aria-hidden="true">
-                <defs>
-                  <linearGradient id="briar-linen" x2=".95" y2=".22">
-                    <stop stop-color="#edbd83"/><stop offset=".37" stop-color="#fff2c7"/>
-                    <stop offset=".7" stop-color="#ffe3ad"/><stop offset="1" stop-color="#dfaa76"/>
-                  </linearGradient>
-                  <linearGradient id="briar-ceramic" x2=".85" y2=".6">
-                    <stop stop-color="#fff0dd"/><stop offset=".46" stop-color="#e7c4b2"/><stop offset="1" stop-color="#bc9182"/>
-                  </linearGradient>
-                </defs>
-                <g stroke="#795c4b" stroke-width="2" stroke-linejoin="round">
-                  <path d="M48 57h12v23H48z" fill="#b98c60"/>
-                  <path d="M42 76q12-6 24 0c-1 10 14 13 13 25-1 11-11 16-25 16s-25-5-25-16c-1-12 14-15 13-25Z" fill="url(#briar-ceramic)"/>
-                  <path d="M35 114q19 6 38 0l-2 5q-17 4-34 0Z" fill="#bd9271"/>
-                  <g class="briar-lamp-chain">
-                    <path d="M77 55v25" fill="none" stroke-width="1.8"/>
-                    <circle cx="77" cy="83" r="3.5" fill="#eac28a"/>
-                  </g>
-                  <path class="briar-lamp-shade" d="M31 15q23-7 46 0l19 45q-4 6-12 4-6 5-14 1-8 5-16 1-8 4-16-1-8 4-14-1-8 2-12-4Z" fill="url(#briar-linen)"/>
-                </g>
-                <path d="m35 19-13 38m23-40-5 42m23-42 6 42m6-39 12 37" fill="none" stroke="#b18864" stroke-opacity=".35" stroke-linecap="round"/>
-                <path d="M57 89a7 7 0 1 0 6 10 8 8 0 0 1-6-10Z" fill="#987253"/>
-              </svg>
+              <img src="/pet-rooms/bedside-lamp.webp" alt="" draggable="false" />
+              <DuoPetPropHint :icon="powerOutline" :label="sleeping ? 'Zapal' : 'Zgaś'" />
             </button>
             <template v-if="room.id === 'dining-room'">
-              <button type="button" class="briar-fridge dn-button-preview" aria-label="Otwórz lodówkę"
-                aria-haspopup="dialog" :disabled="!stats || !!busyAction" @click="openFridge">
-                <svg viewBox="0 0 92 128" aria-hidden="true">
-                  <defs>
-                    <linearGradient id="briar-fridge-enamel" x2=".96" y2=".24">
-                      <stop stop-color="#f0f3dc"/><stop offset=".44" stop-color="#dee8ce"/><stop offset="1" stop-color="#b9cfb3"/>
-                    </linearGradient>
-                  </defs>
-                  <g stroke="#746657" stroke-width="1.8" stroke-linejoin="round">
-                    <path d="M18 111h11l-2 10h-7zm45 0h11l-2 10h-7z" fill="#ab8974"/>
-                    <rect x="9" y="6" width="73" height="110" rx="13" fill="#a6ba9e"/>
-                    <path d="M9 21Q9 6 24 6h34q14 0 14 14v18q0 4-4 4H14q-5 0-5-5Z" fill="url(#briar-fridge-enamel)"/>
-                    <path d="M9 49q0-4 5-4h54q4 0 4 4v53q0 13-13 13H23q-14 0-14-13Z" fill="url(#briar-fridge-enamel)"/>
-                    <g fill="#eacda4">
-                      <rect x="15" y="30" width="18" height="5" rx="2.5"/>
-                      <rect x="15" y="53" width="18" height="5" rx="2.5"/>
-                    </g>
-                  </g>
-                  <path d="M14 21q0-10 11-10h24m-35 53v32" fill="none" stroke="#fffbed" stroke-width="2" stroke-linecap="round"/>
-                  <g transform="rotate(8 51 77)">
-                    <path d="M40 64h21v24l-4 3H40Z" fill="#fff4d8" stroke="#b8aa8d" stroke-width="1.2"/>
-                    <path d="M53 74q5 1 1 5l-7 5q-1-1 2-8 1-3 4-2Z" fill="#d9996e"/>
-                    <path d="m54 74 1-4m0 4 3-2" fill="none" stroke="#789078" stroke-width="2" stroke-linecap="round"/>
-                    <circle cx="50" cy="65" r="3" fill="#ca9181" stroke="#a57565"/>
-                  </g>
-                </svg>
+              <button ref="fridgeButton" type="button" class="briar-fridge dn-button-preview"
+                :aria-label="visiblePortion ? 'Odłóż jedzenie do zapasów' : 'Otwórz lodówkę'"
+                :aria-haspopup="visiblePortion ? undefined : 'dialog'"
+                :disabled="!stats || !!busyAction || returningFood || sharedFood?.phase === 'serving' || petLive.food.remote?.phase === 'held'"
+                @click="useFridge">
+                <img src="/pet-rooms/fridge.webp" alt="" draggable="false" />
+                <DuoPetPropHint v-if="visiblePortion" :icon="arrowUndoOutline" label="Odłóż" />
+                <DuoPetPropHint v-else :icon="restaurantOutline" label="Otwórz" />
               </button>
               <DuoPetFoodPortion v-if="visiblePortion && characterArea" :key="visiblePortion.id"
-                :item="visiblePortion" :character="characterArea" :disabled="status !== 'ready' || sleeping || !!busyAction"
+                :item="visiblePortion" :character="characterArea" :fridge="fridgeButton"
+                :disabled="!petLive.foreground.value || status !== 'ready' || sleeping || !!busyAction || returningFood"
                 :live="sharedFood ? petLive.food : undefined"
-                :consume="serveFood" @aim="character?.aimAtFood($event)" @put-back="portion = undefined" />
-              <span v-if="visiblePortion && !partnerAction && status === 'ready' && !foodError" class="dn-pill briar-room-hint" role="status">
-                Przeciągnij porcję na mordkę i puść.
-              </span>
+                :preview="previewMeal" :consume="serveFood" @aim="character?.aimAtFood($event)" @put-back="portion = undefined" />
             </template>
             <button v-if="room.id === 'game-room'" type="button" class="briar-arcade dn-button-preview"
-              aria-label="Otwórz gry" aria-haspopup="dialog" @click="openArcade">
+              aria-label="Graj na automacie" aria-haspopup="dialog" @click="openArcade">
               <img src="/pet-rooms/arcade-cabinet.webp" alt="" draggable="false" />
+              <DuoPetPropHint :icon="play" label="Graj" />
             </button>
             <DuoPetPlayBall v-if="room.id === 'game-room' && characterArea" :key="`ball-${species}`"
               :live="petLive.ball"
@@ -213,14 +220,10 @@
               }"
               @reset="character?.resetBallReaction()" />
             <Transition name="briar-status-fade">
-              <div v-if="status !== 'ready'" class="briar-status" :class="{ 'is-loading': status !== 'error' && !(wardrobeLoadFailed && !wardrobeReady) }" role="status">
-                <div v-if="status === 'error' || (wardrobeLoadFailed && !wardrobeReady)" class="briar-loading briar-retry">
-                  <span>{{ wardrobeLoadFailed && !wardrobeReady ? 'Nie udało się wczytać stroju zwierzaka.' : 'Nie udało się wczytać wyglądu zwierzaka.' }}</span>
+              <div v-if="characterError" class="briar-status" role="status">
+                <div class="briar-retry">
+                  <span>{{ characterError }}</span>
                   <button type="button" class="dn-button-secondary" @click="retryCharacter">Spróbuj ponownie</button>
-                </div>
-                <div v-else class="briar-loading dn-pet-loading">
-                  <ion-spinner name="crescent" aria-hidden="true" />
-                  Wczytywanie zwierzaka…
                 </div>
               </div>
             </Transition>
@@ -230,128 +233,67 @@
           </span>
           <p v-if="room.id === 'bedroom' && lampError" id="briar-lamp-error" class="briar-action-error" role="alert">{{ lampError }}</p>
           <p v-if="room.id === 'bathroom' && cleanError" class="briar-action-error" role="alert">{{ cleanError }}</p>
-          <p v-if="room.id === 'dining-room' && portion && status === 'ready' && foodError"
+          <p v-if="room.id === 'dining-room' && status === 'ready' && foodError"
             class="briar-action-error" role="alert">{{ foodError }}</p>
-
-          <div class="briar-room-picker" role="group" aria-label="Wybór pokoju" :aria-busy="bedroomLightingChanging">
-            <button
-              v-for="(option, index) in rooms"
-              :key="option.id"
-              type="button"
-              class="briar-room-option"
-              :aria-pressed="roomIndex === index"
-              :disabled="roomNavigationDisabled"
-              @click="selectRoom(index)"
-            >
-              <span class="briar-room-thumb" aria-hidden="true">
-                <img :src="option.image" alt="" loading="lazy" decoding="async" />
-              </span>
-              <span>{{ option.label }}</span>
-            </button>
-          </div>
-        </section>
-
-        <section class="dn-card briar-stats" aria-labelledby="briar-stats-title" :aria-busy="loading">
-          <h2 id="briar-stats-title">Statystyki</h2>
-          <ul v-if="stats" class="briar-stats-grid" role="list">
-            <li v-for="stat in statOptions" :key="stat.id" class="briar-stat" :data-tone="stat.tone" :class="{ 'is-neglected': isNeglected(stat.id, stats[stat.id]) }">
-              <div class="briar-stat-top">
-                <span class="briar-stat-icon" aria-hidden="true">
-                  <ion-icon class="dn-pastel-icon" :data-tone="stat.tone" :icon="stat.icon" />
-                </span>
-                <span class="briar-stat-value" aria-hidden="true">{{ statPercent.format(stats[stat.id]) }}%</span>
-              </div>
-              <span class="briar-stat-label">{{ stat.label }}</span>
-              <div
-                class="briar-stat-track"
-                role="meter"
-                :aria-label="stat.label"
-                :aria-valuemin="stat.id === 'health' ? PET_LIMITS.healthMin : 0"
-                :aria-valuemax="PET_LIMITS.full"
-                :aria-valuenow="stats[stat.id]"
-                :aria-valuetext="`${statPercent.format(stats[stat.id])}%`"
-              >
-                <span :style="{ width: `${stats[stat.id]}%` }" />
-              </div>
-            </li>
-          </ul>
-          <p v-else-if="!syncError" class="briar-stats-message" role="status">Wczytywanie statystyk…</p>
-          <template v-if="syncError">
-            <p class="briar-stats-message is-error" role="alert">Nie udało się pobrać aktualnego stanu zwierzaka.</p>
-            <button type="button" class="dn-button-secondary briar-stats-retry" @click="refresh">Odśwież</button>
-          </template>
         </section>
       </main>
     </ion-content>
 
     <DuoPetFridge v-model:open="fridgeOpen" :partnership-id="partnership?.id" :species="species"
       :coins="wallet.coins" :stock="partnership?.pet_food_stock" :busy="sleeping || !!busyAction || !!sharedFood" @select="chooseFood" />
-    <ion-modal id="briar-arcade-modal" :is-open="arcadeOpen" class="dn-form-sheet-modal dn-pastel-sheet briar-arcade-modal"
+    <ion-modal id="briar-arcade-modal" :is-open="arcadeOpen" class="dn-form-sheet-modal dn-pastel-sheet pet-modal briar-arcade-modal"
       :breakpoints="[0, 1]" :initial-breakpoint="1" :expand-to-scroll="false"
       aria-labelledby="briar-games-title" @didDismiss="arcadeOpen = false">
-      <ion-header class="dn-form-sheet-header ion-no-border">
-        <div class="dn-form-sheet-handle-spacer" aria-hidden="true" />
-        <ion-toolbar>
-          <div class="dn-form-sheet-heading">
-            <div class="dn-form-sheet-title-row">
-              <ion-icon class="dn-pastel-icon" data-tone="lilac" :icon="gameControllerOutline" aria-hidden="true" />
-              <h2 id="briar-games-title" class="dn-form-sheet-title">Salon gier</h2>
-            </div>
-            <button type="button" class="dn-form-sheet-close" aria-label="Zamknij gry" @click="arcadeOpen = false">
-              <ion-icon :icon="closeOutline" aria-hidden="true" />
-            </button>
-          </div>
-        </ion-toolbar>
-      </ion-header>
+      <DuoPetSheetHeader title="Salon gier" title-id="briar-games-title" close-label="Zamknij gry" @close="arcadeOpen = false">
+        <span v-if="displayedStats" class="briar-game-energy">
+          <ion-icon :icon="flashOutline" aria-hidden="true" />
+          Energia {{ Math.floor(displayedStats.energy) }}%
+        </span>
+      </DuoPetSheetHeader>
       <ion-content>
         <div class="briar-games-list">
-          <button v-for="game in arcadeGames" :key="game.id" type="button" class="dn-card dn-button-preview briar-game-card"
+          <p v-if="!minigameServerUrl" role="status">Serwer gier jest niedostępny w tej wersji aplikacji.</p>
+          <p v-else>Jedna runda zużywa <strong>{{ MEMORY_ENTRY_ENERGY }}% energii</strong> zwierzaka.</p>
+          <button v-for="game in arcadeGames" :key="game.id" type="button" class="briar-game-card dn-button-preview"
             :data-game="game.id" :class="{ 'has-invitation': showsGameInvitation(game.id) }"
-            :aria-label="showsGameInvitation(game.id)
-              ? `Dołącz do Duo: ${game.label}. ${waitingPlayerName} czeka. Zużywa ${MEMORY_ENTRY_ENERGY}% energii zwierzaka.`
-              : undefined"
             :disabled="openingGame || !canOpenGame(game.id)" @click="openGame(game.id)">
-            <span class="briar-game-art" aria-hidden="true" />
-            <span class="briar-game-card-copy">
-              <strong class="briar-game-card-title">{{ game.label }}</strong>
-              <span v-if="showsGameInvitation(game.id)" class="briar-game-invitation">
-                <strong>Dołącz do Duo</strong>
-                <span>{{ waitingPlayerName }} czeka</span>
-              </span>
-              <span class="briar-game-details">
-                <small v-if="!showsGameInvitation(game.id)">{{ gameCardAction(game.id) }}</small>
-                <span class="briar-game-energy">
-                  <ion-icon :icon="flashOutline" aria-hidden="true" />
-                  {{ MEMORY_ENTRY_ENERGY }}% energii
-                </span>
-              </span>
-              <span v-if="game.id === 'petting' && pettingScores" class="briar-petting-records" aria-label="Rekordy Głaskanki">
-                <ion-icon :icon="trophyOutline" aria-hidden="true" />
-                <span>Ty <strong>{{ pettingScores[currentUser.id] ?? 0 }}</strong></span>
-                <span><span class="briar-petting-record-name">{{ waitingPlayerName }}</span>
-                  <strong>{{ pettingScores[partnerUser?.id ?? ''] ?? 0 }}</strong></span>
+            <span class="briar-game-copy">
+              <strong>{{ game.label }}</strong>
+              <span v-if="showsGameInvitation(game.id)">{{ waitingPlayerName }} czeka</span>
+              <span v-else-if="!savedGameRoom(game.id)">{{ gameCardAction(game.id) }}</span>
+              <span v-if="canOpenGame(game.id)" class="briar-game-play">
+                <ion-icon :icon="play" aria-hidden="true" />
+                {{ showsGameInvitation(game.id) ? 'Dołącz do Duo' : savedGameRoom(game.id) ? 'Sprawdź wynik' : 'Graj' }}
               </span>
             </span>
-            <ion-icon :icon="chevronForwardOutline" aria-hidden="true" />
+            <span v-if="game.id === 'petting' && pettingScores" class="briar-petting-records">
+              <ion-icon :icon="trophyOutline" aria-hidden="true" />
+              Rekordy
+              <span>Ty <strong>{{ pettingScores[currentUser.id] ?? 0 }}</strong></span>
+              <span><span class="briar-petting-record-name">{{ waitingPlayerName }}</span>
+                <strong>{{ pettingScores[partnerUser?.id ?? ''] ?? 0 }}</strong></span>
+            </span>
           </button>
-          <p v-if="!minigameServerUrl" class="briar-game-unavailable">Serwer gier jest niedostępny w tej wersji aplikacji.</p>
         </div>
       </ion-content>
     </ion-modal>
     <!-- Ionic owns the visibility classes on the modal host. -->
-    <ion-modal id="briar-game-modal" :is-open="!!activeGame" class="briar-game-screen" :data-result="gameFinished ? '' : undefined"
+    <ion-modal id="briar-game-modal" :is-open="!!activeGame" class="pet-modal briar-game-screen" :data-game="activeGame" :data-result="gameFinished ? '' : undefined"
       :can-dismiss="canDismissGame" :focus-trap="!confirmState.isOpen"
       :aria-labelledby="gameFinished ? `pet-${activeGame}-result-title` : 'briar-game-title'"
       @willDismiss="acknowledgeClosedResult" @didDismiss="onGameDismissed">
       <ion-header v-if="!gameFinished" class="ion-no-border">
-        <ion-toolbar>
-          <ion-buttons slot="start">
-            <ion-button class="dn-button-preview" fill="clear" aria-label="Wróć do Salonu gier" @click="requestGameExit()">
-              <ion-icon slot="icon-only" :icon="chevronBackOutline" aria-hidden="true" />
-            </ion-button>
-          </ion-buttons>
-          <ion-title id="briar-game-title">{{ arcadeGames.find(game => game.id === activeGame)?.label }}</ion-title>
-        </ion-toolbar>
+        <div class="briar-game-heading">
+          <button type="button" class="dn-button-preview" aria-label="Wróć do Salonu gier" @click="requestGameExit()">
+            <ion-icon :icon="chevronBackOutline" aria-hidden="true" />
+          </button>
+          <h1 id="briar-game-title">{{ arcadeGames.find(game => game.id === activeGame)?.label }}</h1>
+          <span v-if="displayedStats && !gameInProgress" class="briar-game-energy" role="img"
+            :aria-label="`Energia zwierzaka ${Math.floor(displayedStats.energy)}%`">
+            <ion-icon :icon="flashOutline" aria-hidden="true" />
+            {{ Math.floor(displayedStats.energy) }}%
+          </span>
+        </div>
       </ion-header>
       <ion-content>
         <DuoPetMemory v-if="activeGame === 'memory'" ref="memoryGame" :items="items" :wardrobe-ready="wardrobeReady"
@@ -369,6 +311,9 @@
       </ion-content>
     </ion-modal>
     <DuoPetWardrobeModal
+      ref="wardrobeModal"
+      :preview-status="status"
+      @retry-preview="retryCharacter"
       v-model:open="wardrobeOpen"
       v-model:category="wardrobeCategory"
       :active="active"
@@ -382,10 +327,15 @@
       :load-failed="wardrobeLoadFailed"
       :saving="wardrobeSaving"
       :save-failed="wardrobeSaveFailed"
+      @shop="openShop(wardrobeCategory)"
       @equip="equip"
       @refresh="refreshWardrobe"
     />
     <DuoPetShop
+      ref="shopModal"
+      :initial-category="shopCategory"
+      :preview-status="status"
+      @retry-preview="retryCharacter"
       v-model:open="shopOpen"
       :active="active"
       :name="displayName"
@@ -396,41 +346,32 @@
       :diamonds="wallet.diamonds"
       :ready="wardrobeReady"
       :load-failed="wardrobeLoadFailed"
-      :buying="wardrobeBuying"
+      :buying="wardrobeBuying || wardrobeSaving"
       :purchase-error="wardrobePurchaseError"
-      @buy="buyAccessory"
+      @buy="buyCart"
+      @clear-error="wardrobePurchaseError = ''"
       @refresh="refreshWardrobe"
     />
 
     <ion-modal
       :is-open="editorOpen"
-      class="dn-form-sheet-modal dn-pastel-sheet section-page section-page--pet bunny-editor"
+      class="dn-form-sheet-modal dn-pastel-sheet pet-modal bunny-editor"
       :breakpoints="[0, 1]"
       :initial-breakpoint="1"
+      :expand-to-scroll="false"
       :can-dismiss="canDismissEditor"
       aria-labelledby="bunny-editor-title"
       @didDismiss="editorOpen = false"
     >
-      <ion-header class="dn-form-sheet-header ion-no-border">
-        <div class="dn-form-sheet-handle-spacer" aria-hidden="true"></div>
-        <ion-toolbar>
-          <div class="dn-form-sheet-heading">
-            <div class="dn-form-sheet-title-row">
-              <DuoNestIcon name="pet" tile />
-              <h2 id="bunny-editor-title" class="dn-form-sheet-title">Edytuj zwierzaka</h2>
-            </div>
-            <button type="button" class="dn-form-sheet-close" aria-label="Zamknij" :disabled="savingPet" @click="editorOpen = false">
-              <ion-icon :icon="closeOutline" aria-hidden="true" />
-            </button>
-          </div>
-        </ion-toolbar>
-      </ion-header>
+      <DuoPetSheetHeader title="Edytuj zwierzaka" title-id="bunny-editor-title" close-label="Zamknij"
+        :close-disabled="savingPet" @close="editorOpen = false" />
       <ion-content class="ion-padding">
-        <form class="bunny-name-form dn-sheet-section" @submit.prevent="savePet">
+        <form class="bunny-name-form" @submit.prevent="savePet">
           <label for="bunny-name">Imię zwierzaka</label>
           <input
             id="bunny-name"
             v-model="draftName"
+            :placeholder="PET_SPECIES[draftSpecies].label"
             type="text"
             maxlength="40"
             autocapitalize="words"
@@ -444,7 +385,7 @@
                 :class="{ 'is-selected': draftSpecies === option.id }">
                 <input v-model="draftSpecies" type="radio" name="pet-species" :value="option.id"
                   :aria-labelledby="`pet-species-label-${option.id}`">
-                <img class="briar-species-art" :src="petPreviewUrls[option.id]" alt="" draggable="false">
+                <img class="briar-species-art" :src="bundledPreviews[option.id]" alt="" draggable="false">
                 <span :id="`pet-species-label-${option.id}`">{{ option.label }}</span>
                 <span v-if="draftSpecies === option.id" class="briar-species-tick" aria-hidden="true">
                   <ion-icon :icon="checkmarkOutline" />
@@ -463,7 +404,9 @@
 </template>
 
 <script setup lang="ts">
-import { checkmarkOutline, chevronBackOutline, chevronForwardOutline, closeOutline, flashOutline, gameControllerOutline, handLeftOutline, happyOutline, heartOutline, leafOutline, moonOutline, pencilOutline, restaurantOutline, shirtOutline, sparklesOutline, storefrontOutline, trophyOutline, waterOutline } from 'ionicons/icons'
+import '~/assets/css/pet-modal.css'
+import { arrowUndoOutline, checkmarkOutline, chevronBackOutline, chevronForwardOutline, flashOutline, play, handLeftOutline, leafOutline, moonOutline, paw, pencilOutline, powerOutline, restaurantOutline, shirtOutline, storefrontOutline, trophyOutline } from 'ionicons/icons'
+import { petStatOptions as statOptions } from '~/utils/petStatOptions'
 import { useDuoState } from '~/composables/useDuoState'
 import { minigameLobbyInvites } from '~/composables/duo/state'
 import { useDuoAvatars } from '~/composables/useDuoAvatars'
@@ -472,12 +415,12 @@ import { useDuoPetLive } from '~/composables/useDuoPetLive'
 import { getFirebaseBridge } from '~/composables/useFirebaseBridge'
 import { useDuoPetWardrobe } from '~/composables/useDuoPetWardrobe'
 import { useConfirm } from '~/composables/useConfirm'
-import DuoNestIcon from '~/components/DuoNestIcon.vue'
 import DuoPetBath from '~/components/DuoPetBath.vue'
 import type { PetDirtPatch, PetFoamPatch } from '~/utils/petDirt'
 import DuoPetCharacter from '~/components/DuoPetCharacter.vue'
 import DuoPetFoodPortion from '~/components/DuoPetFoodPortion.vue'
 import DuoPetPlayBall from '~/components/DuoPetPlayBall.vue'
+import DuoPetPropHint from '~/components/DuoPetPropHint.vue'
 import DuoPetFridge from '~/components/DuoPetFridge.vue'
 import DuoPetMemory from '~/components/DuoPetMemory.vue'
 import DuoPetPetting from '~/components/DuoPetPetting.vue'
@@ -502,7 +445,7 @@ import { PETTING_RULES_VERSION } from '~/minigames/pettingRules'
 import { MINIGAME_LABELS, isMinigameName, isMinigameRoomId } from '~/functions/src/minigameInvite'
 
 const props = defineProps<{ active: boolean }>()
-const { petPreviewUrls, preloadPetRigs } = usePetRive()
+const { bundledPreviews } = usePetRive()
 const { minigameServerUrl } = useRuntimeConfig().public
 const nuxt = useNuxtApp()
 const iosWidgetPortrait = Capacitor.getPlatform() === 'ios'
@@ -530,48 +473,58 @@ watch(wardrobeCategory, field => {
 
 const wardrobeOpen = ref(false)
 const shopOpen = ref(false)
+const shopCategory = ref<PetWardrobeSlot>()
+function openShop(category?: PetWardrobeSlot) {
+  if (!props.active || !partnership.value) return
+  shopCategory.value = category
+  shopOpen.value = true
+}
+const warmingUp = ref(false)
 const {
   items, outfit, previewOutfit, ownedIds, ready: wardrobeReady, revision: wardrobeRevision, loadFailed: wardrobeLoadFailed,
   saveFailed: wardrobeSaveFailed, saving: wardrobeSaving, buying: wardrobeBuying, purchaseError: wardrobePurchaseError,
   refresh: refreshWardrobe, equip, buy
-} = useDuoPetWardrobe(computed(() => props.active), computed(() => wardrobeOpen.value || shopOpen.value))
+} = useDuoPetWardrobe(computed(() => props.active || warmingUp.value), computed(() => wardrobeOpen.value || shopOpen.value))
 
-async function buyAccessory(item: PetWardrobeItem) {
-  if (await buy(item)) triggerToast('Dodatek w garderobie.', { type: 'success' })
+// Move the mounted player between surfaces. A fresh player has its own startup animation.
+const wardrobeModal = ref<InstanceType<typeof DuoPetWardrobeModal>>()
+const shopModal = ref<InstanceType<typeof DuoPetShop>>()
+const previewTarget = computed(() => wardrobeModal.value?.previewTarget ?? shopModal.value?.previewTarget)
+const displayOutfit = computed(() => {
+  if (wardrobeModal.value?.previewTarget) return previewOutfit.value
+  if (shopModal.value?.previewTarget) return shopModal.value.previewOutfit
+  return outfit.value
+})
+
+async function buyCart(cart: PetWardrobeItem[]) {
+  if (await buy(cart)) triggerToast(cart.length === 1 ? 'Dodatek w garderobie.' : 'Dodatki w garderobie.', { type: 'success' })
 }
 
-const statOptions = [
-  { id: 'hunger', label: 'Najedzenie', icon: restaurantOutline, tone: 'peach' },
-  { id: 'hydration', label: 'Nawodnienie', icon: waterOutline, tone: 'sky' },
-  { id: 'hygiene', label: 'Higiena', icon: sparklesOutline, tone: 'mint' },
-  { id: 'happiness', label: 'Szczęście', icon: happyOutline, tone: 'lilac' },
-  { id: 'energy', label: 'Energia', icon: flashOutline, tone: 'periwinkle' },
-  { id: 'health', label: 'Zdrowie', icon: heartOutline, tone: 'rose' }
-] as const
-
+const statsOpen = ref(false)
 const statPercent = new Intl.NumberFormat('pl-PL', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 
 const rooms = [
-  { id: 'dining-room', label: 'Jadalnia', image: '/pet-rooms/dining-room.webp' },
-  { id: 'bathroom', label: 'Łazienka', image: '/pet-rooms/bathroom.webp' },
-  { id: 'game-room', label: 'Salon gier', image: '/pet-rooms/game-room.webp' },
-  { id: 'bedroom', label: 'Sypialnia', image: '/pet-rooms/bedroom.webp' }
+  { id: 'dining-room', label: 'Jadalnia' },
+  { id: 'bathroom', label: 'Łazienka' },
+  { id: 'game-room', label: 'Salon gier' },
+  { id: 'bedroom', label: 'Sypialnia' }
 ] as const
 
 const {
-  stats, sleeping, species, lastCleanAt, cleanedDirt, loading, syncError, busyAction,
+  stats, displayedStats, previewFood, clearFoodError, sleeping, species, lastCleanAt, cleanedDirt, loading, syncError, busyAction,
   lampError, cleanError, foodError, tickleError, refresh, performCare, saveTickles, savePetSettings
 } = useDuoPetCare(computed(() => props.active))
 watch(tickleError, (message) => {
   if (message && props.active) triggerToast(message, { type: 'warning' })
 })
-onMounted(() => { void preloadPetRigs(species.value) })
 const displayName = computed(() => petName.value || PET_SPECIES[species.value].label)
 const petStatus = computed(() => stats.value ? getPetStatus(stats.value, sleeping.value) : PET_STATUSES.calm)
 
 const roomIndex = ref(0)
 const room = computed(() => rooms[roomIndex.value])
 const fridgeOpen = ref(false)
+const fridgeButton = ref<HTMLButtonElement>()
+const returningFood = ref(false)
 const arcadeOpen = ref(false)
 const arcadeLabels = MINIGAME_LABELS
 type ArcadeGame = keyof typeof arcadeLabels
@@ -595,7 +548,7 @@ async function canDismissGame() {
   const confirmed = await confirm({
     title: 'Opuścić rundę?',
     message: activeGame.value === 'petting'
-      ? 'Serwer zapisze wynik i zdobyte monety. Diamenty dostajesz za grę do końca rundy.'
+      ? 'Wynik oraz zebrane monety i diamenty zostaną zapisane.'
       : 'Jeśli gra jeszcze trwa, wyjście zakończy rundę. Zdobyte nagrody zostaną rozliczone.',
     confirmText: 'Opuść grę', cancelText: 'Zostań w grze', type: 'warning'
   })
@@ -629,9 +582,9 @@ async function onGameDismissed() {
 }
 function gameCardAction(game: ArcadeGame) {
   const lobby = arcadeLobbies[game]
-  if (savedGameRoom(game)) return 'Sprawdź wynik rundy'
+  if (!minigameServerUrl) return 'Gra niedostępna'
   if (lobby === null) return 'Brak połączenia z serwerem gier'
-  if (!lobby && minigameServerUrl) return 'Sprawdzanie poczekalni…'
+  if (!lobby) return 'Sprawdzanie poczekalni…'
   if (lobby?.state === 'busy') return 'Pokój Duo zajęty · Solo dostępne'
   return 'Solo lub Duo'
 }
@@ -722,6 +675,7 @@ watch([arcadeOpen, activeGame, () => partnership.value?.id, () => authUser.value
 })
 const portion = shallowRef<PetFridge['items'][number]>()
 watch([() => props.active, () => room.value.id, () => partnership.value?.id, species], () => {
+  statsOpen.value = false
   fridgeOpen.value = false
   arcadeOpen.value = false
   portion.value = undefined
@@ -760,6 +714,21 @@ const petDirt = ref<PetDirtPatch[]>([])
 const petFoam = ref<(PetFoamPatch | undefined)[]>([])
 const bathReaction = ref<'soap' | 'shower'>()
 const status = ref<'loading' | 'ready' | 'error'>('loading')
+const characterError = computed(() => {
+  if (status.value === 'ready') return
+  if (wardrobeLoadFailed.value && !wardrobeReady.value) return 'Nie udało się wczytać stroju zwierzaka.'
+  if (status.value === 'error') return 'Nie udało się wczytać wyglądu zwierzaka.'
+})
+// Prepare just the first dressed frame while the initial tab is visible, then pause.
+onMounted(() => { warmingUp.value = !props.active && !document.hidden })
+watch(warmingUp, (warm, _, onCleanup) => {
+  if (!warm) return
+  const timer = window.setTimeout(() => { warmingUp.value = false }, 6000)
+  onCleanup(() => clearTimeout(timer))
+})
+watch([status, () => props.active, wardrobeLoadFailed], ([state, shown, failed]) => {
+  if (state !== 'loading' || shown || failed) warmingUp.value = false
+})
 const characterAttempt = ref(0)
 const editorOpen = ref(false)
 const petLive = useDuoPetLive(computed(() => room.value.id), computed(() => props.active && !activeGame.value))
@@ -803,26 +772,32 @@ const partnerTouch = computed(() => {
     top: `${Math.min(96, Math.max(4, 62 + gesture.y * 31))}%` }
 })
 
-watch(petLive.remoteGesture, (gesture, previous) => {
+// RTDB replays the current room snapshot when the app returns to the foreground.
+// Restore continuous aiming, but play each discrete reaction only once.
+const playedGestures = new Map<string, number>()
+let playedMeal: string | undefined
+watch(petLive.remoteGesture, gesture => {
   if (!gesture || gesture.action === 'stop') {
     if (!petTouch) character.value?.aimAtTickle(null)
     return
   }
-  if (status.value !== 'ready' || sleeping.value) return
+  if (status.value !== 'ready' || sleeping.value || previewTarget.value) return
+  const repeated = playedGestures.get(gesture.action) === gesture.ts
+  if (gesture.action !== 'aim') playedGestures.set(gesture.action, gesture.ts)
   if (gesture.action === 'hit' && gesture.x !== undefined && gesture.y !== undefined && gesture.strength !== undefined) {
-    character.value?.batAtBall({ x: gesture.x, y: gesture.y, strength: gesture.strength })
+    if (!repeated) character.value?.batAtBall({ x: gesture.x, y: gesture.y, strength: gesture.strength })
   } else if (gesture.action === 'pet') {
-    character.value?.trigger('pet')
+    if (!repeated) character.value?.trigger('pet')
   } else if (!petTouch && gesture.x !== undefined && gesture.y !== undefined) {
     character.value?.aimAtTickle({ x: gesture.x, y: gesture.y })
-    if (gesture.action === 'tickle' && gesture.ts !== previous?.ts) character.value?.trigger('tickle')
+    if (gesture.action === 'tickle' && !repeated) character.value?.trigger('tickle')
   }
 })
-watch(() => petLive.food.remote, (frame, previous) => {
-  if (frame?.phase === 'served' && frame.action && frame.owner !== currentUser.value.id &&
-      (previous?.phase !== 'served' || frame.lease !== previous.lease)) {
+watch(() => petLive.food.remote, frame => {
+  if (frame?.phase === 'served' && frame.action && frame.owner !== currentUser.value.id && frame.lease !== playedMeal) {
+    playedMeal = frame.lease
     character.value?.aimAtFood(null)
-    character.value?.trigger(frame.action)
+    if (!previewTarget.value) character.value?.trigger(frame.action)
   }
 })
 
@@ -856,7 +831,7 @@ if (iosWidgetPortrait) {
     const revision = partnership.value?.pet_wardrobe_revision ?? 0
     if (!props.active || status.value !== 'ready' || !wardrobeReady.value || !stats.value ||
         !uid || !profileId || !partnershipId || wardrobeSaving.value || editorOpen.value ||
-        fridgeOpen.value || arcadeOpen.value || activeGame.value || bathReaction.value ||
+        fridgeOpen.value || arcadeOpen.value || activeGame.value || bathReaction.value || previewTarget.value ||
         (wardrobeRevision.value !== undefined && wardrobeRevision.value !== revision)) return null
     const animation = petStatus.value.mood
     const key = iosPetWidgetPoseKey(`${partnershipId}:${lastCleanAt.value ?? 0}`, species.value,
@@ -922,11 +897,16 @@ let petTouch: {
   strokes: number
 } | undefined
 let nextTickleAnimation = 0
-const canTickle = computed(() => props.active && status.value === 'ready' && !sleeping.value && !bathReaction.value &&
+const canTickle = computed(() => props.active && petLive.foreground.value && status.value === 'ready' && !sleeping.value && !bathReaction.value &&
   !editorOpen.value && !wardrobeOpen.value && !shopOpen.value && !fridgeOpen.value && !arcadeOpen.value && !activeGame.value)
 watch([canTickle, species, () => partnership.value?.id, () => room.value.id], () => {
-  suppressPetClick ||= !!petTouch
+  const touch = petTouch
+  suppressPetClick ||= !!touch
   petTouch = undefined
+  if (touch) {
+    petLive.stopTouch()
+    if (touch.target.hasPointerCapture(touch.pointerId)) touch.target.releasePointerCapture(touch.pointerId)
+  }
   character.value?.aimAtTickle(null)
 })
 
@@ -963,6 +943,7 @@ function updateTickleAim(target: HTMLElement, event: PointerEvent) {
 }
 
 function startRoomSwipe(event: PointerEvent) {
+  statsOpen.value = false
   if (!event.isPrimary || event.button !== 0) return
   if (!(event.target instanceof Element) || !event.target.closest('.briar-stage')) return
   swipedRoom = false
@@ -1063,10 +1044,26 @@ function switchLamp(event: MouseEvent) {
   void performCare(sleeping.value ? 'wake' : 'rest')
 }
 
-function openFridge(event: MouseEvent) {
-  if (swipedRoom && event.detail > 0) return
-  if (!busyAction.value) portion.value = undefined
-  fridgeOpen.value = true
+async function useFridge(event: MouseEvent) {
+  if ((swipedRoom && event.detail > 0) || returningFood.value || busyAction.value) return
+  clearFoodError()
+  if (!visiblePortion.value) {
+    fridgeOpen.value = true
+    return
+  }
+  if (!sharedFood.value) {
+    portion.value = undefined
+    return
+  }
+  if (sharedFood.value.phase !== 'ready') return
+  returningFood.value = true
+  try {
+    if (!await petLive.putFoodBack() && sharedFood.value?.phase === 'ready') {
+      triggerToast('Nie udało się odłożyć porcji. Spróbuj ponownie.', { type: 'warning' })
+    }
+  } finally {
+    returningFood.value = false
+  }
 }
 
 function openArcade(event: MouseEvent) {
@@ -1125,9 +1122,20 @@ function showGameEnergyWarning() {
 async function chooseFood(item: PetFridge['items'][number]) {
   if (room.value.id !== 'dining-room' || sleeping.value || busyAction.value) return
   fridgeOpen.value = false
-  if (!foodCatalog.value.some(food => food.id === item.id)) foodCatalog.value = [...foodCatalog.value, item]
+  foodCatalog.value = [...foodCatalog.value.filter(food => food.id !== item.id), item]
   if (!petLive.available.value) portion.value = item
   else if (!await petLive.offerFood(item.id)) triggerToast('Nie udało się położyć porcji obok zwierzaka.', { type: 'warning' })
+}
+
+function mealAction(item: PetFridge['items'][number]) {
+  return (item.effects.hydration ?? 0) > 0 && !item.effects.hunger ? 'drink' : 'feed'
+}
+
+function previewMeal() {
+  const item = visiblePortion.value
+  if (!item) return
+  character.value?.trigger(mealAction(item))
+  return previewFood(item.id, item.effects)
 }
 
 async function serveFood() {
@@ -1135,16 +1143,14 @@ async function serveFood() {
   if (!item) return
   const pairId = partnership.value?.id
   const profileId = currentUser.value.id
-  const action = (item.effects.hydration ?? 0) > 0 && !item.effects.hunger ? 'drink' : 'feed'
   const consume = async () => {
     if (partnership.value?.id !== pairId || currentUser.value.id !== profileId) return false
     const result = await performCare('food', { foodId: item.id })
     if (!result) return false
-    if (props.active && room.value.id === 'dining-room') character.value?.trigger(action)
     if (portion.value?.id === item.id) portion.value = undefined
     return true
   }
-  if (sharedFood.value) await petLive.serve(item.id, action, consume)
+  if (sharedFood.value) await petLive.serve(item.id, mealAction(item), consume)
   else await consume()
 }
 
@@ -1186,110 +1192,242 @@ async function savePet() {
 </script>
 
 <style scoped>
-.dn-page-header {
-  max-width: 720px;
-  margin-inline: auto;
-  padding-inline: clamp(12px, 4vw, 24px);
-}
-.dn-header-title { margin: 0; font-size: clamp(26px, 7vw, 34px); }
-.briar-header-actions {
-  display: flex;
-  gap: 6px;
-}
-.briar-header-actions button { min-height: 44px; border-radius: 999px; }
-
-@media (max-width: 420px) {
-  .briar-wardrobe-button {
-    padding-inline: 11px;
-  }
-
-  .briar-edit-button {
-    width: 44px;
-    padding: 0;
-  }
-
-  .briar-edit-button span {
-    display: none;
-  }
-}
-
-@media (max-width: 360px) {
-  .dn-page-header {
-    padding-inline: 12px;
-  }
-
-  .header-action-row {
-    gap: 8px;
-  }
-}
-
 .briar-content {
-  --background: var(--dn-canvas);
-  --padding-bottom: calc(105px + env(safe-area-inset-bottom, 0px));
+  --background: #ebdccd;
+  --padding-bottom: 0 !important;
 }
 
 .briar-view {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 14px;
-  width: min(100%, 720px);
-  margin-inline: auto;
-  padding: 10px clamp(12px, 4vw, 24px) 20px;
-}
-
-.briar-home,.briar-stats {
-  margin: 0;
-  padding: clamp(10px, 3vw, 16px);
-  border-radius: 28px;
-}
-.briar-home { display: grid; gap: 12px; }
-.briar-identity {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 6px 10px;
-  padding-block: 1px;
-}
-.briar-name {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-.briar-name h2 {
-  min-width: 0;
-  margin: 0;
+  --dn-cream: #fffaf0;
+  --dn-cream-ink: var(--dn-ink);
+  --dn-accent-ink: var(--dn-ink);
+  --dn-line: #35251820;
+  --hud-top: calc(var(--ion-safe-area-top, env(safe-area-inset-top, 0px)) + clamp(8px, 2vh, 20px));
+  --nav-space: calc(70px + max(12px, env(safe-area-inset-bottom, 0px)));
+  --hud-shadow: 0 3px 2px #53382c16, 0 6px 16px #56311c12;
+  --hud-surface: rgb(255 253 248 / 96%);
+  position: absolute;
+  inset: 0;
   overflow: hidden;
   color: var(--dn-ink);
-  font: 700 clamp(21px, 6vw, 30px) / 1.15 var(--dn-serif);
-  letter-spacing: -.025em;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
-.briar-name .nest-icon,
-.section-page--pet .dn-form-sheet-title-row > .nest-icon {
-  font-size: 20px;
-}
-.briar-mood {
+.briar-hud {
   position: absolute;
-  z-index: 3;
-  inset-block-start: 8px;
-  inset-inline-start: 8px;
-  margin: 0;
-  max-width: calc(100% - 16px);
-  padding: 5px 8px;
-  border: 1px solid var(--dn-line);
-  color: var(--dn-accent-ink);
-  background: var(--dn-accent);
-  font-size: 11px;
-  font-weight: 700;
+  z-index: 5;
+  inset: var(--hud-top) max(12px, env(safe-area-inset-right)) auto max(12px, env(safe-area-inset-left));
+  max-width: 520px;
+  margin-inline: auto;
   pointer-events: none;
 }
+.briar-hud > * { pointer-events: auto; }
+.briar-hud button {
+  padding: 0;
+  color: inherit;
+  background: transparent;
+  cursor: pointer;
+  font: inherit;
+}
+.briar-hud button:disabled { opacity: .58; cursor: default; }
+.briar-hud button:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+.briar-identity, .briar-wallet, .briar-balance, .briar-mood {
+  display: flex;
+  align-items: center;
+}
+.briar-identity { gap: clamp(5px, 2vw, 10px); }
+.briar-name {
+  display: grid;
+  grid-template-columns: minmax(0, auto) 34px;
+  align-items: center;
+  justify-content: start;
+  flex: 1;
+  min-width: 0;
+  padding-left: 4px;
+}
+.briar-name h1 {
+  margin: 0;
+  font: inherit;
+  color: inherit;
+  font-weight: 900;
+  font-size: clamp(20px, 5.8vw, 26px);
+  letter-spacing: -.03em;
+  line-height: 1.15;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.briar-hud .briar-edit-button {
+  display: grid;
+  place-items: center;
+  align-self: stretch;
+  position: relative;
+  font-size: 15px;
+}
+.briar-edit-button::after { position: absolute; inset: -6px 0; content: ''; }
+.briar-mood {
+  grid-column: 1 / -1;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 800;
+}
 .briar-mood ion-icon { flex: none; font-size: 14px; }
+.briar-wallet, .briar-hud .briar-shortcut, .briar-stats, .briar-room-picker > button {
+  border-radius: 999px;
+  background: var(--hud-surface);
+  box-shadow: var(--hud-shadow);
+}
+.briar-wallet {
+  min-height: 38px;
+  padding-inline: 3px;
+  font-size: 13px;
+  font-weight: 900;
+}
+.briar-balance { gap: 4px; padding-inline: clamp(5px, 1.7vw, 10px); }
+.briar-balance + .briar-balance { border-left: 1px solid var(--dn-line); }
+.briar-balance img { object-fit: contain; }
+.briar-hud .briar-shortcut, .briar-room-picker > button {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  font-size: 22px;
+}
+.briar-stats {
+  margin-top: clamp(8px, 1.6vh, 16px);
+  border-radius: 24px;
+  font-variant-numeric: tabular-nums;
+}
+.briar-stats > .nest-disclosure { border-radius: inherit; }
+.briar-hud :deep(.briar-stat-strip) {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr)) 22px;
+  gap: 0;
+  padding: 10px 6px 9px;
+  border-radius: inherit;
+}
+.briar-stats :deep(.nest-disclosure-chevron) { margin: auto; font-size: 16px; color: inherit; }
+.briar-stats :deep(.briar-stat-strip:focus-visible) { outline: 2px solid currentColor; outline-offset: 2px; }
+.briar-stat {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 900;
+  line-height: 1.1;
+}
+.briar-stats [data-tone="peach"] { --tone: #e27a42; }
+.briar-stats [data-tone="sky"] { --tone: #459ad8; }
+.briar-stats [data-tone="mint"] { --tone: #369f86; }
+.briar-stats [data-tone="lilac"] { --tone: #986bc4; }
+.briar-stats [data-tone="periwinkle"] { --tone: #df9d26; }
+.briar-stats [data-tone="rose"] { --tone: #d85648; }
+@property --briar-stat-level {
+  syntax: '<percentage>';
+  inherits: false;
+  initial-value: 0%;
+}
+.briar-stat-ring {
+  display: grid;
+  place-items: center;
+  position: relative;
+  width: clamp(34px, 10vw, 44px);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: conic-gradient(var(--tone) var(--briar-stat-level), #e6e1d9 0);
+}
+.briar-stat-ring::before {
+  content: '';
+  position: absolute;
+  inset: 3px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--tone) 10%, white);
+}
+.briar-stat-ring ion-icon {
+  position: absolute;
+  width: 52%;
+  height: 52%;
+}
+.briar-stat-ring ion-icon, .briar-stat-details ion-icon {
+  color: color-mix(in srgb, var(--tone) 78%, #2f1e0a);
+  --ionicon-stroke-width: 44px;
+}
+.briar-stat-details {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 20px;
+  margin: 0;
+  padding: 14px 16px 18px;
+  list-style: none;
+  border-top: 1px solid var(--dn-line);
+}
+.briar-stat-details li {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 5px;
+  font-weight: 700;
+  font-size: clamp(11px, 3vw, 14px);
+}
+.briar-stat-details ion-icon { font-size: 16px; }
+.briar-stat-track {
+  grid-column: 1 / -1;
+  height: 6px;
+  overflow: hidden;
+  border-radius: 6px;
+  background: #e6e1d9;
+}
+.briar-stat-track span { display: block; height: 100%; background: var(--tone); }
+.briar-stats .is-neglected { color: #a42516; }
+.briar-stats .is-neglected .briar-stat-ring { outline: 2px dashed currentColor; outline-offset: 1px; }
+.briar-stats:has([aria-expanded="true"]) { background: #fffdf8; }
+.briar-stats-message { margin: 0; padding: 12px; text-align: center; font-size: 14px; }
+.briar-stats-message button { text-decoration: underline; font-weight: 900; }
+.briar-room-picker {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: clamp(12px, 3.5vh, 36px) auto 0;
+  width: min(100%, 248px);
+  text-align: center;
+}
+.briar-room-picker[inert] { opacity: 0; visibility: hidden; }
+@media (prefers-reduced-motion: no-preference) {
+  .briar-stats { transition: background-color 180ms ease; }
+  .briar-stat-ring { transition: --briar-stat-level 520ms cubic-bezier(.22, .61, .36, 1); }
+  .briar-room-picker { transition: opacity 140ms ease 140ms, visibility 0s 140ms; }
+  .briar-room-picker[inert] { transition: opacity 90ms ease, visibility 0s 90ms; }
+  .briar-stat-track span {
+    transform-origin: left;
+    transform: scaleX(0);
+    transition: transform 0s 240ms;
+  }
+  .briar-stat-details li:nth-child(n+3) { --fill-delay: 130ms; }
+  .briar-stat-details li:nth-child(n+5) { --fill-delay: 170ms; }
+  .briar-stats [data-expanded="true"] .briar-stat-track span {
+    transform: scaleX(1);
+    transition: transform 260ms cubic-bezier(.16, 1, .3, 1) var(--fill-delay, 90ms);
+  }
+}
+.briar-room-picker strong { font-size: 24px; font-weight: 900; letter-spacing: -.025em; }
+.briar-room-options { display: flex; justify-content: center; }
+.briar-room-option { display: grid; place-items: center; width: 26px; height: 24px; }
+.briar-room-option::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  background: currentColor;
+  opacity: .36;
+  border-radius: 8px;
+}
+.briar-room-option[aria-pressed="true"]::before { width: 20px; opacity: 1; }
+.briar-view:has(.is-dark) :is(.briar-name, .briar-room-picker > div) { color: white; }
+.briar-hud button:enabled:active { transform: scale(.96); }
+@media (hover: hover) {
+  .briar-hud button:enabled:hover { filter: brightness(.92); }
+}
 .briar-partner-action {
   position: absolute;
   z-index: 4;
-  inset: 8px 8px auto auto;
+  inset: var(--play-top) 12px auto auto;
   display: flex;
   align-items: center;
   gap: 4px;
@@ -1317,72 +1455,31 @@ async function savePet() {
 .briar-partner-action strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .briar-partner-action strong + span { flex-shrink: 0; max-width: 75%; color: var(--dn-ink-soft); }
 
-.briar-wallet-actions {
-  justify-self: end;
-  display: flex;
-  align-items: center;
-  gap: 6px;
+.briar-home, .briar-stage {
+  position: absolute;
+  inset: 0;
 }
-.briar-wallet {
-  display: flex;
-  align-items: center;
-  padding: 4px 0;
-  border: 1px solid var(--dn-line);
-  border-radius: 14px;
-  background: var(--dn-bg);
-  color: var(--dn-cream-ink);
-}
-.briar-balance {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  min-width: 50px;
-  padding-inline: 8px;
-  font-size: 13px;
-  font-weight: 800;
-  font-variant-numeric: tabular-nums;
-}
-.briar-balance + .briar-balance { border-inline-start: 1px solid var(--dn-line); }
-.briar-balance img { flex: none; object-fit: contain; }
-.briar-shop-button {
-  display: grid;
-  place-items: center;
-  width: 44px;
-  height: 44px;
-  padding: 0;
-  border: 1px solid var(--dn-line);
-  border-radius: 14px;
-  background: var(--dn-cream);
-  color: var(--dn-ink);
-  font-size: 23px;
-}
-.briar-shop-button:not(:disabled) { cursor: pointer; }
-.briar-shop-button:disabled { opacity: .6; }
-.briar-shop-button:focus-visible { outline: 2px solid var(--dn-ink); outline-offset: 2px; }
-
 .briar-stage {
   --briar-lighting-duration: v-bind('`${bedroomLightingDuration}ms`');
-  --briar-prop-outline: drop-shadow(1px 0 0 var(--dn-cream)) drop-shadow(-1px 0 0 var(--dn-cream))
-    drop-shadow(0 1px 0 var(--dn-cream)) drop-shadow(0 -1px 0 var(--dn-cream));
-  position: relative;
+  --briar-prop-shadow: drop-shadow(0 3px 2px rgb(61 37 23 / 22%));
+  --floor: min(75%, 100% - var(--nav-space) - 24px);
+  --play-top: calc(var(--hud-top) + clamp(188px, 28vh, 240px));
   transform: translateZ(0);
-  aspect-ratio: 3 / 2;
-  min-height: 164px;
-  overflow: hidden;
   touch-action: pan-y;
-  border: 1px solid var(--dn-line);
-  border-radius: 20px;
-  background: var(--dn-accent);
 }
-.briar-stage:focus-visible {
-  outline: 2px solid var(--dn-accent-ink);
-  outline-offset: 2px;
+.briar-stage:focus-visible { outline: 2px solid var(--dn-ink); outline-offset: -2px; }
+/* Networked props use normalized positions inside this unobstructed area. */
+.briar-stage > :deep(:is(.food-floor, .briar-bath, .briar-ball-floor)) {
+  top: var(--play-top);
+  bottom: var(--nav-space);
+  left: max(env(safe-area-inset-left), 50% - 440px);
+  right: max(env(safe-area-inset-right), 50% - 440px);
 }
 .briar-stage[data-room="bedroom"]::after {
   position: absolute;
   z-index: 1;
   inset: 0;
-  background: radial-gradient(ellipse at 23% 32%, rgb(200 220 255 / 14%), transparent 57%);
+  background: radial-gradient(ellipse at 7% 42%, rgb(200 220 255 / 14%), transparent 57%);
   opacity: 0;
   pointer-events: none;
   transition: opacity 1.6s ease;
@@ -1397,11 +1494,11 @@ async function savePet() {
 }
 .briar-scenery {
   position: absolute;
-  inset: 0;
+  inset: -10% 0 auto;
   display: block;
   width: 100%;
-  height: 100%;
-  object-fit: cover;
+  height: 110%;
+  object-fit: fill;
   pointer-events: none;
   animation: briar-room-appear 220ms ease-out both;
 }
@@ -1412,30 +1509,35 @@ async function savePet() {
 .briar-character {
   position: absolute;
   z-index: 0;
-  inset: auto 0 -3% 0;
-  width: min(70%, 390px);
-  margin-inline: auto;
+  top: var(--floor);
+  left: 50%;
+  width: min(91%, 64vh, 580px);
+  transform: translate(-50%, -83%);
 }
-.briar-stage[data-room="bedroom"] .briar-scenery {
-  object-fit: fill;
-  transition: filter 1.6s ease;
-}
+/* The rug is centred at (45%, 78.6%) in the dining room illustration. */
+.briar-stage[data-room="dining-room"] .briar-scenery { top: calc(var(--floor) - 92%); height: 117%; }
+.briar-stage[data-room="dining-room"] .briar-character { left: 45%; }
+.briar-stage[data-room="game-room"] .briar-scenery { top: -17%; height: 117%; }
+.briar-stage[data-room="game-room"] .briar-character { left: 56%; }
+.briar-stage[data-room="bedroom"] .briar-scenery { transition: filter 1.6s ease; }
 .briar-stage[data-room="bedroom"] .briar-character {
-  width: 58%;
-  bottom: 7.8%;
+  width: min(79%, 55vh, 490px);
+  left: 45%;
+  top: 70%;
   transition: filter 1.6s ease;
 }
 .briar-stage.is-dark :is(.briar-scenery, .briar-character) {
   filter: brightness(.58) saturate(.66) sepia(.18) hue-rotate(184deg);
 }
-/* This mask follows the curtains and the painted hills in the bedroom artwork. */
+/* Follow the sloped window frame and treetops in bedroom-portrait.webp. */
 .briar-window-sky {
   position: absolute;
-  left: 8.54167%;
-  top: 10%;
-  width: 29.375%;
-  height: 35%;
-  mask: url('~/assets/pet-bedroom-window-mask.png') center / 100% 100% no-repeat;
+  left: 0;
+  width: 14.9%;
+  top: 30.35%;
+  height: 22.4%;
+  clip-path: polygon(0 0, 100% 15.5%, 100% 100%, 61% 98%, 30% 100%,
+    28% 92%, 18% 91%, 13% 85%, 7% 84%, 0 86%);
   overflow: hidden;
   pointer-events: none;
 }
@@ -1455,9 +1557,9 @@ async function savePet() {
 .is-dark .briar-window-sky::before { opacity: 1; }
 .briar-window-sun, .briar-window-moon {
   position: absolute;
-  left: 37%;
-  top: 29%;
-  width: 26%;
+  left: 28%;
+  top: 39%;
+  width: 44%;
   aspect-ratio: 1;
 }
 .briar-window-sun {
@@ -1474,9 +1576,9 @@ async function savePet() {
   mask: radial-gradient(transparent 54%, black 57% 68%, transparent 71%);
   content: '';
 }
-.is-dark .briar-window-sun { transform: translate(40%, 225%) rotate(18deg); transition-delay: 0s; }
+.is-dark .briar-window-sun { transform: translate(40%, 16vh) rotate(18deg); transition-delay: 0s; }
 .briar-window-moon {
-  transform: translate(-42%, 225%) rotate(-24deg);
+  transform: translate(-42%, 16vh) rotate(-24deg);
   filter: drop-shadow(0 0 5px #dceaffaa);
   transition: transform calc(var(--briar-lighting-duration) - .55s) ease-in-out;
 }
@@ -1498,208 +1600,237 @@ async function savePet() {
 .briar-lamp, .briar-fridge, .briar-arcade {
   position: absolute;
   z-index: 2;
-  right: 6%;
-  bottom: 7%;
-  display: grid;
-  justify-items: center;
-  width: clamp(70px, 21%, 120px);
+  bottom: calc(100% - var(--floor));
+  min-width: 44px;
   padding: 0;
   border: 0;
   border-radius: 14px;
   background: transparent;
-  color: var(--dn-cream-ink);
   touch-action: manipulation;
+  cursor: pointer;
 }
-.briar-fridge { right: 0; bottom: 9%; width: clamp(84px, 27%, 150px); }
+.briar-fridge {
+  right: max(3%, 50% - 396px);
+  width: min(24%, 12.5vh);
+}
+.briar-arcade {
+  left: max(3%, 50% - 435px);
+  bottom: calc(100% - var(--floor) + 2%);
+  width: min(25%, 31vh, 202px);
+}
 .briar-lamp {
-  right: 5%;
-  bottom: 44.5%;
-  width: 15%;
-  min-width: 44px;
-  opacity: 1;
-  transform: translateZ(0);
+  right: 14%;
+  transform: translateX(50%);
+  bottom: 42.6%;
+  width: min(19%, 8vh);
 }
-.briar-arcade { left: 8%; right: auto; bottom: 10%; width: clamp(48px, 22%, 138px); }
-.briar-arcade::before {
-  content: '';
-  position: absolute;
-  inset: auto 4% -1% 3%;
-  height: 6%;
-  border-radius: 50%;
-  background: rgb(44 31 28 / 32%);
-  filter: blur(2px);
-  pointer-events: none;
-}
-.briar-lamp:not(:disabled), .briar-fridge:not(:disabled), .briar-arcade { cursor: pointer; }
-.briar-lamp-art, .briar-fridge svg, .briar-arcade img {
-  --lamp-tone: brightness(1) saturate(1);
+:is(.briar-lamp, .briar-fridge, .briar-arcade) img {
   position: relative;
   display: block;
-  width: 92%;
-  overflow: visible;
-  filter: var(--lamp-tone) var(--briar-prop-outline);
-  transition: filter 280ms ease;
+  width: 100%;
+  height: auto;
+  filter: var(--briar-prop-shadow);
+  transition: filter 280ms ease, transform 150ms ease;
+  pointer-events: none;
 }
-.briar-arcade img { width: 100%; height: auto; scale: -1 1; pointer-events: none; }
-.briar-fridge svg, .briar-arcade img { transition: transform 160ms ease; }
-.briar-fridge:not(:disabled):hover svg, .briar-fridge:focus-visible svg,
-.briar-arcade:is(:hover, :focus-visible) img { transform: translateY(-2px); }
-.briar-arcade-modal { --height: min(440px, 90dvh); }
-.briar-arcade-modal .dn-form-sheet-header ion-toolbar {
+.briar-lamp img { filter: drop-shadow(0 -5px 12px #fff3bbad) var(--briar-prop-shadow); }
+.is-dark .briar-lamp img { filter: brightness(.68) saturate(.62) var(--briar-prop-shadow); }
+.briar-fridge::before, .briar-arcade::before {
+  content: '';
+  position: absolute;
+  inset: auto 5% -1%;
+  height: 7%;
+  border-radius: 50%;
+  background: rgb(70 43 23 / 26%);
+  filter: blur(3px);
+}
+@media (hover: hover) {
+  :is(.briar-lamp, .briar-fridge, .briar-arcade):enabled:hover img { transform: translateY(-3px); }
+}
+:is(.briar-lamp, .briar-fridge, .briar-arcade):enabled:active img { transform: scale(.95); }
+ion-modal:is(.briar-arcade-modal, .briar-game-screen) {
+  --dn-ink-rgb: 36, 34, 31;
+  --dn-ink-soft: #604d49;
+  --dn-cream: #fffaf0;
+  --dn-line: #60402b24;
+  --dn-soft: #f5e9e2;
+  --dn-accent: #fce1ee;
+  --dn-sheet-chrome: var(--dn-cream);
+  --game-surface: #fffdf8;
+  --game-shadow: 0 3px 2px #53382c16, 0 6px 16px #56311c12;
+}
+ion-modal.briar-arcade-modal {
+  --arcade-inset: clamp(12px, 4vw, 20px);
+  --background: var(--dn-bg);
+  --dn-sheet-chrome: var(--dn-bg);
+  --height: min(calc(662px + var(--ion-safe-area-bottom, 0px)), 92dvh);
+  --width: min(540px, 100vw);
+}
+.briar-arcade-modal ion-content { --background: var(--dn-bg); }
+.briar-arcade-modal :deep(.dn-form-sheet-header) { border-bottom: 0; }
+.briar-arcade-modal :deep(.dn-form-sheet-header ion-toolbar) {
   --padding-start: 0;
   --padding-end: 0;
+  padding-inline: var(--arcade-inset);
 }
-.briar-arcade-modal ion-content {
-  --padding-start: var(--ion-safe-area-left, 0px);
-  --padding-end: var(--ion-safe-area-right, 0px);
-}
-.briar-arcade-modal .dn-form-sheet-heading,
-.briar-games-list {
-  width: calc(100% - 32px);
-  max-width: 438px;
-  margin-inline: auto;
-}
-.briar-games-list {
-  display: grid;
-  gap: 10px;
-  padding-block: 14px;
-}
-.briar-game-card {
-  display: grid;
-  grid-template-columns: clamp(52px, 22%, 76px) minmax(0, 1fr) auto;
+.briar-game-energy {
+  display: flex;
   align-items: center;
-  gap: 10px;
-  min-height: 84px;
-  margin: 0;
-  padding: 8px 12px 8px 8px;
-  border-color: var(--dn-line);
-  border-radius: 16px;
-  background: var(--dn-bg);
+  gap: 3px;
+  padding: 7px 10px;
+  border-radius: 999px;
+  background: #ffedc8;
   color: var(--dn-ink);
-  text-align: start;
+  font-size: .8125rem;
+  font-weight: 800;
+  white-space: nowrap;
 }
-.briar-game-art {
-  min-height: 66px;
-  align-self: stretch;
-  border-radius: 10px;
-  background: var(--dn-cream) var(--briar-game-cover) 75% center / auto 100% no-repeat;
+.briar-game-energy ion-icon { font-size: 18px; color: #a45b09; }
+.briar-games-list {
+  display: grid;
+  gap: 14px;
+  padding: 16px var(--arcade-inset) calc(20px + var(--ion-safe-area-bottom, 0px));
 }
-.briar-game-card[data-game='memory'] {
+.briar-games-list p { margin: 0; color: var(--dn-ink-soft); font-size: .9rem; }
+.briar-game-card {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  padding: 0;
+  border-radius: 22px;
+  background: var(--game-surface);
+  color: var(--dn-ink);
+  text-align: left;
+  box-shadow: var(--game-shadow);
+}
+.briar-game-copy::before, .briar-game-screen :deep(.pet-game-lobby-heading::before) {
+  content: '';
+  position: absolute;
+  right: 10px;
+  top: 50%;
+  translate: 0 -50%;
+  width: 49%;
+  aspect-ratio: 3 / 2;
+  border-radius: 16px;
+  background: var(--briar-game-cover) center / cover no-repeat;
+}
+[data-game='memory'] {
   --briar-game-cover: url('~/assets/pet-memory-cover.webp');
 }
-.briar-game-card[data-game='sudoku'] {
+[data-game='sudoku'] {
   --briar-game-cover: url('~/assets/pet-sudoku-cover.webp');
 }
-.briar-game-card[data-game='petting'] {
+[data-game='petting'] {
   --briar-game-cover: url('~/assets/pet-petting-cover.webp');
 }
 .briar-game-card:not(:disabled) { cursor: pointer; }
 .briar-game-card:focus-visible { outline: 2px solid var(--dn-ink); outline-offset: 2px; }
-.briar-game-card-copy { display: grid; min-width: 0; gap: 5px; line-height: 1.2; }
-.briar-game-card-title { font-size: 1rem; font-weight: 850; }
-.briar-game-details, .briar-petting-records, .briar-game-invitation {
+.briar-game-copy {
+  position: relative;
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 8px;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 5px;
+  min-height: clamp(126px, 36vw, 162px);
+  padding: 14px 53% 14px clamp(12px, 3.6vw, 18px);
   color: var(--dn-ink-soft);
-  font-size: .75rem;
-}
-.briar-game-details small { font-size: inherit; }
-.briar-petting-records { flex-wrap: nowrap; }
-.briar-petting-records > span { display: flex; gap: 3px; min-width: 0; }
-.briar-petting-records > span:first-of-type { flex: none; }
-.briar-petting-records ion-icon, .briar-game-energy ion-icon { flex: none; font-size: .875rem; }
-.briar-petting-records strong { color: var(--dn-ink); font-weight: 850; }
-.briar-petting-record-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.briar-game-energy {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
+  font-size: .875rem;
   font-weight: 700;
-  white-space: nowrap;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
 }
-.briar-game-card.has-invitation {
-  border-color: var(--dn-ink);
+.briar-game-copy > strong {
+  color: var(--dn-ink);
+  font-size: clamp(1.04rem, 4.9vw, 1.36rem);
+  font-weight: 900;
+  letter-spacing: -.025em;
+}
+.briar-game-play {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  margin-top: 8px;
+  padding: 9px 16px;
+  border-radius: 999px;
+  color: var(--dn-bg);
+  background: var(--dn-ink);
+  font-weight: 800;
+}
+.briar-game-play ion-icon { font-size: .8rem; }
+.briar-game-card.has-invitation { outline: 2px solid var(--dn-ink); }
+@media (min-width: 500px) {
+  ion-modal.briar-arcade-modal { --width: 470px; }
+}
+.briar-petting-records {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 16px;
+  border-top: 1px solid var(--dn-line);
   background: var(--dn-cream);
+  color: var(--dn-ink-soft);
+  font-size: .8125rem;
 }
-.briar-game-invitation strong { color: var(--dn-ink); font-weight: 850; }
-.briar-game-invitation > span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.briar-petting-records > span { display: flex; gap: 4px; min-width: 0; }
+.briar-petting-records > span:first-of-type { margin-left: auto; margin-right: 8px; flex: none; }
+.briar-petting-records ion-icon { font-size: 17px; flex: none; color: var(--dn-glyph-honey); }
+.briar-petting-record-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .briar-game-copy::before { transition: transform .24s ease-out; }
+  .briar-game-card:hover:not(:disabled) .briar-game-copy::before { transform: scale(1.04); }
 }
-.briar-game-card > ion-icon { color: var(--dn-ink-soft); font-size: 16px; }
-.briar-game-unavailable { margin: 0; color: var(--dn-muted); font-size: .85rem; }
-.briar-game-screen {
+ion-modal.briar-game-screen {
+  --dn-canvas: #f9eee6;
   --width: 100%;
   --height: 100%;
   --max-width: 100%;
   --max-height: 100%;
   --border-radius: 0;
+  --background: linear-gradient(#fff7ec75, #fff4ea57), url('/pet-rooms/game-room-portrait.webp') center 62% / cover no-repeat #ecd6cb;
 }
+.briar-game-screen ion-content { --background: transparent; }
 .briar-game-screen[data-result] {
   --width: min(380px, calc(100% - 32px));
   --height: 350px;
   --max-height: calc(100% - max(16px, env(safe-area-inset-top)) - max(16px, env(safe-area-inset-bottom)));
   --border-radius: 24px;
-  --background: var(--dn-bg);
+  --background: var(--game-surface);
 }
 .briar-game-screen[data-result]:not(:has(.pet-game-result-stats)) { --height: 270px; }
 .briar-game-screen[data-result]:not(:has(.pet-game-result-rewards)) { --height: 240px; }
-.briar-game-screen[data-result] ion-content { --background: var(--dn-bg); }
 .briar-game-screen[data-result] ion-content::part(scroll) {
   display: grid;
   align-items: safe center;
 }
-.briar-game-screen :is(ion-header, ion-toolbar) {
-  --background: transparent;
-  background: transparent;
+.briar-game-heading {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  max-width: 550px;
+  margin: auto;
+  padding: calc(var(--ion-safe-area-top, 0px) + 10px) 14px 4px;
 }
-.briar-game-screen ion-toolbar {
-  padding-top: calc(var(--ion-safe-area-top, 0px) + 10px);
-}
-.briar-game-screen ion-title {
-  font-size: clamp(1.25rem, 5vw, 1.5rem);
-  font-weight: 800;
-}
-.briar-game-screen ion-button {
-  --background: transparent;
-  --background-hover: transparent;
-  --background-focused: transparent;
-  --background-activated: transparent;
-  --ripple-color: transparent;
-  background: transparent;
-}
-.briar-game-screen ion-button::part(native):focus-visible {
-  outline: 2px solid var(--dn-ink);
-  outline-offset: -2px;
-}
-.briar-stage :deep(.briar-room-hint) {
-  position: absolute;
-  z-index: 2;
-  top: 8px;
-  left: 50%;
-  width: max-content;
-  max-width: calc(100% - 16px);
+.briar-game-heading h1 {
   margin: 0;
-  padding: 4px 9px;
-  /* Keep the hint on a separate compositing layer above the Rive canvas in WebKit. */
-  transform: translate3d(-50%, 0, 0);
-  border: 1px solid var(--dn-line);
-  background: var(--dn-bg);
-  color: var(--dn-cream-ink);
-  font-size: 11px;
-  font-weight: 700;
-  text-align: center;
-  pointer-events: none;
+  font-size: clamp(1.16rem, 6vw, 1.55rem);
+  font-weight: 900;
+  letter-spacing: -.025em;
 }
-.briar-stage:has(> .briar-mood) :deep(.briar-room-hint) { top: 40px; }
-.briar-lamp-chain { transform-origin: 77px 55px; transition: transform 160ms ease; }
-.briar-lamp:not(:disabled):hover .briar-lamp-chain,
-.briar-lamp:focus-visible .briar-lamp-chain { transform: rotate(-9deg); }
-.briar-lamp:not(:disabled):active .briar-lamp-chain { transform: scaleY(1.18); }
-.is-dark .briar-lamp-art { --lamp-tone: brightness(.68) saturate(.65); }
+.briar-game-heading button {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: var(--game-surface);
+  color: inherit;
+  box-shadow: var(--game-shadow);
+  font-size: 22px;
+  cursor: pointer;
+}
+.briar-game-heading button:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+.briar-game-heading .briar-game-energy { justify-self: end; background: var(--game-surface); box-shadow: var(--game-shadow); }
 .briar-lamp:focus-visible, .briar-fridge:focus-visible, .briar-arcade:focus-visible {
   outline: 2px solid var(--dn-cream-ink);
   outline-offset: 2px;
@@ -1754,6 +1885,30 @@ async function savePet() {
   aspect-ratio: 1;
   pointer-events: none;
 }
+.briar-pet:not(.is-ready) .briar-animation { opacity: 0; }
+.briar-pet.is-ready .briar-animation { transition: opacity .2s ease-out; }
+.briar-paws {
+  position: absolute;
+  top: 60%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  display: flex;
+  gap: 7px;
+  padding: 12px 17px;
+  border-radius: 999px;
+  background: var(--dn-cream);
+  color: var(--dn-cream-ink);
+  box-shadow: 0 3px 8px rgb(61 37 23 / 14%);
+  font-size: 19px;
+  pointer-events: none;
+}
+.briar-paws ion-icon { animation: briar-step 1.2s ease-in-out infinite; }
+.briar-paws ion-icon:nth-child(2) { animation-delay: .16s; }
+.briar-paws ion-icon:nth-child(3) { animation-delay: .32s; }
+@keyframes briar-step {
+  0%, 60%, 100% { opacity: .35; transform: translateY(2px); }
+  30% { opacity: 1; transform: translateY(-3px); }
+}
 .briar-status {
   position: absolute;
   z-index: 3;
@@ -1765,7 +1920,11 @@ async function savePet() {
   color: var(--dn-accent-ink);
   text-align: center;
 }
-.briar-loading {
+.briar-retry {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 7px;
   padding: 8px 12px;
   border: 1px solid var(--dn-line);
   border-radius: 999px;
@@ -1773,193 +1932,72 @@ async function savePet() {
   font-size: 13px;
   font-weight: 700;
 }
-.briar-loading { display: flex; align-items: center; gap: 7px; }
-.briar-status.is-loading { align-items: end; padding-bottom: 8px; }
-.briar-status.is-loading .briar-loading { padding: 5px 9px; font-size: .75rem; }
-.briar-retry { flex-direction: column; }
 .briar-retry button { pointer-events: auto; }
-.briar-loading ion-spinner { --color: var(--dn-accent-ink); width: 16px; height: 16px; }
 .briar-status-fade-enter-active,
 .briar-status-fade-leave-active { transition: opacity .18s ease; }
 .briar-status-fade-enter-from,
 .briar-status-fade-leave-to { opacity: 0; }
 @media (prefers-reduced-motion: reduce) {
+  .briar-paws ion-icon { animation: none; }
+  .briar-pet.is-ready .briar-animation,
   .briar-status-fade-enter-active, .briar-status-fade-leave-active { transition: none; }
 }
 
-.briar-room-picker {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: clamp(3px, 1.4vw, 8px);
+.briar-action-error {
+  position: absolute;
+  z-index: 4;
+  top: calc(var(--hud-top) + clamp(188px, 28vh, 240px));
+  inset-inline: 8px;
+  max-width: 460px;
+  margin: 0 auto;
+  padding: 8px;
+  border-radius: 12px;
+  background: white;
+  color: var(--dn-danger);
+  font-size: 13px;
+  text-align: center;
 }
-.briar-room-option {
-  --dn-button-surface: var(--dn-button-state, var(--dn-canvas));
-  display: grid;
-  grid-template-rows: auto 1fr;
-  place-items: center;
-  gap: 4px;
-  min-width: 0;
-  padding: 4px 4px 6px;
-  border: 1px solid var(--dn-line);
-  border-radius: 15px;
-  font-size: clamp(10px, 3vw, 13px);
-  font-weight: 700;
-  line-height: 1.2;
-}
-.briar-room-option[aria-pressed="true"] {
-  --dn-button-surface: var(--dn-accent-deep);
-  border-color: var(--dn-accent-ink);
-}
-.briar-room-option:disabled { opacity: .55; }
-.briar-room-thumb {
-  display: block;
-  width: 100%;
-  aspect-ratio: 2 / 1;
-  overflow: hidden;
-  border-radius: 10px;
-  background: var(--dn-accent);
-}
-.briar-room-thumb img {
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-.briar-action-error { margin: 0; color: var(--dn-danger); font-size: 13px; }
 
+@media (max-width: 375px), (max-width: 700px) and (max-height: 520px) {
+  .briar-hud { inset-inline: max(8px, env(safe-area-inset-left)) max(8px, env(safe-area-inset-right)); }
+  .briar-identity { gap: 5px; }
+  .briar-balance { padding-inline: 4px; gap: 2px; }
+  .briar-balance img { width: 18px; height: 18px; }
+  .briar-wallet { flex-direction: column; align-items: start; gap: 2px; padding: 4px 8px; border-radius: 16px; font-size: 12px; }
+  .briar-balance + .briar-balance { border: 0; }
+  .briar-stat-details { padding-inline: 10px; column-gap: 12px; }
+  .briar-stat-details ion-icon { display: none; }
+  .briar-stat-details li { grid-template-columns: 1fr auto; }
+}
+@media (max-height: 700px) {
+  .briar-stage { --play-top: calc(var(--hud-top) + 174px); }
+  .briar-room-picker { margin-top: 8px; width: 220px; }
+  .briar-room-picker strong { font-size: 20px; }
+  .briar-stat-ring { width: 30px; }
+  .briar-hud :deep(.briar-stat-strip) { padding-block: 6px; }
+  .briar-stat { font-size: 11px; gap: 2px; }
+  .briar-character { width: min(85%, 54vh); }
+  .briar-stage[data-room="bedroom"] .briar-character { width: min(72%, 45vh); }
+}
+@media (max-height: 600px) {
+  .briar-stat-details { padding-block: 6px 12px; row-gap: 6px; }
+  .briar-stat-details li { row-gap: 3px; }
+  .briar-stage[data-room="dining-room"] { --floor: min(77%, 100% - var(--nav-space) - 24px); }
+}
 @media (prefers-reduced-motion: reduce) {
   .briar-scenery { animation: none; }
-  .briar-stage[data-room="bedroom"]::after, .briar-lamp-art, .briar-lamp-chain, .briar-fridge svg, .briar-arcade img { transition: none; }
-}
-
-.briar-stats h2 {
-  margin: 0 0 12px;
-  color: var(--dn-ink);
-  font: 650 22px / 1.2 var(--dn-serif);
-  letter-spacing: -0.025em;
-}
-
-.briar-stats-message {
-  margin: 10px 0 0;
-  color: var(--dn-muted);
-  font-size: 13px;
-}
-
-.briar-stats-message.is-error {
-  color: var(--dn-danger);
-}
-
-.briar-stats-retry {
-  margin-top: 8px;
-}
-
-.briar-stats-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-@media (min-width: 540px) {
-  .briar-stats-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-}
-@media (min-width: 820px) {
-  .dn-page-header { max-width: 960px; }
-  .briar-view {
-    width: min(100%, 960px);
-    grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr);
-    align-items: start;
-  }
-  .briar-stats-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-}
-
-.briar-stat {
-  --stat-tone: var(--dn-icon-rose);
-  display: grid;
-  gap: 6px;
-  padding: 10px 11px 12px;
-  border: 1px solid var(--dn-line);
-  border-radius: 16px;
-  background: color-mix(in srgb, var(--stat-tone) 9%, var(--dn-bg));
-}
-.briar-stat[data-tone="peach"] { --stat-tone: var(--dn-icon-peach); }
-.briar-stat[data-tone="sky"] { --stat-tone: var(--dn-icon-sky); }
-.briar-stat[data-tone="mint"] { --stat-tone: var(--dn-icon-mint); }
-.briar-stat[data-tone="lilac"] { --stat-tone: var(--dn-icon-lilac); }
-.briar-stat[data-tone="periwinkle"] { --stat-tone: var(--dn-icon-periwinkle); }
-
-.briar-stat-top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.briar-stat-icon {
-  display: grid;
-  place-items: center;
-  width: 30px;
-  height: 30px;
-  border-radius: 10px;
-  background: color-mix(in srgb, var(--stat-tone) var(--dn-tint-share), var(--dn-bg));
-  color: var(--dn-cream-ink);
-  font-size: 17px;
-}
-
-.briar-stat-value {
-  color: var(--dn-cream-ink);
-  font-size: 12px;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-}
-
-.briar-stat-label {
-  color: var(--dn-ink);
-  font-size: 13px;
-  font-weight: 700;
-}
-
-.briar-stat-track {
-  height: 5px;
-  overflow: hidden;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--stat-tone) var(--dn-tint-share), var(--dn-bg));
-}
-
-.briar-stat-track span {
-  display: block;
-  height: 100%;
-  border-radius: inherit;
-  background: color-mix(in srgb, var(--stat-tone) 74%, var(--dn-ink));
-  transition: width 240ms ease-out;
-}
-
-.briar-stat.is-neglected {
-  border-color: color-mix(in srgb, var(--dn-danger) 24%, var(--dn-cream-deep));
-}
-
-.briar-stat.is-neglected .briar-stat-value {
-  color: var(--dn-danger);
-}
-
-.briar-stat.is-neglected .briar-stat-track span {
-  background: color-mix(in srgb, var(--dn-danger) 76%, var(--dn-cream-ink));
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .briar-stat-track span {
-    transition: none;
-  }
+  .briar-stage[data-room="bedroom"]::after, :is(.briar-lamp, .briar-fridge, .briar-arcade) img { transition: none; }
 }
 
 .bunny-editor {
-  --height: min(475px, 100%);
+  --height: min(calc(460px + var(--ion-safe-area-bottom, 0px)), 94dvh);
 }
 
 .bunny-name-form {
   display: grid;
-  gap: 10px;
+  gap: 8px;
+  max-width: 470px;
+  margin-inline: auto;
   color: var(--dn-ink);
 }
 
@@ -1974,9 +2012,10 @@ async function savePet() {
   padding: 0 14px;
   border: 1px solid var(--dn-field-line);
   border-radius: 14px;
-  background: var(--dn-field);
+  background: var(--dn-bg);
   color: inherit;
   font: inherit;
+  font-size: 1rem;
 }
 
 .bunny-name-form #bunny-name:focus-visible, .briar-species-tile:has(input:focus-visible) {
@@ -1984,27 +2023,27 @@ async function savePet() {
   outline-offset: 2px;
 }
 
-.briar-species-picker { min-inline-size: 0; margin: 2px 0 0; padding: 0; border: 0; }
+.briar-species-picker { min-inline-size: 0; margin: 10px 0 0; padding: 0; border: 0; }
 .briar-species-picker legend { margin-bottom: 8px; padding: 0; }
-.briar-species-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 116px), 1fr)); gap: 8px; }
+.briar-species-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .briar-species-tile {
   position: relative;
   display: grid;
   justify-items: center;
   gap: 4px;
   min-width: 0;
-  padding: 5px 8px 10px;
+  padding: 6px 3px 11px;
   border: 1px solid var(--dn-line);
-  border-radius: 16px;
-  background: var(--dn-field);
+  border-radius: 18px;
+  background: var(--dn-bg);
   text-align: center;
   font-size: 13px;
   font-weight: 700;
   overflow-wrap: anywhere;
 }
 .briar-species-tile.is-selected {
-  border-color: var(--dn-accent-ink);
-  box-shadow: inset 0 0 0 1px var(--dn-accent-ink);
+  border-color: var(--dn-ink);
+  box-shadow: inset 0 0 0 1px var(--dn-ink);
   background: var(--dn-accent);
 }
 .briar-species-tile input {
@@ -2031,14 +2070,15 @@ async function savePet() {
   place-items: center;
   width: 21px;
   height: 21px;
-  border-radius: 6px;
-  background: var(--dn-accent-ink);
+  border-radius: 50%;
+  background: var(--dn-ink);
   color: var(--dn-bg);
   font-size: 14px;
 }
 
 .bunny-name-form .dn-button-primary {
-  margin-top: 6px;
+  margin-top: 12px;
+  min-height: 48px;
 }
 
 .bunny-name-error {
@@ -2047,19 +2087,4 @@ async function savePet() {
   font-size: 13px;
 }
 
-@media (min-width: 680px) {
-  .briar-view {
-    grid-template-columns: 1.12fr 1fr;
-    gap: 24px;
-    padding-top: 18px;
-  }
-
-  .briar-character {
-    width: min(100%, 400px);
-  }
-
-  .briar-stats {
-    align-self: start;
-  }
-}
 </style>

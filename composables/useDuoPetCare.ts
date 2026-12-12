@@ -7,6 +7,7 @@ import { newDocumentId } from '~/composables/duo/utils'
 import { getFirebaseBridge } from '~/composables/useFirebaseBridge'
 import { calculatePetCare, PET_ACTIONS, PET_LIMITS, type PetActionType, type PetBathProgress, type PetCareResult, type PetCareState, type PetCareView, type PetSettingsUpdate } from '~/functions/src/petCare'
 import { resolvePetSpecies } from '~/functions/src/petSpecies'
+import { PET_FOOD_STAT_KEYS, petFoodStatValue, type PetFoodEffects } from '~/functions/src/petFood'
 
 type CareOptions = { foodId?: string; bath?: PetBathProgress; strokes?: number }
 type CareRequest = CareOptions & { kind: PetActionType; requestId: string }
@@ -24,6 +25,18 @@ export function useDuoPetCare(active: Ref<boolean>) {
   const foodError = computed(() => failures.value.food?.message)
   const tickleError = computed(() => failures.value.tickle?.message)
   const stats = computed(() => snapshot.value && calculatePetCare(snapshot.value, now.value).stats)
+  const pendingFood = shallowRef<{ revision: number; effects: PetFoodEffects }>()
+  const displayedStats = computed(() => {
+    const confirmed = stats.value
+    const preview = pendingFood.value
+    // The pair listener may deliver the saved meal before the HTTP response.
+    if (!confirmed || !preview || preview.revision !== snapshot.value?.revision) return confirmed
+    const projected = { ...confirmed }
+    for (const key of PET_FOOD_STAT_KEYS) {
+      projected[key] = petFoodStatValue(key, confirmed[key], preview.effects[key] ?? 0)
+    }
+    return projected
+  })
   const sharedState = computed(() => snapshot.value ?? partnership.value?.pet_care)
   const sleeping = computed(() => Boolean(sharedState.value?.sleeping))
   const species = computed(() => resolvePetSpecies(sharedState.value?.species))
@@ -35,6 +48,21 @@ export function useDuoPetCare(active: Ref<boolean>) {
   let nativeListener: PluginListenerHandle | undefined
   let disposed = false
   let tickleQueue = Promise.resolve()
+
+  function clearFoodError() {
+    // Keep the request ID for an unconfirmed meal, even when the fridge reopens.
+    if (failures.value.food) failures.value.food.message = ''
+  }
+
+  function previewFood(foodId: string, effects: PetFoodEffects) {
+    // A timed-out request may already have been applied. Its receipt decides the retry.
+    if (!snapshot.value || failures.value.food?.retry?.foodId === foodId) return
+    const preview = { revision: snapshot.value.revision, effects }
+    pendingFood.value = preview
+    return () => {
+      if (pendingFood.value === preview) pendingFood.value = undefined
+    }
+  }
 
   function serverTime(at = performance.now()) {
     return clock ? clock.serverNow + at - clock.at : 0
@@ -119,7 +147,10 @@ export function useDuoPetCare(active: Ref<boolean>) {
           : 'Nie udało się zapisać mycia. Podnieś i odłóż słuchawkę prysznicową, aby spróbować ponownie.'
       }
     } finally {
-      if (session === generation) busyAction.value = undefined
+      if (session === generation) {
+        if (kind === 'food') pendingFood.value = undefined
+        busyAction.value = undefined
+      }
     }
   }
 
@@ -134,6 +165,7 @@ export function useDuoPetCare(active: Ref<boolean>) {
   watch(scope, () => {
     generation++
     snapshot.value = undefined
+    pendingFood.value = undefined
     clock = undefined
     loading.value = false
     syncError.value = false
@@ -153,7 +185,8 @@ export function useDuoPetCare(active: Ref<boolean>) {
     watch([active, scope], ([shown, account], _, onCleanup) => {
       if (!shown || !account) return
       now.value = serverTime()
-      void refresh()
+      // The pair listener keeps revisions current between quick tab switches.
+      if (!clock || !snapshot.value || syncError.value || performance.now() - clock.at >= 30_000) void refresh()
       const timer = window.setInterval(() => { if (!document.hidden) now.value = serverTime() }, 1000)
       onCleanup(() => window.clearInterval(timer))
     }, { immediate: true })
@@ -176,7 +209,7 @@ export function useDuoPetCare(active: Ref<boolean>) {
   })
 
   return {
-    stats, sleeping, species, lastCleanAt, cleanedDirt, loading, syncError, busyAction,
+    stats, displayedStats, previewFood, clearFoodError, sleeping, species, lastCleanAt, cleanedDirt, loading, syncError, busyAction,
     lampError, cleanError, foodError, tickleError, refresh, performCare, saveTickles, savePetSettings
   }
 }

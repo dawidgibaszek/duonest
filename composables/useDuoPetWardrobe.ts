@@ -4,7 +4,12 @@ import { authUser, partnership } from '~/composables/duo/state'
 import { getFirebaseBridge } from '~/composables/useFirebaseBridge'
 import { petWardrobePrice, type PetWardrobeItem, type PetWardrobeOutfit, type PetWardrobeSlot, type PetWardrobeSnapshot } from '~/functions/src/petWardrobe'
 
+// The tab and native widget render the same pet. Share only confirmed reads, never dressing drafts.
+let lastRead: { scope: string; revision: number; catalog?: number; result: Promise<PetWardrobeSnapshot> } | undefined
+let consumers = 0
+
 export function useDuoPetWardrobe(active: Readonly<Ref<boolean>>, open: Readonly<Ref<boolean>>) {
+  consumers++
   const wardrobe = shallowRef<PetWardrobeSnapshot>()
   const loadFailed = ref(false)
   const saveFailed = ref(false)
@@ -18,17 +23,29 @@ export function useDuoPetWardrobe(active: Readonly<Ref<boolean>>, open: Readonly
   let readVersion = 0
   let sessionVersion = 0
 
-  async function refresh() {
+  let seenCatalog: number | undefined
+  async function refresh(reuse = false) {
     const id = partnership.value?.id
     if (!id || !scope.value || !active.value || saving.value || buying.value) return
     const version = ++readVersion
+    const revision = partnership.value?.pet_wardrobe_revision ?? 0
     loadFailed.value = false
+    if (!reuse || !lastRead || lastRead.scope !== scope.value || lastRead.revision !== revision ||
+        (seenCatalog !== undefined && lastRead.catalog !== undefined && lastRead.catalog !== seenCatalog)) {
+      lastRead = {
+        scope: scope.value, revision, catalog: seenCatalog,
+        result: getFirebaseBridge().callApi<PetWardrobeSnapshot>('/api/duo/mutate', {
+          action: 'pet/wardrobe', id, assets: 'storage', rendering: 'catalog'
+        })
+      }
+    }
+    const read = lastRead
     try {
-      const next = await getFirebaseBridge().callApi<PetWardrobeSnapshot>('/api/duo/mutate', {
-        action: 'pet/wardrobe', id, assets: 'storage', rendering: 'catalog'
-      })
+      const next = await read.result
+      read.catalog = next.catalogRevision ?? 0
       if (version === readVersion) wardrobe.value = next
     } catch {
+      if (lastRead === read) lastRead = undefined
       if (version === readVersion) loadFailed.value = true
     }
   }
@@ -84,23 +101,24 @@ export function useDuoPetWardrobe(active: Readonly<Ref<boolean>>, open: Readonly
     }
   }
 
-  async function buy(item: PetWardrobeItem) {
+  async function buy(cart: readonly PetWardrobeItem[]) {
     const id = partnership.value?.id
-    if (!id || !scope.value || !wardrobe.value || buying.value || saving.value || ownedIds.value.has(item.id)) return false
+    if (!id || !scope.value || !wardrobe.value || buying.value || saving.value || !cart.length) return false
+    const items = cart.map(item => ({ itemId: item.id, priceDiamonds: petWardrobePrice(item.priceDiamonds) }))
     const session = sessionVersion
     ++readVersion
     buying.value = true
     purchaseError.value = ''
     try {
       const { ownedIds: purchased } = await getFirebaseBridge().callApi<Pick<PetWardrobeSnapshot, 'ownedIds'>>('/api/duo/mutate', {
-        action: 'pet/buy-accessory', id, itemId: item.id, priceDiamonds: petWardrobePrice(item.priceDiamonds)
+        action: 'pet/buy-accessory', id, ...(items.length === 1 ? items[0] : { items })
       })
       if (session !== sessionVersion || !wardrobe.value) return false
       wardrobe.value = { ...wardrobe.value, ownedIds: purchased }
       return true
     } catch (error) {
       if (session === sessionVersion) {
-        purchaseError.value = translateAppError(error, 'Nie udało się kupić dodatku. Spróbuj ponownie.')
+        purchaseError.value = translateAppError(error, 'Nie udało się zrealizować zakupu. Spróbuj ponownie.')
       }
       return false
     } finally {
@@ -112,6 +130,8 @@ export function useDuoPetWardrobe(active: Readonly<Ref<boolean>>, open: Readonly
   }
 
   watch(scope, () => {
+    lastRead = undefined
+    seenCatalog = undefined
     ++sessionVersion
     ++readVersion
     wardrobe.value = undefined
@@ -124,14 +144,14 @@ export function useDuoPetWardrobe(active: Readonly<Ref<boolean>>, open: Readonly
   }, { flush: 'sync' })
   watch([scope, active], ([account, shown], _, onCleanup) => {
     if (!import.meta.client || !account || !shown) return
-    if (!wardrobe.value || revision.value !== (partnership.value?.pet_wardrobe_revision ?? 0)) void refresh()
-    let seenCatalog: number | undefined
+    if (!wardrobe.value || revision.value !== (partnership.value?.pet_wardrobe_revision ?? 0)) void refresh(true)
     const stop = getFirebaseBridge().observeDocument('pet_wardrobe_meta', 'catalog', row => {
       const next = typeof row?.revision === 'number' ? row.revision : 0
-      if (next !== seenCatalog && (wardrobe.value
-        ? next !== (catalogRevision.value ?? 0)
-        : seenCatalog !== undefined)) void refresh()
+      const previous = seenCatalog
       seenCatalog = next
+      if (next !== previous && (wardrobe.value
+        ? next !== (catalogRevision.value ?? 0)
+        : previous !== undefined || (lastRead?.catalog !== undefined && lastRead.catalog !== next))) void refresh(true)
     })
     const onVisible = () => { if (!document.hidden) void refresh() }
     document.addEventListener('visibilitychange', onVisible)
@@ -149,9 +169,10 @@ export function useDuoPetWardrobe(active: Readonly<Ref<boolean>>, open: Readonly
     if (loadFailed.value) void refresh()
   })
   watch(() => partnership.value?.pet_wardrobe_revision, (next, previous) => {
-    if ((next ?? 0) !== (previous ?? 0) && (next ?? 0) !== revision.value) void refresh()
+    if ((next ?? 0) !== (previous ?? 0) && (next ?? 0) !== revision.value) void refresh(true)
   })
   onScopeDispose(() => {
+    if (--consumers === 0) lastRead = undefined
     ++sessionVersion
     ++readVersion
   })

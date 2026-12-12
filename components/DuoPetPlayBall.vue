@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import DuoPetPropHint from '~/components/DuoPetPropHint.vue'
+import { usePetLiveItem } from '~/composables/useDuoPetLive'
 import type { PetLiveItem, PetPoint as Point } from '~/utils/petLive'
 
 type PointerSample = Point & { time: number }
@@ -6,8 +8,9 @@ type PointerSample = Point & { time: number }
 const props = defineProps<{ character: HTMLElement; disabled: boolean; live?: PetLiveItem }>()
 const emit = defineEmits<{ aim: [target: Point | null]; hit: [contact: Point & { strength: number }]; reset: [] }>()
 const scene = ref<HTMLElement>()
+const sharedItem = usePetLiveItem(props, scene)
 const button = ref<HTMLButtonElement>()
-const home = { x: .82, y: .86 }
+const home = reactive({ x: .8, y: .9 })
 const position = ref(home)
 const rotation = ref(0)
 const held = shallowRef<{
@@ -16,7 +19,7 @@ const held = shallowRef<{
 const playing = ref(false)
 const claiming = ref(false)
 const remoteBall = computed(() => {
-  const frame = props.live?.remote
+  const frame = sharedItem.value?.remote
   return frame?.phase === 'held' || frame?.phase === 'flight' ? frame : null
 })
 const shownBall = computed(() => claiming.value ? null : remoteBall.value)
@@ -42,7 +45,7 @@ function endControl(publish: boolean) {
   control++
   claiming.value = false
   finishClaim = undefined
-  if (publish && usingBall) props.live?.release()
+  if (publish && usingBall) sharedItem.value?.release()
   usingBall = false
 }
 
@@ -57,13 +60,13 @@ function reset(publish: boolean) {
 
 async function claim(action: () => void) {
   usingBall = true
-  if (!props.live) {
+  if (!sharedItem.value) {
     action()
     return
   }
   const generation = ++control
   claiming.value = true
-  const allowed = await props.live.claim(undefined, position.value).catch(() => false)
+  const allowed = await sharedItem.value.claim(undefined, position.value).catch(() => false)
   if (generation !== control) return
   if (!allowed || props.disabled) {
     reset(false)
@@ -80,8 +83,7 @@ function afterClaim(action: () => void) {
   else action()
 }
 
-function aimAtBall(x: number, y: number) {
-  const body = props.character.getBoundingClientRect()
+function aimAtBall(x: number, y: number, body = props.character.getBoundingClientRect()) {
   if (!body.width || !body.height) return
   emit('aim', {
     x: Math.max(-1, Math.min(1, ((x - body.left) / body.width - .5) / .34)),
@@ -113,7 +115,7 @@ function lift(event: PointerEvent) {
   stopFlight()
   ball.setPointerCapture(event.pointerId)
   aimAtBall(x, y)
-  void claim(() => { props.live?.move('held', position.value, rotation.value) })
+  void claim(() => { sharedItem.value?.move('held', position.value, rotation.value) })
 }
 
 function drag(event: PointerEvent) {
@@ -128,7 +130,7 @@ function drag(event: PointerEvent) {
   grab.samples = grab.samples.filter(sample => sample.time >= event.timeStamp - 100)
   grab.samples.push({ x: event.clientX, y: event.clientY, time: event.timeStamp })
   aimAtBall(x, y)
-  if (!claiming.value) props.live?.move('held', position.value, rotation.value)
+  if (!claiming.value) sharedItem.value?.move('held', position.value, rotation.value)
 }
 
 function release(event: PointerEvent) {
@@ -174,25 +176,32 @@ function toss(velocity?: Point) {
 
   const { width, height } = bounds
   const body = props.character.getBoundingClientRect()
-  const center = { x: body.left + body.width * .5 - bounds.left, y: body.top + body.height * .68 - bounds.top }
-  const radius = ball.offsetWidth * .43
+  const center = { x: body.left + body.width * .5 - bounds.left, y: body.top + body.height * .63 - bounds.top }
+  const radius = ball.offsetWidth / 2
   const reach = { x: body.width * .19 + radius, y: body.height * .18 + radius }
-  const floor = height * .97 - radius
-  const gravity = height * 5.2
+  const floor = home.y * height
+  const gravity = height * 4.6
   let x = position.value.x * width
-  let y = position.value.y * height
-  const tapDuration = .38
-  const initial = velocity ?? { x: (center.x - x) / tapDuration,
-    y: (center.y - y) / tapDuration - gravity * tapDuration / 2 }
-  const maxSpeed = width * 3
-  const speedScale = Math.min(1, maxSpeed / (Math.hypot(initial.x, initial.y) || 1))
+  let y = Math.min(floor, position.value.y * height)
+
+  // Aim taps at the pet's chest. Limit flicks in room units so even a tall
+  // phone has enough vertical speed without an excessive horizontal bounce.
+  const tapDuration = .46
+  const initial = velocity ?? {
+    x: (center.x - x) / tapDuration,
+    y: (center.y - y) / tapDuration - gravity * tapDuration / 2
+  }
+  const speedScale = 1 / Math.max(1, Math.hypot(initial.x / width, initial.y / height) / 2.8)
   let vx = initial.x * speedScale
   let vy = initial.y * speedScale
   let lastFrame = performance.now()
-  const started = lastFrame
+  let touching = false
+  const maxFlight = 4.5
+  let elapsed = 0
   let lastHit = -Infinity
+  const wallBounce = .68
   playing.value = true
-  props.live?.move('flight', position.value, rotation.value)
+  sharedItem.value?.move('flight', position.value, rotation.value)
 
   function rollHome(startedAt: number) {
     emit('aim', null)
@@ -206,7 +215,7 @@ function toss(velocity?: Point) {
       const eased = 1 - (1 - progress) ** 2
       const bob = reducedMotion ? 0 : Math.abs(Math.sin(progress * Math.PI * 3)) * (1 - progress) * 5
       position.value = { x: from.x + (home.x - from.x) * eased, y: from.y + (home.y - from.y) * eased - bob / height }
-      if (!reducedMotion) rotation.value = startingRotation + distance * eased / radius * 180 / Math.PI
+      if (!reducedMotion) rotation.value = (startingRotation + distance * eased / radius * 180 / Math.PI) % 360
       if (progress === 1) {
         position.value = home
         flight = undefined
@@ -214,22 +223,21 @@ function toss(velocity?: Point) {
         endControl(true)
         return
       }
-      props.live?.move('flight', position.value, rotation.value)
+      sharedItem.value?.move('flight', position.value, rotation.value)
       flight = requestAnimationFrame(roll)
     }
 
     flight = requestAnimationFrame(roll)
   }
 
-  function advance(now: number) {
-    const dt = Math.min(.032, (now - lastFrame) / 1000)
-    lastFrame = now
-    vy += gravity * dt
+  function step(dt: number) {
+    elapsed += dt
     x += vx * dt
-    y += vy * dt
+    y += vy * dt + gravity * dt * dt / 2
+    vy += gravity * dt
     if (x < radius || x > width - radius) {
       x = Math.min(width - radius, Math.max(radius, x))
-      vx *= -.55
+      vx *= -wallBounce
     }
     if (y < radius) {
       y = radius
@@ -237,41 +245,53 @@ function toss(velocity?: Point) {
     }
     if (y >= floor) {
       y = floor
-      vy = vy > height * .65 ? -vy * .48 : 0
-      vx *= Math.exp(-dt * 5)
+      vy = vy > height * .48 ? -vy * .54 : 0
+      vx *= Math.exp(-dt * 6)
     }
+    if (!reducedMotion) rotation.value = (rotation.value + vx * dt / radius * 180 / Math.PI) % 360
 
     const dx = (x - center.x) / reach.x
-    const dy = Math.min(0, (y - center.y) / reach.y)
+    const dy = (y - center.y) / reach.y
     const distance = Math.hypot(dx, dy)
-    if (distance > 0 && distance < 1) {
-      // The ellipse normal deflects shots differently at its sides and top.
-      const normalLength = Math.hypot(dx / reach.x, dy / reach.y)
-      const nx = dx / reach.x / normalLength
-      const ny = dy / reach.y / normalLength
-      const approach = vx * nx + vy * ny
-      if (approach < 0) {
-        const impulse = -approach * 1.65 + width * .27
-        x = center.x + dx / distance * reach.x
-        if (dy < 0) y = center.y + dy / distance * reach.y
-        vx += nx * impulse
-        vy = Math.min(vy + ny * impulse, -height * .7)
-        if (now - lastHit > 240) {
-          lastHit = now
-          emit('hit', {
-            x: dx / distance,
-            y: Math.min(1, (y - center.y) / reach.y),
-            strength: Math.min(1, -approach / (maxSpeed * .65)),
-          })
-        }
-      }
-    }
+    // A new hit needs a clear separation, even when a frame is split into steps.
+    if (distance > 1.04) touching = false
+    // Leave time for the final arc to land before rolling home.
+    if (touching || distance > 1 || distance === 0 || elapsed > maxFlight - 1.3) return
+    touching = true
+    if (elapsed - lastHit < .3) return
+    const normalLength = Math.hypot(dx / reach.x, dy / reach.y)
+    const nx = dx / reach.x / normalLength
+    const ny = dy / reach.y / normalLength
+    const approach = vx * nx + vy * ny
+    if (approach >= 0) return
 
+    const strength = Math.min(1, -approach / Math.hypot(width, height))
+    const rise = Math.min(Math.max(0, y - radius) * .92, height * (.44 + .24 * strength))
+    const reflected = vx - 1.65 * nx * approach
+    const side = Math.sign(dx || reflected || 1)
+    vy = -Math.sqrt(2 * gravity * rise)
+    let speed = Math.abs(reflected)
+    if (!velocity && lastHit === -Infinity) {
+      // On a tap, bank the first shot off the wall towards the pet on the way down.
+      const wall = side > 0 ? width - radius : radius
+      const travelTime = (-vy + Math.sqrt(2 * gravity * Math.max(0, rise + center.y - y))) / gravity
+      if (travelTime > 0) speed = (Math.abs(wall - x) + Math.abs(wall - center.x) / wallBounce) / travelTime
+    }
+    vx = side * Math.min(width * 1.6, Math.max(width * .55, speed))
+    lastHit = elapsed
+    emit('hit', { x: dx / distance, y: dy / distance, strength })
+  }
+
+  function advance(now: number) {
+    // Split slow frames so a fast flick can't skip the collision area.
+    const dt = Math.max(0, Math.min(.08, (now - lastFrame) / 1000))
+    lastFrame = now
+    const steps = Math.ceil(dt * 120)
+    for (let i = 0; i < steps; i++) step(dt / steps)
     position.value = { x: x / width, y: y / height }
-    if (!reducedMotion) rotation.value += vx * dt / radius * 180 / Math.PI
-    aimAtBall(bounds.left + x, bounds.top + y)
-    props.live?.move('flight', position.value, rotation.value)
-    if ((y >= floor && vy === 0 && Math.abs(vx) < 10) || now - started > 4500) {
+    aimAtBall(bounds.left + x, bounds.top + y, body)
+    sharedItem.value?.move('flight', position.value, rotation.value)
+    if (y >= floor && ((vy === 0 && Math.abs(vx) < 10) || elapsed >= maxFlight)) {
       rollHome(now)
       return
     }
@@ -294,6 +314,19 @@ watch([shownBall, () => props.disabled], ([frame, disabled], [previous]) => {
   }
 }, { flush: 'post' })
 watch(() => props.disabled, disabled => { if (disabled) reset(true) })
+onMounted(() => {
+  const area = scene.value!
+  const ball = button.value!
+  const resize = new ResizeObserver(() => {
+    if (!area.clientHeight) return
+    // A throw integrates pixel velocities captured for one room size.
+    if (playing.value || held.value || claiming.value) reset(true)
+    home.y = Math.min(.91, 1 - (ball.offsetWidth / 2 + 5) / area.clientHeight)
+  })
+  resize.observe(area)
+  resize.observe(ball)
+  onScopeDispose(() => resize.disconnect())
+})
 onBeforeUnmount(() => reset(true))
 </script>
 
@@ -307,7 +340,8 @@ onBeforeUnmount(() => reset(true))
       :aria-busy="playing || shownBall?.phase === 'flight'" :disabled="disabled"
       @pointerdown.stop="lift" @pointermove.stop="drag" @pointerup.stop="release"
       @pointercancel.stop="release" @lostpointercapture="release" @click.stop="activate">
-      <span class="briar-ball-art" aria-hidden="true" />
+      <img class="briar-ball-art" src="/pet-rooms/play-ball.webp" alt="" draggable="false" />
+      <DuoPetPropHint v-if="!held && !claiming && !playing && !shownBall" />
     </button>
   </div>
 </template>
@@ -318,7 +352,7 @@ onBeforeUnmount(() => reset(true))
   position: absolute;
   display: grid;
   place-items: center;
-  width: clamp(44px, 13%, 64px);
+  width: clamp(48px, min(18%, 14vh), 92px);
   aspect-ratio: 1;
   translate: -50% -50%;
   padding: 0;
@@ -345,17 +379,9 @@ onBeforeUnmount(() => reset(true))
 .briar-ball:is(.is-held, .is-playing)::before { opacity: 0; }
 .briar-ball-art {
   position: relative;
-  width: 86%;
+  width: 92%;
   aspect-ratio: 1;
   rotate: var(--ball-rotation);
-  border: 1.5px solid #876d7d;
-  border-radius: 50%;
-  background:
-    radial-gradient(ellipse at 29% 21%, rgb(255 246 234 / 72%), transparent 51%),
-    radial-gradient(circle at 30% 23%, transparent 42%, rgb(78 52 80 / 36%)),
-    radial-gradient(ellipse 104% 152% at 2% 5%, #c3a9d0 50%, #fcdfbe 51% 65%, #dd9daa 66%);
-  box-shadow: inset 0 1px 2px rgb(255 245 228 / 72%);
-  filter: var(--briar-prop-outline);
   transition: translate 160ms ease;
   pointer-events: none;
 }

@@ -18,7 +18,16 @@ const emit = defineEmits<{ retry: [] }>()
 </template>
 
 <style scoped>
-.pet-game-settlement { display: grid; justify-items: center; gap: 8px; padding: 16px; text-align: center; }
-.pet-game-settlement.is-inline { padding: 0; font-size: .85rem; }
+.pet-game-settlement {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  padding: 16px;
+  border-radius: 20px;
+  background: var(--game-surface);
+  box-shadow: var(--game-shadow);
+  text-align: center;
+}
+.pet-game-settlement.is-inline { padding: 8px; font-size: .85rem; }
 .pet-game-settlement p { margin: 0; color: var(--dn-ink-soft); }
 </style>

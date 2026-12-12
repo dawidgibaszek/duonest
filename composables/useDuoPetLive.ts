@@ -5,7 +5,7 @@ import { computed, onMounted, onScopeDispose, ref, shallowReactive, shallowRef, 
 import { authUser, currentUser, isLoggingOut, partnership } from '~/composables/duo/state'
 import { newDocumentId } from '~/composables/duo/utils'
 import { getFirebaseBridge } from '~/composables/useFirebaseBridge'
-import type { PetFoodAnimation, PetGesture, PetItemFrame, PetLiveItem, PetLivePhase, PetLiveRoom, PetLiveSlot, PetPoint } from '~/utils/petLive'
+import { petLiveSpace, type PetFoodAnimation, type PetGesture, type PetItemFrame, type PetLiveItem, type PetLivePhase, type PetLiveRoom, type PetLiveSlot, type PetPoint } from '~/utils/petLive'
 
 const frameInterval = 85
 const gestureLifetime = 1500
@@ -27,6 +27,42 @@ type PetRoomState = { items?: Partial<Record<PetLiveSlot, PetItemFrame>>; gestur
 
 const unit = (value: number) => Math.min(1, Math.max(0, value))
 const pointFrame = (point: PetPoint) => ({ x: unit(point.x), y: unit(point.y) })
+
+// A room can be shared by a tall phone and a wide tablet. Measure only when
+// the layout changes, not for each pointer event or animation frame.
+export function usePetLiveItem(props: { character: HTMLElement; live?: PetLiveItem }, area: Readonly<Ref<HTMLElement | null | undefined>>) {
+  const space = shallowRef<ReturnType<typeof petLiveSpace>>()
+  watch([area, () => props.character], ([floor, character], _, onCleanup) => {
+    space.value = undefined
+    if (!floor) return
+    const item = floor.querySelector('button')
+    const measure = () => {
+      space.value = petLiveSpace(floor.getBoundingClientRect(), character.getBoundingClientRect(), item?.offsetWidth ?? 0)
+    }
+    const observer = new ResizeObserver(measure)
+    observer.observe(floor)
+    observer.observe(character)
+    if (item) observer.observe(item)
+    measure()
+    onCleanup(() => observer.disconnect())
+  }, { flush: 'post', immediate: true })
+
+  const send = (point: PetPoint) => space.value?.send(point) ?? point
+  return computed<PetLiveItem | undefined>(() => {
+    const live = props.live
+    if (!live) return
+    return {
+      get remote() {
+        const frame = live.remote
+        if (!frame || frame.phase === 'ready' || !space.value) return frame
+        return { ...frame, ...space.value.receive(frame) }
+      },
+      claim: (item, point) => live.claim(item, send(point)),
+      move: (phase, point, rotation) => live.move(phase, send(point), rotation),
+      release: live.release
+    }
+  })
+}
 
 export function useDuoPetLive(room: Readonly<Ref<PetLiveRoom>>, enabled: Readonly<Ref<boolean>>) {
   const foreground = ref(false)
@@ -60,6 +96,9 @@ export function useDuoPetLive(room: Readonly<Ref<PetLiveRoom>>, enabled: Readonl
   })
   const snapshot = shallowRef<PetRoomState>()
   const leases = shallowReactive<Partial<Record<PetLiveSlot, Lease>>>({})
+  // Removing a lease precedes Firebase's idle acknowledgement. Its last
+  // snapshot must never become a partner gesture on the releasing device.
+  const released: Partial<Record<PetLiveSlot, string>> = {}
   const connected = ref(false)
   const loaded = ref(false)
   const available = computed(() => !!path.value && connected.value && loaded.value)
@@ -94,9 +133,10 @@ export function useDuoPetLive(room: Readonly<Ref<PetLiveRoom>>, enabled: Readonl
   function release(slot: PetLiveSlot) {
     const lease = leases[slot]
     if (!lease || lease.frame.phase === 'serving') return
+    released[slot] = lease.id
     delete leases[slot]
     clearTimeout(lease.timer)
-    if (lease.acquired && connected.value) void commit(lease, 'idle')
+    if (lease.acquired && connected.value) return commit(lease, 'idle')
   }
 
   function flush(slot: PetLiveSlot, lease: Lease) {
@@ -122,9 +162,9 @@ export function useDuoPetLive(room: Readonly<Ref<PetLiveRoom>>, enabled: Readonl
     else lease.timer = setTimeout(() => flush(slot, lease), wait)
   }
 
-  async function acquire(slot: PetLiveSlot, item: string | undefined, point: PetPoint, phase: 'ready' | 'held') {
+  async function acquire(slot: PetLiveSlot, item: string | undefined, point: PetPoint, phase: 'ready' | 'held', readyLease?: string) {
     const scope = path.value
-    if (!available.value || !scope) return phase === 'held' && !itemFrame(slot)
+    if (!available.value || !scope) return !readyLease && phase === 'held' && !itemFrame(slot)
     const db = getFirebaseBridge().rtdb
     const previous = leases[slot]
     if (previous?.frame.phase === 'serving') return false
@@ -138,12 +178,13 @@ export function useDuoPetLive(room: Readonly<Ref<PetLiveRoom>>, enabled: Readonl
       const age = serverNow() - (current?.ts ?? 0)
       if (current?.phase === 'serving' && age < 30_000) return
       if (slot === 'food') {
+        if (readyLease && (current?.lease !== readyLease || current.phase !== 'ready')) return
         const fresh = current && age < (current.phase === 'ready' ? 60_000 : 8000)
         const foodAvailable = fresh && (current.phase === 'held' || current.phase === 'ready')
         if (phase === 'held' ? !foodAvailable || item !== current.item : foodAvailable) return
       }
       const frame = data(lease, phase)
-      if (phase === 'held' && current && age < 8000 && (current.phase === 'held' || current.phase === 'flight')) {
+      if (phase === 'held' && current && current.item === item && age < 8000 && (current.phase === 'held' || current.phase === 'flight')) {
         return { ...frame, x: current.x, y: current.y }
       }
       return frame
@@ -157,15 +198,28 @@ export function useDuoPetLive(room: Readonly<Ref<PetLiveRoom>>, enabled: Readonl
       return false
     }
     lease.acquired = true
-    schedule(slot, lease)
+    // The successful claim already published the food position. Coalesce the next
+    // drag update instead of queuing the same transaction ahead of serving.
+    if (slot === 'food') lease.sentAt = performance.now()
+    else schedule(slot, lease)
     return true
+  }
+
+  async function putFoodBack() {
+    const frame = itemFrame('food')
+    if (!frame?.item || frame.phase !== 'ready') return false
+    // A partner can put away a waiting portion, but must never interrupt a grab or meal.
+    if (leases.food?.id !== frame.lease) {
+      if (leases.food || !await acquire('food', frame.item, frame, 'held', frame.lease)) return false
+    }
+    return release('food') ?? false
   }
 
   function controls(slot: PetLiveSlot): PetLiveItem {
     return {
       get remote() {
         const frame = itemFrame(slot)
-        return frame && frame.lease !== leases[slot]?.id ? frame : null
+        return frame && frame.lease !== leases[slot]?.id && frame.lease !== released[slot] ? frame : null
       },
       claim: (item, point) => acquire(slot, item, point, 'held'),
       move(phase, point, rotation) {
@@ -198,7 +252,18 @@ export function useDuoPetLive(room: Readonly<Ref<PetLiveRoom>>, enabled: Readonl
     }
   }
 
+  let lastAimAt = -Infinity
+  let activeTouch: DatabaseReference | undefined
+  function stopTouch() {
+    const target = activeTouch
+    activeTouch = undefined
+    if (target && connected.value) {
+      void set(target, { action: 'stop', ts: serverTimestamp() }).catch(() => {})
+    }
+  }
+
   watch([path, owner], ([scope], _, onCleanup) => {
+    lastAimAt = -Infinity
     loaded.value = connected.value = false
     snapshot.value = undefined
     if (!scope) return
@@ -232,6 +297,7 @@ export function useDuoPetLive(room: Readonly<Ref<PetLiveRoom>>, enabled: Readonl
       }
     }, 750)
     onCleanup(() => {
+      stopTouch()
       for (const slot of slots) {
         release(slot)
         delete leases[slot]
@@ -243,7 +309,6 @@ export function useDuoPetLive(room: Readonly<Ref<PetLiveRoom>>, enabled: Readonl
     })
   }, { immediate: true })
 
-  let lastAimAt = -Infinity
   function gesture(event: PetGesture) {
     if (!available.value) return
     const time = performance.now()
@@ -251,7 +316,9 @@ export function useDuoPetLive(room: Readonly<Ref<PetLiveRoom>>, enabled: Readonl
     lastAimAt = time
     const { x, y, strength, action } = event
     const clampAim = (value: number) => Math.max(-2, Math.min(2, value))
-    void set(databaseRef(getFirebaseBridge().rtdb, `${path.value}/gestures/${owner.value}`), {
+    const target = databaseRef(getFirebaseBridge().rtdb, `${path.value}/gestures/${owner.value}`)
+    activeTouch = action === 'aim' || action === 'tickle' ? target : undefined
+    void set(target, {
       action, ts: serverTimestamp(), ...(x === undefined ? {} : { x: clampAim(x) }),
       ...(y === undefined ? {} : { y: clampAim(y) }), ...(strength === undefined ? {} : { strength: unit(strength) })
     }).catch(() => {})
@@ -269,7 +336,7 @@ export function useDuoPetLive(room: Readonly<Ref<PetLiveRoom>>, enabled: Readonl
   })
 
   return {
-    available, itemFrame, gesture, remoteGesture, serve,
+    available, foreground, itemFrame, gesture, stopTouch, remoteGesture, serve, putFoodBack,
     food: controls('food'), bath: controls('bath'), ball: controls('ball'),
     offerFood: (item: string) => acquire('food', item, { x: .46, y: .89 }, 'ready')
   }

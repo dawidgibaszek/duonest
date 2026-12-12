@@ -47,7 +47,7 @@
           @click="flip(index, card)"
         >
           <span class="pet-memory-card-flip" aria-hidden="true">
-            <span class="pet-memory-card-back"><ion-icon :icon="pawOutline" /></span>
+            <span class="pet-memory-card-back"><ion-icon :icon="paw" /></span>
             <span class="pet-memory-card-front">
               <Transition name="pet-memory-portrait">
                 <img v-if="card.portrait >= 0" :src="portraits[card.portrait]" alt="" draggable="false" />
@@ -66,6 +66,7 @@
       <div v-else class="pet-game-lobby-heading" role="status">
         <h2 id="pet-memory-lobby-title">{{ lobbyTitle }}</h2>
         <p v-if="lobbyDetail">{{ lobbyDetail }}</p>
+        <p v-else-if="!state && !joining && !inviteActive">Odkrywaj karty i znajdź wszystkie pary.</p>
       </div>
       <DuoMinigameMode v-if="!state && !inviteActive" :disabled="joining || !endpoint" @select="joinMemory" />
       <DuoMinigamePlayers v-if="state" :self="self" :partner="partner" :solo="mode === 'solo'" preparing-label="Przygotowanie kart" />
@@ -104,7 +105,7 @@
 </template>
 
 <script setup lang="ts">
-import { checkmarkOutline, copyOutline, pawOutline, timeOutline, trophyOutline } from 'ionicons/icons'
+import { checkmarkOutline, copyOutline, paw, timeOutline, trophyOutline } from 'ionicons/icons'
 import { useDuoGrammar } from '~/composables/duo/useGrammar'
 import { interruptedGameDetail, type MinigameMode, type MinigameState } from '~/composables/useMinigame'
 import type { PetSpecies } from '~/functions/src/petSpecies'
@@ -397,9 +398,9 @@ const lobbyTitle = computed(() => {
   if (state.value.starting) return 'Rozpoczynamy grę…'
   if (state.value.refreshingBoard) return 'Odświeżamy planszę…'
   if (state.value.manualStart && lobbyReady.value) return isHost.value ? 'Wszystko gotowe' : 'Czekamy na rozpoczęcie gry'
-  if (mode.value === 'solo') return 'Przygotowujemy planszę'
+  if (mode.value === 'solo') return 'Szykujemy karty'
   if (partner.value && !partner.value.connected) return 'Czekamy na powrót drugiej osoby'
-  return partner.value?.connected ? 'Przygotowujemy planszę' : 'Czekamy na drugą osobę'
+  return partner.value?.connected ? 'Szykujemy karty' : 'Czekamy na drugą osobę'
 })
 const lobbyDetail = computed(() => {
   if (error.value) return error.value
@@ -437,14 +438,13 @@ function cardLabel(card: Card, index: number) {
 <style scoped src="~/assets/css/pet-minigame.css"></style>
 
 <style scoped>
-.pet-game-lobby-heading { --pet-game-cover: url('~/assets/pet-memory-cover.webp'); }
 .pet-memory-game { max-width: 580px; }
 .pet-memory-game.has-board {
   box-sizing: border-box;
   height: 100%;
   min-height: 0;
-  grid-template-rows: auto auto minmax(0, 1fr);
-  gap: 8px;
+  grid-template-rows: auto auto minmax(0, min(620px, calc(500vw / var(--memory-columns))));
+  gap: 10px;
   padding-block: 10px max(8px, env(safe-area-inset-bottom));
   padding-inline: max(7px, env(safe-area-inset-left)) max(7px, env(safe-area-inset-right));
 }
@@ -455,16 +455,16 @@ function cardLabel(card: Card, index: number) {
   gap: clamp(6px, 1.6vw, 10px);
   min-height: 0;
   overflow: auto;
-  padding: 6px;
-  border: 1px solid var(--dn-line);
-  border-radius: 20px;
-  background: color-mix(in srgb, var(--dn-soft) 40%, var(--dn-bg));
+  padding: clamp(7px, 2vw, 11px);
+  border-radius: 22px;
+  background: var(--game-surface);
+  box-shadow: var(--game-shadow);
 }
 .pet-memory-card {
   position: relative; min-width: 0; min-height: 0; padding: 0;
   border: 0; border-radius: clamp(10px, 3.2vw, 16px);
   background: transparent; color: var(--dn-ink-soft);
-  font-size: clamp(18px, 5vw, 26px); perspective: 420px;
+  font-size: clamp(20px, 6vw, 32px); perspective: 420px;
 }
 .pet-memory-card:not([aria-disabled="true"]) { cursor: pointer; }
 .pet-memory-card:focus-visible { outline: 2px solid var(--dn-ink); outline-offset: 2px; }
@@ -472,29 +472,30 @@ function cardLabel(card: Card, index: number) {
   position: absolute; inset: 0; border-radius: inherit;
 }
 .pet-memory-card-back, .pet-memory-card-front {
-  display: grid; place-items: center; overflow: hidden;
+  display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); place-items: center; overflow: hidden;
   box-shadow: 0 2px 3px color-mix(in srgb, var(--dn-ink) 18%, transparent);
   transition: transform 340ms cubic-bezier(.27, .67, .33, 1);
   -webkit-backface-visibility: hidden;
   backface-visibility: hidden;
 }
 .pet-memory-card-back {
-  border: 1px solid color-mix(in srgb, var(--dn-glyph-lilac) 26%, var(--dn-line));
-  background: linear-gradient(145deg, var(--dn-soft), var(--dn-cream));
-  color: var(--dn-glyph-lilac);
+  border: 1px solid #c09bba;
+  background: linear-gradient(150deg, #f8e3f0, #e1c4ec);
+  color: #88538b;
 }
 .pet-memory-card-back::before {
   content: '';
   position: absolute;
   inset: 5px;
-  border: 1px solid color-mix(in srgb, var(--dn-glyph-lilac) 20%, var(--dn-bg));
+  border: 1.5px dashed #fffdf8db;
   border-radius: calc(clamp(10px, 3.2vw, 16px) - 5px);
 }
 .pet-memory-card-back ion-icon {
-  padding: .38em;
-  border: 1px solid var(--dn-line);
+  padding: .4em;
   border-radius: 50%;
-  background: color-mix(in srgb, var(--dn-bg) 70%, transparent);
+  background: var(--game-surface);
+  box-shadow: 0 2px 0 #8055882b;
+  rotate: -10deg;
 }
 .pet-memory-card:not([aria-disabled="true"]):active .pet-memory-card-back {
   background: color-mix(in srgb, var(--dn-icon-lilac) 36%, var(--dn-soft));
@@ -502,7 +503,7 @@ function cardLabel(card: Card, index: number) {
 .pet-memory-card-front {
   transform: rotateY(-180deg);
   border: 1px solid var(--dn-line);
-  background: radial-gradient(circle at 50% 45%, var(--dn-bg), color-mix(in srgb, var(--dn-cream) 45%, var(--dn-bg)));
+  background: var(--dn-cream);
 }
 .pet-memory-card.is-face-up .pet-memory-card-back { transform: rotateY(180deg); }
 .pet-memory-card.is-face-up .pet-memory-card-front { transform: rotateY(0deg); }
@@ -532,7 +533,21 @@ function cardLabel(card: Card, index: number) {
   to { transform: scale(1); opacity: 1; }
 }
 @media (orientation: landscape) and (max-height: 540px) {
-  .pet-memory-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .pet-memory-game.has-board {
+    max-width: 760px;
+    grid-template-columns: minmax(130px, 185px) minmax(0, calc(125dvh - 80px));
+    grid-template-rows: repeat(2, minmax(0, 1fr));
+    justify-content: center;
+  }
+  .pet-game-stats { align-self: end; flex-direction: column; gap: 12px; }
+  .pet-game-status { align-self: start; }
+  .pet-memory-grid {
+    grid-area: 1 / 2 / 3 / 3;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    padding: 7px;
+    gap: 6px;
+  }
+  .pet-memory-card { font-size: clamp(16px, 5vh, 24px); }
 }
 @media (prefers-reduced-motion: reduce) {
   .pet-memory-card-back, .pet-memory-card-front, .pet-memory-portrait-leave-active { transition: none; }

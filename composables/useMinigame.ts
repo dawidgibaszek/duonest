@@ -151,7 +151,7 @@ export function useMinigame<State extends MinigameState>(
       client.auth.token = token
       const options = { mode, matchKey, manualStart: true,
         ...(roomName === 'petting' ? {
-          pettingLobby: true, pettingRulesVersion: PETTING_RULES_VERSION, pettingInteractiveHiding: true
+          pettingLobby: true, pettingRulesVersion: PETTING_RULES_VERSION, pettingInteractiveHiding: true, pettingPickups: true
         } : {}),
         ...(inviteOnly ? { inviteGame: roomName } : {}) }
       const joinCurrent = () => client.joinOrCreate<Snapshot>(roomName, options)

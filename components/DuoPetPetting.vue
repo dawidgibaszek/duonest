@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { handLeft, heart, imageOutline, informationCircleOutline, leafOutline, playOutline, speedometerOutline, starOutline, timeOutline, trophyOutline } from 'ionicons/icons'
+import { flashOutline, heart, imageOutline, informationCircleOutline, leafOutline, playOutline, speedometerOutline, starOutline, timeOutline, trophyOutline } from 'ionicons/icons'
 import bombImage from '~/assets/pet-petting-bomb.svg'
 import poopImage from '~/assets/pet-petting-poop.svg'
 import { usePetRive } from '~/utils/petRive'
@@ -7,8 +7,8 @@ import type { MinigameMode, MinigameState } from '~/composables/useMinigame'
 import type { PetSpecies } from '~/functions/src/petSpecies'
 import type { PetFurColors, PetWardrobeItem, PetWardrobeOutfit } from '~/functions/src/petWardrobe'
 import {
-  PETTING_BOMB_LIMIT, PETTING_HIDE_MS, PETTING_HOLES, PETTING_RULES_VERSION, PETTING_START_SECONDS,
-  pettingPlayerColor, pettingRewards, pettingRewardTargets, pettingTargetDurationMs, pettingTimeEffects,
+  PETTING_BOMB_LIMIT, PETTING_HIDE_MS, PETTING_HOLES, PETTING_MAX_SECONDS, PETTING_RULES_VERSION, PETTING_START_SECONDS,
+  pettingAnimationScale, pettingPlayerColor, pettingTempo, pettingTimeEffects,
   type PettingColor, type PettingTargetKind
 } from '~/minigames/pettingRules'
 import { capturePettingHead } from '~/utils/petPettingHead'
@@ -25,6 +25,7 @@ type PettingState = MinigameState & {
   personalBest: number
   coinsEarned: number
   diamondsEarned: number
+  pickups?: boolean
   stroked: number
   lastHitId: number
   lastHitHole: number
@@ -53,7 +54,7 @@ const { endpoint, room, state, self, joining, error, reconnecting, send, join, c
 }, props)
 const holes = Array.from({ length: PETTING_HOLES }, (_, hole) => hole)
 const hidingTargets = ref(0)
-const strokes = reactive(new Map<number, { id: number; left: boolean; color?: Target['color'] }>())
+const strokes = reactive(new Map<number, Target>())
 const finishedBoardRendered = ref(false)
 // Let Vue start any final leave transitions before replacing the board with the result.
 watch(() => state.value?.phase, phase => { finishedBoardRendered.value = phase === 'finished' }, { flush: 'post' })
@@ -78,14 +79,19 @@ const playerColor = computed(() => {
     return pettingPlayerColor(session, hostSession)
   }
 })
-const tempo = computed(() => pettingTargetDurationMs(0) / pettingTargetDurationMs(state.value?.stroked ?? 0))
+const tempo = computed(() => pettingTempo(state.value?.stroked ?? 0))
+const animationScale = computed(() => pettingAnimationScale(state.value?.stroked ?? 0))
+const boardStyle = computed(() => ({
+  '--petting-motion': animationScale.value,
+  '--petting-hide-duration': `${PETTING_HIDE_MS * animationScale.value}ms`
+}))
 const tempoFormat = new Intl.NumberFormat('pl-PL', { minimumFractionDigits: 1, maximumFractionDigits: 1 })
 const timeEffects = computed(() => pettingTimeEffects(rulesVersion.value))
 const strokeBonus = computed(() => `+${timeEffects.value.pet.toLocaleString('pl-PL')} s`)
 const poopPenalty = computed(() => `−${timeEffects.value.poop} s`)
 const petPenaltyDuration = computed(() => `${timeEffects.value.penalty.toLocaleString('pl-PL')} s`)
 const feedbackText = computed(() => ({
-  pet: strokeBonus.value,
+  pet: state.value?.pickups ? '+1 pkt' : strokeBonus.value,
   poop: poopPenalty.value,
   penalty: `−${petPenaltyDuration.value}`,
   bomb: `${state.value?.bombs ?? 0}/${PETTING_BOMB_LIMIT}`
@@ -95,23 +101,21 @@ const scoringRule = computed(() => rulesVersion.value === PETTING_RULES_VERSION
 const resultDetail = { time: 'Czas minął.', bombs: 'Trafiono w trzy bomby.', left: 'Runda została zakończona.',
   access: 'Zmienił się dostęp do Gniazdka. Rekord nie został zapisany.', '': '' }
 const reactions = reactive(new Map<number, { id: number; kind: ReactionKind }>())
-const slots = computed(() => holes.map(hole => ({
-  hole, target: state.value?.targets?.find(entry => entry.hole === hole), feedback: reactions.get(hole), stroke: strokes.get(hole)
-})))
 const timers = new Map<number, ReturnType<typeof setTimeout>>()
 const strokeTimers = new Map<number, ReturnType<typeof setTimeout>>()
-const submitted = new Set<number>()
-const roundRewards = computed(() => pettingRewards(state.value?.stroked ?? 0, true, mode.value))
-const rewardTargets = computed(() => pettingRewardTargets(mode.value))
-const rewardProgress = computed(() => {
-  const hits = state.value?.stroked ?? 0
-  const { coins, diamonds } = rewardTargets.value
-  return {
-    coin: (hits % coins) / coins,
-    diamond: (hits % diamonds) / diamonds
-  }
-})
+const submitted = reactive(new Set<number>())
+function canStroke(target: Target) {
+  return target.kind === 'pet' && (!target.color || target.color === playerColor.value)
+}
+const slots = computed(() => holes.map(hole => {
+  // Keep the tapped sprite in place until its animation ends, independent of server latency.
+  const live = state.value?.targets?.find(entry => entry.hole === hole && !(submitted.has(entry.id) && canStroke(entry)))
+  const stroke = live ? undefined : strokes.get(hole)
+  return { hole, target: live ?? stroke, stroke, feedback: reactions.get(hole) }
+}))
 function targetLabel(target: Target) {
+  if (target.kind === 'coin') return 'Zbierz monetę'
+  if (target.kind === 'diamond') return 'Zbierz diament'
   if (target.kind === 'bomb') return 'Bomba'
   if (target.kind === 'poop') {
     const seconds = timeEffects.value.poop
@@ -120,7 +124,10 @@ function targetLabel(target: Target) {
   if (!target.color) return 'Pogłaszcz zwierzaka'
   return `${colors[target.color].label} zwierzak, ${target.color === playerColor.value ? 'twój kolor' : 'kolor drugiej osoby'}`
 }
-const hazardImages = { bomb: bombImage, poop: poopImage }
+const itemImages = {
+  bomb: bombImage, poop: poopImage,
+  coin: '/pet-currencies/coin.webp', diamond: '/pet-currencies/diamond.webp'
+}
 const portraitSurface = ref<HTMLElement>()
 const look = shallowRef<Pick<typeof props, 'species' | 'outfit' | 'items'>>()
 watchEffect(() => {
@@ -240,18 +247,16 @@ async function capture(status: 'loading' | 'ready' | 'error') {
   }
 }
 
-function hit(target: Target, event: MouseEvent) {
+function hit(target: Target) {
   if (state.value?.phase !== 'playing' || paused.value || !room.value?.connection.isOpen || submitted.has(target.id)) return
   submitted.add(target.id)
-  if (target.kind === 'pet' && (!target.color || target.color === playerColor.value)) {
-    const bounds = (event.currentTarget as HTMLElement).getBoundingClientRect()
-    const left = event.clientX > 0 && event.clientX < bounds.left + bounds.width / 2
+  if (canStroke(target)) {
     clearTimeout(strokeTimers.get(target.hole))
-    strokes.set(target.hole, { id: target.id, left, color: target.color })
+    strokes.set(target.hole, target)
     strokeTimers.set(target.hole, setTimeout(() => {
       strokes.delete(target.hole)
       strokeTimers.delete(target.hole)
-    }, 420))
+    }, 420 * animationScale.value))
   }
   send('petting-hit', target.id)
 }
@@ -295,13 +300,14 @@ function startHiding(element: Element) {
       <p v-else-if="paused && state.phase === 'playing'" class="pet-game-status" role="status">Czekamy na powrót drugiej osoby</p>
       <div class="petting-field" :class="{ 'has-player-color': playerColor }">
         <div class="petting-stats">
-          <div :class="{ 'is-low': state.secondsLeft <= 8 }">
+          <div class="petting-clock" :class="{ 'is-low': state.secondsLeft <= 5 }">
             <ion-icon :icon="timeOutline" aria-hidden="true" />
             <span><small>Pozostało</small><strong>{{ state.secondsLeft }} s</strong></span>
+            <i v-if="state.pickups" aria-hidden="true" :style="{ transform: `scaleX(${state.secondsLeft / PETTING_MAX_SECONDS})` }" />
           </div>
           <div>
             <ion-icon :icon="trophyOutline" aria-hidden="true" />
-            <span><small>Punkty</small><strong>{{ state.score }}</strong></span>
+            <span><small>Punkty</small><strong :key="state.score" class="petting-score">{{ state.score }}</strong></span>
           </div>
           <div :class="{ 'is-low': state.bombs === PETTING_BOMB_LIMIT - 1 }">
             <img :src="bombImage" alt="" />
@@ -312,7 +318,7 @@ function startHiding(element: Element) {
           <span class="petting-color-mark" aria-hidden="true"><ion-icon :icon="colors[playerColor].icon" /></span>
           Twój kolor <strong>{{ colors[playerColor].label.toLowerCase() }}</strong>
         </p>
-        <div class="petting-board" role="group" aria-label="Plansza Głaskanki" :style="{ '--petting-hide-duration': `${PETTING_HIDE_MS}ms` }">
+        <div class="petting-board" role="group" aria-label="Plansza Głaskanki" :style="boardStyle">
           <div v-for="{ hole, target, feedback, stroke } in slots" :key="hole" class="petting-hole">
             <div class="petting-opening" aria-hidden="true" />
             <i v-if="feedback?.kind === 'poop' || feedback?.kind === 'bomb'" :key="`ripple-${feedback.id}`"
@@ -320,30 +326,27 @@ function startHiding(element: Element) {
             <div class="petting-rise">
               <Transition name="petting-hide" @before-leave="startHiding" @after-leave="hidingTargets--">
                 <button v-if="target" :key="target.id" type="button" class="petting-target dn-button-preview"
-                  :data-color="target.color || undefined" :aria-label="targetLabel(target)" :disabled="paused || state.phase !== 'playing'"
-                  :class="{ 'is-stroked': stroke?.id === target.id, 'is-hiding': target.hiding }"
-                  @pointerdown="($event.isPrimary && $event.button === 0) && hit(target, $event)" @click="hit(target, $event)">
+                  :data-kind="target.kind" :data-color="target.color || undefined" :aria-label="targetLabel(target)" :disabled="!!stroke || paused || state.phase !== 'playing'"
+                  :class="{ 'is-stroked': !!stroke, 'is-hiding': target.hiding }"
+                  @pointerdown="($event.isPrimary && $event.button === 0) && hit(target)" @click="$event.detail === 0 && hit(target)">
                   <img v-if="target.kind === 'pet'" class="petting-head" :src="target.color ? portraits[target.color] : petImage" alt="" draggable="false" />
-                  <img v-else class="petting-hazard" :src="hazardImages[target.kind]" alt="" draggable="false" />
+                  <img v-else class="petting-item" :src="itemImages[target.kind]" alt="" draggable="false" />
                 </button>
               </Transition>
-              <div v-if="stroke" :key="`stroke-${stroke.id}`" class="petting-petted" :data-color="stroke.color || undefined"
-                :class="{ 'from-left': stroke.left }" aria-hidden="true">
-                <img class="petting-head" :src="stroke.color ? portraits[stroke.color] : petImage" alt="" />
-                <ion-icon class="petting-hand" :icon="handLeft" />
-                <ion-icon class="petting-heart" :icon="heart" />
-              </div>
+              <ion-icon v-if="stroke" :key="stroke.id" class="petting-heart" :icon="heart" aria-hidden="true" />
             </div>
-            <span v-if="feedback" :key="`${feedback.kind}-${feedback.id}`" class="petting-feedback"
+            <DuoMinigameRewardGain v-if="feedback?.kind === 'coin' || feedback?.kind === 'diamond'"
+              :key="feedback.id" :currency="feedback.kind" :amount="1" class="petting-gain" />
+            <span v-else-if="feedback" :key="`${feedback.kind}-${feedback.id}`" class="petting-feedback"
               :class="{ 'is-penalty': feedback.kind !== 'pet' }" aria-hidden="true">
               {{ feedbackText[feedback.kind] }}
             </span>
           </div>
         </div>
         <div class="petting-footer">
-          <div class="petting-loot" aria-label="Nagrody za tę rundę">
-            <DuoPetPettingPrize currency="coin" :amount="roundRewards.coins" :progress="rewardProgress.coin" />
-            <DuoPetPettingPrize currency="diamond" :amount="roundRewards.diamonds" :progress="rewardProgress.diamond" />
+          <div v-if="state.pickups" class="petting-loot" role="status" aria-label="Zebrane w tej rundzie">
+            <DuoPetPettingPrize currency="coin" :amount="state.coinsEarned" />
+            <DuoPetPettingPrize currency="diamond" :amount="state.diamondsEarned" />
           </div>
           <div class="petting-pace">
             <ion-icon :icon="speedometerOutline" aria-hidden="true" />
@@ -357,7 +360,7 @@ function startHiding(element: Element) {
       <DuoMinigameLobbyClosed v-if="partnerLeftLobby" heading-id="pet-petting-lobby-title" />
       <div v-else class="pet-game-lobby-heading petting-intro-heading">
         <h2 id="pet-petting-lobby-title">Pogłaszcz, zanim się schowa</h2>
-        <p>Masz {{ PETTING_START_SECONDS }} s na start. {{ scoringRule }} Start zużywa {{ MEMORY_ENTRY_ENERGY }}% energii zwierzaka.</p>
+        <p>Na start masz {{ PETTING_START_SECONDS }} s. {{ scoringRule }}</p>
       </div>
       <DuoMinigameMode v-if="!state && !inviteActive" :disabled="joining || !endpoint" @select="joinPetting" />
       <div v-if="playerColor" class="petting-color-guide" :data-color="playerColor">
@@ -365,24 +368,31 @@ function startHiding(element: Element) {
         <p><strong>Twój kolor to {{ colors[playerColor].label.toLowerCase() }}</strong>
           <span>Głaszcz zwierzaki w swoim kolorze. Trafienie w drugi kolor skraca wspólny czas o {{ petPenaltyDuration }}.</span></p>
       </div>
-      <ul class="petting-rules">
-        <li>
-          <span class="petting-portrait-preview">
-            <img v-if="lobbyPortrait" :src="lobbyPortrait" alt="" />
-            <ion-icon v-else-if="portraitUnavailable" :icon="imageOutline" aria-hidden="true" />
-            <ion-spinner v-else name="crescent" role="status" aria-label="Wczytywanie wyglądu zwierzaka" />
-          </span>
-          <span>Głaskanie</span><strong>{{ strokeBonus }}</strong>
-        </li>
-        <li><img :src="poopImage" alt="" /><span>Kupa</span><strong>{{ poopPenalty }}</strong></li>
-        <li><img :src="bombImage" alt="" /><span>Bomby</span><strong>{{ PETTING_BOMB_LIMIT }} kończą grę</strong></li>
-      </ul>
-      <p v-if="timeEffects.penalty" class="petting-tip"><ion-icon :icon="timeOutline" aria-hidden="true" /> Gdy zwierzak schowa się sam, tracisz {{ petPenaltyDuration }}.</p>
-      <p class="petting-tip"><ion-icon :icon="speedometerOutline" aria-hidden="true" /> Po każdym pogłaskaniu zwierzak chowa się trochę szybciej.</p>
+      <div class="petting-guide">
+        <ul class="petting-rules">
+          <li>
+            <span class="petting-portrait-preview">
+              <img v-if="lobbyPortrait" :src="lobbyPortrait" alt="" />
+              <ion-icon v-else-if="portraitUnavailable" :icon="imageOutline" aria-hidden="true" />
+              <ion-spinner v-else name="crescent" role="status" aria-label="Wczytywanie wyglądu zwierzaka" />
+            </span>
+            <span>Głaskanie</span><strong>{{ strokeBonus }}</strong>
+          </li>
+          <li><img :src="poopImage" alt="" /><span>Kupa</span><strong>{{ poopPenalty }}</strong></li>
+          <li><img :src="bombImage" alt="" /><span>Bomby</span><strong>{{ PETTING_BOMB_LIMIT }} kończą grę</strong></li>
+        </ul>
+        <p v-if="timeEffects.penalty" class="petting-tip"><ion-icon :icon="timeOutline" aria-hidden="true" /> Gdy zwierzak schowa się sam, tracisz {{ petPenaltyDuration }}.</p>
+        <p class="petting-tip"><ion-icon :icon="speedometerOutline" aria-hidden="true" />
+          {{ !state || state.pickups ? `Gra przyspiesza. Możesz mieć do ${PETTING_MAX_SECONDS} s zapasu.` : 'Każde pogłaskanie przyspiesza grę.' }}
+        </p>
+        <p v-if="!state" class="petting-tip"><ion-icon :icon="flashOutline" aria-hidden="true" /> Start zużywa {{ MEMORY_ENTRY_ENERGY }}% energii zwierzaka.</p>
+        <p v-if="!state || state.pickups" class="petting-tip petting-pickup-tip">
+          <span aria-hidden="true"><img :src="itemImages.coin" alt="" /><img :src="itemImages.diamond" alt="" /></span>
+          Stukaj w monety i diamenty, zanim znikną z dołków.
+        </p>
+        <p v-else class="petting-tip" role="status">Zbieranie nagród jest niedostępne w tej wersji pokoju.</p>
+      </div>
       <DuoMinigamePlayers v-if="state" :self="self" :partner="partner" :solo="mode === 'solo'" preparing-label="Przygotowanie zwierzaka" />
-      <p v-if="state" class="petting-prize-rule">
-        Moneta za każde {{ rewardTargets.coins }} pogłaskań. Po ukończeniu rundy diament za każde {{ rewardTargets.diamonds }} pogłaskań.
-      </p>
       <p v-if="error" class="pet-game-status" role="status">{{ error }}</p>
       <p v-else-if="joining || reconnecting" class="pet-game-status" role="status">Łączenie…</p>
       <p v-else-if="state?.manualStart && !isHost" class="pet-game-status" role="status">Czekamy na rozpoczęcie gry</p>
@@ -406,8 +416,6 @@ function startHiding(element: Element) {
 
 <style scoped>
 .petting-game {
-  --pet-game-cover: url('~/assets/pet-petting-cover.webp');
-  align-content: start;
   color: var(--dn-ink);
 }
 .petting-intro-heading { min-height: clamp(140px, 40vw, 174px); }
@@ -451,14 +459,20 @@ function startHiding(element: Element) {
   font-size: .8rem;
 }
 .petting-player-color .petting-color-mark { width: 22px; height: 22px; font-size: 13px; }
+.petting-guide {
+  display: grid;
+  gap: 8px;
+  padding: 14px;
+  background: var(--game-surface);
+  border-radius: 22px;
+  box-shadow: var(--game-shadow);
+}
 .petting-rules {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  padding: 10px 0;
+  padding: 0 0 10px;
   margin: 0;
-  border: 1px solid var(--dn-line);
-  border-radius: 20px;
-  background: var(--dn-bg);
+  border-bottom: 1px solid var(--dn-line);
   list-style: none;
 }
 .petting-rules li { display: grid; justify-items: center; align-content: start; gap: 4px; padding: 2px 3px; text-align: center; font-size: .79rem; }
@@ -480,8 +494,12 @@ function startHiding(element: Element) {
 .petting-rules li:nth-child(2) > :first-child { background: color-mix(in srgb, var(--dn-icon-honey) 16%, var(--dn-bg)); }
 .petting-rules li > span:nth-child(2) { color: var(--dn-ink-soft); }
 .petting-tip, .petting-pace, .petting-start { display: flex; align-items: center; gap: 8px; }
-.petting-tip { margin: 0; padding: 2px 6px; color: var(--dn-ink-soft); font-size: .84rem; }
+.petting-tip { margin: 0; color: var(--dn-ink-soft); font-size: .84rem; line-height: 1.35; }
 .petting-tip ion-icon, .petting-pace ion-icon { flex: none; font-size: 20px; }
+.petting-pickup-tip { padding-top: 9px; border-top: 1px solid var(--dn-line); color: var(--dn-ink); font-weight: 750; }
+.petting-pickup-tip span { display: flex; flex: none; }
+.petting-pickup-tip img { width: 25px; height: 25px; object-fit: contain; }
+.petting-pickup-tip img + img { margin-left: -5px; }
 .petting-intro button { width: 100%; }
 .petting-start { justify-content: center; min-height: 48px; }
 .petting-stats {
@@ -508,16 +526,28 @@ function startHiding(element: Element) {
 .petting-stats img { width: 23px; height: 28px; object-fit: contain; }
 .petting-stats .is-low { color: var(--dn-glyph-coral); }
 .petting-stats .is-low ion-icon { color: currentColor; }
+.petting-clock { position: relative; overflow: hidden; }
+.petting-clock i {
+  position: absolute;
+  inset: auto 0 0;
+  height: 4px;
+  background: var(--dn-icon-mint);
+  transform-origin: left center;
+}
+.petting-clock.is-low i { background: var(--dn-glyph-coral); }
+@media (prefers-reduced-motion: no-preference) {
+  .petting-clock i { transition: transform 180ms ease-out; }
+}
 .petting-stats > div > span { display: grid; min-width: 0; gap: 2px; line-height: 1.1; }
 .petting-stats small { color: var(--dn-ink-soft); font-size: .72rem; }
 .petting-stats strong { font-size: clamp(1.05rem, 4vw, 1.35rem); }
 .petting-field {
   --petting-ui-height: 205px;
   overflow: hidden;
-  border: 2px solid #aeb8a1;
+  border: 4px solid var(--game-surface);
   border-radius: 26px;
-  background: #e5ebd9;
-  box-shadow: 0 4px 14px #62472d14;
+  background: linear-gradient(#fffaf030, #fffaf05c), url('~/assets/pet-petting-meadow.webp') center / 100% 100% #ebedbe;
+  box-shadow: var(--game-shadow);
 }
 .petting-field.has-player-color { --petting-ui-height: 232px; }
 .petting-board {
@@ -547,6 +577,29 @@ function startHiding(element: Element) {
 }
 .petting-pace ion-icon { color: var(--dn-glyph-lilac); }
 .petting-pace strong { margin-inline-start: auto; font-variant-numeric: tabular-nums; }
+@media (orientation: landscape) and (max-height: 540px) {
+  .petting-game:has(.petting-field) {
+    max-width: 700px;
+    padding-block: 6px max(8px, env(safe-area-inset-bottom));
+  }
+  .petting-field {
+    display: grid;
+    grid-template-columns: 152px minmax(0, 1fr);
+    align-items: center;
+    padding: 8px;
+    background-size: cover;
+  }
+  .petting-stats, .petting-footer { display: grid; grid-template-columns: 1fr; gap: 4px; padding: 0; justify-items: center; }
+  .petting-stats > div { width: 100%; min-height: 37px; }
+  .petting-player-color { background: var(--dn-cream); border-radius: 999px; margin: 4px 0; }
+  .petting-board {
+    grid-area: 1 / 2 / 4 / 3;
+    justify-self: center;
+    width: min(100%, 110dvh);
+    max-height: calc(100dvh - 98px - env(safe-area-inset-bottom));
+    padding: 0 2%;
+  }
+}
 .petting-hole { position: relative; min-width: 0; min-height: 0; container-type: inline-size; }
 .petting-hole:nth-child(3n + 2) { transform: translateY(-5%); }
 .petting-opening, .petting-hole::after {
@@ -574,7 +627,7 @@ function startHiding(element: Element) {
 }
 .petting-hole:nth-child(even) .petting-opening, .petting-hole:nth-child(even)::after { transform: scaleX(-1); }
 .petting-rise { position: absolute; inset: 0 0 calc(4% + 10cqw); overflow: hidden; isolation: isolate; }
-.petting-target, .petting-petted {
+.petting-target {
   position: absolute;
   inset: 0 5%;
   display: grid;
@@ -585,25 +638,23 @@ function startHiding(element: Element) {
   border-radius: 12px;
   background: transparent;
 }
-.petting-target { touch-action: manipulation; }
-.petting-target.is-stroked .petting-head { opacity: 0; }
-.petting-target:not(.is-stroked) { z-index: 1; }
+.petting-target { touch-action: manipulation; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.petting-target.is-stroked { pointer-events: none; }
 .petting-target.is-hiding { animation: petting-retreat var(--petting-hide-duration) cubic-bezier(.45, .05, .85, .55) forwards; }
-.petting-target.is-hiding:disabled { animation-play-state: paused; }
+.petting-target.is-hiding:disabled:not(.is-stroked) { animation-play-state: paused; }
 .petting-target.petting-hide-leave-active {
   z-index: 0;
   pointer-events: none;
   transform-origin: bottom center;
-  transition: transform 190ms cubic-bezier(.45, .05, .85, .55);
+  transition: transform calc(190ms * var(--petting-motion)) cubic-bezier(.45, .05, .85, .55);
 }
 .petting-hide-leave-to { transform: translateY(105%) scale(.92, .95); }
-.petting-target.is-hiding.petting-hide-leave-active { visibility: hidden; animation: none; transition: none; }
 @keyframes petting-retreat {
   to { transform: translateY(100%); visibility: hidden; }
 }
-.petting-target > * { animation: petting-pop 100ms ease-out both; }
+.petting-target > * { transform-origin: center bottom; }
 .petting-target:focus-visible { outline: 2px solid var(--dn-ink); outline-offset: -2px; }
-.petting-head, .petting-target .petting-hazard {
+.petting-head, .petting-target .petting-item {
   display: block;
   width: 88%;
   height: 100%;
@@ -612,20 +663,44 @@ function startHiding(element: Element) {
   object-position: center bottom;
   pointer-events: none;
 }
-.petting-target .petting-hazard { width: 60%; height: 72%; }
-.petting-petted { pointer-events: none; --lean: 8deg; }
-.petting-petted.from-left { --lean: -8deg; }
-.petting-petted.from-left .petting-hand { left: 10%; right: auto; scale: -1 1; }
-.petting-petted.from-left .petting-heart { left: auto; right: 10%; }
-.petting-petted .petting-head { transform-origin: 50% 90%; animation: petting-pleased 410ms ease-in-out both; }
-.petting-hand, .petting-heart { position: absolute; }
-.petting-hand {
-  bottom: min(40cqw, 56%); right: 10%; font-size: clamp(17px, 25cqw, 30px); color: #e8c29a;
-  filter: drop-shadow(0 1px 1px #725948); animation: petting-stroke 370ms ease-in-out both;
+.petting-target .petting-item { width: 60%; height: 72%; }
+.petting-target:is([data-kind="coin"], [data-kind="diamond"]) .petting-item {
+  width: 56%;
+  height: 68%;
+  margin-bottom: 5%;
+  filter: drop-shadow(0 3px 1px #84553045) drop-shadow(0 0 6px #fff8cc);
+}
+.petting-gain { --reward-gain-duration: 510ms; }
+@media (prefers-reduced-motion: no-preference) {
+  .petting-score { transform-origin: left center; animation: petting-bump 230ms ease-out; }
+  .petting-head { animation: petting-emerge calc(155ms * var(--petting-motion)) ease-out both; }
+  /* Stop rising at contact. The button carries the head down from that exact height. */
+  .petting-target.is-stroked .petting-head { animation-play-state: paused; }
+  .petting-target.is-stroked:not(.is-hiding) {
+    transform-origin: center bottom;
+    animation: petting-stroke calc(240ms * var(--petting-motion)) linear both;
+  }
+  .petting-target .petting-item { animation: petting-pop calc(155ms * var(--petting-motion)) ease-out both; }
+  .petting-target:is([data-kind="coin"], [data-kind="diamond"]) .petting-item {
+    animation: petting-pop 180ms ease-out, petting-float 600ms ease-in-out 180ms infinite;
+  }
+  .petting-target:disabled .petting-item { animation-play-state: paused; }
+  .petting-target:active .petting-item { scale: .86; }
+  @keyframes petting-float {
+    50% { transform: translateY(-9%) rotate(5deg); }
+  }
+  @keyframes petting-bump {
+    40% { transform: scale(1.2); color: var(--dn-glyph-honey); }
+  }
 }
 .petting-heart {
-  top: 25%; left: 10%; font-size: clamp(13px, 14cqw, 19px); color: var(--dn-glyph-rose);
-  animation: petting-love 430ms ease-out both;
+  position: absolute;
+  top: 26%;
+  right: 4%;
+  font-size: clamp(16px, 18cqw, 23px);
+  color: var(--dn-glyph-rose);
+  pointer-events: none;
+  animation: petting-love calc(400ms * var(--petting-motion)) ease-out both;
 }
 .petting-feedback {
   position: absolute;
@@ -633,39 +708,37 @@ function startHiding(element: Element) {
   inset: 8% auto auto 50%;
   padding: 2px 6px;
   border-radius: 8px;
-  background: var(--dn-bg);
-  color: var(--dn-ink);
+  background: #d3f5e4;
+  color: #15573d;
+  box-shadow: var(--game-shadow);
   font-size: .8rem;
   font-weight: 850;
   white-space: nowrap;
   pointer-events: none;
   animation: petting-feedback 430ms ease-out both;
 }
-.petting-feedback.is-penalty { background: var(--dn-icon-coral); }
-.petting-prize-rule { margin: 0; padding: 8px; color: var(--dn-ink-soft); font-size: .84rem; }
+.petting-feedback.is-penalty { background: #ffd2cb; color: #862316; }
 .petting-capture { position: fixed; inset: 0 auto auto -1000px; width: 208px; visibility: hidden; pointer-events: none; }
 @keyframes petting-pop {
-  from { transform: translateY(100%) scale(.82); }
-  72% { transform: translateY(-4%) scale(1.03); }
+  from { transform: translateY(100%) scale(.82, .72); }
+  62% { transform: translateY(-4%) scale(.94, 1.04); }
+  82% { transform: scale(1.04, .94); }
   to { transform: translateY(0); }
 }
-@keyframes petting-pleased {
-  0% { transform: none; }
-  28% { transform: translateY(3%) rotate(var(--lean)) scale(1.04, .94); }
-  52% { transform: translateY(-6%) scale(.98, 1.03); }
-  72% { transform: translateY(-2%) rotate(var(--lean)); }
-  100% { transform: translateY(100%); }
+@keyframes petting-emerge {
+  from { transform: translateY(100%) scale(.92); }
+  to { transform: translateY(0); }
 }
 @keyframes petting-stroke {
-  0% { opacity: 0; transform: translate(18%, -28%) rotate(-25deg); }
-  20% { opacity: 1; }
-  60% { transform: translate(-52%, 16%) rotate(-40deg); }
-  100% { opacity: 0; transform: translate(-70%, -12%) rotate(-34deg); }
+  0% { transform: translateY(0); animation-timing-function: cubic-bezier(.22, .45, .55, .8); }
+  35% { transform: translateY(12%) scale(1.05, .87); animation-timing-function: cubic-bezier(.34, .18, .64, .78); }
+  100% { transform: translateY(100%) scale(.95, 1); }
 }
 @keyframes petting-love {
-  from { opacity: 0; transform: scale(.5); }
-  32% { opacity: 1; }
-  to { opacity: 0; transform: translate(-18%, -85%); }
+  0% { opacity: 0; transform: translateY(65%) scale(.45); }
+  28% { opacity: 1; transform: scale(1.08); }
+  60% { opacity: 1; transform: translateY(-25%) scale(1); }
+  100% { opacity: 0; transform: translateY(-85%) scale(.8); }
 }
 @keyframes petting-feedback {
   0% { opacity: 0; transform: translate(-50%, 5px); }
@@ -680,7 +753,9 @@ function startHiding(element: Element) {
   .petting-target.petting-hide-leave-active { transition: opacity 90ms linear; }
   .petting-hide-leave-to { transform: none; opacity: 0; }
   .petting-ripple { display: none; }
-  .petting-target > *, .petting-petted > *, .petting-petted .petting-head, .petting-feedback { animation: none; }
+  .petting-heart, .petting-feedback { animation: none; }
+  .petting-target.is-stroked:not(.is-hiding) { animation: petting-retreat-fade 120ms linear both; }
   .petting-feedback { transform: translateX(-50%); }
 }
+.petting-target:is(.is-hiding, .is-stroked).petting-hide-leave-active { visibility: hidden; animation: none; transition: none; }
 </style>

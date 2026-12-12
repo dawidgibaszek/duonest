@@ -12,9 +12,12 @@ import { calculatePetCare, createPetCareState } from '../../functions/src/petCar
 import { isPetWardrobePurchasable, isPetWardrobeVisibleInShop, PET_WARDROBE_SLOTS } from '../../functions/src/petWardrobe.ts'
 import { GAME_PARTNER_LEFT_LOBBY, MEMORY_ENTRY_ENERGY, MEMORY_INSUFFICIENT_ENERGY, memoryDiamondRange } from '../memoryRules.ts'
 import { cancelGameEntry, chargeGameEntry, pendingGamesCollection, retryGameTransaction } from '../gameEntry.mjs'
-import { queueGameResult, readGameResult, recoverDueGameResults, saveGameProgress } from '../gameResults.mjs'
+import { queueGameResult, readGameResult, recoverDueGameResults, rewardPetHappiness, rollHappinessReward, saveGameProgress } from '../gameResults.mjs'
 import { MemoryRoom } from '../memory.mjs'
-import { PETTING_HOLES, PETTING_RULES_VERSION, PETTING_START_SECONDS, pettingRewards, pettingTargetDurationMs, pettingTimeEffects } from '../pettingRules.ts'
+import {
+  PETTING_HOLES, PETTING_MAX_SECONDS, PETTING_RULES_VERSION, PETTING_START_SECONDS, createPettingPickupSchedule,
+  pettingAnimationScale, pettingTargetDurationMs, pettingTempo, pettingTimeEffects
+} from '../pettingRules.ts'
 import { MinigameRoom } from '../room.mjs'
 import { createSudokuPuzzle, sudokuDiamondReward, SudokuRoom } from '../sudoku.mjs'
 
@@ -38,9 +41,9 @@ async function hitPettingTarget(room, findTarget) {
   }, 12_000)
 }
 
-function assertPettingClock(room, started, poopHits = 0) {
+function assertPettingClock(room, started) {
   const { secondsLeft, stroked, petPenalties } = room.state
-  const budget = PETTING_START_SECONDS + stroked - petPenalties / 2 - 3 * poopHits
+  const budget = PETTING_START_SECONDS + stroked - petPenalties
   const expected = Math.ceil(budget - (performance.now() - started) / 1000)
   // The client observes the start and timer patches between server ticks.
   assert.ok(Math.abs(secondsLeft - expected) <= 1, `Expected ${expected}s on the clock, got ${secondsLeft}s`)
@@ -51,10 +54,10 @@ function assertEntryEnergy(before, after) {
   assert.ok(Math.abs(after.stats.energy - expected) < 1e-8)
 }
 
-function assertHappinessReward(before, after, min = 5, max = 30) {
+function assertHappinessReward(before, after) {
   const withoutReward = calculatePetCare(before, after.lastCalculatedAt)
   const gain = after.stats.happiness - withoutReward.stats.happiness
-  assert.ok(gain >= min - 1e-8 && gain <= max + 1e-8)
+  assert.ok(gain >= 20 - 1e-8 && gain <= 40 + 1e-8, `Unexpected happiness gain: ${gain}`)
   assert.equal(after.stats.energy, withoutReward.stats.energy)
   assert.equal(after.lastInteractionType, 'play')
   assert.equal(after.revision, before.revision + 1)
@@ -105,33 +108,55 @@ async function solveMemory(players) {
   }
 }
 
-test('Petting grants uncapped rewards and keeps only coins on early exit', () => {
-  assert.deepEqual(pettingRewards(14, true), { coins: 0, diamonds: 0 })
-  assert.deepEqual(pettingRewards(15, true), { coins: 1, diamonds: 0 })
-  assert.deepEqual(pettingRewards(49, true), { coins: 3, diamonds: 0 })
-  assert.deepEqual(pettingRewards(50, true), { coins: 3, diamonds: 1 })
-  assert.deepEqual(pettingRewards(15000, true), { coins: 1000, diamonds: 300 })
-  assert.deepEqual(pettingRewards(15000, false), { coins: 1000, diamonds: 0 })
-  assert.deepEqual(pettingRewards(29, true, 'solo'), { coins: 0, diamonds: 0 })
-  assert.deepEqual(pettingRewards(30, true, 'solo'), { coins: 1, diamonds: 0 })
-  assert.deepEqual(pettingRewards(99, true, 'solo'), { coins: 3, diamonds: 0 })
-  assert.deepEqual(pettingRewards(100, true, 'solo'), { coins: 3, diamonds: 1 })
-  assert.deepEqual(pettingRewards(15000, false, 'solo'), { coins: 500, diamonds: 0 })
+test('Petting keeps spawning coins and diamonds throughout long Solo and Duo rounds', () => {
+  for (const [mode, firstDiamondSlots, minGap, maxGap] of [
+    ['solo', [3, 4], 4000, 6000],
+    ['duo', [2, 3], 3000, 4500]
+  ]) {
+    for (const [randomInt, firstPickup, firstDiamondSlot, gap, diamondGap] of [
+      [min => min, 1800, firstDiamondSlots[0], minGap, 4],
+      [(_, max) => max - 1, 2400, firstDiamondSlots[1], maxGap, 6]
+    ]) {
+      const next = createPettingPickupSchedule(mode, randomInt)
+      let elapsed = 0
+      for (let slot = 1; slot <= 1000; slot++) {
+        const pickup = next(elapsed)
+        assert.equal(pickup.atMs - elapsed, slot === 1 ? firstPickup : gap)
+        assert.equal(pickup.kind, (slot - firstDiamondSlot) % diamondGap === 0 ? 'diamond' : 'coin')
+        elapsed = pickup.atMs
+      }
+    }
+  }
 })
 
-test('Petting targets gradually speed up with confirmed strokes', () => {
+test('Petting keeps accelerating beyond double speed in long rounds', () => {
   let previous = pettingTargetDurationMs(0)
   assert.equal(previous, 1000)
-  assert.equal(pettingTargetDurationMs(30), 725)
-  for (const strokes of [1, 5, 15, 30, 60, 120, 300, 1800, 3600]) {
+  assert.ok(pettingTargetDurationMs(5) < 810)
+  assert.equal(pettingTargetDurationMs(9), 725)
+  assert.equal(pettingAnimationScale(30), 1)
+  assert.ok(pettingTempo(60) > 2)
+  assert.ok(pettingTempo(200) > 3)
+  assert.ok(pettingTempo(1000) > 10)
+  assert.ok(pettingAnimationScale(200) < pettingAnimationScale(60))
+  for (const strokes of [1, 5, 15, 29, 30, 31, 60, 100, 200, 300, 1800, 3600, 1000000, 0xffffffff]) {
     const interval = pettingTargetDurationMs(strokes)
-    assert.ok(interval < previous && interval >= 450)
+    assert.ok(interval < previous && interval > 0)
+    assert.ok(Math.abs(interval * pettingTempo(strokes) - 1000) < 1e-9)
     previous = interval
   }
 })
 
+test('Minigame happiness rewards never raise happiness above 100%', () => {
+  const care = createPetCareState(Date.now())
+  care.stats.happiness = 95
+  const reward = rollHappinessReward()
+  assert.ok(Number.isInteger(reward) && reward >= 20 && reward <= 40)
+  assert.equal(rewardPetHappiness(care, reward, 'player').stats.happiness, 100)
+})
+
 test('Petting time effects preserve the advertised values for each rules version', () => {
-  assert.deepEqual(pettingTimeEffects(PETTING_RULES_VERSION), { pet: 1, poop: 3, penalty: 0.5 })
+  assert.deepEqual(pettingTimeEffects(PETTING_RULES_VERSION), { pet: 1, poop: 3, penalty: 1 })
   assert.deepEqual(pettingTimeEffects(1), { pet: 0.5, poop: 5, penalty: 0 })
 })
 
@@ -294,11 +319,11 @@ test('Firebase-authenticated template, sudoku, memory and petting rooms', { time
   await newA.leave()
 
   const pairRef = db.collection('partnerships').doc(pair)
-  const modernPetting = { pettingRulesVersion: PETTING_RULES_VERSION, pettingInteractiveHiding: true }
-  await t.test('Petting scores valid strokes, charges missed pets and saves a separate personal record', async () => {
+  const modernPetting = { pettingRulesVersion: PETTING_RULES_VERSION, pettingInteractiveHiding: true, pettingPickups: true }
+  await t.test('Petting scores strokes, rejects expired pickups and saves a separate personal record', async () => {
     const care = createPetCareState(Date.now())
     care.stats.happiness = 50
-    await pairRef.update({ pet_care: care })
+    await pairRef.update({ pet_care: care, pet_wallet: { coins: 0, diamonds: 0 } })
     const ref = pairRef.collection('minigame_scores').doc('petting')
     const scores = { [first.uid]: 90, [second.uid]: 55 }
     await ref.set({ scores, strokeScores: { [second.uid]: 7 } })
@@ -314,8 +339,16 @@ test('Firebase-authenticated template, sudoku, memory and petting rooms', { time
     assert.equal(room.state.phase, 'waiting')
     assert.equal(room.state.rulesVersion, PETTING_RULES_VERSION)
     assert.equal(otherRoom.state.rulesVersion, 1)
+    assert.equal(room.state.pickups, true)
+    assert.equal(otherRoom.state.pickups, false)
     await otherRoom.leave()
 
+    let firstCoinId
+    let firstCoinExpired = false
+    room.onStateChange(state => {
+      firstCoinId ??= state.targets.find(target => target.kind === 'coin')?.id
+      firstCoinExpired ||= firstCoinId !== undefined && !state.targets.some(target => target.id === firstCoinId)
+    })
     room.send('ready', 0)
     await until(() => room.state.phase === 'playing' && room.state.targets?.length > 0)
     assert.equal(room.state.secondsLeft, 10)
@@ -358,31 +391,52 @@ test('Firebase-authenticated template, sudoku, memory and petting rooms', { time
     await hitPettingTarget(room, entry => entry.kind === 'pet' && entry.hiding)
     assert.equal(room.state.stroked, 1)
     assert.equal(room.state.score, 1)
-    for (let i = 1; i < 50; i++) await strike('pet')
+    let maxTime = 0
+    for (let i = 1; i < 50; i++) {
+      await strike('pet')
+      maxTime = Math.max(maxTime, room.state.secondsLeft)
+    }
+    assert.equal(maxTime, PETTING_MAX_SECONDS)
+    assert.ok(firstCoinExpired)
+    room.send('petting-hit', firstCoinId)
+    room.send('petting-hit', firstCoinId)
+    assert.equal(room.state.coinsEarned, 0)
+    assert.equal(room.state.diamondsEarned, 0)
     assert.equal(room.state.score, 50)
-    assertPettingClock(room, started)
+    // Keep the clock alive even if the random sequence is short on hazards.
+    const waitForHazard = async kind => {
+      await until(async () => {
+        if (room.state.targets.some(target => target.kind === kind)) return true
+        const pet = room.state.targets.find(target => target.kind === 'pet')
+        if (pet) {
+          room.send('petting-hit', pet.id)
+          await until(() => !room.state.targets.some(target => target.id === pet.id))
+        }
+        return false
+      }, 12_000)
+    }
+    await waitForHazard('poop')
+    const beforePoop = room.state.secondsLeft
     await strike('poop')
-    assert.equal(room.state.score, 50)
-    assertPettingClock(room, started, 1)
+    assert.equal(room.state.score, room.state.stroked)
+    assert.ok(room.state.secondsLeft <= beforePoop - 3)
     for (let count = 1; count <= 3; count++) {
+      await waitForHazard('bomb')
       await strike('bomb')
       assert.equal(room.state.bombs, count)
-      assert.equal(room.state.score, 50)
+      assert.equal(room.state.score, room.state.stroked)
     }
     await until(() => room.state.phase === 'finished')
     assert.equal(room.state.reason, 'bombs')
     assert.equal(room.state.secondsLeft, 0)
     assert.equal(room.state.targets.length, 0)
     const score = room.state.score
-    assert.equal(score, 50)
+    assert.ok(score >= 50)
     assert.equal(room.state.personalBest, score)
-    const earned = pettingRewards(room.state.stroked, true, 'solo')
-    const fullReward = pettingRewards(room.state.stroked, true, 'duo')
-    assert.deepEqual(earned, { coins: Math.floor(fullReward.coins / 2), diamonds: Math.floor(fullReward.diamonds / 2) })
-    assert.equal(room.state.coinsEarned, earned.coins)
-    assert.equal(room.state.diamondsEarned, earned.diamonds)
-    assert.deepEqual((await pairRef.get()).get('pet_wallet'), earned)
-    assertHappinessReward(charged, (await pairRef.get()).get('pet_care'), 2, 15)
+    assert.equal(room.state.coinsEarned, 0)
+    assert.equal(room.state.diamondsEarned, 0)
+    assert.deepEqual((await pairRef.get()).get('pet_wallet'), { coins: 0, diamonds: 0 })
+    assertHappinessReward(charged, (await pairRef.get()).get('pet_care'))
     const strokeScores = { [first.uid]: score, [second.uid]: 7 }
     assert.deepEqual((await ref.get()).data(), { scores, strokeScores })
     for (const [query, expected] of [['', scores], [`?rulesVersion=${PETTING_RULES_VERSION}`, strokeScores]]) {
@@ -397,7 +451,7 @@ test('Firebase-authenticated template, sudoku, memory and petting rooms', { time
     await room.leave()
   })
 
-  await t.test('Petting duo charges wrong colors and rewards each correct shared hit once', async () => {
+  await t.test('Petting duo charges wrong colors and grants a shared pickup once across both clients', async () => {
     const care = createPetCareState(Date.now())
     await pairRef.update({ pet_care: care, pet_wallet: { coins: 0, diamonds: 0 } })
     const scoreRef = pairRef.collection('minigame_scores').doc('petting')
@@ -432,6 +486,8 @@ test('Firebase-authenticated template, sudoku, memory and petting rooms', { time
     assert.equal(guest.state.seats, 2)
     assert.equal(host.state.rulesVersion, PETTING_RULES_VERSION)
     assert.equal(guest.state.rulesVersion, PETTING_RULES_VERSION)
+    assert.equal(host.state.pickups, true)
+    assert.equal(guest.state.pickups, true)
     assert.equal(guest.state.hostSession, host.sessionId)
     await until(async () => !(await invite.get()).exists)
     await assert.rejects(client(outsider).joinById(host.roomId, options))
@@ -460,6 +516,7 @@ test('Firebase-authenticated template, sudoku, memory and petting rooms', { time
       assert.equal(room.state.score, 0)
       assert.equal(room.state.petPenalties, 1)
       assert.equal(room.state.lastPenaltyHole, firstHole)
+      assert.equal(room.state.secondsLeft, PETTING_START_SECONDS - 1)
       assertPettingClock(room, started)
     }
     owner.send('petting-hit', firstId)
@@ -469,6 +526,21 @@ test('Firebase-authenticated template, sudoku, memory and petting rooms', { time
     assert.equal(host.state.score, 0)
     assert.equal(guest.state.score, 0)
     assertPettingClock(host, started)
+
+    await until(() => host.state.targets.some(target => target.kind === 'coin'))
+    const coin = host.state.targets.find(target => target.kind === 'coin')
+    const coinId = coin.id
+    assert.equal(coin.color, '')
+    for (const player of [guest, host, guest, host]) player.send('petting-hit', coinId)
+    await until(() => [host, guest].every(player => player.state.lastHitId === coinId && player.state.coinsEarned === 1))
+    for (const player of [host, guest]) {
+      assert.equal(player.state.lastHitKind, 'coin')
+      assert.equal(player.state.stroked, 0)
+      assert.equal(player.state.score, 0)
+      assert.equal(player.state.diamondsEarned, 0)
+      assert.ok(!player.state.targets.some(target => target.id === coinId))
+      assertPettingClock(player, started)
+    }
 
     for (let hits = 1; hits <= 15; hits++) {
       const [hitter, observer, color] = hits % 2 === 0 ? [guest, host, 'lilac'] : [host, guest, 'mint']
@@ -481,6 +553,7 @@ test('Firebase-authenticated template, sudoku, memory and petting rooms', { time
       assert.equal(observer.state.score, hits)
       assertPettingClock(observer, started)
     }
+    assert.deepEqual((await pairRef.get()).get('pet_wallet'), { coins: 0, diamonds: 0 })
 
     await guest.leave()
     await until(() => host.state.phase === 'finished')
@@ -501,6 +574,8 @@ test('Firebase-authenticated template, sudoku, memory and petting rooms', { time
     await until(() => [host, guest].every(room => room.state.players?.size === 2))
     assert.equal(host.state.rulesVersion, 1)
     assert.equal(guest.state.rulesVersion, 1)
+    assert.equal(host.state.pickups, false)
+    assert.equal(guest.state.pickups, false)
     host.send('ready', 0)
     guest.send('ready', 0)
     await until(() => [...host.state.players.values()].every(player => player.ready))
@@ -1184,7 +1259,7 @@ test('Firebase-authenticated template, sudoku, memory and petting rooms', { time
       else assert.equal(diamonds, 2)
       assert.equal(room.state.coinsEarned, coins)
       assert.deepEqual((await pairRef.get()).get('pet_wallet'), { coins, diamonds })
-      assertHappinessReward(charged, (await pairRef.get()).get('pet_care'), 2, 15)
+      assertHappinessReward(charged, (await pairRef.get()).get('pet_care'))
       const result = await resultFor(game, room.roomId, first)
       assert.equal(result.mode, 'solo')
       assert.equal(result.kind, 'finished')

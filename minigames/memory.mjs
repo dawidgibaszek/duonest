@@ -393,7 +393,7 @@ export class MemoryRoom extends MinigameRoom {
       const progress = this.#roundProgress()
       const summary = {
         ...progress, kind: reason ? 'abandoned' : 'finished', gameResult: result, reason,
-        happiness: reason ? 0 : gameRewardForMode(rollHappinessReward(), progress.mode),
+        happiness: reason ? 0 : rollHappinessReward(),
         diamonds: result === 'solved' ? gameRewardForMode(randomInt(minDiamonds, maxDiamonds + 1), progress.mode) : 0
       }
       this.settleRound(async () => {

@@ -24,6 +24,7 @@ const props = withDefaults(defineProps<{
   wardrobeMotion?: boolean
   outfitReady?: boolean
   cachePreview?: boolean
+  hidePlaceholder?: boolean
   outfit: Partial<PetWardrobeOutfit>
   items?: readonly PetWardrobeItem[]
   furColors?: PetFurColors | null
@@ -342,7 +343,7 @@ watch([modelReady, () => props.sleeping, () => props.bathReaction, () => props.m
   const target = sleeping ? sleepingMood : bathReaction ? bathMoods[bathReaction] : statusMood ?? idleMood
   const from = mood.value
   moodBlend = undefined
-  if (status.value !== 'ready' || !props.active || from > sleepingMood || target > sleepingMood ||
+  if (props.still || status.value !== 'ready' || !props.active || from > sleepingMood || target > sleepingMood ||
       window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
     mood.value = target
     updateExpressionOpacity(target)
@@ -457,11 +458,11 @@ function hasRenderedWidgetMood(mood: number) {
 
 defineExpose({ trigger, foamPosition, aimAtFood, aimAtTickle, aimAtBall, batAtBall, resetBallReaction, widgetStepper, hasRenderedWidgetMood })
 
-watch([canvas, () => props.active], async ([surface, active]) => {
+watch([canvas, () => props.active, () => props.still], async ([surface, active]) => {
   if (player) {
-    if (!active) {
+    if (!active || (props.still && frameAvailable.value && hasRenderedOutfit.value && status.value === 'ready')) {
       player.stopRendering()
-    } else if (status.value !== 'error' && !(props.still && frameAvailable.value && hasRenderedOutfit.value)) {
+    } else if (status.value !== 'error') {
       player.startRendering()
     }
     return
@@ -485,7 +486,7 @@ watch([canvas, () => props.active], async ([surface, active]) => {
       riveFile,
       canvas: surface,
       artboard: definition.artboard,
-      stateMachines: definition.stateMachine,
+      stateMachine: definition.stateMachine,
       autoBind: true,
       autoplay: true,
       shouldDisableRiveListeners: true,
@@ -576,7 +577,7 @@ watch([canvas, () => props.active], async ([surface, active]) => {
         advanceWardrobeGifs()
         placeStains()
         if (!frameAvailable.value && props.active && surface.width && surface.height && performance.now() >= nextProbe) {
-          nextProbe = performance.now() + 50
+          nextProbe = performance.now() + 100
           pixels.clearRect(0, 0, 8, 8)
           pixels.drawImage(surface, 0, 0, 8, 8)
           const sample = pixels.getImageData(0, 0, 8, 8).data
@@ -590,14 +591,6 @@ watch([canvas, () => props.active], async ([surface, active]) => {
           paintedKey = nextPaint.key
           nextPaint = undefined
           hasRenderedOutfit.value = true
-          if (props.cachePreview && !props.bathReaction) {
-            const key = appearanceKey.value
-            requestAnimationFrame(() => {
-              if (!disposed && props.active && status.value === 'ready' && appearanceKey.value === key) {
-                try { rememberPetAppearance(key, surface) } catch { /* The bundled image remains available. */ }
-              }
-            })
-          }
           setStatus('ready')
           if (props.still) player?.stopRendering()
         }
@@ -607,6 +600,17 @@ watch([canvas, () => props.active], async ([surface, active]) => {
   } catch {
     if (!disposed) setStatus('error')
   }
+}, { flush: 'post' })
+
+watch(status, (state, _, onCleanup) => {
+  if (state !== 'ready' || !props.cachePreview || props.bathReaction) return
+  const key = appearanceKey.value
+  const frame = requestAnimationFrame(() => {
+    const surface = canvas.value
+    if (!surface || !showCanvas.value || key !== appearanceKey.value || paintedKey !== wardrobeKey.value) return
+    try { rememberPetAppearance(key, surface) } catch { /* The bundled image remains available. */ }
+  })
+  onCleanup(() => cancelAnimationFrame(frame))
 }, { flush: 'post' })
 
 onBeforeUnmount(() => {
@@ -621,7 +625,7 @@ onBeforeUnmount(() => {
 
 <template>
   <div ref="characterRoot" class="pet-character" :class="{ 'is-ready': showCanvas }" aria-hidden="true">
-    <Transition name="pet-placeholder">
+    <Transition v-if="!hidePlaceholder" name="pet-placeholder">
       <img v-if="!showCanvas" :src="placeholder" class="pet-placeholder" alt="" draggable="false" />
     </Transition>
     <canvas ref="canvas" />

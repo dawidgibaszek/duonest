@@ -87,6 +87,7 @@
       <div v-else class="pet-game-lobby-heading" role="status">
         <h2 id="pet-sudoku-lobby-title">{{ lobbyTitle }}</h2>
         <p v-if="error || !endpoint || (state && mode === 'duo')">{{ error || (endpoint ? 'Oboje możecie wpisywać cyfry na wspólnej planszy.' : 'Spróbuj później.') }}</p>
+        <p v-else-if="!state && !joining && !inviteActive">Uzupełnij planszę cyframi od 1 do 9.</p>
       </div>
       <DuoMinigameMode v-if="!state && !inviteActive" :disabled="joining || !endpoint" @select="joinSudoku" />
       <DuoMinigamePlayers v-if="state" :self="self" :partner="partner" :solo="mode === 'solo'" preparing-label="Przygotowanie planszy" />
@@ -291,9 +292,9 @@ const lobbyTitle = computed(() => {
   if (!state.value) return joining.value || inviteActive.value ? 'Łączymy z pokojem…' : 'Wybierz tryb gry'
   if (state.value.starting) return 'Rozpoczynamy grę…'
   if (state.value.manualStart && lobbyReady.value) return isHost.value ? 'Wszystko gotowe' : 'Czekamy na rozpoczęcie gry'
-  if (mode.value === 'solo') return 'Przygotowujemy planszę…'
+  if (mode.value === 'solo') return 'Szykujemy planszę…'
   if (partner.value && !partner.value.connected) return 'Czekamy na powrót drugiej osoby'
-  return partner.value?.connected ? 'Przygotowujemy planszę…' : 'Czekamy na drugą osobę'
+  return partner.value?.connected ? 'Szykujemy planszę…' : 'Czekamy na drugą osobę'
 })
 
 const status = computed(() => {
@@ -373,30 +374,18 @@ function handleBoardKey(event: KeyboardEvent) {
 
 <style scoped>
 .pet-game-stats img { flex: none; object-fit: contain; }
-.pet-game-lobby-heading { --pet-game-cover: url('~/assets/pet-sudoku-cover.webp'); }
 .pet-sudoku {
-  --sudoku-self: var(--dn-glyph-lilac);
-  --sudoku-peer: var(--dn-glyph-mint);
+  --sudoku-self: #8140ae;
+  --sudoku-peer: #157259;
   --sudoku-self-fill: color-mix(in srgb, var(--dn-icon-lilac) 30%, var(--dn-bg));
   --sudoku-peer-fill: color-mix(in srgb, var(--dn-icon-mint) 20%, var(--dn-bg));
-}
-.pet-sudoku-status {
-  min-height: 34px;
-  display: grid;
-  place-items: center;
-  padding: 5px 10px;
-  border: 1px solid var(--dn-line);
-  border-radius: 12px;
-  background: var(--dn-canvas);
-  font-size: .88rem;
-  font-weight: 750;
 }
 .pet-sudoku-stats { flex-wrap: wrap; }
 .pet-sudoku-penalty {
   padding: 1px 5px;
   border-radius: 6px;
-  background: var(--dn-cream);
-  color: var(--dn-ink);
+  background: #ffe0db;
+  color: #992e25;
   font-size: .73rem;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -406,9 +395,10 @@ function handleBoardKey(event: KeyboardEvent) {
   display: grid;
   gap: 1px;
   padding: 6px;
-  border: 1px solid var(--dn-line);
+  border: 4px solid var(--game-surface);
   border-radius: 20px;
-  background: color-mix(in srgb, var(--dn-line) 58%, var(--dn-canvas));
+  background: #a8c9bb;
+  box-shadow: var(--game-shadow);
 }
 .pet-sudoku-row {
   display: grid;
@@ -430,6 +420,10 @@ function handleBoardKey(event: KeyboardEvent) {
 .pet-sudoku-row:nth-child(3n) .pet-sudoku-square:nth-child(3n) { border-end-end-radius: 8px; }
 .pet-sudoku-legend {
   display: flex;
+  justify-self: center;
+  padding: 5px 12px;
+  border-radius: 16px;
+  background: var(--game-surface);
   flex-wrap: wrap;
   justify-content: center;
   gap: 4px 14px;
@@ -466,20 +460,20 @@ function handleBoardKey(event: KeyboardEvent) {
   aspect-ratio: 1;
   border: 0;
   background: var(--dn-bg);
-  color: var(--dn-accent-ink);
+  color: var(--sudoku-peer);
   cursor: pointer;
 }
 .pet-sudoku-cell.is-given {
-  background: color-mix(in srgb, var(--dn-canvas) 72%, var(--dn-bg));
+  background: var(--dn-cream);
   color: var(--dn-ink);
   font-weight: 850;
 }
 .pet-sudoku-cell.is-last {
-  background: var(--dn-cream);
+  background: #d3f5e4;
 }
 .pet-sudoku-cell.is-partner-selected { background: var(--sudoku-peer-fill); }
 .pet-sudoku-cell.is-selected { background: var(--sudoku-self-fill); }
-.pet-sudoku-cell.is-invalid { background: color-mix(in srgb, var(--dn-danger) 19%, var(--dn-bg)); }
+.pet-sudoku-cell.is-invalid { background: #ffc9c1; }
 .pet-sudoku-cell.is-selected::before, .pet-sudoku-cell.is-partner-selected::after {
   content: '';
   position: absolute;
@@ -501,10 +495,11 @@ function handleBoardKey(event: KeyboardEvent) {
 }
 .pet-sudoku-digit {
   min-height: 46px;
-  border: 1px solid var(--dn-line);
+  border: 1px solid white;
   border-radius: 12px;
-  background: var(--dn-bg);
-  box-shadow: 0 2px 0 var(--dn-line);
+  font-weight: 850;
+  background: var(--game-surface);
+  box-shadow: 0 3px 0 #80558847;
 }
 .pet-sudoku-digit[aria-disabled='false'] {
   background: var(--sudoku-self-fill);
@@ -514,5 +509,22 @@ function handleBoardKey(event: KeyboardEvent) {
   transform: translateY(2px);
   box-shadow: none;
 }
-.pet-sudoku-digit[aria-disabled='true'] { opacity: .66; }
+.pet-sudoku-digit[aria-disabled='true'] { color: var(--dn-ink-soft); }
+@media (max-height: 680px) {
+  .pet-sudoku:has(.pet-sudoku-board) { gap: 7px; padding-block: 8px max(10px, env(safe-area-inset-bottom)); }
+}
+@media (orientation: landscape) and (max-height: 680px) {
+  .pet-sudoku:has(.pet-sudoku-board) {
+    max-width: 760px;
+    grid-template-columns: minmax(0, clamp(230px, 100dvh - 80px - env(safe-area-inset-bottom), 420px)) minmax(210px, 268px);
+    justify-content: center;
+    column-gap: 16px;
+  }
+  .pet-sudoku-board { grid-area: 1 / 1 / 5 / 2; align-self: center; }
+  .pet-sudoku-cell { font-size: clamp(14px, 4.5vh, 20px); }
+  .pet-sudoku-stats { align-self: end; font-size: .85rem; padding: 7px 10px; }
+  .pet-sudoku-keypad { grid-template-columns: repeat(3, 1fr); align-self: start; }
+  .pet-sudoku-digit { min-height: clamp(34px, 11vh, 54px); }
+  .pet-sudoku-legend, .pet-sudoku-status { align-self: center; }
+}
 </style>

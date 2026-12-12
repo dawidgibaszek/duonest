@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { sparklesOutline } from 'ionicons/icons'
+import DuoPetPropHint from '~/components/DuoPetPropHint.vue'
+import { usePetLiveItem } from '~/composables/useDuoPetLive'
 import { PET_DIRT_SPOT_COUNT, PET_FOAM_SPOT_COUNT, petDirtiness, petDirtPatches, petDirtSpots, visibleDirtCount, type PetDirtPatch, type PetFoamPatch } from '~/utils/petDirt'
 import type { PetLiveItem } from '~/utils/petLive'
 
@@ -20,7 +21,7 @@ type Point = { x: number; y: number }
 type BathTool = 'soap' | 'shower'
 type Drop = Point & { vx: number; vy: number; life: number; splashed: boolean }
 type PendingGrab = { id?: number; button: HTMLButtonElement; cancelled: boolean; latest?: Point }
-const home = { soap: { x: .79, y: .845 }, shower: { x: .23, y: .845 } }
+const home = { soap: { x: .79, y: .855 }, shower: { x: .21, y: .855 } }
 const tools = [
   { id: 'soap', label: 'Mydło' },
   { id: 'shower', label: 'Słuchawka prysznicowa' }
@@ -28,7 +29,9 @@ const tools = [
 const scrubRadius = .09
 const scrubDistance = .38
 const bath = ref<HTMLElement | null>(null)
+const sharedItem = usePetLiveItem(props, bath)
 const water = ref<HTMLCanvasElement | null>(null)
+const showerButton = computed(() => bath.value?.querySelector<HTMLButtonElement>('.briar-shower'))
 const positions = reactive<Record<BathTool, Point>>({ ...home })
 const held = ref<BathTool>()
 const mirrored = ref<BathTool>()
@@ -50,15 +53,6 @@ let dropCount = 0
 const spots = computed(() => petDirtSpots(props.cycle, props.cleanedDirt))
 const dirtiness = computed(() => petDirtiness(props.hygiene))
 const stains = computed(() => spots.value.slice(0, visibleDirtCount(dirtiness.value)))
-const bathHint = computed(() => {
-  if (rinsed.size && held.value === 'shower') return 'Odłóż słuchawkę, aby zapisać umyte plamy.'
-  if (!held.value && lather.size) {
-    const needsScrubbing = stains.value.length > 0 && !stains.value.some(spot => (rubbed.value[spot.id] ?? 0) >= scrubDistance)
-    return needsScrubbing ? 'Przejedź mydłem jeszcze kilka razy po plamach.' : 'Skieruj wodę na pianę, aby ją spłukać.'
-  }
-  if (!held.value && props.ready && !props.disabled) return 'Przesuń mydłem po zwierzaku, a potem spłucz pianę.'
-  return ''
-})
 
 function positionStyle(point: Point) {
   return { left: `${point.x * 100}%`, top: `${point.y * 100}%` }
@@ -117,7 +111,7 @@ function moveTool(target: Point, room: DOMRect) {
   }
   positions[tool] = next
   if (tool === 'soap') rubSoap(previous, next, room)
-  props.live?.move('held', next)
+  sharedItem.value?.move('held', next)
 }
 
 function rubSoap(previous: Point, next: Point, room: DOMRect) {
@@ -181,8 +175,8 @@ async function liftTool(tool: BathTool, button: HTMLButtonElement, event?: Point
   const center = { x: bounds.left + bounds.width / 2, y: bounds.top + bounds.height / 2 }
   const point = positions[tool]
   let latest: Point | undefined
-  if (props.live) {
-    const live = props.live
+  if (sharedItem.value) {
+    const live = sharedItem.value
     const grab: PendingGrab = { id: event?.pointerId, button, cancelled: false }
     pendingGrab = grab
     if (event) button.setPointerCapture(event.pointerId)
@@ -239,7 +233,7 @@ function putDown(save: boolean, release = true) {
   positions[tool] = home[tool]
   held.value = undefined
   clearReaction()
-  if (release) props.live?.release()
+  if (release) sharedItem.value?.release()
   if (tool === 'shower') {
     if (save && rinsed.size && !props.disabled) emit('clean', [...rinsed])
     rinsed.clear()
@@ -300,13 +294,15 @@ function runWater(now: number) {
   ctx.clearRect(0, 0, room.width, room.height)
   ctx.lineCap = 'round'
 
+  // The spray starts on the perforated face of the scaled shower head.
+  const size = showerButton.value?.offsetWidth ?? 0
   dropCount += dt * 100
   while (dropCount >= 1) {
     dropCount--
     const lane = nozzle++ % 3 - 1
     drops.push({
-      x: positions.shower.x * room.width + 14 + lane * 5,
-      y: positions.shower.y * room.height - 5 - lane * 1.6,
+      x: positions.shower.x * room.width + size * (.23 + lane * .09),
+      y: positions.shower.y * room.height - size * (.15 + lane * .05),
       vx: room.width * (.12 + lane * .075 + Math.random() * .025),
       vy: room.height * (.43 + Math.random() * .31),
       life: .85,
@@ -402,7 +398,7 @@ watch([() => props.bathroom, () => props.ready], ([inBathroom, ready]) => {
   if (!inBathroom) resetBath()
 })
 watch(() => props.disabled, disabled => { if (disabled) putDown(false) })
-watch([() => props.live?.remote, () => props.bathroom, () => props.ready], ([remote, inBathroom, ready], [previousRemote] = []) => {
+watch([() => sharedItem.value?.remote, () => props.bathroom, () => props.ready], ([remote, inBathroom, ready], [previousRemote] = []) => {
   const item = remote?.item
   const tool = inBathroom && ready && remote?.phase === 'held' &&
     (item === 'soap' || item === 'shower') ? item : undefined
@@ -435,7 +431,7 @@ onBeforeUnmount(() => {
 <template>
   <div v-if="bathroom" ref="bath" class="briar-bath">
     <span id="briar-soap-help" hidden>
-      Przesuwaj mydło po króliku. Aby podnieść lub odłożyć mydło, użyj Enter. Do przesuwania użyj strzałek.
+      Przesuwaj mydło po zwierzaku. Aby podnieść lub odłożyć mydło, użyj Enter. Do przesuwania użyj strzałek.
     </span>
     <span id="briar-shower-help" hidden>
       Skieruj wodę na pianę, aby ją spłukać. Aby podnieść lub odłożyć słuchawkę, użyj Enter. Do przesuwania użyj strzałek.
@@ -461,27 +457,9 @@ onBeforeUnmount(() => {
       @keydown="moveWithKeyboard"
       @blur="blurTool(tool.id, $event)"
     >
-      <span v-if="tool.id === 'soap'" class="briar-soap-bar" aria-hidden="true">
-        <ion-icon :icon="sparklesOutline" />
-      </span>
-      <svg v-else class="briar-shower-wand" viewBox="0 0 52 44" aria-hidden="true">
-        <g fill="none" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M2 31C0 44 17 46 18 33" stroke="#68615a" stroke-width="4" />
-          <path d="M2 31C0 44 17 46 18 33" stroke="#ded4bd" stroke-width="2" />
-          <path d="m15 31 8-18q4-10 13-7l5 4-4 5-4-2q-3-1-4 3l-6 18q-2 5-6 3-4-1-2-6Z"
-            fill="#b8d3c3" stroke="#575f55" stroke-width="1.6" />
-          <path d="m19 28 5-13" stroke="#f6faeb" stroke-width="2" />
-          <path d="m16 31 7 3" stroke="#84785f" stroke-width="2.5" />
-          <g transform="rotate(-18 40 16)">
-            <path d="M29 15c0-6 4-11 10-11s12 4 12 11Z" fill="#f4dfb7" stroke="#746758" stroke-width="1.5" />
-            <path d="M33 11q1-4 6-4" stroke="#fff8e8" stroke-width="2" />
-            <ellipse cx="40" cy="16" rx="11" ry="4" fill="#c6dcd1" stroke="#596b62" stroke-width="1.5" />
-            <path d="M34 16h.6m4.9 1h.6m4.9-1h.6" stroke="#657970" stroke-width="1.8" />
-          </g>
-        </g>
-      </svg>
+      <img :src="`/pet-rooms/${tool.id}.webp`" alt="" draggable="false" />
+      <DuoPetPropHint v-if="!visibleTool" />
     </button>
-    <span v-if="bathHint" class="dn-pill briar-room-hint" role="status">{{ bathHint }}</span>
   </div>
 </template>
 
@@ -502,8 +480,8 @@ onBeforeUnmount(() => {
   position: absolute;
   display: grid;
   place-items: center;
-  width: clamp(52px, 15%, 74px);
-  height: 48px;
+  width: clamp(54px, min(20%, 12vh), 100px);
+  aspect-ratio: 1;
   padding: 0;
   transform: translate(-50%, -50%);
   border: 0;
@@ -518,32 +496,32 @@ onBeforeUnmount(() => {
 .briar-bath-tool.is-held { z-index: 1; cursor: grabbing; transition: none; }
 .briar-bath-tool.is-mirrored { z-index: 1; transition: top 60ms linear, left 60ms linear; }
 .briar-bath-tool:focus-visible { outline: 2px solid var(--dn-cream-ink); outline-offset: 2px; }
-.briar-soap-bar {
-  display: grid;
-  width: 91%;
-  height: 66%;
-  place-items: center;
-  transform: rotate(-8deg);
-  border: 1px solid var(--dn-cream-ink);
-  border-radius: 43% 38% 30% 29% / 38% 38% 33% 33%;
-  background: radial-gradient(ellipse at 25% 18%, #fff9ed 3%, transparent 21%),
-    linear-gradient(165deg, #fff1d8, #ffddba 68%, #dca889 73%, #efc8a6);
-  box-shadow: inset 0 -4px color-mix(in srgb, var(--dn-cream-ink) 17%, transparent),
-    0 4px 5px color-mix(in srgb, var(--dn-ink) 23%, transparent), 0 0 10px var(--dn-bg);
-  color: var(--dn-cream-ink);
-  font-size: 17px;
+.briar-bath-tool img {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
   pointer-events: none;
-  transition: transform 150ms ease;
+  filter: var(--briar-prop-shadow);
+  transition: transform 160ms ease;
 }
-.briar-soap:not(:disabled):hover .briar-soap-bar { transform: rotate(-5deg) scale(1.08); }
-.briar-soap.is-held .briar-soap-bar { transform: rotate(-14deg) scale(1.08); }
-.briar-shower-wand {
-  width: 52px;
-  height: 44px;
-  pointer-events: none;
-  filter: drop-shadow(0 1px 1px #fff5df) drop-shadow(0 2px 2px #51473855);
+.briar-soap img { width: 92%; }
+.briar-shower { --hint-x: 24%; }
+.briar-soap { --hint-x: 84%; }
+.briar-bath-tool:not(.is-held, .is-mirrored)::before {
+  content: '';
+  position: absolute;
+  inset: auto 8% 0;
+  height: 12%;
+  border-radius: 50%;
+  background: #59351d33;
+  filter: blur(3px);
 }
+@media (hover: hover) {
+  .briar-bath-tool:enabled:not(.is-held):hover img { transform: translateY(-2px); }
+}
+.briar-soap:is(.is-held, .is-mirrored) img { transform: rotate(-12deg); }
 @media (prefers-reduced-motion: reduce) {
-  .briar-bath-tool, .briar-soap-bar { transition: none; }
+  .briar-bath-tool, .briar-bath-tool img { transition: none; }
 }
 </style>

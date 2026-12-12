@@ -5,7 +5,7 @@ import { readPetWallet } from '../functions/src/petWallet.ts'
 import { currentPetCare, gameLeaseMs, pendingGamesCollection, refundEntryEnergy } from './gameEntry.mjs'
 
 export function rollHappinessReward() {
-  return randomInt(5, 31)
+  return randomInt(20, 41)
 }
 
 export function rewardPetHappiness(storedCare, points, profileId) {

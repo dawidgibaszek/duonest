@@ -4,17 +4,19 @@ import { schema, t } from '@colyseus/schema'
 import { getFirestore } from 'firebase-admin/firestore'
 import { DuoDataError, requirePartnership } from '../functions/src/partnershipAccess.ts'
 import { readPetWallet } from '../functions/src/petWallet.ts'
-import { gameRewardForMode } from './difficulty.ts'
 import { rewardPetHappiness, rollHappinessReward } from './gameResults.mjs'
 import { GAME_PARTNER_LEFT_LOBBY } from './memoryRules.ts'
 import { gameRoomKey, getDuoLobby, MinigameRoom, MinigameState } from './room.mjs'
 import {
   PETTING_BOMB_LIMIT, PETTING_HIDE_MS, PETTING_HOLES, PETTING_RULES_VERSION, PETTING_START_SECONDS,
-  pettingPlayerColor, pettingRewards, pettingTargetDurationMs, pettingTimeEffects
+  PETTING_MAX_SECONDS, PETTING_PICKUP_MS, pettingPlayerColor, createPettingPickupSchedule,
+  pettingAnimationScale, pettingTargetDurationMs, pettingTimeEffects
 } from './pettingRules.ts'
 
 const activeRooms = new Map()
+const TICK_MS = 50
 const HOLE_REUSE_DELAY_MS = 220
+const HIT_ANIMATION_MS = 450
 const Target = schema({
   id: t.uint32(), hole: t.uint8(), kind: t.string(), color: t.string().default(''),
   hiding: t.boolean().default(false)
@@ -34,7 +36,8 @@ const PettingState = MinigameState.extend({
   diamondsEarned: t.uint32().default(0),
   rulesVersion: t.uint8().default(1),
   petPenalties: t.uint32().default(0),
-  lastPenaltyHole: t.uint8().default(0)
+  lastPenaltyHole: t.uint8().default(0),
+  pickups: t.boolean().default(false)
 }, 'PettingState')
 
 function scoreRef(db, partnershipId) {
@@ -84,6 +87,11 @@ export class PettingRoom extends MinigameRoom {
   #pausedAt
   #modernPlayers = new Set()
   #hidingPlayers = new Set()
+  #pickupPlayers = new Set()
+  #schedulePickup
+  #nextPickup
+  #hazardStreak = 0
+  #nextColor
   #interactiveHiding = false
   #timeEffects
 
@@ -121,10 +129,12 @@ export class PettingRoom extends MinigameRoom {
     super.onJoin(client, { ...options, manualStart })
     if (options?.pettingRulesVersion === PETTING_RULES_VERSION) this.#modernPlayers.add(client.sessionId)
     if (options?.pettingInteractiveHiding === true) this.#hidingPlayers.add(client.sessionId)
+    if (options?.pettingPickups === true) this.#pickupPlayers.add(client.sessionId)
     this.#updateRulesVersion()
   }
 
   #updateRulesVersion() {
+    this.state.pickups = this.state.players.size > 0 && this.#pickupPlayers.size === this.state.players.size
     this.state.rulesVersion = this.state.players.size > 0 && this.#modernPlayers.size === this.state.players.size
       ? PETTING_RULES_VERSION : 1
   }
@@ -157,40 +167,64 @@ export class PettingRoom extends MinigameRoom {
     this.#deadline = now + PETTING_START_SECONDS * 1000
     this.#timeEffects = pettingTimeEffects(this.state.rulesVersion)
     this.#interactiveHiding = this.#hidingPlayers.size === this.state.players.size
+    if (this.state.pickups) {
+      this.#schedulePickup = createPettingPickupSchedule(this.gameMode, randomInt)
+      this.#nextPickup = this.#schedulePickup(0)
+    }
     void this.lock()
     super.start()
+    this.#nextSpawn = now
     this.#spawn(now)
     this.#timer = this.clock.setInterval(() => {
       const tick = performance.now()
       if (this.#pausedAt !== undefined || !this.#updateTime(tick)) return
       if (this.#expireTargets(tick) && !this.#updateTime(tick)) return
-      if (tick >= this.#nextSpawn) this.#spawn(tick)
-    }, 50)
+      if (this.#nextPickup && tick - this.#startedAt >= this.#nextPickup.atMs) {
+        this.#spawn(tick, this.#nextPickup.kind)
+        return
+      }
+      while (tick >= this.#nextSpawn) {
+        if (!this.#spawn(tick)) break
+      }
+    }, TICK_MS)
   }
 
-  #spawn(now) {
+  #spawn(now, pickup) {
     const strokes = this.state.stroked
     const duration = pettingTargetDurationMs(strokes)
-    const extraHazards = strokes >= 20 ? Math.min(0.9, 0.25 + strokes / 200) : 0
-    // Keep approximately the same ratio of pets to hazards as the board speeds up.
-    const totalWeight = 2 + 0.8 + extraHazards
-    this.#nextSpawn = now + (duration / totalWeight) * randomInt(80, 121) / 100
     const openHoles = this.#holes.flatMap(({ availableAt }, hole) => availableAt <= now ? [hole] : [])
-    if (openHoles.length === 0) return
+    if (openHoles.length === 0) return false
 
     const hole = openHoles[randomInt(openHoles.length)]
-    const isPet = this.#nextTarget === 0 || randomInt(1000) < 2000 / totalWeight
-    const kind = isPet ? 'pet' : (randomInt(2) === 0 ? 'poop' : 'bomb')
+    const totalWeight = 2.45 + 1.25 * strokes / (strokes + 15)
+    // Carry fractional ticks forward without replaying a backlog after a stall.
+    const scheduled = pickup ? now : Math.max(this.#nextSpawn, now - TICK_MS)
+    this.#nextSpawn = scheduled + duration / totalWeight * randomInt(90, 111) / 100
+    let kind = pickup
+    if (pickup) {
+      this.#nextPickup = this.#schedulePickup(now - this.#startedAt)
+    } else {
+      const isPet = this.#nextTarget < 2 || this.#hazardStreak >= 2 || randomInt(1000) < 2000 / totalWeight
+      this.#hazardStreak = isPet ? 0 : this.#hazardStreak + 1
+      kind = isPet ? 'pet' : (randomInt(2) === 0 ? 'poop' : 'bomb')
+    }
     const colored = kind === 'pet' && this.gameMode === 'duo' && this.state.rulesVersion === PETTING_RULES_VERSION
-    const color = colored ? (randomInt(2) ? 'mint' : 'lilac') : ''
-    this.#holes[hole] = { expiresAt: now + duration * randomInt(85, 116) / 100, availableAt: Infinity }
+    let color = ''
+    if (colored) {
+      color = this.#nextColor ?? (randomInt(2) ? 'mint' : 'lilac')
+      this.#nextColor = this.#nextColor ? undefined : (color === 'mint' ? 'lilac' : 'mint')
+    }
+    const visibleMs = pickup ? PETTING_PICKUP_MS : duration * randomInt(90, 111) / 100
+    this.#holes[hole] = { expiresAt: now + visibleMs, availableAt: Infinity }
     this.state.targets.push(new Target({ id: ++this.#nextTarget, hole, kind, color }))
+    return true
   }
 
   #removeTarget(index, now) {
     const [target] = this.state.targets.splice(index, 1)
     const timing = this.#holes[target.hole]
-    timing.availableAt = target.hiding ? Math.max(now, timing.expiresAt) : now + HOLE_REUSE_DELAY_MS
+    const delay = now < timing.expiresAt ? HIT_ANIMATION_MS : HOLE_REUSE_DELAY_MS
+    timing.availableAt = now + delay * pettingAnimationScale(this.state.stroked)
     return target
   }
 
@@ -202,7 +236,7 @@ export class PettingRoom extends MinigameRoom {
       if (now < timing.expiresAt) continue
       if (this.#interactiveHiding && target.kind === 'pet' && !target.hiding) {
         target.hiding = true
-        timing.expiresAt = now + PETTING_HIDE_MS
+        timing.expiresAt = now + PETTING_HIDE_MS * pettingAnimationScale(this.state.stroked)
         continue
       }
       const { kind, hole } = this.#removeTarget(index, now)
@@ -255,9 +289,14 @@ export class PettingRoom extends MinigameRoom {
       this.state.stroked++
       if (this.state.rulesVersion === PETTING_RULES_VERSION) this.state.score = this.state.stroked
       this.#deadline += this.#timeEffects.pet * 1000
+      if (this.state.pickups) this.#deadline = Math.min(this.#deadline, now + PETTING_MAX_SECONDS * 1000)
+    } else if (kind === 'coin') {
+      this.state.coinsEarned++
+    } else if (kind === 'diamond') {
+      this.state.diamondsEarned++
     } else if (kind === 'poop') {
       this.#deadline -= this.#timeEffects.poop * 1000
-    } else if (++this.state.bombs >= PETTING_BOMB_LIMIT) {
+    } else if (kind === 'bomb' && ++this.state.bombs >= PETTING_BOMB_LIMIT) {
       this.#finish('bombs')
       return
     }
@@ -272,8 +311,8 @@ export class PettingRoom extends MinigameRoom {
     const score = this.state.score
     const finished = reason !== 'left'
     const mode = this.gameMode
-    const rewards = pettingRewards(this.state.stroked, finished, mode)
-    const happiness = finished ? gameRewardForMode(rollHappinessReward(), mode) : 0
+    const { coinsEarned, diamondsEarned } = this.state
+    const happiness = finished ? rollHappinessReward() : 0
     const { uid, profileId, partnershipId } = this.#owner
     this.settleRound(async () => {
       const db = getFirestore()
@@ -297,8 +336,8 @@ export class PettingRoom extends MinigameRoom {
             if (score > previous) tx.set(ref, { [field]: { [profileId]: score } }, { merge: true })
           }
           const wallet = readPetWallet(access.partnership.pet_wallet)
-          const coins = Math.min(rewards.coins, Number.MAX_SAFE_INTEGER - wallet.coins)
-          const diamonds = Math.min(rewards.diamonds, Number.MAX_SAFE_INTEGER - wallet.diamonds)
+          const coins = Math.min(coinsEarned, Number.MAX_SAFE_INTEGER - wallet.coins)
+          const diamonds = Math.min(diamondsEarned, Number.MAX_SAFE_INTEGER - wallet.diamonds)
           const updates = {}
           if (coins || diamonds) updates.pet_wallet = { coins: wallet.coins + coins, diamonds: wallet.diamonds + diamonds }
           if (happiness) updates.pet_care = rewardPetHappiness(access.partnership.pet_care, happiness, profileId)
@@ -357,6 +396,7 @@ export class PettingRoom extends MinigameRoom {
     const leaving = super.onLeave(client)
     this.#modernPlayers.delete(client.sessionId)
     this.#hidingPlayers.delete(client.sessionId)
+    this.#pickupPlayers.delete(client.sessionId)
     if (this.state.phase === 'waiting') this.#updateRulesVersion()
     if (closeWaitingRoom) {
       this.#release()
