@@ -5,7 +5,7 @@
       "MODULES",
       "DATA_FLOWS"
     ],
-    "sha256": "e85e5302b13635ab230360d5d3aa8daf7d00c49301b800d6b582ead8b145f5c5"
+    "sha256": "f7ef03b349789fee04f6a84e6eb234471f89d7619f5f8667f77ff7499b96ed21"
   },
   "firebase.json": {
     "notes": [
@@ -21,7 +21,7 @@
       "MODULES",
       "SECURITY"
     ],
-    "sha256": "bb0ef772b4dba0cf15c4f3d7a1f0955b8bb2476878bdbe27006f827695438db5"
+    "sha256": "97fa1f8d20692c3483b0854be58d8463cee2e72ab7abf12f842e630134b058e6"
   },
   "firestore.rules": {
     "notes": [
