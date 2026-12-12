@@ -118,6 +118,27 @@ struct DuoHistoryTripDetector: Codable {
         trip?.points.last.map { $0.capturedAt + Self.maximumGap + 1 }
     }
 
+    // Region exits, visits, motion and significant changes always bypass this foreground-only check.
+    func needsForegroundProbe(at timestamp: Int64, hasBoundary: Bool) -> Bool {
+        guard hasBoundary, trip == nil, candidate == nil, let anchor else { return true }
+        return timestamp - anchor.capturedAt >= 5 * 60_000
+    }
+
+    static func sampleInterval(activity: String, speed: Double?, powerLimited: Bool) -> Int64 {
+        if powerLimited { return 25_000 }
+        switch activity {
+        case "vehicle": return 5_000
+        case "cycling", "running": return 8_000
+        case "walking": return 12_000
+        case "stationary": return 20_000
+        default:
+            // Motion access is optional. Keep the route detailed when speed alone confirms travel.
+            if let speed, speed >= 10 { return 5_000 }
+            if let speed, speed >= 3 { return 8_000 }
+            return 15_000
+        }
+    }
+
     mutating func record(_ point: DuoHistoryPoint, speed: Double?) -> DuoHistoryTrip? {
         if let latestFixAt, point.capturedAt - latestFixAt < 5_000 { return nil }
         if let previous = trip?.points.last {

@@ -84,7 +84,8 @@ async function membership(db: Firestore, tx: Transaction, uid: string) {
   ])
   if (profile.get('auth_user_id') !== uid || profile.get('partnership_id') !== pid ||
       ![pair.get('partner1_id'), pair.get('partner2_id')].includes(profileId)) return null
-  return { pid, profileId }
+  const partnerId = pair.get('partner1_id') === profileId ? pair.get('partner2_id') : pair.get('partner1_id')
+  return { pid, profileId, partnerId }
 }
 
 export async function revokeDuoLocation(db: Firestore, uid: string, expectedGrant?: unknown, expectedPid?: unknown, expectedVersion?: unknown) {
@@ -201,7 +202,7 @@ export async function locationSession(
     const requestHistory = mode === 'continuous' && samePair && isCurrentLocationSession(previous.sessionVersion) &&
       sharingMode(previous) === 'continuous' ? previous : resumed
     tx.set(ref, {
-      ...member,
+      pid: member.pid, profileId: member.profileId,
       ...(grantId && deviceBound ? { deviceBound: true } : {}),
       sharingMode: mode,
       ...(deviceSecret ? { deviceSecretHash: hash(deviceSecret) } : resumed?.deviceSecretHash ? { deviceSecretHash: resumed.deviceSecretHash } : {}),
@@ -232,21 +233,23 @@ export async function requestDuoLocation(
   const delivery = await db.runTransaction(async tx => {
     const member = await membership(db, tx, uid)
     if (!member || member.pid !== expectedPid) throw new DuoDataError(403, 'Brak aktywnej pary.')
-    const pair = await tx.get(db.collection('partnerships').doc(member.pid))
-    const partnerId = pair.get('partner1_id') === member.profileId ? pair.get('partner2_id') : pair.get('partner1_id')
+    const { partnerId } = member
     if (typeof partnerId !== 'string' || !partnerId || partnerId.includes('/') || partnerId === member.profileId) return { status: 'unavailable' } as const
     const partner = await tx.get(db.collection('profiles').doc(partnerId))
     const partnerUid = partner.get('auth_user_id')
-    if (typeof partnerUid !== 'string' || !partnerUid || partnerUid.includes('/') || partnerUid === uid) return { status: 'unavailable' } as const
-    const recipient = await membership(db, tx, partnerUid)
-    if (recipient?.pid !== member.pid || recipient.profileId !== partnerId) return { status: 'unavailable' } as const
+    if (typeof partnerUid !== 'string' || !partnerUid || partnerUid.includes('/') || partnerUid === uid ||
+        partner.get('partnership_id') !== member.pid) return { status: 'unavailable' } as const
 
     const ref = grantRef(db, partnerUid)
-    const [grantDoc, fixDoc, widgetDoc] = await Promise.all([
+    const [recipient, grantDoc, fixDoc, widgetDoc] = await Promise.all([
+      tx.get(db.collection('members').doc(partnerUid)),
       tx.get(ref),
       tx.get(locationRef(db, member.pid, partnerId)),
       widgetAccessRef ? tx.get(widgetAccessRef) : undefined
     ])
+    if (recipient.get('partnership_id') !== member.pid || recipient.get('profile_id') !== partnerId) {
+      return { status: 'unavailable' } as const
+    }
     const now = Date.now()
     const widget = widgetDoc?.data()
     if (widgetAccessRef && (!widget || widget.uid !== uid || widget.partnershipId !== member.pid || widget.locationConsentVersion !== 3 ||
@@ -482,15 +485,20 @@ export async function publishDuoLocation(db: Firestore, auth: Auth, header: stri
       : request ? request.sentAt - captureClockToleranceMs : now - initialFixLifetimeMs
     const data = position(body, now, earliest)
     const hasVisibleFix = previous && locationFixExpiresAt(grant, previous) > now
+    if (type === 'initial') tx.update(ref, {
+      tokenHash: FieldValue.delete(), initialFixExpiresAt: FieldValue.delete(), initialFixIssuedAt: FieldValue.delete()
+    })
     if (hasVisibleFix && (previous.captured_at >= data.captured_at ||
         (!continuousRequest && now - previous.updated_at.toMillis() < 12_000))) {
       if (continuousRequest) finishRequest(tx, db, ref, grant, 'completed')
       return { type, outcome: 'skipped' as const }
     }
-    if (type === 'initial') tx.update(ref, {
-      tokenHash: FieldValue.delete(), initialFixExpiresAt: FieldValue.delete(), initialFixIssuedAt: FieldValue.delete()
-    })
-    if (continuousRequest) finishRequest(tx, db, ref, grant, 'completed')
+    // A slow first fix can arrive after a push was sent but before the phone claims it.
+    // A new measurement already satisfies the request, so avoid starting GPS a second time.
+    const pending = grant.request
+    const fulfillsPending = type === 'initial' && sharingMode(grant) === 'continuous' &&
+      pending?.status === 'pending' && !pending.tokenHash && pending.expiresAt > now && data.captured_at >= pending.sentAt
+    if (continuousRequest || fulfillsPending) finishRequest(tx, db, ref, grant, 'completed')
     else if (type === 'requested') {
       tx.update(ref, {
         'request.tokenHash': FieldValue.delete(),

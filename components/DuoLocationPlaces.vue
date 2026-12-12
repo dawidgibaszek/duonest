@@ -1,16 +1,22 @@
+<script lang="ts">
+// The native geocoder accepts one lookup across all instances of the form.
+let nativeAddressLookup = Promise.resolve()
+</script>
+
 <script setup lang="ts">
 import { App } from '@capacitor/app'
-import { briefcaseOutline, heartOutline, homeOutline, schoolOutline, barbellOutline } from 'ionicons/icons'
+import { barbellOutline, briefcaseOutline, checkmarkCircleOutline, chevronForwardOutline, heartOutline, homeOutline, locateOutline, locationOutline, pencilOutline, schoolOutline, searchOutline } from 'ionicons/icons'
 import { captureLocation, maxLocationAddressQueryLength, readLocationPlaces, searchLocationAddresses, writeLocationPlaces, type LocationAddressMatch } from '~/composables/useDuoLocationPlaces'
 import { locationPlaceKinds, maxSavedLocationPlaces, type LocationPlace, type LocationPlaceKind } from '../shared/locationPlaces'
 import { useConfirm } from '~/composables/useConfirm'
 import { isMobileUiPreview } from '~/utils/mobileUiPreview'
 
-const props = defineProps<{ uid: string; available: boolean }>()
+const props = defineProps<{ uid: string; available: boolean; visible: boolean }>()
 const availabilityId = useId()
 const positionGroupId = useId()
 const addressQueryId = useId()
-const addressGroupId = useId()
+const addressListId = useId()
+const addressHelpId = useId()
 const { confirm } = useConfirm()
 const kinds = { home: 'Dom', work: 'Praca', study: 'Uczelnia', fitness: 'Siłownia', favorite: 'Ulubione' }
 const icons = { home: homeOutline, work: briefcaseOutline, study: schoolOutline, fitness: barbellOutline, favorite: heartOutline }
@@ -23,17 +29,26 @@ const radius = ref(150)
 const kind = ref<LocationPlaceKind>('favorite')
 const positionSource = ref<'current' | 'address'>('current')
 const addressQuery = ref('')
+const addressInput = ref<HTMLInputElement>()
 const addressMatches = shallowRef<LocationAddressMatch[]>()
 const addressChoice = shallowRef<LocationAddressMatch>()
+const changeAddressButton = ref<HTMLButtonElement>()
 const addressError = ref('')
-const operation = ref<'load' | 'search' | 'save'>()
+const addressSearching = ref(false)
+const activeSuggestion = ref(-1)
+const operation = ref<'load' | 'save'>()
 const busy = computed(() => operation.value !== undefined)
 const useAddress = computed(() => !selected.value && positionSource.value === 'address')
 const error = ref('')
 const active = ref(true)
+const canSearch = computed(() => props.available && props.visible && editing.value && useAddress.value &&
+  active.value && !busy.value && !addressChoice.value)
+const suggestionsOpen = computed(() => Boolean(addressMatches.value?.length))
 let alive = true
 let generation = 0
 let listener: { remove(): Promise<void> } | undefined
+let addressTimer: ReturnType<typeof setTimeout> | undefined
+let addressRevision = 0
 
 function reset() {
   generation++
@@ -56,21 +71,31 @@ async function load() {
   } finally { if (alive && current === generation) operation.value = undefined }
 }
 
-function clearAddressMatches() {
+function clearAddressSuggestions() {
+  clearTimeout(addressTimer)
+  addressTimer = undefined
+  addressRevision++
+  addressSearching.value = false
+  activeSuggestion.value = -1
   addressMatches.value = undefined
-  addressChoice.value = undefined
   addressError.value = ''
+}
+
+function resetAddress() {
+  addressQuery.value = ''
+  addressChoice.value = undefined
+  clearAddressSuggestions()
 }
 
 function closeEditor() {
   editing.value = false
   selected.value = undefined
-  addressQuery.value = ''
-  clearAddressMatches()
+  resetAddress()
   error.value = ''
 }
 
 function edit(place?: LocationPlace) {
+  resetAddress()
   selected.value = place
   name.value = place?.name ?? ''
   kind.value = place?.kind ?? 'favorite'
@@ -81,19 +106,65 @@ function edit(place?: LocationPlace) {
   emit('expand')
 }
 
-async function findAddress() {
+function queueAddressSearch(immediate = false) {
+  clearAddressSuggestions()
   const query = addressQuery.value.trim()
-  if (!props.available || !editing.value || !useAddress.value || busy.value || !active.value || query.length < 3) return
-  const current = generation
-  clearAddressMatches()
-  error.value = ''
-  operation.value = 'search'
-  try {
-    const matches = await searchLocationAddresses(props.uid, query)
-    if (alive && current === generation) addressMatches.value = matches
-  } catch {
-    if (alive && current === generation) addressError.value = 'Nie udało się wyszukać adresu. Spróbuj ponownie lub wybierz bieżącą pozycję.'
-  } finally { if (alive && current === generation) operation.value = undefined }
+  if (!canSearch.value || query.length < 3) return
+  const uid = props.uid
+  const revision = addressRevision
+  const isCurrent = () => alive && canSearch.value && revision === addressRevision && uid === props.uid
+  const enqueue = () => {
+    addressTimer = undefined
+    addressSearching.value = true
+    nativeAddressLookup = nativeAddressLookup.then(async () => {
+      if (!isCurrent()) return
+      try {
+        const matches = await searchLocationAddresses(uid, query)
+        if (isCurrent()) addressMatches.value = matches
+      } catch {
+        if (isCurrent()) addressError.value = 'Nie udało się pobrać podpowiedzi adresu.'
+      } finally {
+        if (isCurrent()) addressSearching.value = false
+      }
+    })
+  }
+  if (immediate) enqueue()
+  else addressTimer = setTimeout(enqueue, 550)
+}
+
+function chooseAddress(match: LocationAddressMatch) {
+  clearAddressSuggestions()
+  addressChoice.value = match
+}
+
+function changeAddress() {
+  addressChoice.value = undefined
+  queueAddressSearch()
+  void nextTick(() => addressInput.value?.focus({ preventScroll: true }))
+}
+
+function handleAddressKeys(event: KeyboardEvent) {
+  if (event.isComposing) return
+  const matches = addressMatches.value
+  if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && matches?.length) {
+    event.preventDefault()
+    const index = activeSuggestion.value
+    activeSuggestion.value = event.key === 'ArrowDown'
+      ? (index + 1) % matches.length
+      : index <= 0 ? matches.length - 1 : index - 1
+    document.getElementById(addressListId + '-' + activeSuggestion.value)?.scrollIntoView({ block: 'nearest' })
+  } else if (event.key === 'Enter') {
+    event.preventDefault()
+    const match = matches?.[activeSuggestion.value]
+    if (match) {
+      chooseAddress(match)
+      void nextTick(() => changeAddressButton.value?.focus({ preventScroll: true }))
+    } else if (!addressSearching.value) queueAddressSearch(true)
+  } else if (event.key === 'Escape' && (suggestionsOpen.value || addressTimer !== undefined || addressSearching.value)) {
+    event.preventDefault()
+    event.stopPropagation()
+    clearAddressSuggestions()
+  }
 }
 
 async function persist(remove = false) {
@@ -139,7 +210,16 @@ async function persist(remove = false) {
   } finally { if (alive && current === generation) operation.value = undefined }
 }
 
-watch(() => props.uid, () => {
+watch(addressQuery, () => queueAddressSearch())
+watch(positionSource, () => {
+  resetAddress()
+  error.value = ''
+})
+watch(() => props.visible, visible => {
+  if (!visible) clearAddressSuggestions()
+  else if (canSearch.value) queueAddressSearch()
+}, { flush: 'sync' })
+watch([() => props.uid, () => props.available], () => {
   reset()
   if (props.available && active.value) void load()
 }, { immediate: true })
@@ -169,49 +249,95 @@ onBeforeUnmount(() => {
     <p v-if="!places && busy" role="status">Otwieram zapisane miejsca…</p>
     <button v-else-if="available && !places" type="button" class="dn-button-secondary" @click="load">Spróbuj ponownie</button>
     <form v-else-if="editing" class="place-form" @submit.prevent="persist()">
-      <h3>{{ selected ? 'Edytuj miejsce' : 'Nowe miejsce' }}</h3>
-      <label>Nazwa <input v-model.trim="name" :disabled="busy" required maxlength="60" autocomplete="off"></label>
-      <p v-if="selected?.address">{{ selected.address }}</p>
-      <fieldset v-if="!selected" class="place-source" :disabled="busy" @change="error = ''">
-        <legend>Położenie</legend>
-        <label><input v-model="positionSource" :name="positionGroupId" type="radio" value="current"> Bieżąca pozycja</label>
-        <label><input v-model="positionSource" :name="positionGroupId" type="radio" value="address"> Adres</label>
-      </fieldset>
-      <div v-if="useAddress" class="place-address-search">
-        <label :for="addressQueryId">Wpisz adres</label>
-        <div class="place-address-controls">
-          <input :id="addressQueryId" v-model="addressQuery" :maxlength="maxLocationAddressQueryLength"
-            :disabled="busy" autocomplete="off" enterkeyhint="search" placeholder="Ulica, numer, miasto"
-            @input="clearAddressMatches" @keydown.enter.prevent="findAddress">
-          <button type="button" class="dn-button-secondary" :disabled="!available || busy || addressQuery.trim().length < 3" @click="findAddress">
-            {{ operation === 'search' ? 'Szukam…' : 'Szukaj' }}
-          </button>
-        </div>
-        <p v-if="addressError" class="places-error" role="alert">{{ addressError }}</p>
-        <p v-else-if="operation === 'search'" role="status">Wyszukuję pasujące adresy…</p>
-        <p v-else-if="addressMatches?.length === 0" role="status">Brak pasujących adresów. Dodaj numer budynku lub nazwę miasta.</p>
-        <fieldset v-else-if="addressMatches?.length" class="place-address-matches" :disabled="busy">
-          <legend>Wybierz adres</legend>
-          <label v-for="match in addressMatches" :key="JSON.stringify(match)">
-            <input v-model="addressChoice" :name="addressGroupId" :value="match" type="radio">
-            {{ match.label }}
-          </label>
-        </fieldset>
-        <p v-else>Adres wyszukuje usługa systemowa telefonu.</p>
-      </div>
-      <label>Typ miejsca
-        <select v-model="kind" :disabled="busy">
-          <option v-for="value in locationPlaceKinds" :key="value" :value="value">{{ kinds[value] }}</option>
-        </select>
+      <header class="place-form-heading">
+        <span class="place-glyph"><ion-icon :icon="icons[kind]" aria-hidden="true" /></span>
+        <h3>{{ selected ? 'Edytuj miejsce' : 'Nowe miejsce' }}</h3>
+      </header>
+      <label class="place-field">Nazwa miejsca
+        <input v-model.trim="name" :disabled="busy" required maxlength="60" autocomplete="off" placeholder="Np. Dom">
       </label>
-      <label>Promień w metrach <input v-model.number="radius" :disabled="busy" type="number" min="50" max="1000" required inputmode="numeric"></label>
-      <div class="place-actions">
-        <button type="submit" class="dn-button-primary" :disabled="!available || busy || !name || (useAddress && !addressChoice)">
-          {{ selected ? 'Zapisz zmiany' : useAddress ? 'Zapisz miejsce' : 'Zapisz bieżącą pozycję' }}
-        </button>
-        <button type="button" class="dn-button-secondary" :disabled="busy" @click="closeEditor">Anuluj</button>
-        <button v-if="selected" type="button" class="dn-button-secondary" :disabled="busy" @click="persist(true)">Usuń miejsce</button>
+      <div class="place-form-section">
+        <p v-if="selected?.address" class="place-chosen">
+          <ion-icon :icon="locationOutline" aria-hidden="true" />
+          <span>{{ selected.address }}</span>
+        </p>
+        <fieldset v-if="!selected" class="place-source" :disabled="busy">
+          <legend>Położenie</legend>
+          <div class="place-source-options">
+            <label>
+              <input v-model="positionSource" :name="positionGroupId" type="radio" value="current">
+              <span><ion-icon :icon="locateOutline" aria-hidden="true" /> Bieżąca pozycja</span>
+            </label>
+            <label>
+              <input v-model="positionSource" :name="positionGroupId" type="radio" value="address">
+              <span><ion-icon :icon="locationOutline" aria-hidden="true" /> Adres</span>
+            </label>
+          </div>
+        </fieldset>
+        <div v-if="useAddress" class="place-address-search">
+          <div v-if="addressChoice" class="place-chosen">
+            <ion-icon :icon="checkmarkCircleOutline" aria-hidden="true" />
+            <div class="place-chosen-details">
+              <strong>Wybrany adres</strong>
+              <span>{{ addressChoice.label }}</span>
+            </div>
+            <button ref="changeAddressButton" type="button" class="place-icon-button"
+              aria-label="Zmień adres" :disabled="busy" @click="changeAddress">
+              <ion-icon :icon="pencilOutline" aria-hidden="true" />
+            </button>
+          </div>
+          <template v-else>
+            <label :for="addressQueryId">Adres miejsca</label>
+            <div class="place-address-field">
+              <ion-icon :icon="searchOutline" aria-hidden="true" />
+              <input :id="addressQueryId" ref="addressInput" v-model="addressQuery" :maxlength="maxLocationAddressQueryLength"
+                :disabled="busy" autocomplete="off" enterkeyhint="search" placeholder="Ulica, numer, miasto"
+                role="combobox" aria-autocomplete="list" aria-haspopup="listbox" :aria-describedby="addressHelpId"
+                :aria-expanded="suggestionsOpen" :aria-controls="suggestionsOpen ? addressListId : undefined"
+                :aria-activedescendant="activeSuggestion >= 0 ? addressListId + '-' + activeSuggestion : undefined"
+                @keydown="handleAddressKeys">
+            </div>
+            <p v-if="!available" :id="addressHelpId">Podpowiedzi adresów są dostępne w aplikacji na telefonie.</p>
+            <template v-else>
+              <div :id="addressHelpId" role="status" aria-live="polite">
+                <p v-if="addressSearching">Szukam pasujących adresów…</p>
+                <p v-else-if="addressMatches?.length === 0">Brak pasujących adresów. Dodaj numer budynku lub nazwę miasta.</p>
+                <p v-else-if="!addressError && addressQuery.trim().length < 3">Po wpisaniu 3 znaków telefon wyszuka adres.</p>
+              </div>
+              <div v-if="addressError" class="place-address-error">
+                <p role="alert">{{ addressError }}</p>
+                <button type="button" class="dn-button-secondary" @click="queueAddressSearch(true)">Spróbuj ponownie</button>
+              </div>
+            </template>
+            <ul v-if="suggestionsOpen" :id="addressListId" class="place-suggestions" role="listbox" aria-label="Pasujące adresy">
+              <li v-for="(match, index) in addressMatches" :id="addressListId + '-' + index"
+                :key="match.label + '|' + match.latitude + '|' + match.longitude" role="option"
+                :aria-selected="activeSuggestion === index" @mousedown.prevent @click="chooseAddress(match)">
+                <ion-icon :icon="locationOutline" aria-hidden="true" />
+                <span>{{ match.label }}</span>
+                <ion-icon :icon="chevronForwardOutline" aria-hidden="true" />
+              </li>
+            </ul>
+          </template>
+        </div>
       </div>
+      <div class="place-parameters">
+        <label class="place-field">Typ miejsca
+          <select v-model="kind" :disabled="busy">
+            <option v-for="value in locationPlaceKinds" :key="value" :value="value">{{ kinds[value] }}</option>
+          </select>
+        </label>
+        <label class="place-field">Promień (m)
+          <input v-model.number="radius" :disabled="busy" type="number" min="50" max="1000" required inputmode="numeric">
+        </label>
+      </div>
+      <div class="place-actions">
+        <button type="button" class="dn-button-secondary" :disabled="busy" @click="closeEditor">Anuluj</button>
+        <button type="submit" class="dn-button-primary" :disabled="!available || busy || !name || (useAddress && !addressChoice)">
+          {{ selected ? 'Zapisz zmiany' : 'Zapisz miejsce' }}
+        </button>
+      </div>
+      <button v-if="selected" type="button" class="place-delete" :disabled="busy" @click="persist(true)">Usuń miejsce</button>
     </form>
     <template v-else>
       <p v-if="places?.length === 0" class="place-empty">Brak zapisanych miejsc.</p>
@@ -246,33 +372,144 @@ onBeforeUnmount(() => {
 .place-list button:hover { --dn-button-surface: var(--dn-canvas); }
 .place-list ion-icon { flex: none; width: 44px; height: 44px; padding: 11px; border-radius: 50%; background: var(--dn-cream); color: var(--dn-cream-ink); }
 .place-list small { display: block; color: var(--location-glass-muted); }
-.place-form { display: grid; gap: 12px; }
-.place-form label { display: grid; gap: 4px; min-width: 0; }
-.place-form :is(input:not([type="radio"]), select) { min-width: 0; min-height: 44px; padding: 4px 10px; border: 1px solid var(--location-glass-edge); border-radius: 12px; background: var(--location-glass-control); color: var(--dn-ink); }
-.place-form fieldset { display: grid; min-width: 0; gap: 6px; margin: 0; padding: 0; border: 0; }
-.place-form legend { margin-bottom: 4px; padding: 0; }
-.place-form .place-source { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.place-form :is(.place-source, .place-address-matches) label {
+.place-form {
+  display: grid;
+  gap: 15px;
+  padding: clamp(12px, 4vw, 18px);
+  border: 1px solid var(--location-glass-edge);
+  border-radius: 20px;
+  background: var(--location-glass-control);
+}
+.place-form-heading {
   display: flex;
   align-items: center;
+  gap: 10px;
+}
+.place-form-heading h3 { font: 800 1.0625rem/1.26 var(--dn-sans, system-ui); }
+.place-glyph {
+  display: grid;
+  flex: 0 0 40px;
+  height: 40px;
+  place-items: center;
+  border-radius: 14px;
+  background: var(--dn-cream);
+  color: var(--dn-cream-ink);
+  font-size: 19px;
+}
+.place-field, .place-form-section, .place-address-search {
+  display: grid;
+  gap: 7px;
+  min-width: 0;
+}
+.place-parameters { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 10px; }
+.place-field, .place-form legend, .place-address-search > label { font-size: .8125rem; font-weight: 750; }
+.place-form :is(input:not([type="radio"]), select) {
+  width: 100%;
+  min-width: 0;
   min-height: 44px;
-  max-width: none;
-  gap: 8px;
-  padding: 6px 9px;
+  padding: 8px 11px;
   border: 1px solid var(--location-glass-edge);
   border-radius: 12px;
-  background: var(--location-glass-control);
-  overflow-wrap: anywhere;
-  font-size: .875rem;
+  background: var(--dn-bg);
+  color: var(--dn-ink);
+  font: 500 1rem/1.25 var(--dn-sans, system-ui);
 }
-.place-form input[type="radio"] { flex: none; width: 16px; height: 16px; margin: 0; accent-color: var(--dn-ink); }
-.place-form label:has(input[type="radio"]:checked) { background: var(--dn-canvas); }
-.place-address-search { display: grid; gap: 6px; min-width: 0; }
-.place-address-controls { display: grid; grid-template-columns: minmax(0, 1fr) max-content; gap: 6px; }
-.place-address-controls button, .place-actions .dn-button-secondary { border: 1px solid var(--location-glass-edge); background: var(--location-glass-control); padding-inline: 12px; }
-.place-address-controls button:disabled { background: var(--dn-canvas); color: var(--dn-muted); }
-.location-places .place-address-search .places-error { margin: 0; padding: 8px; }
-.place-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.place-form :is(input, select):focus-visible {
+  outline: 2px solid var(--dn-ink);
+  outline-offset: -2px;
+}
+.place-source { display: block; min-width: 0; margin: 0; padding: 0; border: 0; }
+.place-source legend { margin-bottom: 7px; padding: 0; }
+.place-source-options {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+  gap: 4px;
+  padding: 3px;
+  border-radius: 16px;
+  background: var(--dn-canvas);
+}
+.place-source label { position: relative; min-width: 0; cursor: pointer; }
+.place-source label input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.place-source label span {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 44px;
+  padding: 5px;
+  border-radius: 13px;
+  font-size: .8125rem;
+  font-weight: 720;
+  text-align: center;
+}
+.place-source ion-icon { flex: none; font-size: 16px; }
+.place-source input:checked + span { background: var(--dn-ink); color: var(--dn-bg); }
+.place-source input:focus-visible + span { outline: 2px solid var(--dn-ink); outline-offset: 2px; }
+.place-source:disabled label { opacity: .65; cursor: default; }
+.place-address-search { margin-block-start: 4px; }
+.place-address-field { position: relative; display: grid; align-items: center; }
+.place-address-field > ion-icon { position: absolute; inset-inline-start: 11px; color: var(--dn-muted); font-size: 17px; pointer-events: none; }
+.place-form .place-address-field input { padding-inline-start: 36px; }
+.place-address-search [role="status"]:empty { display: none; }
+.place-address-error { display: grid; justify-items: start; gap: 5px; }
+.place-suggestions {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  list-style: none;
+  border: 1px solid var(--location-glass-edge);
+  border-radius: 13px;
+  background: var(--dn-bg);
+}
+.place-suggestions li {
+  display: flex;
+  gap: 9px;
+  align-items: center;
+  min-height: 44px;
+  padding: 9px 10px;
+  font-size: .8125rem;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.place-suggestions li + li { border-block-start: 1px solid var(--dn-line); }
+.place-suggestions ion-icon { flex: none; font-size: 16px; }
+.place-suggestions ion-icon:last-child { margin-inline-start: auto; color: var(--dn-muted); }
+.place-suggestions [aria-selected="true"] { background: var(--dn-cream); }
+@media (hover: hover) {
+  .place-suggestions li:hover { background: var(--dn-cream); }
+}
+.location-places .place-chosen {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  padding: 8px 8px 8px 11px;
+  border-radius: 13px;
+  background: var(--dn-canvas);
+  overflow-wrap: anywhere;
+}
+.place-chosen > ion-icon { flex: none; font-size: 20px; }
+.place-chosen-details { flex: 1; display: grid; gap: 2px; font-size: .8125rem; line-height: 1.35; }
+.place-icon-button {
+  display: grid;
+  flex: 0 0 44px;
+  place-items: center;
+  border: 1px solid var(--location-glass-edge);
+  border-radius: 12px;
+  background: var(--dn-bg);
+  color: var(--dn-ink);
+  font-size: 18px;
+  cursor: pointer;
+}
+.place-actions { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr); gap: 8px; }
+.place-actions button { padding-inline: 8px; }
+.place-actions .dn-button-secondary, .place-address-error .dn-button-secondary {
+  border: 1px solid var(--location-glass-edge);
+  background: var(--dn-bg);
+}
+.place-delete { justify-self: start; padding-inline: 8px; border: 0; background: transparent; color: var(--dn-danger); cursor: pointer; }
 .place-add, .place-actions .dn-button-primary { background: var(--dn-ink); color: var(--dn-bg); }
-.place-add:disabled { background: var(--location-glass-control); color: var(--location-glass-muted); opacity: 1; cursor: default; }
+.place-add:disabled, .place-actions .dn-button-primary:disabled { background: var(--dn-canvas); color: var(--location-glass-muted); opacity: 1; cursor: default; }
 </style>

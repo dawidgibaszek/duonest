@@ -13,7 +13,7 @@ export default defineNuxtPlugin(() => {
   const route = useRouter().currentRoute
   const { nestCards } = useDuoPersonalization()
   const {
-    mapVisible, nextMapRequestAt, mapRequestBusy, mapRequestPending, refreshAttempt, activePair, deviceKey, clock, resumeSharing,
+    mapVisible, positionsVisible, nextMapRequestAt, mapRequestBusy, mapRequestPending, refreshAttempt, activePair, deviceKey, clock, resumeSharing,
     sessionExpiresAt, nextLocationExpiry, localSharing, updatingSharing, theirPosition, requestPartnerLocation, partnerLocationRequest,
     partnerLocationRequestMessage, refreshLocationStatus, refreshSharingConsent
   } = useDuoLocation()
@@ -27,6 +27,7 @@ export default defineNuxtPlugin(() => {
   watch(pairKey, () => {
     partnerSession = undefined
     nextMapRequestAt.value = 0
+    automaticRetryAt = 0
   })
   watch(() => theirPosition.value?.sessionVersion, version => {
     if (!version) return
@@ -39,7 +40,7 @@ export default defineNuxtPlugin(() => {
   const previewVisible = computed(() => foreground.value && nestCards.value.includes('location') &&
     (route.value.path === '/tabs/nest' || route.value.path === '/tabs/nest/'))
   const mapInForeground = computed(() => foreground.value && mapVisible.value)
-  const followRequests = computed(() => native && mapInForeground.value)
+  const followRequests = computed(() => native && mapInForeground.value && positionsVisible.value)
   const followOwn = computed(() => foreground.value && (mapVisible.value || localSharing.value || updatingSharing.value))
   const followPartner = computed(() => mapInForeground.value || previewVisible.value)
   watch([pairKey, () => followOwn.value || followPartner.value], ([key, follow], _, onCleanup) => {
@@ -50,6 +51,7 @@ export default defineNuxtPlugin(() => {
   }, { immediate: true })
 
   const mapScope = computed(() => followRequests.value && pairKey.value)
+  const online = ref(navigator.onLine)
   let generation = 0
   const fallbackMessage = ref('')
   const expectedRequest = ref<{ requestId?: string; expiresAt: number }>()
@@ -118,18 +120,24 @@ export default defineNuxtPlugin(() => {
       if (attempt === generation) mapRequestBusy.value = false
     }
   }
-  watch(mapScope, (scope, _, onCleanup) => {
+  watch([mapScope, online], ([scope, connected], _, onCleanup) => {
     generation++
-    automaticRetryAt = 0
     mapRequestBusy.value = false
     expectedRequest.value = undefined
     fallbackMessage.value = ''
-    if (!scope) return
-    const initialRequest = setTimeout(() => void askForPosition('map'), 400)
-    const periodicRequest = setInterval(() => void askForPosition('map'), 60_000)
+    if (!scope || !connected) return
+    let timer: ReturnType<typeof setTimeout>
+    const poll = async () => {
+      const current = generation
+      await askForPosition('map')
+      if (current !== generation) return
+      const freshUntil = (theirPosition.value?.captured_at ?? 0) + 5 * 60_000
+      const next = Math.max(freshUntil, automaticRetryAt, nextMapRequestAt.value)
+      timer = setTimeout(poll, Math.min(5 * 60_000, Math.max(60_000, next - Date.now())))
+    }
+    timer = setTimeout(poll, 400)
     onCleanup(() => {
-      clearTimeout(initialRequest)
-      clearInterval(periodicRequest)
+      clearTimeout(timer)
     })
   }, { immediate: true, flush: 'sync' })
   watch(refreshAttempt, () => { void askForPosition('manual') })
@@ -181,12 +189,15 @@ export default defineNuxtPlugin(() => {
     if (!needsPairingOnboarding.value) void resumeSharing().finally(() => refreshSharingConsent().catch(() => {}))
   }
   const onOnline = () => {
+    online.value = true
     refresh()
     if (native && foreground.value && deviceKey.value !== undefined) void checkHistorySession(deviceKey.value).catch(() => {})
   }
+  const onOffline = () => { online.value = false }
   window.addEventListener('online', onOnline)
+  window.addEventListener('offline', onOffline)
   let tick: ReturnType<typeof setInterval> | undefined
-  watch(() => mapInForeground.value ? 5_000 : previewVisible.value && theirPosition.value ? 60_000 : 0, interval => {
+  watch(() => mapInForeground.value && positionsVisible.value ? 5_000 : previewVisible.value && theirPosition.value ? 60_000 : 0, interval => {
     clearInterval(tick)
     if (interval) {
       clock.value = Date.now()
@@ -207,6 +218,7 @@ export default defineNuxtPlugin(() => {
     if (expiry && Date.now() >= expiry) void stopDuoLocation(false)
   })
   const setForeground = (active: boolean) => {
+    if (active === foreground.value) return
     foreground.value = active
     if (active) refresh()
   }
@@ -228,6 +240,7 @@ export default defineNuxtPlugin(() => {
   }
   if (import.meta.hot) import.meta.hot.dispose(() => {
     window.removeEventListener('online', onOnline)
+    window.removeEventListener('offline', onOffline)
     clearInterval(tick)
     document.removeEventListener('visibilitychange', visibility)
   })

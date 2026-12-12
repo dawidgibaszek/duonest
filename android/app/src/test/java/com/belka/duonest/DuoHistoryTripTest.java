@@ -6,10 +6,19 @@ import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
+import com.google.android.gms.location.DetectedActivity;
 import org.junit.Test;
 
 public class DuoHistoryTripTest {
     private static final long START = 1_800_000_000_000L;
+
+    @Test public void samplingAdaptsToActivityPowerAndStopDuration() {
+        assertEquals(5_000, DuoHistoryService.samplingInterval(DetectedActivity.IN_VEHICLE, false, 0));
+        assertEquals(18_000, DuoHistoryService.samplingInterval(DetectedActivity.WALKING, false, 0));
+        assertEquals(22_000, DuoHistoryService.samplingInterval(DetectedActivity.WALKING, true, 0));
+        assertEquals(15_000, DuoHistoryService.samplingInterval(DetectedActivity.IN_VEHICLE, false, 59_999));
+        assertEquals(25_000, DuoHistoryService.samplingInterval(DetectedActivity.IN_VEHICLE, false, 60_000));
+    }
 
     private DuoHistoryTrip.Point point(int seconds, int northMeters, double accuracy, String activity) {
         return new DuoHistoryTrip.Point(START + seconds * 1000L, 52 + northMeters / 111_195.0, 21, accuracy, activity, 0.7);
@@ -64,11 +73,42 @@ public class DuoHistoryTripTest {
         detector.accept(point(35, 100, 8, "unknown"), -1);
         detector.accept(point(300, 150, 100, "unknown"), -1);
         assertNull(detector.recover(START + 634_999));
-        assertTrue(detector.needsPreciseFix(START + 634_999));
+        assertTrue(detector.needsPreciseFix(START + 124_999));
+        assertFalse(detector.needsPreciseFix(START + 125_000));
+        assertTrue(detector.moving());
         assertNull(detector.recover(START + 635_000));
         assertFalse(detector.needsPreciseFix(START + 635_000));
         detector.accept(point(640, 200, 8, "unknown"), -1);
         assertFalse(detector.moving());
+    }
+
+    @Test public void delayedFixStillConfirmsDepartureAfterGpsBurst() {
+        DuoHistoryTrip detector = new DuoHistoryTrip(null);
+        detector.accept(point(0, 0, 8, "unknown"), -1);
+        detector.accept(point(35, 100, 8, "unknown"), -1);
+        assertFalse(detector.needsPreciseFix(START + 125_000));
+        detector.accept(point(150, 280, 8, "walking"), 1.6);
+        assertTrue(detector.recording());
+        assertTrue(detector.needsPreciseFix(START + 150_000));
+        assertEquals(START + 150_000, detector.lastSampleTime());
+        detector.accept(point(165, 280, 110, "unknown"), 0);
+        assertEquals(START + 150_000, detector.lastSampleTime());
+        detector.accept(point(180, 280, 8, "unknown"), 0);
+        assertEquals(65_000, detector.stopDuration(START + 245_000));
+        detector.accept(point(250, 420, 8, "walking"), 2);
+        assertEquals(0, detector.stopDuration(START + 250_000));
+    }
+
+    @Test public void newCoarseDisplacementCanRestartAnExpiredGpsBurst() {
+        DuoHistoryTrip detector = new DuoHistoryTrip(null);
+        detector.accept(point(0, 0, 8, "unknown"), -1);
+        detector.accept(point(35, 100, 8, "unknown"), -1);
+        assertFalse(detector.needsPreciseFix(START + 125_000));
+        detector.accept(point(130, 105, 120, "unknown"), -1);
+        assertFalse(detector.needsPreciseFix(START + 130_000));
+        detector.accept(point(165, 500, 120, "unknown"), -1);
+        assertTrue(detector.needsPreciseFix(START + 165_000));
+        assertNull(detector.active());
     }
 
     @Test public void restoresActiveIdAndIgnoresDuplicateOutOfOrderAndImpossibleFix() {

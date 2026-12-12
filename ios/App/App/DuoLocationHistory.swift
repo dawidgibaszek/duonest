@@ -110,8 +110,8 @@ final class DuoLocationHistory: NSObject, @preconcurrency CLLocationManagerDeleg
             }
         }
         guard !storageUnavailable else { return }
-        startMotion(allowPrompt: true)
-        if !sampling { startSampling() }
+        startMotion(allowPrompt: UIApplication.shared.applicationState == .active)
+        if !sampling && detector.needsForegroundProbe(at: now, hasBoundary: boundary != nil) { startSampling() }
     }
 
     func start(_ grant: DuoHistoryGrant, complete: @escaping (String?) -> Void) {
@@ -345,34 +345,25 @@ final class DuoLocationHistory: NSObject, @preconcurrency CLLocationManagerDeleg
     }
 
     private func tuneSampler() {
-        guard sampling, let grant else { return }
-        let activity = recentMotion?.activity
+        guard sampling, grant != nil else { return }
+        let activity = recentMotion.flatMap {
+            Date().timeIntervalSince($0.receivedAt) < 15 * 60 && $0.activity.confidence != .low ? $0.activity : nil
+        }
         let stationary = activity?.stationary == true || recentSpeed.map { $0 <= 0.6 } == true
-        let economy = powerLimited || grant.profile == "economy"
-        let vehicle = activity?.automotive == true && activity?.stationary != true
-        sampler.pausesLocationUpdatesAutomatically = detector.trip == nil
+        let vehicle = !stationary && (activity?.automotive == true || (recentSpeed ?? 0) >= 10)
+        let limited = powerLimited
+        let probing = detector.trip == nil && !detector.awaitingMovementConfirmation
+        // A distance filter during a stop could suppress the fixes needed to close the trip.
         let distance: CLLocationDistance
         if stationary || detector.trip == nil { distance = kCLDistanceFilterNone }
-        else if economy { distance = vehicle ? 60 : 35 }
-        else if grant.profile == "precise" { distance = vehicle ? 16 : 8 }
+        else if limited { distance = vehicle ? 60 : 35 }
         else { distance = vehicle ? 30 : 14 }
-        sampler.distanceFilter = distance
-        sampler.desiredAccuracy = economy ? kCLLocationAccuracyNearestTenMeters : kCLLocationAccuracyBest
-        sampler.activityType = vehicle ? .automotiveNavigation : .other
-    }
-
-    private func sampleInterval(_ grant: DuoHistoryGrant, activity: String) -> Int64 {
-        if powerLimited { return 25_000 }
-        let base: Int64
-        switch activity {
-        case "vehicle": base = 5_000
-        case "cycling", "running": base = 8_000
-        case "walking": base = 12_000
-        default: base = 15_000
-        }
-        if grant.profile == "economy" { return base * 2 }
-        if grant.profile == "precise" { return max(5_000, base / 2) }
-        return base
+        let accuracy = limited || stationary || probing ? kCLLocationAccuracyNearestTenMeters : kCLLocationAccuracyBest
+        let type: CLActivityType = vehicle ? .automotiveNavigation : .other
+        if sampler.pausesLocationUpdatesAutomatically != probing { sampler.pausesLocationUpdatesAutomatically = probing }
+        if sampler.distanceFilter != distance { sampler.distanceFilter = distance }
+        if sampler.desiredAccuracy != accuracy { sampler.desiredAccuracy = accuracy }
+        if sampler.activityType != type { sampler.activityType = type }
     }
 
     private func classify(_ location: CLLocation, speed: Double?) -> (String, Double) {
@@ -442,6 +433,9 @@ final class DuoLocationHistory: NSObject, @preconcurrency CLLocationManagerDeleg
             sync.sendNext()
         }
         guard (manager === sampler || manager === monitor), sampling else { return }
+        var checkpointNeeded = false
+        var observedStop = false
+        let limited = powerLimited
         for fix in locations.sorted(by: { $0.timestamp < $1.timestamp }) {
             let actualTime = fix.timestamp.timeIntervalSince1970 * 1000
             guard actualTime.isFinite, actualTime >= Double(beganAt), actualTime <= min(Double(now + 30_000), grant.expiresAt),
@@ -450,9 +444,8 @@ final class DuoLocationHistory: NSObject, @preconcurrency CLLocationManagerDeleg
             let capturedAt = Int64(actualTime)
             let speed = fix.speed >= 0 && fix.speed <= 95 && fix.speedAccuracy >= 0 && fix.speedAccuracy <= 3 ? fix.speed : nil
             let (activity, confidence) = classify(fix, speed: speed)
-            guard capturedAt - lastCapturedAt >= sampleInterval(grant, activity: activity) else { continue }
-            lastCapturedAt = capturedAt
-            recentSpeed = speed
+            let interval = DuoHistoryTripDetector.sampleInterval(activity: activity, speed: speed, powerLimited: limited)
+            guard capturedAt - lastCapturedAt >= interval else { continue }
             let latitude = (fix.coordinate.latitude * 1_000_000).rounded() / 1_000_000
             let longitude = (fix.coordinate.longitude * 1_000_000).rounded() / 1_000_000
             let accuracy = (fix.horizontalAccuracy * 10).rounded(.up) / 10
@@ -461,17 +454,32 @@ final class DuoLocationHistory: NSObject, @preconcurrency CLLocationManagerDeleg
                                         activity: activity, confidence: confidence)
             let wasTraveling = detector.trip != nil
             let hadCandidate = detector.awaitingMovementConfirmation
+            let previousFixAt = detector.latestFixAt
             let supportedSpeed = speed.map { max(0, $0 - fix.speedAccuracy) }
             let completed = detector.record(point, speed: supportedSpeed)
+            // A rejected outlier must not delay the next valid measurement or cause a disk write.
+            guard previousFixAt != detector.latestFixAt || completed != nil else { continue }
+            lastCapturedAt = capturedAt
+            recentSpeed = speed
             let traveling = detector.trip != nil
+            observedStop = wasTraveling && !traveling && activity == "stationary"
             if traveling && boundary != nil { removeBoundary() }
             if !traveling, let anchor = detector.anchor { updateBoundary(with: anchor) }
-            persist(completed)
-            guard !storageUnavailable else { break }
+            checkpointNeeded = completed == nil
+            if let completed {
+                persist(completed)
+                guard !storageUnavailable else { return }
+            }
             if wasTraveling != traveling || (!hadCandidate && detector.awaitingMovementConfirmation) {
                 scheduleSamplingTimeout()
             }
             guard self.grant == grant else { return }
+        }
+        // Core Location may deliver a batch after a background wake. Flush the latest state once.
+        if checkpointNeeded { persist(nil) }
+        if observedStop, boundary != nil {
+            stopSampling()
+            return
         }
         tuneSampler()
     }

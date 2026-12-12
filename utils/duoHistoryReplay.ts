@@ -1,5 +1,17 @@
 import type { HistoryCoordinate, LocationTrip } from '~/composables/useDuoLocationHistory'
 
+const distanceFormat = new Intl.NumberFormat('pl-PL', { maximumFractionDigits: 1 })
+export function historyDistance(meters: number) {
+  return meters < 1000 ? `${Math.round(meters)} m` : `${distanceFormat.format(meters / 1000)} km`
+}
+
+export function historyDuration(seconds: number) {
+  if (seconds < 60) return seconds > 0 ? '<1 min' : '0 min'
+  const minutes = Math.round(seconds / 60)
+  const hours = Math.floor(minutes / 60)
+  return hours ? `${hours} godz.${minutes % 60 ? ' ' + minutes % 60 + ' min' : ''}` : `${minutes} min`
+}
+
 export function historyRoute(trip: LocationTrip): HistoryCoordinate[][] {
   if (trip.geometry) return trip.geometry
   const paths: HistoryCoordinate[][] = []

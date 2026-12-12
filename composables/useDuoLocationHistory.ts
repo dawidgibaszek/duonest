@@ -4,7 +4,6 @@ import { backgroundLocationAvailable } from '~/composables/useDuoLocation'
 import { getFirebaseBridge } from '~/composables/useFirebaseBridge'
 import { NATIVE_API_ORIGIN } from '~/utils/duoApiClient'
 
-export type HistoryProfile = 'economy' | 'balanced' | 'precise'
 export type HistoryActivity = 'stationary' | 'walking' | 'running' | 'cycling' | 'vehicle' | 'unknown'
 export type HistoryPoint = [number, number, number, number, HistoryActivity, number]
 export type HistoryCoordinate = [number, number]
@@ -60,7 +59,7 @@ export interface NativeHistoryStatus {
 }
 
 const historyNative = duoLocationNative as {
-  startHistory(options: { uid: string; token: string; endpoint: string; expiresAt: number; profile: HistoryProfile }): Promise<void>
+  startHistory(options: { uid: string; token: string; endpoint: string; expiresAt: number }): Promise<void>
   resumeHistory(options: { uid: string; expiresAt: number }): Promise<void>
   stopHistory(options?: { expectedExpiresAt?: number }): Promise<void>
   historyStatus(): Promise<NativeHistoryStatus>
@@ -103,7 +102,7 @@ export async function stopLocationHistory({ revoke = false, expectedExpiresAt }:
   return accountResult.value
 }
 
-export async function startLocationHistory(profile: HistoryProfile) {
+export async function startLocationHistory() {
   const auth = getFirebaseBridge().auth
   const uid = auth.currentUser?.uid
   if (!uid || !isNativeHistory() || !backgroundLocationAvailable.value) throw new Error('history_native_required')
@@ -118,7 +117,6 @@ export async function startLocationHistory(profile: HistoryProfile) {
       uid,
       token: credential.token,
       expiresAt: credential.expiresAt,
-      profile,
       endpoint: NATIVE_API_ORIGIN + '/api/location/history/upload'
     })
     if (auth.currentUser?.uid !== uid || revision !== recordingRevision) throw new Error('history_session_changed')

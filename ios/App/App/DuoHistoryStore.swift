@@ -9,17 +9,15 @@ struct DuoHistoryGrant: Codable, Equatable {
     let token: String
     let endpoint: URL
     let expiresAt: Double
-    let profile: String
     let beganAt: Int64
 
     var isValid: Bool { expiresAt > Date().timeIntervalSince1970 * 1000 }
 
-    init?(uid: String, token: String, endpoint: String, expiresAt: Double, profile: String) {
+    init?(uid: String, token: String, endpoint: String, expiresAt: Double) {
         let currentTime = Date().timeIntervalSince1970 * 1000
         guard Self.validUid(uid),
               token.range(of: "^[A-Za-z0-9_-]{43}$", options: .regularExpression) != nil,
               expiresAt.isFinite, expiresAt > currentTime, expiresAt < currentTime + 8 * 86_400_000,
-              ["economy", "balanced", "precise"].contains(profile),
               let components = URLComponents(string: endpoint),
               components.path == "/api/location/history/upload",
               components.user == nil, components.password == nil, components.query == nil, components.fragment == nil,
@@ -29,7 +27,6 @@ struct DuoHistoryGrant: Codable, Equatable {
         self.token = token
         self.endpoint = url
         self.expiresAt = expiresAt
-        self.profile = profile
         beganAt = Int64(currentTime)
     }
 

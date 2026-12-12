@@ -216,9 +216,8 @@ final class DuoLocationPlugin: CAPPlugin, CAPBridgedPlugin, CLLocationManagerDel
         DispatchQueue.main.async {
             guard let uid = call.getString("uid"), let token = call.getString("token"),
                   let endpoint = call.getString("endpoint"), let expiresAt = call.getDouble("expiresAt"),
-                  let profile = call.getString("profile"),
                   let grant = DuoHistoryGrant(uid: uid, token: token, endpoint: endpoint,
-                                              expiresAt: expiresAt, profile: profile) else {
+                                              expiresAt: expiresAt) else {
                 call.reject("Nieprawidłowa sesja historii lokalizacji.")
                 return
             }
@@ -509,8 +508,13 @@ final class DuoLocationPlugin: CAPPlugin, CAPBridgedPlugin, CLLocationManagerDel
         pending = PendingFix(manager: fixManager, grant: grant, credential: credential, expiry: deadline,
                              kind: kind, lowPower: lowPower, complete: completion)
         if kind == .initial {
-            fixManager.delegate = self
-            fixManager.requestLocation()
+            if let pending, let cached = fixManager.location, cached.horizontalAccuracy <= 100,
+               LocationUpload.isUsableFix(cached, since: Date(timeIntervalSinceNow: -10)) {
+                completeFix(cached, pending: pending)
+            } else {
+                fixManager.delegate = self
+                fixManager.requestLocation()
+            }
         } else {
             LocationUpload.checkServices { enabled in
                 guard let pending = self.pending, pending.manager === fixManager, !pending.checkingFailure else { return }

@@ -34,26 +34,26 @@ final class DuoHistoryStore {
     private static Grant cachedGrant;
     private static boolean loaded;
 
-    record Grant(String uid, String token, String endpoint, long expiresAt, String profile) {
-        static Grant from(String uid, String token, String endpoint, Long expiresAt, String profile) {
+    record Grant(String uid, String token, String endpoint, long expiresAt) {
+        static Grant from(String uid, String token, String endpoint, Long expiresAt) {
             if (!validUid(uid) || token == null ||
                 !token.matches("[A-Za-z0-9_-]{32,128}") || expiresAt == null || expiresAt <= System.currentTimeMillis() ||
-                profile == null || !profile.matches("economy|balanced|precise") || endpoint == null) return null;
+                endpoint == null) return null;
             URI url = URI.create(endpoint);
             boolean localVideoEndpoint = "http".equals(url.getScheme()) && "127.0.0.1".equals(url.getHost()) && url.getPort() == 3035;
             if ((!localVideoEndpoint && !"https".equals(url.getScheme())) || url.getHost() == null || url.getUserInfo() != null ||
                 url.getQuery() != null || url.getFragment() != null || !"/api/location/history/upload".equals(url.getPath())) return null;
-            return new Grant(uid, token, endpoint, expiresAt, profile);
+            return new Grant(uid, token, endpoint, expiresAt);
         }
 
         static Grant decode(JSONObject obj) throws JSONException {
             return from(obj.getString("uid"), obj.getString("token"), obj.getString("endpoint"),
-                obj.getLong("expiresAt"), obj.getString("profile"));
+                obj.getLong("expiresAt"));
         }
 
         JSONObject encode() throws JSONException {
             return new JSONObject().put("uid", uid).put("token", token).put("endpoint", endpoint)
-                .put("expiresAt", expiresAt).put("profile", profile);
+                .put("expiresAt", expiresAt);
         }
 
         boolean matches(Grant other) {

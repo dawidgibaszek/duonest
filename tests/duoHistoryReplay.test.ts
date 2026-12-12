@@ -1,7 +1,16 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { LocationTrip } from '../composables/useDuoLocationHistory'
-import { historyFrame, historyRoute, historyThumbnailPath } from '../utils/duoHistoryReplay'
+import { historyDistance, historyDuration, historyFrame, historyRoute, historyThumbnailPath } from '../utils/duoHistoryReplay'
+
+test('short trips retain meter precision and partial minutes in the list and replay', () => {
+  assert.equal(historyDistance(39.8), '40 m')
+  assert.equal(historyDistance(1250), '1,3 km')
+  assert.equal(historyDuration(0), '0 min')
+  assert.equal(historyDuration(28), '<1 min')
+  assert.equal(historyDuration(3600), '1 godz.')
+  assert.equal(historyDuration(3720), '1 godz. 2 min')
+})
 
 const time = Date.UTC(2026, 10, 1, 23, 59, 20)
 const trip: LocationTrip = {

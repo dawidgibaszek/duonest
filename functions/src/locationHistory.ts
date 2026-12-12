@@ -92,9 +92,13 @@ async function livePair(db: Firestore, tx: Transaction, uid: string) {
     if (typeof partnerId !== 'string' || !partnerId || partnerId.includes('/') || partnerId === pair.profileId) return null
     const partner = await tx.get(db.collection('profiles').doc(documentId(partnerId)))
     const partnerUid = partner.get('auth_user_id')
-    if (typeof partnerUid !== 'string' || !partnerUid || partnerUid === uid) return null
-    const access = await requirePartnership(tx, db, documentId(partnerUid))
-    if (access.profileId === partnerId && access.partnershipId === pair.partnershipId) return { ...pair, partnerUid }
+    if (typeof partnerUid !== 'string' || !partnerUid || partnerUid === uid ||
+        partner.get('partnership_id') !== pair.partnershipId) return null
+    // The pair and both profiles are already in this transaction. Verify the reverse link once.
+    const member = await tx.get(db.collection('members').doc(documentId(partnerUid)))
+    if (member.get('profile_id') === partnerId && member.get('partnership_id') === pair.partnershipId) {
+      return { ...pair, partnerUid }
+    }
   } catch (error) {
     if (!(error instanceof DuoDataError) || ![400, 403].includes(error.status)) throw error
   }
@@ -221,6 +225,9 @@ async function readHistory(
   const from = time(body.from)
   const to = time(body.to)
   if (from >= to || to - from > 100 * day || to > now + 8 * day) throw invalidRequest()
+  const capture = body.capturedFrom === undefined && body.capturedTo === undefined
+    ? null : { from: time(body.capturedFrom), to: time(body.capturedTo) }
+  if (capture && capture.from >= capture.to) throw invalidRequest()
   let query = pair ? trips.where('partnershipId', '==', pair.partnershipId) : trips
   if (pair && !globalShare) query = query.where('shared', '==', true)
   query = query.where('receivedAt', '>=', Math.max(cutoff, from)).where('receivedAt', '<', to)
@@ -238,7 +245,13 @@ async function readHistory(
   return {
     trips: snapshots.docs.flatMap(doc => {
       const data = doc.data()
-      return visible(data, now, cutoff) ? [publicTrip(doc.id, data)] : []
+      if (!visible(data, now, cutoff)) return []
+      const trip = publicTrip(doc.id, data)
+      // Uploads can be delayed by days. Only send tracks overlapping the requested local period.
+      // parseLocationTrip enforces increasing capture times. Page cursors still track raw receipts.
+      const points = trip.payload.points
+      if (capture && (points[0][0] >= capture.to || points.at(-1)[0] < capture.from)) return []
+      return [trip]
     }),
     nextCursor: last && snapshots.size === pageSize ? `${last.get('receivedAt')}:${last.id}` : null
   }
@@ -255,7 +268,7 @@ function validateAction(value: unknown): asserts value is Record<string, unknown
       if (fields(body, ['action'])) return
       break
     case 'list':
-      if (fields(body, ['action', 'from', 'to'], ['scope', 'cursor']) &&
+      if (fields(body, ['action', 'from', 'to'], ['scope', 'cursor', 'capturedFrom', 'capturedTo']) &&
           (body.scope === undefined || body.scope === 'self' || body.scope === 'partner')) return
       break
     case 'detail':

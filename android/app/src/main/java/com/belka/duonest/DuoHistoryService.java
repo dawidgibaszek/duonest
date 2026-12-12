@@ -50,7 +50,6 @@ public final class DuoHistoryService extends Service {
     private static final String CHANNEL = "duonest_location_history";
     private static final int NOTICE = 1972;
     private static final long CHECKPOINT_INTERVAL = 25_000;
-    private static final long MOTION_BURST = 90_000;
     private static final long MOTION_MAX_AGE = 20 * 60_000;
     private static volatile DuoHistoryService running;
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -120,7 +119,7 @@ public final class DuoHistoryService extends Service {
         DuoHistoryService service = running;
         long elapsed = TimeUnit.NANOSECONDS.toMillis(event.getElapsedRealTimeNanos());
         long age = SystemClock.elapsedRealtime() - elapsed;
-        if (age < 0 || age > MOTION_BURST) return;
+        if (age < 0 || age > DuoHistoryTrip.MOTION_BURST_MS) return;
         if (service == null) {
             if (event.getTransitionType() != ActivityTransition.ACTIVITY_TRANSITION_ENTER ||
                 event.getActivityType() == DetectedActivity.STILL || DuoHistoryStore.grant(context) == null ||
@@ -265,23 +264,22 @@ public final class DuoHistoryService extends Service {
 
     private void configureSampling() {
         if (session == null || detector == null) return;
-        long age = SystemClock.elapsedRealtime() - motionAt;
-        boolean motionCandidate = motionAt > 0 && age < MOTION_BURST &&
-            motionType != DetectedActivity.STILL && motionType != DetectedActivity.UNKNOWN;
-        boolean moving = detector.needsPreciseFix(System.currentTimeMillis()) || motionCandidate;
+        long now = System.currentTimeMillis();
+        int activity = currentActivity();
+        boolean motionCandidate = SystemClock.elapsedRealtime() - motionAt < DuoHistoryTrip.MOTION_BURST_MS &&
+            activity != DetectedActivity.STILL && activity != DetectedActivity.UNKNOWN;
+        boolean moving = detector.needsPreciseFix(now) || motionCandidate;
         PowerManager power = getSystemService(PowerManager.class);
         BatteryManager battery = getSystemService(BatteryManager.class);
         int batteryLevel = battery == null ? -1 : battery.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY);
         boolean lowPower = (power != null && power.isPowerSaveMode()) || (batteryLevel >= 0 && batteryLevel <= 15);
-        boolean economy = lowPower || "economy".equals(session.profile());
-        boolean precise = !lowPower && "precise".equals(session.profile());
         Sampler desired;
         if (!moving) {
-            desired = new Sampler(economy ? 60_000 : 35_000, economy ? 25 : 16, Priority.PRIORITY_BALANCED_POWER_ACCURACY);
-        } else if (detector.stopping()) {
-            desired = new Sampler(economy ? 25_000 : 15_000, 0, Priority.PRIORITY_HIGH_ACCURACY);
+            desired = new Sampler(lowPower ? 60_000 : 35_000, lowPower ? 25 : 16, Priority.PRIORITY_BALANCED_POWER_ACCURACY);
         } else {
-            long interval = economy ? 22_000 : profileInterval(precise);
+            long stoppedFor = detector.stopDuration(now);
+            boolean departing = motionCandidate && SystemClock.elapsedRealtime() - motionAt < stoppedFor;
+            long interval = samplingInterval(activity, lowPower, departing ? 0 : stoppedFor);
             desired = new Sampler(interval, 0, Priority.PRIORITY_HIGH_ACCURACY);
         }
         if (desired.equals(sampler)) return;
@@ -318,13 +316,22 @@ public final class DuoHistoryService extends Service {
         }
     }
 
-    private long profileInterval(boolean precise) {
-        return switch (motionType) {
+    private int currentActivity() {
+        long age = SystemClock.elapsedRealtime() - motionAt;
+        return motionAt > 0 && age >= 0 && age < MOTION_MAX_AGE ? motionType : DetectedActivity.UNKNOWN;
+    }
+
+    static long samplingInterval(int activity, boolean lowPower, long stoppedFor) {
+        // Slow down only once the stop is sustained. Keep sampling to detect departures.
+        if (stoppedFor >= 60_000 || (stoppedFor > 0 && lowPower)) return 25_000;
+        if (stoppedFor > 0) return 15_000;
+        if (lowPower) return 22_000;
+        return switch (activity) {
             case DetectedActivity.IN_VEHICLE -> 5_000;
-            case DetectedActivity.ON_BICYCLE -> precise ? 5_000 : 8_000;
-            case DetectedActivity.RUNNING -> precise ? 7_000 : 10_000;
-            case DetectedActivity.WALKING -> precise ? 10_000 : 18_000;
-            default -> precise ? 10_000 : 15_000;
+            case DetectedActivity.ON_BICYCLE -> 8_000;
+            case DetectedActivity.RUNNING -> 10_000;
+            case DetectedActivity.WALKING -> 18_000;
+            default -> 15_000;
         };
     }
 
@@ -342,10 +349,11 @@ public final class DuoHistoryService extends Service {
             try {
                 // Retry a local write before advancing the detector beyond a completed trip.
                 saveCompleted();
-                boolean hadTrip = detector.recording();
+                long previousSample = detector.lastSampleTime();
                 completed = detector.accept(point(fix, speed), speed);
                 boolean saved = saveCompleted();
-                if (!saved && (lastCheckpoint == 0 || !hadTrip || SystemClock.elapsedRealtime() - lastCheckpoint >= CHECKPOINT_INTERVAL)) {
+                if (!saved && detector.lastSampleTime() != previousSample &&
+                    (lastCheckpoint == 0 || previousSample == 0 || SystemClock.elapsedRealtime() - lastCheckpoint >= CHECKPOINT_INTERVAL)) {
                     var active = detector.active();
                     if (active == null) continue;
                     DuoHistoryStore.checkpoint(this, session, active);
@@ -378,8 +386,7 @@ public final class DuoHistoryService extends Service {
     }
 
     private DuoHistoryTrip.Point point(Location fix, double speed) {
-        int activity = SystemClock.elapsedRealtime() - motionAt < MOTION_MAX_AGE ? motionType : DetectedActivity.UNKNOWN;
-        String label = switch (activity) {
+        String label = switch (currentActivity()) {
             case DetectedActivity.WALKING -> speed <= 3.5 ? "walking" : "unknown";
             case DetectedActivity.RUNNING -> speed <= 8 ? "running" : "unknown";
             case DetectedActivity.ON_BICYCLE -> speed <= 22 ? "cycling" : "unknown";

@@ -59,6 +59,7 @@ const STORAGE_KEY = 'duonest_location_sharing_device'
 const pendingKey = (key: string) => `duonest_location_stop:${key}`
 const pendingStop = ref(false)
 const mapVisible = ref(false)
+const positionsVisible = ref(false)
 const nextMapRequestAt = ref(0)
 const mapRequestBusy = ref(false)
 const mapRequestPending = ref(false)
@@ -95,10 +96,13 @@ export const backgroundLocationAvailable = ref(nativePlatform() === 'ios')
 const canStartLocation = computed(() => isNative() && backgroundLocationAvailable.value)
 export const androidBackgroundLocationDisclosure = 'DuoNest pobiera lokalizację w tle, również gdy nie korzystasz z aplikacji. Jeśli włączysz udostępnianie pozycji, osoba z Twojej pary może odświeżyć odczyt ręcznie, a mapa lub widżet mogą go odświeżać automatycznie. Odczyt może zawierać poziom baterii. Jeśli osobno włączysz historię podróży, DuoNest zapisze Twoje trasy. Druga osoba zobaczy je po udostępnieniu historii lub wybranej podróży. Obie funkcje możesz wyłączyć niezależnie.'
 
-async function readNativeLocationStatus() {
-  const status = await nativeLocation.status()
-  if (isAndroid()) backgroundLocationAvailable.value = status.backgroundLocation === true
-  return status
+let readingStatus: ReturnType<typeof nativeLocation.status> | undefined
+function readNativeLocationStatus() {
+  readingStatus ??= nativeLocation.status().then(status => {
+    if (isAndroid()) backgroundLocationAvailable.value = status.backgroundLocation === true
+    return status
+  }).finally(() => { readingStatus = undefined })
+  return readingStatus
 }
 
 const isLocationStatusOn = computed(() => sharing.value &&
@@ -203,7 +207,7 @@ let registeredLocationPush = ''
 async function syncLocationPush() {
   const pid = activePair.value?.pid
   if (nativePlatform() !== 'ios' || !localSharing.value || !pid) return
-  const [{ token, grantId }, device] = await Promise.all([nativeLocation.locationPushToken(), nativeLocation.status()])
+  const [{ token, grantId }, device] = await Promise.all([nativeLocation.locationPushToken(), readNativeLocationStatus()])
   if (token === undefined || !grantId || grantId !== device.grantId || pid !== activePair.value?.pid || !localSharing.value) return
   const key = `${grantId}:${token}`
   if (key === registeredLocationPush) return
@@ -493,9 +497,10 @@ async function resumeSharing(newPushToken?: string) {
   }
   const key = deviceKey.value
   const revision = sequence
+  let androidStatus: Awaited<ReturnType<typeof readNativeLocationStatus>> | null = null
   if (isAndroid()) {
-    const status = await readNativeLocationStatus().catch(() => null)
-    if (!status || revision !== sequence || key !== deviceKey.value || updatingSharing.value) return
+    androidStatus = await readNativeLocationStatus().catch(() => null)
+    if (!androidStatus || revision !== sequence || key !== deviceKey.value || updatingSharing.value) return
     if (!backgroundLocationAvailable.value && key && localStorage.getItem(STORAGE_KEY) === key &&
         (localStorage.getItem(modeKey(key)) !== 'hourly' || localStorage.getItem(`${STORAGE_KEY}:grant:${key}`))) {
       await stopDuoLocation(true).catch(() => {})
@@ -514,7 +519,7 @@ async function resumeSharing(newPushToken?: string) {
   }
   if (localSharing.value && (!newPushToken || newPushToken === registeredPushToken)) {
     const revision = sequence
-    const status = await readNativeLocationStatus().catch(() => null)
+    const status = androidStatus ?? await readNativeLocationStatus().catch(() => null)
     if (revision !== sequence || !hasRememberedSharing()) return
     if (status?.permission) permissionState.value = status.permission
     if (status?.active) {
@@ -637,7 +642,7 @@ export function observeDuoLocation(
 
 export function useDuoLocation() {
   return {
-    mapVisible, nextMapRequestAt, mapRequestBusy, mapRequestPending, refreshAttempt, pendingStop, canStartLocation,
+    mapVisible, positionsVisible, nextMapRequestAt, mapRequestBusy, mapRequestPending, refreshAttempt, pendingStop, canStartLocation,
     sessionExpiresAt, deadlineLabel, nextLocationExpiry, localSharing, localContinuousSharing, refreshSharingConsent,
     activePair, deviceKey, clock, myPosition, theirPosition, distance, sharing, updatingSharing, sharingError, awaitingFirstFix, canRetryFirstFix,
     permissionState,

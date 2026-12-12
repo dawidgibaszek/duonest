@@ -279,10 +279,10 @@ public final class DuoLocationWorker extends Worker {
     private Location findFix(Context context, LocationManager manager, long until, boolean initial, long freshAfter, boolean lowPower)
             throws InterruptedException {
         long maxUpdateAge = freshAfter > 0 ? 0 : 30_000;
-        if (lowPower) {
-            Location cached = findCachedFix(manager);
+        if (lowPower || initial) {
+            if (lowPower) maxUpdateAge = MAX_FIX_AGE_MS - 1;
+            Location cached = findCachedFix(manager, maxUpdateAge, lowPower ? 50_000 : 200);
             if (cached != null) return cached;
-            maxUpdateAge = MAX_FIX_AGE_MS - 1;
         }
         boolean googleLocation = GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(context)
             == ConnectionResult.SUCCESS;
@@ -310,12 +310,16 @@ public final class DuoLocationWorker extends Worker {
     }
 
     @SuppressWarnings("MissingPermission")
-    private static Location findCachedFix(LocationManager manager) {
+    private static Location findCachedFix(LocationManager manager, long maxAgeMs, int maxAccuracy) {
+        long earliest = SystemClock.elapsedRealtimeNanos() - TimeUnit.MILLISECONDS.toNanos(maxAgeMs);
+        long now = System.currentTimeMillis();
         Location newest = null;
         for (String provider : manager.getProviders(true)) {
             try {
                 Location fix = manager.getLastKnownLocation(provider);
-                if (usable(fix, 0) && (newest == null || fix.getElapsedRealtimeNanos() > newest.getElapsedRealtimeNanos())) {
+                if (usable(fix, earliest) && fix.getAccuracy() <= maxAccuracy &&
+                    fix.getTime() >= now - maxAgeMs && fix.getTime() <= now &&
+                    (newest == null || fix.getElapsedRealtimeNanos() > newest.getElapsedRealtimeNanos())) {
                     newest = fix;
                 }
             } catch (IllegalArgumentException | SecurityException ignored) {

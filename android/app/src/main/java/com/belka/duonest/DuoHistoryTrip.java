@@ -11,6 +11,7 @@ final class DuoHistoryTrip {
     private static final long GAP_MS = 120_000;
     private static final long SESSION_GAP_MS = 10 * 60_000;
     private static final long ANCHOR_MAX_AGE_MS = 120_000;
+    static final long MOTION_BURST_MS = 90_000;
 
     record Point(long time, double latitude, double longitude, double accuracy, String activity, double confidence) {
         double distanceTo(Point other) {
@@ -50,11 +51,16 @@ final class DuoHistoryTrip {
     }
 
     boolean needsPreciseFix(long now) {
-        return moving() || now < preciseUntil;
+        // Keep the candidate for sparse routes, without running GPS for the entire ten-minute gap.
+        return recording() || now < preciseUntil || (candidate != null && now - candidate.time() < MOTION_BURST_MS);
     }
 
-    boolean stopping() {
-        return stopAnchor != null;
+    long stopDuration(long now) {
+        return stopAnchor == null ? 0 : Math.max(0, now - stopAnchor.time());
+    }
+
+    long lastSampleTime() {
+        return samples.isEmpty() ? 0 : samples.get(samples.size() - 1).time();
     }
 
     boolean recording() {
@@ -68,7 +74,7 @@ final class DuoHistoryTrip {
     Trip accept(Point point, double speed) {
         if (point.accuracy() <= 0) return null;
         if (point.accuracy() > 70) {
-            if (!moving()) considerCoarseMotion(point);
+            if (!needsPreciseFix(point.time())) considerCoarseMotion(point);
             return null;
         }
         coarseAnchor = null;
@@ -123,7 +129,7 @@ final class DuoHistoryTrip {
 
     private void considerCoarseMotion(Point point) {
         // Balanced-power fixes can be too imprecise to store. Use displacement only to request GPS.
-        Point previous = coarseAnchor != null ? coarseAnchor : anchor;
+        Point previous = coarseAnchor != null ? coarseAnchor : candidate != null ? candidate : anchor;
         if (previous == null || point.time() - previous.time() >= SESSION_GAP_MS) {
             coarseAnchor = point;
             return;
@@ -133,7 +139,7 @@ final class DuoHistoryTrip {
         double margin = previous.accuracy() + point.accuracy();
         double displacement = previous.distanceTo(point);
         if (displacement > Math.max(100, margin * 1.5) && displacement <= 75 * elapsed / 1000 + margin) {
-            preciseUntil = point.time() + 90_000;
+            preciseUntil = point.time() + MOTION_BURST_MS;
             coarseAnchor = point;
         }
     }

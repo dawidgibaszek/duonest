@@ -108,6 +108,70 @@ test('sends one request to the consenting device and accepts exactly one matchin
   assert.equal(f.sent.length, 1)
 })
 
+test('a late initial measurement satisfies an unclaimed request without a second GPS lookup', async t => {
+  const now = Date.now()
+  t.mock.timers.enable({ apis: ['Date'], now })
+  const f = fixture('android')
+  const first = await f.session('start', continuous)
+  t.mock.timers.setTime(now + 45_000)
+  assert.equal((await f.request()).status, 'requested')
+  assert.equal((await f.submit(first.token)).outcome, 'saved')
+  assert.equal(f.records.get(requestStatus).status, 'completed')
+  await assert.rejects(f.claim(first.deviceSecret), { status: 401 })
+  assert.equal((await f.request('nest', 'map')).status, 'recent')
+})
+
+test('a cached first fix cannot fulfill a newer request or overwrite a claimed response', async t => {
+  const now = Date.now()
+  t.mock.timers.enable({ apis: ['Date'], now })
+  for (const claimed of [false, true]) {
+    t.mock.timers.setTime(now)
+    const f = fixture()
+    const first = await f.session('start', continuous)
+    t.mock.timers.setTime(now + 45_000)
+    await f.request()
+    const pending = claimed ? await f.claim(first.deviceSecret) : null
+    await f.submit(first.token, claimed ? Date.now() : now)
+    assert.equal(f.records.get(requestStatus).status, 'pending')
+    const { credential } = pending ?? await f.claim(first.deviceSecret)
+    t.mock.timers.setTime(now + 46_000)
+    assert.equal((await f.submit(credential)).outcome, 'saved')
+    assert.equal(f.records.get(requestStatus).status, 'completed')
+  }
+})
+
+test('a skipped initial upload also consumes its single-use token', async t => {
+  const now = Date.now()
+  t.mock.timers.enable({ apis: ['Date'], now })
+  const f = fixture()
+  const first = await f.session('start', continuous)
+  t.mock.timers.setTime(now + 45_000)
+  await f.request()
+  const { credential } = await f.claim(first.deviceSecret)
+  await f.submit(credential)
+  assert.equal((await f.submit(first.token, now)).outcome, 'skipped')
+  t.mock.timers.setTime(now + 60_000)
+  await assert.rejects(f.submit(first.token), { status: 401 })
+  assert.equal(f.records.get(target).captured_at, now + 45_000)
+})
+
+test('requests require matching membership and profile records in both directions', async () => {
+  const f = fixture()
+  const session = await f.session('start', continuous)
+  await f.submit(session.token)
+  for (const [path, key] of [
+    ['members/them', 'profile_id'], ['members/them', 'partnership_id'],
+    ['profiles/partner', 'partnership_id'], ['profiles/partner', 'auth_user_id']
+  ]) {
+    const record = f.records.get(path)
+    const saved = record[key]
+    record[key] = 'different'
+    assert.equal((await f.request()).status, 'unavailable')
+    record[key] = saved
+  }
+  assert.equal(f.sent.length, 0)
+})
+
 test('publishes the first native fix once without a push request', async () => {
   for (const platform of ['ios', 'android']) {
     const f = fixture(platform)

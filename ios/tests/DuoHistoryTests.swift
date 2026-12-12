@@ -11,6 +11,19 @@ struct DuoHistoryTests {
     }
 
     static func main() throws {
+        precondition(DuoHistoryTripDetector.sampleInterval(activity: "vehicle", speed: 20, powerLimited: true) == 25_000)
+        precondition(DuoHistoryTripDetector.sampleInterval(activity: "unknown", speed: 20, powerLimited: false) == 5_000)
+        precondition(DuoHistoryTripDetector.sampleInterval(activity: "walking", speed: 1, powerLimited: false) == 12_000)
+        precondition(DuoHistoryTripDetector.sampleInterval(activity: "stationary", speed: 0, powerLimited: false) == 20_000)
+        var probe = DuoHistoryTripDetector()
+        precondition(probe.needsForegroundProbe(at: epoch, hasBoundary: true))
+        _ = probe.record(fix(0, 0), speed: 0)
+        precondition(!probe.needsForegroundProbe(at: epoch + 10_000, hasBoundary: true))
+        precondition(probe.needsForegroundProbe(at: epoch + 10_000, hasBoundary: false))
+        precondition(probe.needsForegroundProbe(at: epoch + 300_000, hasBoundary: true))
+        _ = probe.record(fix(15, 50), speed: 4)
+        precondition(probe.needsForegroundProbe(at: epoch + 20_000, hasBoundary: true))
+
         var idle = DuoHistoryTripDetector()
         for offset in 0..<120 {
             let point = fix(Int64(offset) * 15, offset.isMultiple(of: 2) ? 13 : 0, activity: "stationary", accuracy: 18)
@@ -190,13 +203,17 @@ struct DuoHistoryTests {
     private static func checkGrant() throws {
         let grant = DuoHistoryGrant(uid: "alice", token: String(repeating: "a", count: 43),
                                     endpoint: "https://duonestapp.pl/api/location/history/upload",
-                                    expiresAt: Date(timeIntervalSinceNow: 60).timeIntervalSince1970 * 1000,
-                                    profile: "balanced")!
+                                    expiresAt: Date(timeIntervalSinceNow: 60).timeIntervalSince1970 * 1000)!
         let data = try JSONEncoder().encode(grant)
         let fields = try JSONSerialization.jsonObject(with: data) as! [String: Any]
-        precondition(Set(fields.keys) == ["id", "uid", "token", "endpoint", "expiresAt", "profile", "beganAt"])
+        precondition(Set(fields.keys) == ["id", "uid", "token", "endpoint", "expiresAt", "beganAt"])
         let restored = try JSONDecoder().decode(DuoHistoryGrant.self, from: data)
         precondition(restored == grant)
+        var legacy = fields
+        legacy["profile"] = "balanced"
+        let legacyData = try JSONSerialization.data(withJSONObject: legacy)
+        let upgraded = try JSONDecoder().decode(DuoHistoryGrant.self, from: legacyData)
+        precondition(upgraded == grant)
         let id = UUID().uuidString.lowercased()
         for (name, expected) in [("trip-v3-\(id).json", Optional(id)), ("trip-v3-invalid.json", nil),
                                  ("trip-v3-\(id).tmp", nil), ("active.json", nil)] {

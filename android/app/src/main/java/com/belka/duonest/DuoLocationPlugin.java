@@ -450,8 +450,7 @@ public final class DuoLocationPlugin extends Plugin {
         String endpoint = call.getString("endpoint");
         if (!DuoHistoryStore.allowedEndpoint(getContext(), endpoint)) return null;
         try {
-            return DuoHistoryStore.Grant.from(uid, call.getString("token"), endpoint,
-                expectedExpiry, call.getString("profile"));
+            return DuoHistoryStore.Grant.from(uid, call.getString("token"), endpoint, expectedExpiry);
         } catch (IllegalArgumentException error) {
             return null;
         }

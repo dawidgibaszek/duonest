@@ -15,7 +15,7 @@ const { authUser, partnership, currentUser, partnerUser, currentUserAccentColor,
 const props = defineProps<{ partnerName: string; openFromWidget?: boolean; standalone?: boolean }>()
 const emit = defineEmits<{ mapClosed: [] }>()
 const {
-  mapVisible, nextMapRequestAt, mapRequestBusy, mapRequestPending, refreshAttempt, pendingStop, myPosition, theirPosition, distance, sharing, sharingError, updatingSharing, clock, awaitingFirstFix, deadlineLabel,
+  mapVisible, positionsVisible, nextMapRequestAt, mapRequestBusy, mapRequestPending, refreshAttempt, pendingStop, myPosition, theirPosition, distance, sharing, sharingError, updatingSharing, clock, awaitingFirstFix, deadlineLabel,
   activePair, backgroundLocationAvailable, canStartLocation, isLocationAttentionNeeded, locationStatusLabel, locationModeInfo, locationSettingsButtonLabel,
   refreshLocationStatus, openLocationSettings, startSharing, stopSharing, partnerLocationRequestMessage,
   partnerLocationReadFailed, canRetryFirstFix, retryFirstFix
@@ -25,6 +25,7 @@ const closing = ref(false)
 const mapReady = ref(false)
 const accountHistoryAvailable = ref(false)
 const historyAvailable = computed(() => Boolean(activePair.value) || accountHistoryAvailable.value)
+const historySettingsId = useId()
 const locationTabs = [
   { id: 'positions', label: 'Pozycje', title: 'Wasze pozycje', icon: peopleOutline },
   { id: 'history', label: 'Historia', title: 'Historia podróży', icon: timeOutline },
@@ -33,6 +34,7 @@ const locationTabs = [
 ] as const
 type LocationTab = typeof locationTabs[number]['id']
 const locationTab = ref<LocationTab>('positions')
+const showingHistoryPanel = computed(() => locationTab.value === 'history' || locationTab.value === 'settings')
 const visitedTabs = reactive(new Set<LocationTab>())
 const locationTabTitle = computed(() => locationTabs.find(tab => tab.id === locationTab.value)?.title)
 const visibleTabs = computed(() => locationTabs.filter(({ id }) =>
@@ -48,6 +50,7 @@ const sheetOverview = ref<HTMLElement>()
 const sheetMenu = ref<HTMLElement>()
 const sharingNotice = ref<HTMLElement>()
 const sheetTitle = ref<HTMLHeadingElement>()
+const historySettingsTitle = ref<HTMLHeadingElement>()
 const sheetStops = ['peek', 'half', 'full'] as const
 type SheetStop = typeof sheetStops[number]
 const sheetStop = ref<SheetStop>('peek')
@@ -237,12 +240,19 @@ function selectLocationTab(tab: LocationTab) {
   if (locationTab.value !== tab && sheetBody.value) sheetBody.value.scrollTop = 0
   locationTab.value = tab
   visitedTabs.add(tab)
+  if (tab !== 'positions' && sheetStop.value !== 'full') setSheetStop('full')
 }
 
-async function openLocationSharingSettings() {
+watch([locationTab, expanded, mapReady, closing], ([tab, open, ready, leaving]) => {
+  if (ready && !leaving) positionsVisible.value = tab === 'positions' || !open
+}, { flush: 'sync' })
+
+async function openLocationSettingsTab(history = false) {
   selectLocationTab('settings')
   await nextTick()
-  sheetTitle.value?.focus({ preventScroll: true })
+  const heading = history ? historySettingsTitle.value : sheetTitle.value
+  heading?.focus({ preventScroll: true })
+  if (history) heading?.scrollIntoView({ block: 'start' })
 }
 
 function onBodyWheel(event: WheelEvent) {
@@ -415,12 +425,12 @@ const people = computed(() => [
   { role: 'mine' as const, identity: ownIdentity.value, point: ownDisplayed.value },
   { role: 'partner' as const, identity: partnerIdentity.value, point: partnerDisplayed.value }
 ].map(person => {
-  const level = native ? person.point?.battery_percent : 100
+  const level = person.point?.battery_percent
   const battery = typeof level === 'number' && Number.isInteger(level) && level >= 0 && level <= 100 ? level : null
   return {
     ...person, battery,
     batteryTone: battery === null ? undefined : battery < 20 ? 'low' : battery < 50 ? 'medium' : 'high',
-    batteryLabel: !native ? 'Poziom baterii w podglądzie: 100%' : battery === null ? 'Brak odczytu baterii' : `Poziom baterii z ostatniego odczytu: ${battery}%`
+    batteryLabel: battery === null ? 'Brak odczytu baterii' : `Poziom baterii z ostatniego odczytu: ${battery}%`
   }
 }))
 function mapPin(position: DisplayPosition | null | undefined, identity: Omit<DuoMapPin, 'latitude' | 'longitude'>) {
@@ -578,7 +588,7 @@ async function stop() {
                   </span>
                   <span class="location-person-accessories">
                     <ion-icon v-if="person.point" :icon="locateOutline" aria-hidden="true" />
-                    <span class="location-battery" :data-battery-tone="person.batteryTone"
+                    <span v-if="person.point" class="location-battery" :data-battery-tone="person.batteryTone"
                       role="img" :aria-label="person.batteryLabel" :title="person.batteryLabel">
                       <span class="location-battery-icon" :style="{ '--battery-level': (person.battery ?? 0) + '%' }" aria-hidden="true">
                         <ion-icon :icon="batteryDeadOutline" />
@@ -596,7 +606,7 @@ async function stop() {
                 <div class="location-permission-copy">
                   <strong>Udostępnianie wyłączone</strong>
                   <p>Druga osoba zobaczy Twoją pozycję, gdy włączysz udostępnianie{{ native ? ' w ustawieniach' : ' w aplikacji mobilnej' }}.</p>
-                  <button type="button" class="dn-button-secondary" @click="openLocationSharingSettings">
+                  <button type="button" class="dn-button-secondary" @click="openLocationSettingsTab()">
                     Otwórz ustawienia
                     <ion-icon :icon="ioniconsChevronForwardOutline" aria-hidden="true" />
                   </button>
@@ -607,6 +617,7 @@ async function stop() {
                 {{ native ? 'Nawiguj do ostatniej pozycji' : 'Otwórz pozycję w OpenStreetMap' }}
               </button>
             </section>
+            <h4 v-if="locationTab === 'settings'" class="location-settings-title">Bieżąca pozycja</h4>
             <div v-show="locationTab === 'settings'" class="location-privacy">
               <div class="location-permission">
                 <span class="location-permission-icon">
@@ -643,13 +654,17 @@ async function stop() {
               </button>
               <p v-if="settingsError" class="location-error" role="status">{{ settingsError }}</p>
             </div>
-            <LazyDuoLocationHistory v-if="historyAvailable && visitedTabs.has('history') && !closing"
-              v-show="locationTab === 'history'" embedded :scope="historyScope" :title-id="detailsTitleId"
-              :visible="expanded && locationTab === 'history'" :read-only="!native" :person="ownIdentity"
+            <h4 v-if="locationTab === 'settings' && historyAvailable" :id="historySettingsId" ref="historySettingsTitle"
+              class="location-settings-title" tabindex="-1">Historia podróży</h4>
+            <LazyDuoLocationHistory v-if="historyAvailable && (visitedTabs.has('history') || visitedTabs.has('settings')) && !closing"
+              v-show="showingHistoryPanel" embedded :scope="historyScope" :title-id="locationTab === 'settings' ? historySettingsId : detailsTitleId"
+              :settings-tab="locationTab === 'settings'" :visible="expanded && showingHistoryPanel"
+              :read-only="!native" :person="ownIdentity" @open-settings="openLocationSettingsTab(true)"
               :partner="activePair ? partnerIdentity : undefined" @expand="setSheetStop('full')" @close="closeMap"
               @trip-visible="showTripMap" />
             <DuoLocationPlaces v-if="activePair && visitedTabs.has('places') && !closing"
-              v-show="locationTab === 'places'" :uid="activePair.uid" :available="placesAvailable" @expand="setSheetStop('full')" />
+              v-show="locationTab === 'places'" :visible="expanded && locationTab === 'places'"
+              :uid="activePair.uid" :available="placesAvailable" @expand="setSheetStop('full')" />
           </div>
         </div>
         <nav ref="sheetMenu" class="location-menu" aria-label="Widok lokalizacji">
@@ -910,7 +925,7 @@ html.dn-native-location-map-full .location-map-modal--android .location-sheet {
   gap: 12px;
 }
 .location-people { display: grid; overflow: hidden; border: 1px solid var(--location-glass-edge); border-radius: 18px; background: var(--location-glass-control); }
-.location-person { display: flex; align-items: center; gap: 11px; width: 100%; min-height: 62px; border: 0; padding: 9px 11px; background: transparent; color: var(--dn-ink); font: inherit; text-align: left; cursor: pointer; }
+.location-person { display: flex; align-items: center; gap: 11px; width: 100%; min-height: 72px; border: 0; padding: 12px; background: transparent; color: var(--dn-ink); font: inherit; text-align: left; cursor: pointer; }
 .location-person + .location-person { border-top: 1px solid var(--location-glass-edge); }
 .location-person:hover:not(:disabled) { background: var(--dn-canvas); }
 .location-person:disabled { cursor: default; }
@@ -944,17 +959,30 @@ html.dn-native-location-map-full .location-map-modal--android .location-sheet {
 .location-battery[data-battery-tone="medium"] { --location-battery-fill: var(--dn-glyph-honey); }
 .location-battery[data-battery-tone="low"] { --location-battery-fill: var(--dn-danger); }
 .location-person-note { display: grid; gap: 3px; margin-top: 2px; color: var(--location-glass-muted); font-size: .8125rem; }
-.location-person-note small { color: inherit; }
+.location-person-note small { color: inherit; font-size: .75rem; line-height: 1.4; font-variant-numeric: tabular-nums; }
+.location-person-copy strong { font-size: 1rem; font-weight: 800; }
+.location-person:active:not(:disabled) { background: var(--dn-cream); }
+@media (max-width: 365px) {
+  .location-person { gap: 8px; padding: 10px 8px; }
+  .location-person-accessories { flex-direction: column; }
+}
 .location-route { width: 100%; }
 .location-privacy {
   display: grid;
   gap: 10px;
+  padding: 14px;
+  border: 1px solid var(--location-glass-edge);
+  border-radius: 18px;
+  background: var(--location-glass-control);
 }
-.location-privacy > button { max-width: 100%; min-height: 44px; }
+.location-settings-title { margin: 0 0 10px; font-size: 1.0625rem; font-weight: 800; }
+.location-privacy + .location-settings-title { margin-top: 20px; }
+.location-privacy .location-permission { border: 0; padding: 0; background: transparent; }
+.location-privacy > button { max-width: 100%; min-height: 44px; padding: 6px 12px; border-radius: 14px; font-size: .85rem; }
 .location-privacy .dn-button-primary { background: var(--dn-ink); color: var(--dn-bg); }
 .location-privacy .dn-button-secondary, .location-route { background: var(--location-glass-control); border: 1px solid var(--location-glass-edge); }
 .location-privacy .dn-button-secondary:hover:not(:disabled), .location-route:hover { background: var(--dn-soft); }
-.location-privacy > button:disabled { background: var(--location-glass-control); color: var(--location-glass-muted); opacity: 1; cursor: default; }
+.location-privacy > button:disabled { background: var(--dn-canvas); color: var(--location-glass-muted); opacity: 1; cursor: default; }
 .location-permission {
   display: flex;
   align-items: flex-start;

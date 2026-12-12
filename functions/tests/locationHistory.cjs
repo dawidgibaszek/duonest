@@ -144,6 +144,16 @@ test('history enforces live consent, retention, private storage and revocable le
     assert.deepEqual((await api(list)).trips, [publicTrip])
     assert.deepEqual((await api({ ...list, from: publicTrip.receivedAt })).trips, [publicTrip])
     assert.deepEqual((await api({ ...list, to: publicTrip.receivedAt })).trips, [])
+    const firstPoint = body.payload.points[0][0]
+    const lastPoint = body.payload.points.at(-1)[0]
+    const captured = (capturedFrom, capturedTo) => api({ ...list, capturedFrom, capturedTo })
+    assert.deepEqual((await captured(firstPoint - day, firstPoint)).trips, [])
+    assert.deepEqual((await captured(firstPoint - day, firstPoint + 1)).trips, [publicTrip])
+    assert.deepEqual((await captured(lastPoint, lastPoint + day)).trips, [publicTrip])
+    assert.deepEqual((await captured(lastPoint + 1, lastPoint + day)).trips, [])
+    await assert.rejects(api({ ...list, capturedFrom: firstPoint }), { status: 400 })
+    await assert.rejects(captured(lastPoint, firstPoint), { status: 400 })
+    await assert.rejects(captured('0', lastPoint), { status: 400 })
     assert.deepEqual((await readAsPartner(partnerList)).trips, [])
     await assert.rejects(readAsPartner(partnerDetail), { status: 404 })
 
@@ -179,8 +189,14 @@ test('history enforces live consent, retention, private storage and revocable le
     assert.equal(tail.nextCursor, null)
     assert.deepEqual([...page.trips, ...tail.trips].map(trip => trip.tripId),
       [trip.id, ...pagedTrips.map(ref => ref.id)].sort().reverse())
+    const filteredPage = await readAsPartner({ ...partnerList, capturedFrom: lastPoint + 1, capturedTo: lastPoint + day })
+    assert.deepEqual(filteredPage.trips, [])
+    assert.equal(filteredPage.nextCursor, page.nextCursor)
     await Promise.all(pagedTrips.map(ref => ref.delete()))
 
+    await owner.profile.update({ partnership_id: null })
+    await assert.rejects(readAsPartner(partnerDetail), { status: 403 })
+    await owner.profile.update({ partnership_id: pair.id })
     await other.member.update({ partnership_id: null })
     await assert.rejects(readAsPartner(partnerDetail), { status: 403 })
     await assert.rejects(upload(), { status: 403 })

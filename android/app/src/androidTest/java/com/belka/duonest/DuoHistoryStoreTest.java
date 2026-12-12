@@ -85,16 +85,17 @@ public class DuoHistoryStoreTest {
         String uid = "synthetic-owner";
         long start = System.currentTimeMillis() - 120_000;
         var grant = DuoHistoryStore.Grant.from(uid, "a".repeat(43), "https://history.invalid/api/location/history/upload",
-            start + 300_000, "balanced");
+            start + 300_000);
         assertNotNull(grant);
         try {
             DuoHistoryStore.setGrant(isolated, grant);
             assertEquals(grant, DuoHistoryStore.resumeGrant(isolated, uid, grant.expiresAt()));
             assertNull(DuoHistoryStore.resumeGrant(isolated, uid, grant.expiresAt() + 1));
             assertNull(DuoHistoryStore.resumeGrant(isolated, "synthetic-other-owner", grant.expiresAt()));
-            JSONObject legacyGrant = grant.encode().put("ownerKeyId", "obsolete-key").put("tripSharing", new JSONObject());
+            JSONObject legacyGrant = grant.encode().put("profile", "legacy").put("ownerKeyId", "obsolete-key").put("tripSharing", new JSONObject());
             assertEquals(grant, DuoHistoryStore.Grant.decode(legacyGrant));
-            assertEquals(5, grant.encode().length());
+            assertEquals(grant, DuoHistoryStore.Grant.decode(grant.encode()));
+            assertFalse(grant.encode().has("profile"));
 
             String id = UUID.randomUUID().toString();
             var trip = new DuoHistoryTrip.Trip(id, List.of(
