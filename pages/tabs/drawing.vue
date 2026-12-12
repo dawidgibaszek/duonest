@@ -324,7 +324,6 @@ watch([zoomCanvas, viewedDrawing], renderZoom, { flush: 'post' })
 </script>
 
 <style scoped>
-.drawing-content { --padding-bottom: calc(105px + env(safe-area-inset-bottom, 0px)); }
 .dn-page-header,.drawing-page {
   max-width: 680px;
   margin-inline: auto;

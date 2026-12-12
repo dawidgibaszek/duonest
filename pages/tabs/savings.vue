@@ -1064,7 +1064,6 @@ const handleRefresh = async (event: any) => {
 <style scoped>
 .savings-content {
   --background: var(--dn-canvas);
-  --padding-bottom: calc(110px + env(safe-area-inset-bottom, 0px));
 }
 
 .savings-container {

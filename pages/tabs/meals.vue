@@ -5862,7 +5862,6 @@ onMounted(() => {
    ========================================================= */
 .meals-content {
   --background: var(--dn-canvas);
-  --padding-bottom: calc(110px + env(safe-area-inset-bottom, 0px));
 }
 
 .meals-page {

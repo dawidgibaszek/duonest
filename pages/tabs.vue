@@ -6,12 +6,18 @@
       @scroll.passive="onContainerScroll"
     >
       <div
+        ref="headerHost"
+        class="tabs-header"
+        :class="{ 'is-hidden': hideHeader }"
+        :inert="hideHeader"
+      />
+      <div
         ref="trackRef"
         class="tabs-track"
         :style="{ width: `${visibleTabs.length * 100}%` }"
       >
         <div v-show="visibleTabs.includes(0)" class="tab-slide" :style="slideWidth" :inert="activeTabIndex !== 0" :class="{ 'is-active': activeTabIndex === 0 }">
-          <TabNest />
+          <TabNest :header-host="headerHost" :header-title="headerTitle" />
         </div>
         <div v-show="visibleTabs.includes(1)" class="tab-slide" :style="slideWidth" :inert="activeTabIndex !== 1" :class="{ 'is-active': activeTabIndex === 1 }">
           <Transition name="section-menu" :css="animateOrganization">
@@ -29,9 +35,6 @@
             </div>
           </Transition>
         </div>
-        <div v-show="visibleTabs.includes(2)" class="tab-slide" :style="slideWidth" :inert="activeTabIndex !== 2" :class="{ 'is-active': activeTabIndex === 2 }">
-          <DuoPetTab v-if="isFeatureEnabled('pet')" :active="activeTabIndex === 2" />
-        </div>
         <div v-show="visibleTabs.includes(3)" class="tab-slide" :style="slideWidth" :inert="activeTabIndex !== 3" :class="{ 'is-active': activeTabIndex === 3 }">
           <Transition name="section-menu" :css="animateLeisure">
             <div v-show="!activeLeisureSubTab" class="subtab-fill-container" :inert="!!activeLeisureSubTab">
@@ -47,6 +50,9 @@
               <component :is="leisureSections[feature]" v-if="visitedSections.has(feature)" />
             </div>
           </Transition>
+        </div>
+        <div v-show="visibleTabs.includes(2)" class="tab-slide" :style="slideWidth" :inert="activeTabIndex !== 2" :class="{ 'is-active': activeTabIndex === 2 }">
+          <DuoPetTab v-if="isFeatureEnabled('pet')" :active="activeTabIndex === 2" />
         </div>
       </div>
     </div>
@@ -64,7 +70,7 @@
           <div class="tab-icon-wrap">
             <ion-icon class="dn-pastel-icon" data-tone="rose" :icon="ioniconsHome" aria-hidden="true" />
           </div>
-          <span class="ion-sr-only">Gniazdko</span>
+          <span class="ion-sr-only">{{ TAB_TITLES.nest }}</span>
         </button>
 
         <button
@@ -81,21 +87,7 @@
               {{ dailyBadge }}
             </span>
           </div>
-          <span class="ion-sr-only">Organizacja</span>
-        </button>
-
-        <button
-          type="button"
-          v-if="visibleTabs.includes(2)"
-          id="tab-btn-pet"
-          class="duo-tab-btn"
-          :aria-current="activeTabIndex === 2 ? 'page' : undefined"
-          @click="goToTab(2)"
-        >
-          <div class="tab-icon-wrap">
-            <ion-icon class="dn-pastel-icon" data-tone="honey" :icon="ioniconsPaw" aria-hidden="true" />
-          </div>
-          <span class="ion-sr-only">Zwierzak</span>
+          <span class="ion-sr-only">{{ TAB_TITLES.daily }}</span>
         </button>
 
         <button
@@ -112,7 +104,21 @@
               {{ leisureBadge }}
             </span>
           </div>
-          <span class="ion-sr-only">Rozrywka</span>
+          <span class="ion-sr-only">{{ TAB_TITLES.leisure }}</span>
+        </button>
+
+        <button
+          type="button"
+          v-if="visibleTabs.includes(2)"
+          id="tab-btn-pet"
+          class="duo-tab-btn"
+          :aria-current="activeTabIndex === 2 ? 'page' : undefined"
+          @click="goToTab(2)"
+        >
+          <div class="tab-icon-wrap">
+            <ion-icon class="dn-pastel-icon" data-tone="honey" :icon="ioniconsPaw" aria-hidden="true" />
+          </div>
+          <span class="ion-sr-only">{{ TAB_TITLES.pet }}</span>
         </button>
 
       </nav>
@@ -167,7 +173,8 @@ const pendingMoviesCount = computed(() => {
   return moviesList.value.filter(m => m.status === 'planned').length
 })
 
-const TABS = ['nest', 'daily', 'pet', 'leisure']
+const TABS = ['nest', 'daily', 'pet', 'leisure'] as const
+const TAB_TITLES = { nest: 'Gniazdko', daily: 'Organizacja', leisure: 'Rozrywka', pet: 'Zwierzak' }
 const dailySections = {
   shopping: TabShopping,
   tasks: TabTasks,
@@ -206,8 +213,8 @@ const dailyBadge = computed(() => (isFeatureEnabled('shopping') ? pendingShoppin
 const leisureBadge = computed(() => (isFeatureEnabled('movies') ? pendingMoviesCount.value : 0)
   + (isFeatureEnabled('wishlist') ? pendingWishlistCount.value : 0))
 const visibleTabs = computed(() => [
-  0, ...(dailyFeatures.value.length ? [1] : []), ...(isFeatureEnabled('pet') ? [2] : []),
-  ...(leisureFeatures.value.length ? [3] : [])
+  0, ...(dailyFeatures.value.length ? [1] : []), ...(leisureFeatures.value.length ? [3] : []),
+  ...(isFeatureEnabled('pet') ? [2] : [])
 ])
 const slideWidth = computed(() => ({ width: `${100 / visibleTabs.value.length}%` }))
 
@@ -229,6 +236,28 @@ function updateTabUrl(index: number) {
 const activeTabIndex = ref(0)
 const containerRef = ref<HTMLElement | null>(null)
 const trackRef = ref<HTMLElement | null>(null)
+const headerHost = ref<HTMLElement | null>(null)
+let headerObserver: ResizeObserver | undefined
+const inSection = computed(() => !!(activeDailySubTab.value || activeLeisureSubTab.value))
+const hideHeader = computed(() => activeTabIndex.value === 2 || inSection.value)
+// Keep the outgoing title until the header has left the screen.
+const headerTitle = computed<string>((previous) => {
+  const tab = TABS[activeTabIndex.value]
+  return tab && tab !== 'pet' ? TAB_TITLES[tab] : previous ?? TAB_TITLES.nest
+})
+
+function resetHeaderDrag() {
+  headerHost.value?.style.removeProperty('--header-exit')
+  headerHost.value?.style.removeProperty('transition')
+}
+
+function slideTo(x: number, duration: number) {
+  if (!trackRef.value) return
+  // Clip the header at the moving page edge so its buttons never cover the pet controls.
+  headerHost.value?.style.setProperty('--slide-duration', `${duration}ms`)
+  trackRef.value.style.transition = `transform ${duration}ms var(--slide-easing)`
+  trackRef.value.style.transform = `translate3d(${x}px, 0, 0)`
+}
 
 // Calculate container width safely
 const getContainerWidth = () => {
@@ -398,6 +427,12 @@ const onTouchMove = (e: TouchEvent) => {
       rAFId = requestAnimationFrame(() => {
         if (trackRef.value) {
           trackRef.value.style.transform = `translate3d(${currentTrackX}px, 0, 0)`
+          const petPosition = tabPosition(2)
+          if (headerHost.value && petPosition > 0 && !inSection.value) {
+            const progress = 1 - petPosition - currentTrackX / gestureWidth
+            headerHost.value.style.transition = 'none'
+            headerHost.value.style.setProperty('--header-exit', String(Math.max(0, Math.min(1, progress))))
+          }
         }
         rAFId = null
       })
@@ -413,6 +448,7 @@ const onTouchEnd = (e: TouchEvent) => {
 
   if (isDragging) {
     isDragging = false
+    resetHeaderDrag()
     const width = gestureWidth
 
     const touch = e.changedTouches[0]
@@ -442,11 +478,7 @@ const onTouchEnd = (e: TouchEvent) => {
 
     const animDuration = isSnapBack || speed > 1.2 ? 220 : speed > 0.6 ? 250 : 280
 
-    if (trackRef.value) {
-      // Transition from the last painted drag frame.
-      trackRef.value.style.transition = `transform ${animDuration}ms cubic-bezier(0.25, 0.9, 0.3, 1)`
-      trackRef.value.style.transform = `translate3d(${targetX}px, 0, 0)`
-    }
+    slideTo(targetX, animDuration)
 
     const changed = targetIndex !== activeTabIndex.value
     activeTabIndex.value = targetIndex
@@ -471,6 +503,7 @@ const onTouchEnd = (e: TouchEvent) => {
 }
 
 const onTouchCancel = () => {
+  resetHeaderDrag()
   if (rAFId !== null) {
     cancelAnimationFrame(rAFId)
     rAFId = null
@@ -478,10 +511,7 @@ const onTouchCancel = () => {
   isDragging = false
   const width = getContainerWidth()
   const targetX = -tabPosition(activeTabIndex.value) * width
-  if (trackRef.value) {
-    trackRef.value.style.transition = 'transform 220ms cubic-bezier(0.25, 0.9, 0.3, 1)'
-    trackRef.value.style.transform = `translate3d(${targetX}px, 0, 0)`
-  }
+  slideTo(targetX, 220)
   if (containerRef.value && containerRef.value.scrollLeft !== 0) {
     containerRef.value.scrollLeft = 0
   }
@@ -502,10 +532,7 @@ const goToTab = (index: number, updateUrl = true) => {
   const dist = Math.abs(tabPosition(index) - tabPosition(oldIndex))
   const duration = dist > 1 ? 300 : 260
 
-  if (trackRef.value) {
-    trackRef.value.style.transition = `transform ${duration}ms cubic-bezier(0.25, 0.9, 0.3, 1)`
-    trackRef.value.style.transform = `translate3d(${targetX}px, 0, 0)`
-  }
+  slideTo(targetX, duration)
 
   if (containerRef.value && containerRef.value.scrollLeft !== 0) {
     containerRef.value.scrollLeft = 0
@@ -562,6 +589,13 @@ onMounted(() => {
 
   const el = containerRef.value
   if (el) {
+    // Reserve the toolbar's actual height (including the safe area) only on menu pages.
+    if (headerHost.value) {
+      headerObserver = new ResizeObserver(([entry]) => {
+        if (entry?.contentRect.height) el.style.setProperty('--tabs-header-height', `${entry.contentRect.height}px`)
+      })
+      headerObserver.observe(headerHost.value)
+    }
     el.addEventListener('touchstart', onTouchStart, { passive: true })
     el.addEventListener('touchmove', onTouchMove, { passive: false })
     el.addEventListener('touchend', onTouchEnd, { passive: true })
@@ -573,6 +607,7 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
+  headerObserver?.disconnect()
   if (rAFId !== null) {
     cancelAnimationFrame(rAFId)
     rAFId = null
@@ -623,6 +658,7 @@ watch(enabledFeatures, () => {
 }
 
 .tabs-touch-container {
+  --slide-easing: cubic-bezier(0.25, 0.9, 0.3, 1);
   width: 100%;
   height: 100%;
   position: absolute;
@@ -636,6 +672,31 @@ watch(enabledFeatures, () => {
   touch-action: pan-y;
   user-select: none;
   -webkit-user-select: none;
+}
+
+.tabs-header {
+  --header-exit: 0;
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 2;
+  transform: translate3d(0, calc(-100% * var(--header-exit)), 0);
+  clip-path: inset(0 calc(100% * var(--header-exit)) 0 0);
+  opacity: calc(1 - var(--header-exit));
+  transition:
+    transform 280ms var(--slide-easing),
+    opacity 200ms ease-out,
+    clip-path var(--slide-duration, 260ms) var(--slide-easing);
+}
+
+.tabs-header.is-hidden {
+  --header-exit: 1;
+  pointer-events: none;
+  transition-duration: 210ms, 170ms, var(--slide-duration, 260ms);
+}
+
+.tab-slide :deep(.tabs-menu-page)::before {
+  content: '';
+  flex: 0 0 var(--tabs-header-height, calc(var(--ion-safe-area-top, 0px) + 76px));
 }
 
 .tabs-track {
@@ -657,7 +718,8 @@ watch(enabledFeatures, () => {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .tabs-track { transition-duration: 0s !important; }
+  .tabs-track, .tabs-header { transition-duration: 0s !important; }
+  .tabs-header { transform: none; }
 }
 
 .subtab-fill-container {
@@ -701,17 +763,8 @@ watch(enabledFeatures, () => {
   }
 }
 
-.tab-slide :deep(ion-page) {
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  width: 100%;
-  height: 100%;
-}
-
-.tab-slide :deep(ion-page > ion-content) {
+.tab-slide > :deep(.ion-page > ion-content),
+.subtab-fill-container > :deep(.ion-page > ion-content) {
   --padding-bottom: calc(110px + env(safe-area-inset-bottom, 0px));
 }
 

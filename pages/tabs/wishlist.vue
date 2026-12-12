@@ -130,8 +130,6 @@
         @dismiss="wishSheet.open = false"
       />
 
-      <!-- Floating bottom tab bar spacer so content never gets obscured -->
-      <div class="tab-bottom-spacer" style="height: 105px;" aria-hidden="true"></div>
     </ion-content>
 
     <!-- 3. ADD / EDIT MODAL (BOTTOM SHEET WITH DRAG HANDLE & BREAKPOINTS) -->

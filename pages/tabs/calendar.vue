@@ -767,8 +767,6 @@
         @dismiss="showEventSyncActionSheet = false"
       />
 
-      <!-- Floating bottom tab bar spacer so content never gets obscured -->
-      <div class="tab-bottom-spacer" style="height: 105px;" aria-hidden="true"></div>
     </ion-content>
   </ion-page>
 </template>
@@ -1500,7 +1498,6 @@ const handleRefresh = async (event: any) => {
 <style scoped>
 .calendar-page-content {
   --background: var(--dn-canvas);
-  --padding-bottom: calc(110px + env(safe-area-inset-bottom, 0px));
 }
 
 .calendar-content-wrap {

@@ -1,70 +1,72 @@
 <template>
-  <ion-page>
-    <ion-header :translucent="true">
-      <ion-toolbar>
-        <div class="dn-page-header">
-          <div class="header-action-row">
-            <div class="nx-brand">
-              <span class="nx-date" :title="plannerDate.full">
-                <span class="nx-date-full">{{ plannerDate.full }}</span>
-                <span class="nx-date-short">{{ plannerDate.short }}</span>
-              </span>
-              <h1 class="nx-brand-name">Gniazdko</h1>
-            </div>
-            <div class="nest-header-actions">
-              <div
-                v-if="partnerUser?.id"
-                role="img"
-                class="nest-partner-status"
-                :class="{ 'is-offline': !isPartnerOnline }"
-                :aria-label="partnerActivityLabel"
-              >
-                <span class="nest-partner-indicator" aria-hidden="true">
-                  <span class="nest-partner-avatar" :style="{ backgroundColor: partnerUserAccentColor }">
-                    <img
-                      v-if="partnerAvatarImage && !partnerAvatarImgError"
-                      :src="partnerAvatarImage"
-                      alt=""
-                      @error="partnerAvatarImgError = true"
-                    />
-                    <span v-else>{{ partnerDisplayName.charAt(0).toUpperCase() }}</span>
-                  </span>
-                  <span class="nest-partner-pip" :class="{ 'is-online': isPartnerOnline }"></span>
+  <ion-page class="tabs-menu-page">
+    <Teleport v-if="headerHost" :to="headerHost">
+      <ion-header :translucent="true">
+        <ion-toolbar>
+          <div class="dn-page-header">
+            <div class="header-action-row">
+              <div class="nx-brand">
+                <span class="nx-date" :title="plannerDate.full">
+                  <span class="nx-date-full">{{ plannerDate.full }}</span>
+                  <span class="nx-date-short">{{ plannerDate.short }}</span>
                 </span>
-                <span v-if="!isPartnerOnline" class="nest-partner-last-seen" aria-hidden="true">
-                  {{ partnerLastActiveText || 'Offline' }}
-                </span>
+                <h1 class="nx-brand-name">{{ headerTitle }}</h1>
               </div>
-              <button
-                v-else
-                type="button"
-                class="dn-header-btn dn-header-btn--icon dn-header-btn--soft"
-                @click="navigateTo('/pairing')"
-                aria-label="Połącz konta"
-              >
-                <ion-icon :icon="ioniconsPersonAddOutline" />
-              </button>
-              <button
-                type="button"
-                class="dn-header-btn dn-header-btn--icon dn-header-btn--soft"
-                aria-label="Edytuj układ Gniazdka" title="Edytuj układ"
-                @click="isLayoutEditorOpen = true"
-              >
-                <ion-icon :icon="ioniconsGrid" />
-              </button>
-              <button
-                type="button"
-                class="dn-header-btn dn-header-btn--icon dn-header-btn--soft"
-                @click="isSettingsOpen = true"
-                aria-label="Ustawienia Gniazdka"
-              >
-                <ion-icon :icon="ioniconsSettings" />
-              </button>
+              <div class="nest-header-actions">
+                <div
+                  v-if="partnerUser?.id"
+                  role="img"
+                  class="nest-partner-status"
+                  :class="{ 'is-offline': !isPartnerOnline }"
+                  :aria-label="partnerActivityLabel"
+                >
+                  <span class="nest-partner-indicator" aria-hidden="true">
+                    <span class="nest-partner-avatar" :style="{ backgroundColor: partnerUserAccentColor }">
+                      <img
+                        v-if="partnerAvatarImage && !partnerAvatarImgError"
+                        :src="partnerAvatarImage"
+                        alt=""
+                        @error="partnerAvatarImgError = true"
+                      />
+                      <span v-else>{{ partnerDisplayName.charAt(0).toUpperCase() }}</span>
+                    </span>
+                    <span class="nest-partner-pip" :class="{ 'is-online': isPartnerOnline }"></span>
+                  </span>
+                  <span v-if="!isPartnerOnline" class="nest-partner-last-seen" aria-hidden="true">
+                    {{ partnerLastActiveText || 'Offline' }}
+                  </span>
+                </div>
+                <button
+                  v-else
+                  type="button"
+                  class="dn-header-btn dn-header-btn--icon dn-header-btn--soft"
+                  @click="navigateTo('/pairing')"
+                  aria-label="Połącz konta"
+                >
+                  <ion-icon :icon="ioniconsPersonAddOutline" />
+                </button>
+                <button
+                  type="button"
+                  class="dn-header-btn dn-header-btn--icon dn-header-btn--soft"
+                  aria-label="Edytuj układ Gniazdka" title="Edytuj układ"
+                  @click="isLayoutEditorOpen = true"
+                >
+                  <ion-icon :icon="ioniconsGrid" />
+                </button>
+                <button
+                  type="button"
+                  class="dn-header-btn dn-header-btn--icon dn-header-btn--soft"
+                  @click="isSettingsOpen = true"
+                  aria-label="Ustawienia Gniazdka"
+                >
+                  <ion-icon :icon="ioniconsSettings" />
+                </button>
+              </div>
             </div>
           </div>
-        </div>
-      </ion-toolbar>
-    </ion-header>
+        </ion-toolbar>
+      </ion-header>
+    </Teleport>
 
     <ion-content :fullscreen="true" class="nest-content dn-refreshable">
       <!-- Native Pull-To-Refresh -->
@@ -617,8 +619,6 @@
       <DuoNestLayoutEditor :is-open="isLayoutEditorOpen" @close="isLayoutEditorOpen = false" />
       <DuoDoodleModal :is-open="isDoodleModalOpen" @close="isDoodleModalOpen = false" />
 
-      <!-- Floating bottom tab bar spacer so content never gets obscured -->
-      <div class="tab-bottom-spacer" style="height: 105px;" aria-hidden="true"></div>
     </ion-content>
   </ion-page>
 </template>
@@ -641,6 +641,8 @@ import { featurePath } from '~/utils/duoPersonalization'
 import { FEATURE_DETAILS } from '~/utils/duoPersonalizationUi'
 import { DUO_GESTURE_PRESETS, formatNudgeDateTime, getDuoGestureMeta } from '~/utils/duoGestures'
 import { DOODLE_HEIGHT, DOODLE_WIDTH, doodleForDay, redrawDoodle } from '~/utils/duoDoodle'
+
+defineProps<{ headerHost: HTMLElement | null; headerTitle: string }>()
 
 const { ownAvatarImage, partnerAvatarImage } = useDuoAvatars()
 

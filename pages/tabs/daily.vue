@@ -1,5 +1,5 @@
 <template>
-  <DuoSectionMenu title="Organizacja" nav-label="Sekcje organizacji" :section-features="DAILY_FEATURES" />
+  <DuoSectionMenu nav-label="Sekcje organizacji" :section-features="DAILY_FEATURES" />
 </template>
 
 <script setup lang="ts">

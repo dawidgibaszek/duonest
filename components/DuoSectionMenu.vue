@@ -1,13 +1,5 @@
 <template>
-  <ion-page class="section-menu-page">
-    <ion-header :translucent="true">
-      <ion-toolbar>
-        <div class="dn-page-header">
-          <h1 class="dn-header-title">{{ title }}</h1>
-        </div>
-      </ion-toolbar>
-    </ion-header>
-
+  <ion-page class="section-menu-page tabs-menu-page">
     <ion-content :fullscreen="true">
       <nav class="section-menu-list" :aria-label="navLabel">
         <NuxtLink
@@ -40,7 +32,6 @@ import { FEATURE_DETAILS } from '~/utils/duoPersonalizationUi'
 type SectionFeature = typeof DAILY_FEATURES[number] | typeof LEISURE_FEATURES[number]
 
 const props = defineProps<{
-  title: string
   navLabel: string
   sectionFeatures: readonly SectionFeature[]
 }>()
@@ -60,23 +51,12 @@ const descriptions: Record<SectionFeature, string> = {
 </script>
 
 <style scoped>
-.section-menu-page {
-  --section-menu-gutter: clamp(16px, 5vw, 36px);
-}
-
-.dn-page-header {
-  padding-inline: var(--section-menu-gutter);
-}
-
-.dn-header-title {
-  margin: 0;
-  font-size: clamp(32px, 5vw, 40px);
-}
-
 .section-menu-list {
   display: grid;
   gap: 12px;
-  padding: 14px var(--section-menu-gutter) 0;
+  max-width: 960px;
+  margin-inline: auto;
+  padding: 14px clamp(16px, 5vw, 20px) 0;
 }
 
 .section-menu-tile {

@@ -1,7 +1,7 @@
 <template>
   <div class="nest-disclosure" :data-expanded="expanded">
     <button type="button" class="nest-disclosure-trigger" :class="triggerClass || 'dn-local-button-colors'" :disabled="disabled"
-      :aria-expanded="expanded" :aria-controls="panelId" @click="expanded = !expanded">
+      :aria-label="$slots.summary ? label : undefined" :aria-expanded="expanded" :aria-controls="panelId" @click="expanded = !expanded">
       <slot name="summary">{{ label }}</slot>
       <ion-icon class="nest-disclosure-chevron dn-pastel-icon" :icon="ioniconsChevronDownOutline" aria-hidden="true" />
     </button>
