@@ -39,6 +39,7 @@ export interface Partnership {
   partner2_id: string
   nest_name: string
   nest_level: number
+  reward_points_spent?: Record<string, number>
   anniversary_date?: string | null
   pet_name?: string | null
   pet_fur?: string | null

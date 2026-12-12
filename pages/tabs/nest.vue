@@ -143,7 +143,7 @@
           </section>
 
           <section v-if="card === 'points'" class="nx-section nx-widget nx-score">
-            <h3 class="nx-section-title"><DuoNestIcon :name="card" tile />Punkty</h3>
+            <h3 class="nx-section-title"><DuoNestIcon :name="card" tile />Zdobyte punkty</h3>
             <div class="nx-widget-panel nx-score-panel">
               <strong class="nx-stat">{{ nestPoints }} <small>pkt</small></strong>
               <div class="nx-score-people">
@@ -175,6 +175,7 @@
               <div>
                 <strong class="nx-stat">{{ completedMilestonesCount }} <small>/ {{ milestonesList.length }}</small></strong>
                 <p class="nx-widget-caption">Ukończone cele</p>
+                <p class="nx-widget-caption">Do wydania: {{ availableNestPoints }} pkt</p>
               </div>
             </div>
             <div v-if="milestonesList.length" class="nx-reward-actions">
@@ -212,7 +213,7 @@
                     </div>
                     <div class="nx-bar"><div class="nx-bar-fill" :style="{ width: getGoalProgressPct(goal) + '%' }"></div></div>
                     <div class="nx-level-row nx-level-row--meta">
-                      <span>{{ goal.is_completed ? 'Zrealizowano' : `${Math.min(getGoalCurrentPoints(goal), goal.target_points)} / ${goal.target_points} pkt` }}</span>
+                      <span>{{ goal.is_completed ? 'Zrealizowano' : `${Math.min(getGoalCurrentPoints(goal), milestonePointCost(goal.target_points))} / ${milestonePointCost(goal.target_points)} pkt` }}</span>
                       <span v-if="!goal.is_completed">{{ isGoalReady(goal) ? 'Gotowe' : `${getGoalProgressPct(goal)}%` }}</span>
                       <button v-else type="button" class="dn-button-link nx-text-btn" @click="handleReactivateMilestone(goal)">Ustaw ponownie</button>
                     </div>
@@ -633,6 +634,8 @@ import DuoNestIcon from '~/components/DuoNestIcon.vue'
 import DuoMoodFace from '~/components/DuoMoodFace.vue'
 import { MOOD_CHOICES, moodDisplay, type MoodId } from '~/functions/src/moods'
 import { taskRewardPoints } from '~/functions/src/taskPoints'
+import { availableRewardPoints, milestonePointCost } from '~/functions/src/rewardPoints'
+import type { NestMilestone } from '~/types/duo'
 import DuoDoodleModal from '~/components/DuoDoodleModal.vue'
 import { featurePath } from '~/utils/duoPersonalization'
 import { FEATURE_DETAILS } from '~/utils/duoPersonalizationUi'
@@ -1012,30 +1015,31 @@ const getGoalScopeInfo = (goal: any) => {
   }
 }
 
-const getGoalCurrentPoints = (goal: any): number => {
-  if (!goal.assigned_to) {
-    return nestPoints.value
-  }
-  if (goal.assigned_to === currentUser.value.id) {
-    return userPoints.value
-  }
-  if (partnerUser.value && goal.assigned_to === partnerUser.value.id) {
-    return partnerPoints.value
-  }
-  return userPoints.value
+const availableUserPoints = computed(() => availableRewardPoints(
+  userPoints.value, partnership.value?.reward_points_spent?.[currentUser.value.id]
+))
+const availablePartnerPoints = computed(() => {
+  const id = partnerUser.value?.id
+  return id ? availableRewardPoints(partnerPoints.value, partnership.value?.reward_points_spent?.[id]) : 0
+})
+const availableNestPoints = computed(() => availableUserPoints.value + availablePartnerPoints.value)
+
+const getGoalCurrentPoints = (goal: NestMilestone): number => {
+  if (!goal.assigned_to) return availableNestPoints.value
+  if (goal.assigned_to === currentUser.value.id) return availableUserPoints.value
+  if (goal.assigned_to === partnerUser.value?.id) return availablePartnerPoints.value
+  return 0
 }
 
-const isGoalReady = (goal: any): boolean => {
-  if (goal.is_completed) return false
-  const current = getGoalCurrentPoints(goal)
-  return current >= (goal.target_points || 0)
+const isGoalReady = (goal: NestMilestone): boolean => {
+  const cost = milestonePointCost(goal.target_points)
+  return !goal.is_completed && cost > 0 && getGoalCurrentPoints(goal) >= cost
 }
 
-const getGoalProgressPct = (goal: any): number => {
+const getGoalProgressPct = (goal: NestMilestone): number => {
   if (goal.is_completed) return 100
-  if (!goal.target_points || goal.target_points <= 0) return 100
-  const current = getGoalCurrentPoints(goal)
-  return Math.min(100, Math.round((current / goal.target_points) * 100))
+  const cost = milestonePointCost(goal.target_points)
+  return cost ? Math.min(100, Math.round((getGoalCurrentPoints(goal) / cost) * 100)) : 0
 }
 
 const isMilestoneModalOpen = ref(false)

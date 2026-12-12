@@ -5,6 +5,7 @@ import { managePetWardrobe } from './petWardrobeMutations'
 import { saveMealRecipe } from './mealMutations'
 import { MAX_TASK_POINTS, taskRewardPoints } from './taskPoints'
 import { isTaskPending, isTaskRecurrenceInterval } from './taskSchedule'
+import { availableRewardPoints, milestonePointCost, nonnegativePoints } from './rewardPoints'
 
 function ownedDocument(snapshot: DocumentSnapshot, access: PartnershipAccess): DocumentData & { id: string } {
   const data = snapshot.data()
@@ -12,10 +13,6 @@ function ownedDocument(snapshot: DocumentSnapshot, access: PartnershipAccess): D
     throw new DuoDataError(404, 'Element niedostępny.')
   }
   return { ...data, id: snapshot.id }
-}
-
-function nonnegativePoints(value: unknown) {
-  return typeof value === 'number' && Number.isSafeInteger(value) ? Math.max(0, value) : 0
 }
 
 function desiredState(value: unknown) {
@@ -112,15 +109,31 @@ async function setMilestoneCompleted(tx: Transaction, db: Firestore, access: Par
   if (Boolean(milestone.is_completed) === completed) return { milestone }
 
   if (completed) {
-    const members: string[] = [access.partnership.partner1_id, access.partnership.partner2_id]
+    const { partner1_id, partner2_id, reward_points_spent } = access.partnership
+    const partnerId = partner1_id === access.profileId ? partner2_id : partner1_id
+    const members = [access.profileId, partnerId]
     const eligible = milestone.assigned_to ? members.filter(id => id === milestone.assigned_to) : members
-    const profiles = await Promise.all(eligible.map(id =>
-      id === access.profileId ? access.profile : tx.get(db.collection('profiles').doc(id)).then(snap => snap.data())
-    ))
-    const total = profiles.reduce((sum, profile) => sum + (profile?.partnership_id === access.partnershipId ? nonnegativePoints(profile.points) : 0), 0)
-    if (eligible.length === 0 || !Number.isFinite(milestone.target_points) || milestone.target_points < 10 || total < milestone.target_points) {
+    const spent = { ...reward_points_spent }
+    let remaining = milestonePointCost(milestone.target_points)
+    if (!remaining) throw new DuoDataError(409, 'Nieprawidłowy koszt nagrody. Edytuj cel i spróbuj ponownie.')
+
+    // Shared rewards use the claimant's points first, then the partner's balance.
+    for (const profileId of eligible) {
+      if (!remaining) break
+      const profile = profileId === access.profileId
+        ? access.profile
+        : (await tx.get(db.collection('profiles').doc(profileId))).data()
+      if (profile?.partnership_id !== access.partnershipId) continue
+      const debit = Math.min(remaining, availableRewardPoints(profile.points, spent[profileId]))
+      if (!debit) continue
+      spent[profileId] = nonnegativePoints(spent[profileId]) + debit
+      remaining -= debit
+    }
+
+    if (remaining) {
       throw new DuoDataError(409, 'Za mało punktów do odebrania nagrody.')
     }
+    tx.update(db.collection('partnerships').doc(access.partnershipId), { reward_points_spent: spent })
   }
 
   const updates = { is_completed: completed, completed_at: completed ? now : null }
