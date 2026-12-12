@@ -2,16 +2,18 @@ import { trackDuoPairing } from '~/composables/useDuoAnalytics'
 import { getFirebaseBridge } from '../useFirebaseBridge'
 import { requestProfileAvatar } from '~/utils/avatarStorage'
 import { stopPartnershipRealtime } from './useRealtimeSync'
+import { pairingInput } from '~/utils/pairing'
+import { withDeadline } from '~/utils/asyncDeadline'
 import {
   currentUser,
   partnerUser,
   partnership,
   authUser,
+  isPaired,
+  isLoggingOut,
   isPartnerOnline,
   partnerLastSeenAt,
   nestLevel,
-  activeToastMessage,
-  activeToastItem,
   shoppingItems, tasksList, eventsList, nudgesList, milestonesList,
   wishlistItems, moviesList, mealsList, savingsGoals, savingsContributions,
   clearDoodles
@@ -20,13 +22,11 @@ import {
   saveToStorage,
   normalizePairingCode,
   getCleanAccentColor,
-  createInitialProfile,
-  inferToastMetadata
+  createInitialProfile
 } from './utils'
 import { translateAppError } from '~/utils/errorTranslator'
-import type { Profile, Partnership, DuoToastItem } from '~/types/duo'
+import type { Profile, Partnership } from '~/types/duo'
 
-let pairingListener: { profileId: string; code: string; stop: () => void } | null = null
 let isSecurityVerifying = false
 let lastSecurityVerifiedAt = 0
 
@@ -43,6 +43,7 @@ export function usePairingSecurity(options: {
     partnerUser.value = null
     partnership.value = null
     currentUser.value.partnership_id = null
+    currentUser.value.pairing_code = ''
     currentUser.value.points = 0
     shoppingItems.value = []
     tasksList.value = []
@@ -61,173 +62,188 @@ export function usePairingSecurity(options: {
       for (const key of [
         'partner_user', 'partnership', 'shopping', 'tasks', 'events', 'nudges',
         'milestones', 'wishlist', 'movies', 'meals', 'savings_goals',
-        'savings_contributions', 'active_doodle', 'partner_last_seen'
+        'savings_contributions', 'active_doodle', 'partner_last_seen', 'pet_preview'
       ]) localStorage.removeItem('duonest_' + key)
       saveToStorage('duonest_current_user', currentUser.value)
     }
   }
 
-  const loadPartnershipAndPartner = async (partnershipId: string, currentUserId: string, serverOnly = false): Promise<boolean> => {
+  const readPartnership = async (pid: string, profileId: string, serverOnly: boolean) => {
     const bridge = getDb()
-    const uid = bridge.auth.currentUser?.uid
-    const isCurrent = () => Boolean(uid && bridge.auth.currentUser?.uid === uid &&
-      currentUser.value.id === currentUserId && currentUser.value.partnership_id === partnershipId)
-    if (!isCurrent()) return false
-
-    const { data: nest, error } = await bridge.from('partnerships', serverOnly)
-      .eq('id', partnershipId).maybeSingle()
-    if (error || !nest || !isCurrent()) return false
-
-    const partnerId = nest.partner1_id === currentUserId ? nest.partner2_id
-      : nest.partner2_id === currentUserId ? nest.partner1_id : null
-    if (!partnerId) return false
-
-    const { data: profile, error: partnerError } = await bridge.from('partner_profiles', serverOnly)
+    const { data: nest, error } = await bridge.from('partnerships', serverOnly).eq('id', pid).maybeSingle()
+    if (error || !nest) return
+    const partnerId = nest.partner1_id === profileId ? nest.partner2_id
+      : nest.partner2_id === profileId ? nest.partner1_id : null
+    if (!partnerId || partnerId === profileId) return
+    const { data: partner, error: partnerError } = await bridge.from('partner_profiles', serverOnly)
       .eq('id', partnerId).maybeSingle()
-    if (partnerError || profile?.partnership_id !== partnershipId || !isCurrent()) return false
+    if (partnerError || partner?.partnership_id !== pid) return
+    return { nest, partner }
+  }
 
+  const storePartnership = (nest: Partnership, partner: Profile, uid: string) => {
     partnerUser.value = {
       ...createInitialProfile(),
-      ...profile,
-      name: profile.name || '',
-      avatar_color: getCleanAccentColor(profile.avatar_color, '#0d9488'),
-      points: Number(profile.points) || 0
+      ...partner,
+      name: partner.name || '',
+      avatar_color: getCleanAccentColor(partner.avatar_color, '#0d9488'),
+      points: Number(partner.points) || 0
     }
     partnership.value = { ...nest, nest_level: nestLevel.value }
     saveToStorage('duonest_partner_user', partnerUser.value)
     saveToStorage('duonest_partnership', partnership.value)
     trackDuoPairing(uid)
+  }
+
+  const loadPartnershipAndPartner = async (partnershipId: string, currentUserId: string, serverOnly = false): Promise<boolean> => {
+    const bridge = getDb()
+    const account = bridge.auth.currentUser
+    const isCurrent = () => account && bridge.auth.currentUser === account && !isLoggingOut.value &&
+      currentUser.value.id === currentUserId && currentUser.value.partnership_id === partnershipId
+    if (!isCurrent()) return false
+    const result = serverOnly
+      ? await withDeadline(12000, () => readPartnership(partnershipId, currentUserId, true))
+      : await readPartnership(partnershipId, currentUserId, false)
+    if (!result || !isCurrent()) return false
+    storePartnership(result.nest, result.partner, account.uid)
     return true
   }
 
-  const checkDbPairingStatus = async (): Promise<boolean> => {
+  // One observer belongs to one mounted pairing screen and one signed-in profile.
+  let pairingSession: { current: () => boolean; refresh: () => Promise<void>; request?: AbortController } | undefined
+
+  const finishPairing = (nest: Partnership, partner: Profile, points: number, name: string) => {
+    const uid = currentUser.value.auth_user_id
+    if (!uid || isPaired.value) return
+    currentUser.value = { ...currentUser.value, partnership_id: nest.id, points, name }
+    storePartnership(nest, partner, uid)
+    saveToStorage('duonest_current_user', currentUser.value)
+    options.triggerToast('Konta zostały połączone.', { type: 'love' })
+    options.subscribeToPartnershipRealtime?.(nest.id)
+  }
+
+  const subscribeToPairingChannel = () => {
     const bridge = getDb()
-    const myId = currentUser.value?.id || authUser.value?.id
-    if (!bridge || !myId) return Boolean(partnership.value?.id)
+    const account = bridge.auth.currentUser
+    const id = currentUser.value.id
+    if (!account || !id || account.uid !== currentUser.value.auth_user_id) return
+    let stopped = false
+    let revision = 0
+    let unsubscribe: (() => void) | undefined
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const current = () => !stopped && !isLoggingOut.value && bridge.auth.currentUser === account &&
+      authUser.value?.id === account.uid && currentUser.value.id === id && currentUser.value.auth_user_id === account.uid
 
-    try {
-      const { data, error } = await bridge
-        .from('profiles', true)
-        .eq('id', myId)
-        .maybeSingle()
-      if (error || (currentUser.value?.id || authUser.value?.id) !== myId) return Boolean(partnership.value?.id)
-
-      if (data?.partnership_id) {
-        if (!partnership.value?.id || partnership.value.id !== data.partnership_id) {
-          currentUser.value.partnership_id = data.partnership_id
-          currentUser.value.points = Number(data.points) || 0
-          if (!await loadPartnershipAndPartner(data.partnership_id, myId, true)) {
-            return false
+    // A snapshot supersedes older polls. Never publish a partial pair or undo a completed POST.
+    const refresh = async (snapshot?: Profile) => {
+      if (!current() || isPaired.value) return
+      const version = revision
+      const usable = () => current() && !isPaired.value && version === revision
+      try {
+        const profile = snapshot ?? await withDeadline(6000, async () => {
+          const { data, error } = await bridge.from('profiles', true).eq('id', id).maybeSingle()
+          return error ? null : data
+        })
+        if (!usable() || profile?.auth_user_id !== account.uid || profile.id !== id) return
+        const pid = profile.partnership_id
+        if (!pid) {
+          if (profile.pairing_code && currentUser.value.pairing_code !== profile.pairing_code) {
+            currentUser.value.pairing_code = profile.pairing_code
+            saveToStorage('duonest_current_user', currentUser.value)
           }
-          saveToStorage('duonest_current_user', currentUser.value)
-          if (options.subscribeToPartnershipRealtime) {
-            options.subscribeToPartnershipRealtime(data.partnership_id)
-          }
+          return
         }
-        return true
-      } else {
-        if (currentUser.value.partnership_id || partnership.value) {
-          clearPartnershipData()
+        const result = await withDeadline(10000, () => readPartnership(pid, id, true))
+        if (result && usable()) {
+          finishPairing(result.nest, result.partner, Number(profile.points) || 0, profile.name || '')
         }
-        return false
+      } catch {
+        // Transient failures leave the observer and the next server check active.
       }
-    } catch (_) {
-      return Boolean(partnership.value?.id)
+    }
+    pairingSession = { current, refresh }
+    const resume = () => {
+      clearTimeout(timer)
+      if (!current() || isPaired.value || document.hidden) return
+      if (!unsubscribe) {
+        unsubscribe = bridge.observeDocument('profiles', id, profile => {
+          revision++
+          if (profile) void refresh(profile)
+        }, () => { unsubscribe = undefined })
+      }
+      void refresh().finally(() => {
+        if (current() && !isPaired.value && !document.hidden) {
+          clearTimeout(timer)
+          timer = setTimeout(resume, unsubscribe ? 12000 : 3000)
+        }
+      })
+    }
+    window.addEventListener('online', resume)
+    document.addEventListener('visibilitychange', resume)
+    resume()
+    return () => {
+      stopped = true
+      if (pairingSession?.current === current) {
+        pairingSession.request?.abort()
+        pairingSession = undefined
+      }
+      clearTimeout(timer)
+      unsubscribe?.()
+      window.removeEventListener('online', resume)
+      document.removeEventListener('visibilitychange', resume)
     }
   }
 
-  const subscribeToPairingChannel = (myPairingCode: string) => {
-    if (typeof window === 'undefined') return
-    const code = normalizePairingCode(myPairingCode)
-    const myId = currentUser.value?.id || authUser.value?.id
-    const bridge = getDb()
-    const uid = bridge.auth.currentUser?.uid
-    if (!code || !myId || !uid) return
-    if (pairingListener?.profileId === myId && pairingListener.code === code) return
-
-    pairingListener?.stop()
-    const stop = bridge.observeDocument('profiles', myId, async profile => {
-      const newPId = profile?.partnership_id
-      if (!newPId || partnership.value?.id === newPId ||
-        pairingListener?.stop !== stop || bridge.auth.currentUser?.uid !== uid || currentUser.value.id !== myId) return
-      currentUser.value.partnership_id = newPId
-      currentUser.value.points = Number(profile.points) || 0
-      if (!await loadPartnershipAndPartner(newPId, myId, true) || pairingListener?.stop !== stop) return
-      stop()
-      pairingListener = null
-      saveToStorage('duonest_current_user', currentUser.value)
-      options.triggerToast('Konta zostały połączone.', { type: 'love' })
-      options.subscribeToPartnershipRealtime?.(newPId)
-    }, () => {
-      if (pairingListener?.stop === stop) pairingListener = null
-    })
-    pairingListener = { profileId: myId, code, stop }
-  }
-
-  const pairWithCode = async (rawInput: string): Promise<{ success: boolean; error?: string }> => {
-    if (!rawInput || !rawInput.trim()) {
-      return { success: false, error: 'Wprowadź kod parowania.' }
-    }
-    if (rawInput.includes('@')) {
-      return { success: false, error: translateAppError('pairing_code_required') }
+  const pairWithCode = async (rawInput: string, displayName?: string): Promise<{ success: boolean; error?: string }> => {
+    const session = pairingSession
+    const failure = (error: string) => ({ success: false, error })
+    const changed = () => failure('Sesja się zmieniła. Otwórz parowanie ponownie.')
+    if (!session?.current()) return changed()
+    if (isPaired.value) return { success: true }
+    if (session.request) return failure('Łączenie kont już trwa.')
+    if (!rawInput.trim()) return failure('Wprowadź kod parowania.')
+    if (rawInput.includes('@')) return failure(translateAppError('pairing_code_required'))
+    const code = pairingInput(rawInput)
+    if (!code) return failure(translateAppError('invalid_pairing_input'))
+    const ownCode = currentUser.value.pairing_code
+    if (code === pairingInput(ownCode)) {
+      return failure('To Twój kod. Wpisz kod z drugiego telefonu.')
     }
 
-    const trimmedInput = rawInput.trim()
-    const code = normalizePairingCode(trimmedInput.replace(/\s+/g, ''))
-    if (!code) {
-      return { success: false, error: translateAppError('invalid_pairing_input') }
-    }
-    const myCode = normalizePairingCode(currentUser.value?.pairing_code)
-    const myCleanEmail = (currentUser.value?.email || authUser.value?.email || '').toLowerCase().trim()
+    const id = currentUser.value.id
+    const name = displayName?.trim() || currentUser.value.name
+    session.request = new AbortController()
+    const { data, error } = await withDeadline(20000,
+      signal => getDb().pairWithCode(code, name || null, signal), session.request
+    ).catch(error => ({ data: null, error })).finally(() => { session.request = undefined })
 
-    if (trimmedInput.toLowerCase() === myCleanEmail || code === myCode) {
-      return { success: false, error: 'Nie możesz sparować konta ze swoim własnym kodem lub adresem e-mail.' }
-    }
-
-    const bridge = getDb()
-    if (!bridge) {
-      return { success: false, error: 'Brak połączenia z bazą danych.' }
-    }
-
-    try {
-      const { data, error } = await bridge.pairWithCode(code, currentUser.value.name || null)
-
-      if (error || data?.error) {
-        const retryAfter = error?.retryAfterSeconds
-        const friendlyMessage = error?.status === 429 && Number.isSafeInteger(retryAfter) && retryAfter > 0
-          ? `Zbyt wiele prób parowania. Spróbuj ponownie za ${retryAfter} s.`
-          : translateAppError(data?.error || error)
-        return { success: false, error: friendlyMessage }
-      }
-
-      if (!data?.partnership?.id || !data?.partner?.id) {
-        return { success: false, error: 'Nie udało się połączyć kont. Sprawdź poprawność kodu i spróbuj ponownie.' }
-      }
-
-      currentUser.value.partnership_id = data.partnership.id
-      if (typeof data.points === 'number') currentUser.value.points = data.points
-      partnership.value = data.partnership
-      partnerUser.value = {
-        ...createInitialProfile(),
-        ...data.partner,
-        points: Number(data.partner.points) || 0,
-        name: data.partner.name || ''
-      }
-
-      saveToStorage('duonest_current_user', currentUser.value)
-      saveToStorage('duonest_partner_user', partnerUser.value)
-      saveToStorage('duonest_partnership', partnership.value)
-
-      if (options.subscribeToPartnershipRealtime) {
-        options.subscribeToPartnershipRealtime(data.partnership.id)
-      }
-
-      trackDuoPairing(bridge.auth.currentUser?.uid)
-      options.triggerToast('Konta połączone!', { type: 'love' })
+    if (!session.current()) return changed()
+    if (isPaired.value) return { success: true }
+    // A newer unpaired profile with a rotated code supersedes a delayed success response.
+    if (currentUser.value.pairing_code !== ownCode) return failure('Kod się zmienił. Sprawdź aktualny kod na drugim telefonie.')
+    const nest = data?.partnership
+    const partner = data?.partner
+    if (!error && !data?.error && nest?.id && partner?.id && partner.id !== id &&
+        partner.partnership_id === nest.id &&
+        ((nest.partner1_id === id && nest.partner2_id === partner.id) ||
+         (nest.partner2_id === id && nest.partner1_id === partner.id))) {
+      finishPairing(nest, partner, Number(data.points) || 0, name)
       return { success: true }
-    } catch (err: any) {
-      return { success: false, error: translateAppError(err) }
     }
+
+    // A successful transaction rotates both codes. Recover by reading membership, never replay the POST.
+    const uncertain = error ? !error.status || error.status === 408 || error.status >= 500 : !data?.error
+    if (uncertain || data?.error === 'partner_unavailable' || data?.error === 'already paired') {
+      await session.refresh()
+      if (!session.current()) return changed()
+      if (isPaired.value) return { success: true }
+      if (uncertain) return failure('Brak potwierdzenia połączenia kont. Sprawdzimy stan automatycznie. Jeśli konta pozostaną osobno, spróbuj ponownie.')
+    }
+    const retryAfter = error?.retryAfterSeconds
+    if (error?.status === 429 && Number.isSafeInteger(retryAfter) && retryAfter > 0) {
+      return failure(`Zbyt wiele prób parowania. Spróbuj ponownie za ${retryAfter} s.`)
+    }
+    return failure(translateAppError(error || data?.error))
   }
 
   const disconnectPartnership = async (blockPartnershipId?: string): Promise<boolean> => {
@@ -362,7 +378,6 @@ export function usePairingSecurity(options: {
   return {
     clearPartnershipData,
     loadPartnershipAndPartner,
-    checkDbPairingStatus,
     subscribeToPairingChannel,
     pairWithCode,
     disconnectPartnership,

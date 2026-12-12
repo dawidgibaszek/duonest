@@ -4,6 +4,7 @@ import type { User } from 'firebase/auth'
 import { readonly, shallowRef } from 'vue'
 import { describeAccountSessionDevice, type AccountSessionDeviceKind } from '~/utils/duoAccountSessionDevice'
 import { getFirebaseBridge } from './useFirebaseBridge'
+import { withDeadline } from '~/utils/asyncDeadline'
 
 export interface AccountSession {
   id: string
@@ -54,9 +55,9 @@ function markEnded(entry: TrackedSession) {
 function touch(entry: TrackedSession) {
   if (!isCurrent(entry) || entry.ended) return Promise.reject(new Error('account_session_ended'))
   if (entry.check) return entry.check
-  const request = getFirebaseBridge().callApi<{ active: true }>(endpoint, {
+  const request = withDeadline(12000, signal => getFirebaseBridge().callApi<{ active: true }>(endpoint, {
     action: 'touch', sessionId: entry.id, device: describeAccountSessionDevice(navigator, Capacitor.getPlatform())
-  }).then(response => {
+  }, signal)).then(response => {
     if (response?.active !== true) throw new Error('account_session_unavailable')
   }).catch(error => {
     if (error instanceof Error && error.message === 'account_session_ended') markEnded(entry)
@@ -97,7 +98,7 @@ function watchSession(entry: TrackedSession) {
 }
 
 export async function connectAccountSession(user: User, onEnded: () => void) {
-  const { authTime } = await user.getIdTokenResult()
+  const { authTime } = await withDeadline(12000, () => user.getIdTokenResult())
   if (getFirebaseBridge().auth.currentUser !== user) throw new Error('account_session_changed')
   const storageKey = `duonest_account_session:${user.uid}:${Date.parse(authTime)}`
   if (tracked?.key !== storageKey || tracked.user !== user) {

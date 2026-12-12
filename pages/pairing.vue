@@ -6,7 +6,8 @@
           <DuoAuthBrand />
           <DuoAuthIntro title="Połączcie się w parę" icon="gestures" description="Połączcie konta, żeby otworzyć wspólne Gniazdko." />
 
-          <div v-if="!pairingProfileReady" class="dn-auth-card dn-auth-status" role="status">
+          <div v-if="isPaired" class="dn-auth-card dn-auth-status" role="status">Konta połączone.</div>
+          <div v-else-if="!pairingProfileReady" class="dn-auth-card dn-auth-status" role="status">
             <ion-spinner v-if="isSyncingProfile" name="crescent" aria-hidden="true" />
             <p>{{ isSyncingProfile ? 'Przygotowujemy Twój profil…' : 'Twój profil nie jest jeszcze gotowy.' }}</p>
             <button v-if="!isSyncingProfile" type="button" class="dn-auth-btn dn-auth-btn--outline" @click="preparePairingProfile">
@@ -18,6 +19,7 @@
             <div class="dn-auth-card pair-name">
               <DuoAuthField
                 v-model="myNameInput"
+                :disabled="isPairingLoading"
                 label="Twoje imię w aplikacji"
                 placeholder="np. Jan"
                 autocomplete="given-name"
@@ -26,7 +28,7 @@
                 @keyup.enter="saveMyName"
               >
                 <template #trailing>
-                  <button type="button" class="dn-auth-inline-btn" @click="saveMyName" :disabled="isSavingName || !myNameInput.trim()">
+                  <button type="button" class="dn-auth-inline-btn" @click="saveMyName" :disabled="isSavingName || isPairingLoading || !myNameInput.trim()">
                     Zapisz
                   </button>
                 </template>
@@ -38,6 +40,7 @@
               <button
                 type="button"
                 :aria-pressed="activeMode === 'share'"
+                :disabled="isPairingLoading"
                 @click="activeMode = 'share'"
               >
                 <ion-icon :icon="ioniconsQrCodeOutline" />
@@ -82,12 +85,12 @@
               <p class="pair-panel-desc">Zeskanuj kod QR z drugiego telefonu albo wpisz kod ręcznie.</p>
 
               <div class="dn-auth-stack">
-                <button type="button" class="dn-auth-btn" @click="startScanner">
+                <button type="button" class="dn-auth-btn" :disabled="isPairingLoading" @click="startScanner">
                   <ion-icon :icon="ioniconsCameraOutline" />
                   <span>Skanuj kod QR</span>
                 </button>
 
-                <button type="button" class="dn-auth-btn dn-auth-btn--outline" @click="directGalleryInput?.click()">
+                <button type="button" class="dn-auth-btn dn-auth-btn--outline" :disabled="isPairingLoading" @click="directGalleryInput?.click()">
                   <ion-icon :icon="ioniconsImageOutline" />
                   <span>Wczytaj kod ze zdjęcia</span>
                 </button>
@@ -105,6 +108,7 @@
               <form class="dn-auth-form" @submit.prevent="submitPairing(partnerCodeInput)">
                 <DuoAuthField
                   v-model="partnerCodeInput"
+                  :disabled="isPairingLoading"
                   label="Kod parowania"
                   placeholder="np. 8K4P2QZ"
                   maxlength="20"
@@ -125,7 +129,7 @@
                   class="dn-auth-btn"
                   :disabled="!partnerCodeInput.trim() || isPairingLoading"
                 >
-                  <ion-spinner v-if="isPairingLoading" name="crescent"></ion-spinner>
+                  <ion-spinner v-if="isPairingLoading" name="crescent" role="status" aria-label="Łączenie kont"></ion-spinner>
                   <span v-else>Połącz</span>
                 </button>
               </form>
@@ -210,7 +214,7 @@
                     <span class="qrs-card-code">Połączono w parę</span>
                   </div>
                   <div v-else-if="scanState === 'error'" key="error" class="qrs-card qrs-card--error" role="alert">
-                    <span class="qrs-card-label">Nie udało się połączyć</span>
+                    <span class="qrs-card-label">Parowanie kont</span>
                     <span class="qrs-card-hint">{{ scanError }}</span>
                     <button type="button" class="qrs-card-btn" @click="resumeScanning">Skanuj ponownie</button>
                   </div>
@@ -271,11 +275,11 @@
                 class="hidden-file-input"
                 @change="handleScannerFileUpload"
               />
-              <!-- Sandbox for decoding photos without touching the live camera -->
-              <div id="hidden-qr-reader" class="qrs-sandbox"></div>
             </div>
           </ion-content>
         </ion-modal>
+        <!-- Photo uploads also work before the camera modal has ever been mounted. -->
+        <div id="hidden-qr-reader" class="qrs-sandbox" aria-hidden="true"></div>
       </div>
     </ion-content>
   </ion-page>
@@ -287,6 +291,7 @@ import QRCode from 'qrcode'
 import { Html5Qrcode } from 'html5-qrcode'
 import { isPairingCode } from '~/functions/src/pairingCode'
 import { useDuoState } from '~/composables/useDuoState'
+import { needsPairingOnboarding } from '~/composables/useDuoPersonalization'
 import { translateAppError } from '~/utils/errorTranslator'
 import { isMobileUiPreview } from '~/utils/mobileUiPreview'
 
@@ -294,32 +299,29 @@ const {
   authUser,
   currentUser,
   isPaired,
+  isLoggingOut,
   updateMyName,
   pairWithCode,
   syncUserProfileWithAuth,
   subscribeToPairingChannel,
-  checkDbPairingStatus,
   signOutUser,
   triggerToast
 } = useDuoState()
 
 
 const router = useRouter()
-let pairingPollInterval: ReturnType<typeof setInterval> | undefined
 let finishPairingTimer: ReturnType<typeof setTimeout> | undefined
 
 const handleSignOut = signOutUser
 
 watch(isPaired, (paired) => {
-  if (!paired) return
-  clearInterval(pairingPollInterval)
   clearTimeout(finishPairingTimer)
+  if (!paired) return
   const uid = authUser.value?.id
-  finishPairingTimer = setTimeout(async () => {
-    if (!uid || authUser.value?.id !== uid || router.currentRoute.value.path !== '/pairing') return
-    if (isScannerOpen.value) await stopScanner()
-    void syncUserProfileWithAuth(authUser.value)
-    await router.replace('/')
+  finishPairingTimer = setTimeout(() => {
+    if (!uid || authUser.value?.id !== uid || isLoggingOut.value || !isPaired.value || router.currentRoute.value.path !== '/pairing') return
+    if (isScannerOpen.value) void stopScanner()
+    void router.replace(needsPairingOnboarding.value ? '/onboarding' : '/tabs/nest')
   }, 850)
 }, { immediate: true })
 
@@ -364,7 +366,7 @@ const generateMyQrCode = async () => {
         light: '#ffffff'
       }
     })
-    qrCodeDataUrl.value = url
+    if (pairingProfileReady.value && currentUser.value.pairing_code === code) qrCodeDataUrl.value = url
   } catch (err) {
     console.error('QR generation error:', err)
   }
@@ -397,13 +399,12 @@ const copyCode = async () => {
 
 // Pairing execution – returns true on success (the scanner shows its own result)
 const submitPairing = async (code: string, opts: { fromScanner?: boolean } = {}): Promise<{ ok: boolean, error?: string }> => {
+  if (!pairingProfileReady.value || isPairingLoading.value || isPaired.value || !code.trim()) return { ok: false }
   pairingError.value = ''
-  if (!pairingProfileReady.value || isPairingLoading.value || !code.trim()) return { ok: false }
 
   isPairingLoading.value = true
   try {
-    if (myNameInput.value.trim()) await updateMyName(myNameInput.value)
-    const res = await pairWithCode(code.trim())
+    const res = await pairWithCode(code, myNameInput.value)
     if (res.success) return { ok: true }
     const message = res.error || 'Nie udało się połączyć kont.'
     if (!opts.fromScanner) pairingError.value = message
@@ -462,103 +463,63 @@ const flashHint = (text: string) => {
   }, 2600)
 }
 
-// Downscale large camera photos to optimal QR resolution (prevents ZXing memory crash)
-const resizeImageToBlob = (file: File, maxDim = 1000): Promise<Blob> => {
-  return new Promise((resolve) => {
-    const img = new Image()
-    const url = URL.createObjectURL(file)
-    img.onload = () => {
-      URL.revokeObjectURL(url)
-      let { width, height } = img
-      if (width > maxDim || height > maxDim) {
-        if (width > height) {
-          height = Math.round((height * maxDim) / width)
-          width = maxDim
-        } else {
-          width = Math.round((width * maxDim) / height)
-          height = maxDim
-        }
-      }
-      const canvas = document.createElement('canvas')
-      canvas.width = width
-      canvas.height = height
-      const ctx = canvas.getContext('2d')
-      if (ctx) {
-        ctx.drawImage(img, 0, 0, width, height)
-        canvas.toBlob((blob) => {
-          resolve(blob || file)
-        }, 'image/jpeg', 0.92)
-      } else {
-        resolve(file)
-      }
-    }
-    img.onerror = () => {
-      URL.revokeObjectURL(url)
-      resolve(file)
-    }
-    img.src = url
-  })
-}
-
-// Multi-engine WhatsApp-grade QR decoder from photo / screenshot
+// Decode the original pixels of small QR images without a lossy JPEG round trip.
 const decodeQrFromImage = async (file: File): Promise<string | null> => {
-  // Pass 1: Native BarcodeDetector (instant, handles rotation & 48MP photos natively on iOS/Android/Chrome)
-  if (typeof window !== 'undefined' && 'BarcodeDetector' in window) {
-    try {
-      const detector = new (window as any).BarcodeDetector({ formats: ['qr_code'] })
-      const bitmap = await createImageBitmap(file)
-      const results = await detector.detect(bitmap)
-      if (results && results.length > 0 && results[0].rawValue) {
-        return results[0].rawValue
-      }
-    } catch (e) {
-      console.warn('Native BarcodeDetector pass 1 failed, trying downscaled pass...', e)
-    }
-  }
-
-  // Pass 2: Downscaled image (optimal for ZXing / Html5Qrcode binarizer)
+  const url = URL.createObjectURL(file)
+  let scanFile = file
   try {
-    const resizedBlob = await resizeImageToBlob(file, 1000)
-
-    // Test downscaled with BarcodeDetector
-    if (typeof window !== 'undefined' && 'BarcodeDetector' in window) {
+    const image = new Image()
+    image.src = url
+    await image.decode()
+    let detector: any
+    if ('BarcodeDetector' in window) {
       try {
-        const detector = new (window as any).BarcodeDetector({ formats: ['qr_code'] })
-        const bitmap = await createImageBitmap(resizedBlob)
-        const results = await detector.detect(bitmap)
-        if (results && results.length > 0 && results[0].rawValue) {
-          return results[0].rawValue
-        }
-      } catch (_) {}
+        detector = new (window as any).BarcodeDetector({ formats: ['qr_code'] })
+        const [result] = await detector.detect(image)
+        if (result?.rawValue) return result.rawValue
+      } catch { /* Continue with the same decoder as the live camera. */ }
     }
 
-    // Pass 3: Html5Qrcode on downscaled image via dedicated sandbox
-    const hiddenEl = document.getElementById('hidden-qr-reader')
-    if (hiddenEl) hiddenEl.replaceChildren()
-    const hiddenScanner = new Html5Qrcode('hidden-qr-reader')
-    const resizedFile = new File([resizedBlob], 'qr_resized.jpg', { type: 'image/jpeg' })
-    try {
-      const res = await hiddenScanner.scanFile(resizedFile, false)
-      try { await hiddenScanner.clear() } catch (_) {}
-      if (res) return res
-    } catch (_) {
-      try { await hiddenScanner.clear() } catch (_) {}
+    const canvas = document.createElement('canvas')
+    const scale = Math.min(1, 1000 / Math.max(image.naturalWidth, image.naturalHeight))
+    canvas.width = Math.max(1, Math.round(image.naturalWidth * scale))
+    canvas.height = Math.max(1, Math.round(image.naturalHeight * scale))
+    const ctx = canvas.getContext('2d')
+    if (ctx) {
+      ctx.drawImage(image, 0, 0, canvas.width, canvas.height)
+      if (detector && scale < 1) {
+        const [result] = await detector.detect(canvas).catch(() => [])
+        if (result?.rawValue) return result.rawValue
+      }
+      const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height)
+      const decode = jsQR ?? (await import('jsqr')).default
+      const result = decode(pixels.data, pixels.width, pixels.height, { inversionAttempts: 'attemptBoth' })
+      if (result?.data) return result.data
+      if (scale < 1) {
+        const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/png'))
+        if (blob) scanFile = new File([blob], 'qr.png', { type: blob.type })
+      }
     }
-
-    // Pass 4: Html5Qrcode on original file
-    const rawScanner = new Html5Qrcode('hidden-qr-reader')
-    try {
-      const res = await rawScanner.scanFile(file, false)
-      try { await rawScanner.clear() } catch (_) {}
-      if (res) return res
-    } catch (_) {
-      try { await rawScanner.clear() } catch (_) {}
-    }
-  } catch (err) {
-    console.warn('Image decode error:', err)
+  } catch {
+    // The file scanner can also handle formats rejected by the browser decoder.
+  } finally {
+    URL.revokeObjectURL(url)
   }
 
-  return null
+  const container = document.getElementById('hidden-qr-reader')
+  if (!container) return null
+  try {
+    const scanner = new Html5Qrcode(container.id)
+    if (scanFile !== file) {
+      const code = await scanner.scanFile(scanFile, false).catch(() => null)
+      if (code) return code
+    }
+    return await scanner.scanFile(file, false)
+  } catch {
+    return null
+  } finally {
+    container.replaceChildren()
+  }
 }
 
 /** Single entry point for every decoded QR (camera or gallery photo). */
@@ -586,6 +547,7 @@ const handleDecoded = async (decodedText: string) => {
 
   // Lock onto the code: freeze the frame, haptic tick, then pair
   scannedCode.value = code
+  partnerCodeInput.value = code
   scanState.value = 'detected'
   haptic(35)
   pauseScanning()
@@ -595,7 +557,7 @@ const handleDecoded = async (decodedText: string) => {
   scanState.value = 'pairing'
   const result = await submitPairing(code, { fromScanner: true })
   if (!isScannerOpen.value || run !== scannerRun) return
-  if (result.ok) {
+  if (result.ok || isPaired.value) {
     scanState.value = 'success'
     haptic([30, 50, 30])
   } else {
@@ -625,8 +587,10 @@ const handleFileUpload = async (e: Event) => {
   const target = e.target as HTMLInputElement
   const file = target.files?.[0]
   target.value = ''
-  if (!file) return
+  if (!file || isPairingLoading.value) return
+  const uid = authUser.value?.id
   const decoded = await decodeQrFromImage(file)
+  if (uid !== authUser.value?.id || !target.isConnected || isPairingLoading.value || isPaired.value) return
   const code = decoded ? extractPairingCode(decoded) : ''
   if (!isPairingCode(code)) {
     triggerToast('Nie znaleziono kodu DuoNest na zdjęciu', { type: 'warning' })
@@ -918,39 +882,23 @@ const stopScanner = async () => {
   hasMultipleCameras.value = false
 }
 
-onMounted(async () => {
-  await preparePairingProfile()
-  generateMyQrCode()
-  if (currentUser.value?.pairing_code) {
-    subscribeToPairingChannel(currentUser.value.pairing_code)
-  }
+onMounted(() => { void preparePairingProfile() })
 
-  if (await checkDbPairingStatus() || router.currentRoute.value.path !== '/pairing') return
+const pairingActive = computed(() => router.currentRoute.value.path === '/pairing' &&
+  !isLoggingOut.value && pairingProfileReady.value)
+watch([() => authUser.value?.id, () => currentUser.value.id, pairingActive], ([uid, id, active], _, onCleanup) => {
+  if (!uid || !id || !active || isPaired.value) return
+  const stop = subscribeToPairingChannel()
+  if (stop) onCleanup(stop)
+}, { immediate: true })
 
-  // Poll as a fallback if the partner accepts while this view is open.
-  let polling = false
-  pairingPollInterval = setInterval(async () => {
-    if (polling || isPaired.value || router.currentRoute.value.path !== '/pairing') return
-    polling = true
-    try {
-      await checkDbPairingStatus()
-    } finally {
-      polling = false
-    }
-  }, 2500)
-
-})
-
-watch(() => pairingProfileReady.value ? currentUser.value.pairing_code : '', (newCode) => {
-  if (newCode) {
-    generateMyQrCode()
-    subscribeToPairingChannel(newCode)
-  }
-})
+watch(() => pairingProfileReady.value ? currentUser.value.pairing_code : '', code => {
+  qrCodeDataUrl.value = ''
+  if (code) void generateMyQrCode()
+}, { immediate: true })
 
 onUnmounted(() => {
   void stopScanner()
-  clearInterval(pairingPollInterval)
   clearTimeout(finishPairingTimer)
 })
 </script>

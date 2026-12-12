@@ -1,7 +1,7 @@
 import { stopDuoLocation } from '~/composables/useDuoLocation'
 import { isNativeHistory, nativeHistoryStatus, stopLocationHistory } from '~/composables/useDuoLocationHistory'
 import { trackDuoEmailVerified, trackDuoSignup } from '~/composables/useDuoAnalytics'
-import { needsPairingOnboarding } from '~/composables/useDuoPersonalization'
+import { withDeadline } from '~/utils/asyncDeadline'
 import { closeLocalAccountSession, connectAccountSession, disconnectAccountSession } from '~/composables/useAccountSessions'
 import { ACCOUNT_DELETION_RECEIPT_KEY, type AccountDeletionResult } from '~/utils/accountDeletion'
 import { getFirebaseBridge } from '../useFirebaseBridge'
@@ -67,7 +67,6 @@ const leaveProtectedRoute = () => {
 
 export function useAuthSession(options: {
   loadPartnership: (pid: string, profileId: string, serverOnly: boolean) => Promise<boolean>
-  loadDashboard: (pid: string, serverOnly: boolean) => Promise<boolean>
   triggerToast: (message: string, opts?: { type: 'warning' }) => void
 }) {
   const getDb = () => getFirebaseBridge()
@@ -100,6 +99,7 @@ export function useAuthSession(options: {
         'duonest_current_user',
         'duonest_partner_user',
         'duonest_partnership',
+        'duonest_pet_preview',
         'duonest_shopping',
         'duonest_tasks',
         'duonest_events',
@@ -125,6 +125,13 @@ export function useAuthSession(options: {
     const bridge = getDb()
     if (!hasAttachedAuthListener) {
       hasAttachedAuthListener = true
+      // The first token notification may itself be waiting for a network refresh.
+      restoreTimer = setTimeout(() => {
+        if (isAuthLoading.value && !restorableSessionConfirmed) {
+          authRestoreFailed.value = true
+          void retrySessionRestore()
+        }
+      }, 12000)
       bridge.auth.onAuthStateChange((event: string, session: any) => {
         if (isLoggingOut.value) return
         if (event === 'SESSION_ERROR') {
@@ -194,13 +201,13 @@ export function useAuthSession(options: {
   const retrySessionRestore = async () => {
     if (isLoggingOut.value) return
     clearTimeout(restoreTimer)
-    if (restorableSessionConfirmed && authUser.value) {
+    if (restorableSessionConfirmed && authUser.value && getDb().auth.currentUser?.uid === authUser.value.id) {
       await syncUserProfileWithAuth(authUser.value)
       return
     }
     try {
-      const { data } = await getDb().auth.getSession()
-      if (!isLoggingOut.value) acceptSession(data?.session, true)
+      const { data } = await withDeadline(12000, async () => await getDb().auth.getSession())
+      if (isAuthLoading.value && !isLoggingOut.value && !profileSyncInFlight) acceptSession(data?.session, true)
     } catch {
       if (isAuthLoading.value) scheduleRestoreRetry(retrySessionRestore)
     }
@@ -225,7 +232,10 @@ export function useAuthSession(options: {
     clearTimeout(restoreTimer)
     isAuthLoading.value = true
     const promise = runProfileSync(user).finally(() => {
-      if (profileSyncInFlight?.promise === promise) profileSyncInFlight = null
+      if (profileSyncInFlight?.promise !== promise) return
+      profileSyncInFlight = null
+      // An account change during an await can also end a sync without a result.
+      if (isAuthLoading.value && !isLoggingOut.value) scheduleRestoreRetry(retrySessionRestore)
     })
     profileSyncInFlight = { uid: user.id, promise }
     return promise
@@ -243,7 +253,8 @@ export function useAuthSession(options: {
       const member = await bridge.syncAccount(true)
       if (!stillSignedIn()) return false
       if (!member?.profile_id) throw new Error('Missing account profile')
-      const { data: profile, error } = await bridge.from('profiles', true).eq('id', member.profile_id).maybeSingle()
+      const { data: profile, error } = await withDeadline(12000, () =>
+        bridge.from('profiles', true).eq('id', member.profile_id).maybeSingle().executeFetch())
       if (!stillSignedIn()) return false
       if (error || profile?.auth_user_id !== user.id || !profile.pairing_code ||
           (profile.partnership_id || null) !== member.partnership_id) throw new Error('Profile membership is not ready')
@@ -252,18 +263,16 @@ export function useAuthSession(options: {
       hydrateCurrentUserFromProfile(profile, user)
       if (member.partnership_id) {
         const loaded = await options.loadPartnership(member.partnership_id, profile.id, true)
-        if (!loaded || (!needsPairingOnboarding.value && !await options.loadDashboard(member.partnership_id, true))) {
-          throw new Error('Partnership data is not ready')
-        }
+        if (!loaded) throw new Error('Partnership data is not ready')
       }
       if (!stillSignedIn()) return false
       if (currentUser.value.partnership_id !== member.partnership_id) throw new Error('Membership changed during loading')
       retryDelay = 1500
       authRestoreFailed.value = false
+      // app.vue starts the collection listeners once identity and membership are confirmed.
       isAuthLoading.value = false
       return true
     } catch {
-      if (stillSignedIn()) scheduleRestoreRetry(async () => { await syncUserProfileWithAuth(user) })
       return false
     }
   }

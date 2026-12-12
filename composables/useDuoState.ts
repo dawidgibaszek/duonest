@@ -165,8 +165,7 @@ export const useDuoState = () => {
   // 2. Podsystem sesji i autoryzacji
   const auth = useAuthSession({
     triggerToast: realtime.triggerToast,
-    loadPartnership: (pid, profileId, serverOnly) => pairingSecurity.loadPartnershipAndPartner(pid, profileId, serverOnly),
-    loadDashboard: realtime.loadPartnershipData
+    loadPartnership: (pid, profileId, serverOnly) => pairingSecurity.loadPartnershipAndPartner(pid, profileId, serverOnly)
   })
 
   // 3. Podsystem parowania kont i bezpieczeństwa
@@ -271,7 +270,6 @@ export const useDuoState = () => {
     disconnectPartnership: pairingSecurity.disconnectPartnership,
     clearPartnershipData: pairingSecurity.clearPartnershipData,
     subscribeToPairingChannel: pairingSecurity.subscribeToPairingChannel,
-    checkDbPairingStatus: pairingSecurity.checkDbPairingStatus,
     verifyUserAndPartnershipAccess: pairingSecurity.verifyUserAndPartnershipAccess,
     normalizePairingCode,
 

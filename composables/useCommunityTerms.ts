@@ -1,4 +1,5 @@
 import { getFirebaseBridge } from './useFirebaseBridge'
+import { withDeadline } from '~/utils/asyncDeadline'
 
 let acceptedUid: string | undefined
 let acceptanceRead: { uid: string; result: Promise<{ accepted: boolean; version: number }> } | undefined
@@ -6,7 +7,8 @@ let acceptanceRead: { uid: string; result: Promise<{ accepted: boolean; version:
 export async function readCommunityTerms(uid: string) {
   if (acceptedUid === uid) return { accepted: true, version: 0 }
   if (acceptanceRead?.uid === uid) return acceptanceRead.result
-  const result = getFirebaseBridge().callApi<{ accepted: boolean; version: number }>('/api/community', { action: 'terms' })
+  const result = withDeadline(12000, signal =>
+    getFirebaseBridge().callApi<{ accepted: boolean; version: number }>('/api/community', { action: 'terms' }, signal))
   acceptanceRead = { uid, result }
   try {
     const status = await result

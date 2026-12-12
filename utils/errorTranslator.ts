@@ -152,7 +152,7 @@ export function translateAppError(err: unknown, fallback = GENERIC_FALLBACK): st
   }
 
   if (msg.includes('invalid_pairing_input') || msg.includes('invalid pairing code')) {
-    return 'Wprowadzony kod parowania ma nieprawidłowy format. Prawidłowy kod to np. DN-8K4P2Q.'
+    return 'Kod parowania ma 7 znaków, np. 8K4P2QZ. Sprawdź kod na drugim telefonie.'
   }
 
   if (msg.includes('pairing_rate_limited') || msg.includes('zbyt wiele nieudanych prób parowania')) {

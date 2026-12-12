@@ -17,7 +17,8 @@ export default defineNuxtConfig({
 
   experimental: {
     appManifest: false,
-    watcher: 'chokidar'
+    // Share Vite's recursive watcher so edits and new components both reach HMR.
+    watcher: 'builder'
   },
 
   modules: [
@@ -35,8 +36,7 @@ export default defineNuxtConfig({
     }
   ],
 
-  watchers: { chokidar: { depth: 0 } },
-  ignore: ['**/android/**', '**/ios/**', '**/node_modules/**', '**/NVIDIA Corporation/**', '**/.*/**', '**/dist*/**'],
+  ignore: ['**/android', '**/ios', '**/node_modules', '**/NVIDIA Corporation', '**/.*/**', '/dist', '/dist-hosting', '/functions/lib'],
 
   vite: {
     optimizeDeps: {
@@ -50,9 +50,6 @@ export default defineNuxtConfig({
         'firebase/database',
         'firebase/storage'
       ]
-    },
-    server: {
-      watch: null
     }
   },
 
@@ -137,6 +134,7 @@ export default defineNuxtConfig({
         { name: 'twitter:image', content: 'https://duonestapp.pl/icon.png' }
       ],
       link: [
+        { rel: 'stylesheet', href: '/boot.css' },
         { rel: 'canonical', href: 'https://duonestapp.pl' },
         { rel: 'icon', type: 'image/svg+xml', href: '/logo.svg?v=4' },
         { rel: 'icon', type: 'image/png', sizes: '512x512', href: '/favicon.png?v=4' },

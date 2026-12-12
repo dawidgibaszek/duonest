@@ -7,7 +7,6 @@
     aria-live="polite"
   >
     <div
-      ref="cardRef"
       class="duo-toast-pill"
       :class="[
         `type-${toast.type || 'success'}`,
@@ -211,7 +210,7 @@
       </div>
 
       <!-- Message Text -->
-      <span class="toast-message" :title="toast.message">{{ toast.message }}</span>
+      <span :key="toast.id" ref="messageRef" class="toast-message">{{ toast.message }}</span>
 
       <!-- Mini Dismiss Button -->
       <button
@@ -230,7 +229,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
+import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
 import { gameControllerOutline } from 'ionicons/icons'
 import { useDuoState } from '~/composables/useDuoState'
 
@@ -239,7 +238,7 @@ const { activeToastItem, dismissToast } = useDuoState()
 const toast = computed(() => activeToastItem.value)
 
 // Drag & touch state
-const cardRef = ref<HTMLElement | null>(null)
+const messageRef = ref<HTMLElement | null>(null)
 const isDragging = ref(false)
 const isEntering = ref(false)
 const exitClass = ref<string>('')
@@ -250,10 +249,11 @@ const dragOpacity = ref(1)
 
 let startX = 0
 let startY = 0
+let scrollableMessage = false
 let activePointerId: number | null = null
 
 // Timer management
-let timerId: any = null
+let timerId: ReturnType<typeof setTimeout> | undefined
 
 const cardTransformStyle = computed(() => {
   if (exitClass.value) {
@@ -279,8 +279,10 @@ const cardTransformStyle = computed(() => {
 
 const startAutoDismissTimer = (duration: number) => {
   clearTimeout(timerId)
-  // Fast, unobtrusive duration (2400ms default)
-  const time = Math.min(duration || 2400, 3200)
+  // Use the rendered lines so narrow screens and enlarged text get more reading time.
+  const message = messageRef.value
+  const lines = message ? Math.round(message.scrollHeight / parseFloat(getComputedStyle(message).lineHeight)) : 1
+  const time = lines > 2 ? Math.max(duration, Math.min(lines * 1100, 10000)) : duration
   timerId = setTimeout(() => {
     triggerDismiss('up')
   }, time)
@@ -289,7 +291,8 @@ const startAutoDismissTimer = (duration: number) => {
 // Watch toast item changes
 watch(
   () => toast.value?.id,
-  (newId) => {
+  async (newId) => {
+    clearTimeout(timerId)
     if (newId && toast.value) {
       exitClass.value = ''
       dragX.value = 0
@@ -302,10 +305,10 @@ watch(
         isEntering.value = false
       }, 260)
 
-      startAutoDismissTimer(toast.value.duration || 2400)
-    } else {
-      clearTimeout(timerId)
-      timerId = null
+      await nextTick()
+      if (toast.value?.id === newId && messageRef.value && !isDragging.value && !exitClass.value) {
+        startAutoDismissTimer(toast.value.duration || 2400)
+      }
     }
   },
   { immediate: true }
@@ -334,6 +337,8 @@ const triggerDismiss = (direction: 'up' | 'left' | 'right') => {
 // Touch Gestures
 const onTouchStart = (e: TouchEvent) => {
   if (exitClass.value || e.touches.length !== 1) return
+  const message = messageRef.value
+  scrollableMessage = !!message && e.target === message && message.scrollHeight > message.clientHeight
   startX = e.touches[0].clientX
   startY = e.touches[0].clientY
   isDragging.value = true
@@ -345,7 +350,9 @@ const onTouchMove = (e: TouchEvent) => {
   const currentX = e.touches[0].clientX
   const currentY = e.touches[0].clientY
   const deltaX = currentX - startX
-  const deltaY = currentY - startY
+  // Leave vertical movement to the text scroller, but keep swipe-to-dismiss sideways.
+  const deltaY = scrollableMessage ? 0 : currentY - startY
+  if (scrollableMessage && Math.abs(currentY - startY) > Math.abs(deltaX)) return
 
   const offsetY = deltaY < 0 ? deltaY : deltaY * 0.25
   dragX.value = deltaX
@@ -446,7 +453,7 @@ onUnmounted(() => {
   top: 0;
   left: 0;
   right: 0;
-  padding-top: max(env(safe-area-inset-top), 8px);
+  padding-top: max(var(--ion-safe-area-top, env(safe-area-inset-top, 0px)), 8px);
   padding-left: 12px;
   padding-right: 12px;
   display: flex;
@@ -465,7 +472,8 @@ onUnmounted(() => {
   align-items: center;
   gap: 8px;
   min-height: 42px;
-  max-width: min(calc(100vw - 24px), 380px);
+  min-width: 0;
+  max-width: min(100%, 380px);
   padding: 4px 6px;
   border: 1px solid var(--dn-accent-deep);
   border-radius: 24px;
@@ -500,15 +508,16 @@ onUnmounted(() => {
 .icon-warning { --toast-tone: var(--dn-icon-coral); --toast-glyph: var(--dn-glyph-coral); }
 .toast-message {
   min-width: 0;
+  margin-block: 4px;
+  max-height: 50vh;
+  max-height: 50dvh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   color: var(--dn-ink);
   font-size: 13px;
   font-weight: 700;
   line-height: 1.3;
   overflow-wrap: anywhere;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
 }
 .toast-close-btn {
   --dn-button-surface: var(--dn-button-state, transparent);

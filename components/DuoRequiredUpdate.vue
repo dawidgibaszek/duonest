@@ -1,9 +1,5 @@
 <template>
-  <main v-if="checking" class="update-screen update-screen--checking" role="status">
-    <img src="/logo.svg" alt="DuoNest" width="80" height="80">
-    <ion-spinner name="crescent" aria-hidden="true" />
-    <span class="ion-sr-only">Sprawdzanie aktualizacji</span>
-  </main>
+  <DuoBoot v-if="checking" label="Sprawdzanie aktualizacji" />
   <main v-else class="update-screen" aria-labelledby="duo-update-title">
     <div class="update-card">
       <div class="update-art" aria-hidden="true">
@@ -30,6 +26,7 @@
 <script setup lang="ts">
 import { computed, ref, watchEffect } from 'vue'
 import { arrowDownOutline } from 'ionicons/icons'
+import DuoBoot from '~/components/DuoBoot.vue'
 
 const props = defineProps<{ checking: boolean; url?: string }>()
 const websiteUpdate = computed(() => props.url === 'https://duonestapp.pl/')
@@ -49,13 +46,6 @@ watchEffect(() => heading.value?.focus({ preventScroll: true }), { flush: 'post'
     max(24px, env(safe-area-inset-bottom)) max(24px, env(safe-area-inset-left));
   background: var(--dn-bg, #fff);
   color: var(--dn-ink);
-}
-
-.update-screen--checking {
-  align-items: center;
-  justify-content: center;
-  gap: 24px;
-  background: var(--dn-cream);
 }
 
 .update-card {

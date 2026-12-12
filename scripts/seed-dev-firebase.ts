@@ -49,6 +49,9 @@ export async function seedDevFirebase() {
   const bucket = getStorage(app).bucket()
 
   try {
+    // The CLI may load rules only for <project>-default-rtdb. The app and
+    // membership mirror use the <project> namespace in the local emulator.
+    await rtdb.setRules(await readFile(new URL('../database.rules.json', import.meta.url), 'utf8'))
     const [first, second] = await Promise.all(['test@test.pl', 'test2@test.pl'].map(async (email, index) => {
       const settings = { email, password: 'test123', emailVerified: true, displayName: `Test ${index + 1}` }
       const existing = await auth.getUserByEmail(email).catch((error: { code?: string }) => {

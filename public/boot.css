@@ -1,0 +1,150 @@
+/* Shared by the static shell, version check and Vue session restore. */
+@font-face {
+  font-family: 'DuoNest Boot';
+  src: url('/fonts/nunito-latin.woff2') format('woff2');
+  font-weight: 400 900;
+  font-display: swap;
+}
+
+.dn-boot {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  padding: max(16px, env(safe-area-inset-top)) 16px max(16px, env(safe-area-inset-bottom));
+  overflow: auto;
+  isolation: isolate;
+  background:
+    radial-gradient(ellipse 75% 39% at 2% -16%, #fff8fbbb 99.5%, transparent 100%),
+    radial-gradient(ellipse 85% 40% at 103% 117%, #f8d7e988 99.5%, transparent 100%),
+    #fdeaf4;
+  color: var(--dn-auth-ink, #241e21);
+  font-family: var(--ion-font-family, 'DuoNest Boot', sans-serif);
+  text-align: center;
+}
+
+.dn-boot-brand {
+  display: grid;
+  justify-items: center;
+  gap: 20px;
+}
+
+.dn-boot-mark {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 154px;
+  height: 154px;
+  border-radius: 50%;
+  background: #fffaf5;
+  box-shadow: 0 0 0 8px #ffffff50, 0 12px 28px #b7558214;
+}
+
+.dn-boot-mark img { display: block; transform: translateY(7px); }
+.dn-boot-mark::before,
+.dn-boot-mark::after {
+  content: '';
+  position: absolute;
+  width: 20px;
+  height: 24px;
+  left: -20px;
+  top: 24px;
+  background: var(--dn-icon-rose, #f080b3);
+  clip-path: polygon(50% 0, 62% 36%, 100% 50%, 62% 63%, 50% 100%, 38% 63%, 0 50%, 38% 36%);
+}
+.dn-boot-mark::after {
+  inset: auto -17px 18px auto;
+  width: 15px;
+  height: 18px;
+  background: var(--dn-icon-lilac, #b395ed);
+}
+.dn-boot-heart {
+  position: absolute;
+  top: 24px;
+  width: 13px;
+  height: 13px;
+  background: var(--dn-glyph-rose, #d64199);
+  transform: rotate(45deg);
+  border-radius: 2px;
+}
+.dn-boot-heart::before, .dn-boot-heart::after {
+  content: '';
+  position: absolute;
+  inset: -50% 0 50%;
+  background: inherit;
+  border-radius: 50%;
+}
+.dn-boot-heart::after { inset: 0 50% 0 -50%; }
+.dn-boot-name {
+  font: 900 34px/1.1 'DuoNest Boot', sans-serif;
+  letter-spacing: -.045em;
+}
+.dn-boot-dots { display: flex; gap: 7px; padding-block: 4px; }
+.dn-boot-dots i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--dn-glyph-rose, #d64199);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .dn-boot-heart { animation: dn-pulse 1.8s ease-in-out infinite; }
+  .dn-boot-dots i { animation: dn-wave 1.2s ease-in-out infinite; }
+  .dn-boot-dots i:nth-child(2) { animation-delay: -.99s; }
+  .dn-boot-dots i:nth-child(3) { animation-delay: -.78s; }
+}
+@keyframes dn-pulse {
+  0%, 60%, 100% { transform: translateY(1px) rotate(45deg) scale(.93); }
+  28% { transform: translateY(-3px) rotate(45deg) scale(1.13); }
+}
+@keyframes dn-wave {
+  0%, 68%, 100% { transform: translateY(0); opacity: .35; }
+  34% { transform: translateY(-5px); opacity: 1; }
+}
+
+.dn-boot-retry {
+  position: absolute;
+  top: calc(50% + 152px);
+  max-width: 380px;
+  padding: 0 16px max(20px, env(safe-area-inset-bottom));
+  font-size: 15px;
+  line-height: 1.45;
+}
+.dn-boot-retry p { margin: 0 0 14px; }
+.dn-boot-retry-actions { display: flex; justify-content: center; flex-wrap: wrap; gap: 8px; }
+.dn-boot-retry button, .dn-boot-reload {
+  box-sizing: border-box;
+  padding: 12px 18px;
+  min-height: 46px;
+  border: none;
+  border-radius: 24px;
+  color: white;
+  background: var(--dn-ink, #241e21);
+  font: 800 15px/1.4 var(--ion-font-family, 'DuoNest Boot', sans-serif);
+  cursor: pointer;
+  text-decoration: none;
+}
+.dn-boot-retry button + button { background: white; color: inherit; }
+.dn-boot-retry :is(button, a):focus-visible { outline: 3px solid var(--dn-glyph-rose, #d64199); outline-offset: 3px; }
+.dn-boot-retry :is(button, a):active { opacity: .8; }
+.dn-boot-retry button:disabled { opacity: .6; }
+.dn-boot-reload { display: inline-flex; align-items: center; }
+.dn-boot-static { position: fixed; z-index: 99999; }
+.dn-boot-static .dn-boot-retry { visibility: hidden; animation: dn-offer-reload 0s 15s forwards; }
+@keyframes dn-offer-reload { to { visibility: visible; } }
+
+@media (max-height: 710px) {
+  .dn-boot { align-content: safe center; gap: 20px; }
+  .dn-boot:not(.dn-boot-static) .dn-boot-retry { position: static; padding-bottom: 0; }
+  .dn-boot-static .dn-boot-retry { top: calc(50% + 110px); }
+  .dn-boot-brand { gap: 12px; }
+  .dn-boot-mark { width: 108px; height: 108px; }
+  .dn-boot-mark img { width: 96px; height: 96px; }
+  .dn-boot-heart { top: 16px; }
+  .dn-boot-name { font-size: 28px; }
+}
+@media (max-height: 440px) and (min-width: 460px) {
+  .dn-boot-recovering { grid-template-columns: 2fr 3fr; }
+  .dn-boot-retry { padding-inline: 0; }
+}

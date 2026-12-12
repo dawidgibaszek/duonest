@@ -1,3 +1,4 @@
+import { withDeadline } from '~/utils/asyncDeadline'
 import {
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
@@ -424,15 +425,18 @@ export class FirebaseBridge {
   private accountSyncCache: { uid: string; at: number; result: any } | null = null
   private accountSyncInFlight: { uid: string; promise: Promise<any> } | null = null
 
-  public async callApi<T = any>(path: string, body: object = {}, timeoutMs = 10_000): Promise<T> {
+  public async callApi<T = any>(path: string, body: object = {}, timeout: number | AbortSignal = 10_000): Promise<T> {
     const user = this.auth.currentUser
     if (!user) throw Object.assign(new Error('Brak autoryzacji'), { status: 401 })
     const token = await user.getIdToken()
+    if (typeof timeout !== 'number' && (timeout.aborted || this.auth.currentUser !== user)) {
+      throw new DOMException('Request cancelled', 'AbortError')
+    }
     const res = await fetch(path, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
       body: JSON.stringify(body),
-      signal: AbortSignal.timeout(timeoutMs)
+      signal: typeof timeout === 'number' ? AbortSignal.timeout(timeout) : timeout
     })
     const json = await res.json().catch(() => null)
     if (!res.ok) {
@@ -459,7 +463,7 @@ export class FirebaseBridge {
 
     const promise = (async () => {
       try {
-        const result = await this.callApi('/api/account/sync')
+        const result = await withDeadline(12000, signal => this.callApi('/api/account/sync', {}, signal))
         if (this.auth.currentUser?.uid !== uid) return null
         this.accountSyncCache = { uid, at: Date.now(), result }
         return result
@@ -996,8 +1000,7 @@ export class FirebaseBridge {
     }
   }
 
-  /** Reads the caller's canonical profile (falls back to client-side lookups). */
-  public async pairWithCode(code: string, displayName: string | null) {
+  public async pairWithCode(code: string, displayName: string | null, signal: AbortSignal) {
     if (!this.auth.currentUser) {
       return { data: { error: 'verified_authentication_required' }, error: null }
     }
@@ -1005,11 +1008,12 @@ export class FirebaseBridge {
       const data = await this.callApi('/api/pairing/pair', {
         pairing_input: code,
         display_name: displayName
-      })
-      this.accountSyncCache = null
+      }, signal)
       return { data, error: null }
     } catch (err: any) {
       return { data: { error: err?.message || 'Błąd parowania' }, error: err }
+    } finally {
+      this.accountSyncCache = null
     }
   }
 
