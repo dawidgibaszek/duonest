@@ -36,10 +36,10 @@ const fail = (status: number, error: string, extra: Record<string, any> = {}): M
 // Last.fm API
 // -----------------------------------------------------------------------------
 function lastFmConfig() {
-  const apiKey = process.env.LASTFM_API_KEY || ''
-  const sharedSecret = process.env.LASTFM_SHARED_SECRET || ''
-  if (!apiKey) return null
-  return { apiKey, sharedSecret }
+  const apiKey = process.env.LASTFM_API_KEY?.trim()
+  const sharedSecret = process.env.LASTFM_SHARED_SECRET?.trim()
+  if (!apiKey || apiKey === 'local') return null
+  return { apiKey, sharedSecret: sharedSecret === 'local' ? undefined : sharedSecret }
 }
 
 const NOT_CONFIGURED = 'Integracja Last.fm nie jest skonfigurowana na serwerze'
@@ -374,7 +374,7 @@ async function status(db: Db, me: MusicCaller): Promise<MusicResult> {
 /** Builds the Last.fm login URL; the callback lands on the web app (Last.fm only allows http(s) callbacks). */
 function start(origin: string | undefined): MusicResult {
   const config = lastFmConfig()
-  if (!config) return fail(503, NOT_CONFIGURED)
+  if (!config?.sharedSecret) return fail(503, NOT_CONFIGURED)
   const base = origin && /^https?:\/\//i.test(origin) ? origin : SITE_ORIGIN
   const authUrl = new URL('https://www.last.fm/api/auth/')
   authUrl.searchParams.set('api_key', config.apiKey)

@@ -711,7 +711,10 @@ export const api = onRequest(
     cors: true,
     invoker: 'public',
     serviceAccount: apiServiceAccount,
-    secrets: [defineSecret('APNS_KEY_PRODUCTION'), defineSecret('APNS_KEY_SANDBOX'), defineSecret('RESEND_API_KEY')]
+    secrets: [
+      defineSecret('APNS_KEY_PRODUCTION'), defineSecret('APNS_KEY_SANDBOX'), defineSecret('RESEND_API_KEY'),
+      defineSecret('LASTFM_API_KEY'), defineSecret('LASTFM_SHARED_SECRET')
+    ]
   },
   app
 )
