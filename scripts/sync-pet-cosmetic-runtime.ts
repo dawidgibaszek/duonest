@@ -2,23 +2,13 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { DUONEST_PROJECT_ID } from '../functions/src/firebaseProject'
 import { PET_FUR_PALETTES } from '../functions/src/petFurLegacy'
 import { PET_SPECIES } from '../functions/src/petSpecies'
-import { DUONEST_EMULATOR_PROJECT_ID } from '../utils/firebaseEmulatorProject'
-import { productionToken } from './import-dev-pet-catalogs'
+import { petStorageTarget, petSyncRequest } from './petFirebase'
 
 export async function syncPetCosmeticRuntime(apply: boolean, production = false, version = 'v2') {
   assert.match(version, /^v[1-9]\d{0,7}$/)
-  const project = production ? DUONEST_PROJECT_ID : DUONEST_EMULATOR_PROJECT_ID
-  const storageHost = process.env.FIREBASE_STORAGE_EMULATOR_HOST ?? ''
-  if (production) {
-    assert.ok(!storageHost && !process.env.FIRESTORE_EMULATOR_HOST, 'Wyłącz zmienne emulatorów przed publikacją.')
-  } else {
-    assert.match(storageHost, /^(127\.0\.0\.1|localhost):\d+$/)
-  }
-  const origin = production ? 'https://storage.googleapis.com' : `http://${storageHost}`
-  const bucket = `${project}.${production ? 'firebasestorage.app' : 'appspot.com'}`
+  const { project, bucket, storage: origin } = petStorageTarget(production)
   const prefix = 'pet-wardrobe/runtime'
   const runtime = new URL('../tools/pet-assets/runtime/', import.meta.url)
   const species = Object.keys(PET_SPECIES)
@@ -42,11 +32,7 @@ export async function syncPetCosmeticRuntime(apply: boolean, production = false,
   ]).map(async asset => ({ ...asset, bytes: await readFile(asset.source) })))
   if (!apply) return { project, version, assets: assets.length }
 
-  const authorization = `Bearer ${production ? await productionToken() : 'owner'}`
-  const request = (url: string, options?: RequestInit) => fetch(url, {
-    signal: AbortSignal.timeout(20_000), redirect: 'error', ...options,
-    headers: { Authorization: authorization, ...options?.headers }
-  })
+  const request = await petSyncRequest(production)
   const objectUrl = (path: string) => `${origin}/storage/v1/b/${bucket}/o/${encodeURIComponent(path)}`
   function upload(path: string, bytes: Buffer, type: string, generation: string) {
     const query = new URLSearchParams({ name: path, uploadType: 'media', ifGenerationMatch: generation })

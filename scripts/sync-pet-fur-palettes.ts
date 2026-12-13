@@ -3,18 +3,15 @@ import { readFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { DUONEST_PROJECT_ID } from '../functions/src/firebaseProject'
 import { PET_SPECIES } from '../functions/src/petSpecies'
 import { PET_FUR_PALETTES, isLegacyPetFurTone } from '../functions/src/petFurLegacy'
 import {
   furPreviewPath, PET_WARDROBE_CATALOG_COLLECTION, PET_WARDROBE_LIMITS
 } from '../functions/src/petWardrobe'
-import { DUONEST_EMULATOR_PROJECT_ID } from '../utils/firebaseEmulatorProject'
-import { productionToken } from './import-dev-pet-catalogs'
+import { loopback, petStorageTarget, petSyncRequest } from './petFirebase'
 
 const requireFunctions = createRequire(new URL('../functions/package.json', import.meta.url))
 const sharp = requireFunctions('sharp') as typeof import('sharp')
-const loopback = /^(127\.0\.0\.1|localhost):\d+$/
 const metaPath = 'pet_wardrobe_meta/catalog'
 const coatPrice = '30'
 
@@ -22,25 +19,12 @@ type Field = { stringValue?: string; booleanValue?: boolean; integerValue?: stri
 type CatalogDocument = { name: string; fields?: Record<string, Field>; updateTime: string }
 
 export async function syncPetFurPalettes(apply: boolean, production = false, setPrice = false) {
-  const project = production ? DUONEST_PROJECT_ID : DUONEST_EMULATOR_PROJECT_ID
+  const { project, storage, bucket } = petStorageTarget(production)
   const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST ?? ''
-  const storageHost = process.env.FIREBASE_STORAGE_EMULATOR_HOST ?? ''
-  if (production) {
-    assert.ok(!firestoreHost && !storageHost, 'Wyłącz zmienne emulatorów przed aktualizacją produkcji.')
-  } else {
-    assert.match(firestoreHost, loopback)
-    assert.match(storageHost, loopback)
-  }
-
+  if (!production) assert.match(firestoreHost, loopback)
   const database = `projects/${project}/databases/(default)/documents`
   const firestore = `${production ? 'https://firestore.googleapis.com' : `http://${firestoreHost}`}/v1/${database}`
-  const storage = production ? 'https://storage.googleapis.com' : `http://${storageHost}`
-  const bucket = `${project}.${production ? 'firebasestorage.app' : 'appspot.com'}`
-  const authorization = `Bearer ${production ? await productionToken() : 'owner'}`
-  const request = (url: string, options?: RequestInit) => fetch(url, {
-    signal: AbortSignal.timeout(20_000), redirect: 'error', ...options,
-    headers: { Authorization: authorization, ...options?.headers }
-  })
+  const request = await petSyncRequest(production)
   async function getDocument(path: string) {
     const response = await request(`${firestore}/${path}`)
     if (response.status === 404) return null
