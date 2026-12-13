@@ -454,8 +454,8 @@ onUnmounted(() => {
   left: 0;
   right: 0;
   padding-top: max(var(--ion-safe-area-top, env(safe-area-inset-top, 0px)), 8px);
-  padding-left: 12px;
-  padding-right: 12px;
+  padding-left: max(12px, env(safe-area-inset-left, 0px));
+  padding-right: max(12px, env(safe-area-inset-right, 0px));
   display: flex;
   justify-content: center;
   align-items: flex-start;
@@ -473,7 +473,7 @@ onUnmounted(() => {
   gap: 8px;
   min-height: 42px;
   min-width: 0;
-  max-width: min(100%, 380px);
+  max-width: min(100%, 28rem);
   padding: 4px 6px;
   border: 1px solid var(--dn-accent-deep);
   border-radius: 24px;
@@ -507,17 +507,24 @@ onUnmounted(() => {
 .icon-movies,.icon-savings,.icon-minigames { --toast-tone: var(--dn-icon-lilac); --toast-glyph: var(--dn-glyph-lilac); }
 .icon-warning { --toast-tone: var(--dn-icon-coral); --toast-glyph: var(--dn-glyph-coral); }
 .toast-message {
+  flex: 1 1 auto;
   min-width: 0;
   margin-block: 4px;
   max-height: 50vh;
   max-height: 50dvh;
+  max-height: round(down, 50dvh, 1lh);
   overflow-y: auto;
   overscroll-behavior: contain;
   color: var(--dn-ink);
-  font-size: 13px;
+  font-size: 0.875rem;
   font-weight: 700;
-  line-height: 1.3;
-  overflow-wrap: anywhere;
+  line-height: 1.4;
+  text-align: start;
+  white-space: normal;
+  text-wrap: balance;
+  word-break: normal;
+  hyphens: none;
+  overflow-wrap: break-word;
 }
 .toast-close-btn {
   --dn-button-surface: var(--dn-button-state, transparent);
