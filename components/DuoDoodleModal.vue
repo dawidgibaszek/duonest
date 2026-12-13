@@ -2,126 +2,118 @@
   <ion-modal
     :is-open="isOpen"
     :can-dismiss="canDismissDoodle"
+    :focus-trap="!confirmState.isOpen"
     :aria-labelledby="titleId"
-    class="duo-doodle-modal"
+    class="duo-doodle-modal section-page--drawing"
     @didDismiss="emit('close')"
   >
-    <div class="doodle-studio">
+    <div class="doodle-studio dn-local-button-colors" data-no-swipe>
       <header class="doodle-header">
-        <button type="button" class="doodle-icon-btn" aria-label="Zamknij rysunek" @click="handleClose">
+        <button type="button" aria-label="Zamknij rysunek" @click="handleClose">
           <ion-icon :icon="ioniconsCloseOutline" aria-hidden="true" />
         </button>
-
-        <div class="doodle-heading">
-          <h2 :id="titleId">Rysunek dla drugiej osoby</h2>
+        <div>
+          <h2 :id="titleId">Twój rysunek</h2>
+          <span role="status">{{ saveStatus }}</span>
         </div>
-
-        <button
-          type="button"
-          class="dn-button-primary doodle-save-btn"
-          :disabled="!editorReady || isSavingDoodle || (!hasLocalChanges && !savedInSession && strokes.length === 0)"
-          @click="handleSave"
-        >
+        <button type="button" class="doodle-save-btn"
+          :disabled="!editorReady || isClosing || (!hasLocalChanges && !savedInSession && !strokes.length && !activeStroke)"
+          @click="handleSave">
           Gotowe
         </button>
       </header>
 
-      <div
-        ref="containerRef"
-        class="doodle-canvas-container"
-        data-no-swipe
-        @pointerdown="handlePointerDown"
-        @pointermove="handlePointerMove"
-        @pointerup="handlePointerUp"
-        @pointercancel="handlePointerUp"
-        @lostpointercapture.self="handlePointerUp"
-      >
-        <div class="doodle-board" :style="{ width: boardWidth + 'px' }">
-          <canvas
-            ref="canvasRef"
-            class="doodle-touch-canvas"
-            :width="canvasWidth"
-            :height="canvasHeight"
-            aria-label="Płótno Twojego rysunku"
-            @contextrestored="redrawFullCanvas"
-          ></canvas>
-
-          <div v-if="!editorReady || strokes.length === 0" class="doodle-canvas-hint">
-            <ion-icon :icon="ioniconsBrushOutline" aria-hidden="true" />
-            <p role="status">{{ editorReady ? 'Rysuj jednym palcem. Dwoma powiększaj i przesuwaj płótno.' : editorLoadFailed ? 'Nie udało się wczytać rysunku' : 'Wczytywanie rysunku…' }}</p>
-          </div>
-        </div>
-      </div>
-
-      <footer class="doodle-toolbar" aria-label="Narzędzia rysowania">
-        <div class="doodle-toolbar-actions">
-          <div class="doodle-segment doodle-tool-modes" role="group" aria-label="Narzędzie">
-            <button type="button" :aria-pressed="currentTool === 'brush'" @click="setTool('brush')">
-              <ion-icon :icon="ioniconsBrushOutline" aria-hidden="true" />
-              <span>Pędzel</span>
-            </button>
-            <button type="button" :aria-pressed="currentTool === 'eraser'" @click="setTool('eraser')">
-              <DuoIcon name="eraser" :size="16" aria-hidden="true" />
-              <span>Gumka</span>
-            </button>
-          </div>
-
-          <div class="doodle-canvas-actions">
-            <button
-              type="button"
-              class="doodle-icon-btn"
-              :disabled="isClosing || strokes.length === 0"
-              aria-label="Cofnij ostatnią kreskę"
-              @click="handleUndo"
-            >
+      <div class="doodle-workspace">
+        <div class="doodle-controls">
+          <div role="group" aria-label="Historia rysunku">
+            <button type="button" :disabled="!canUndo" aria-label="Cofnij" title="Cofnij" @click="undo">
               <ion-icon :icon="ioniconsArrowUndoOutline" aria-hidden="true" />
             </button>
-            <button
-              type="button"
-              class="doodle-icon-btn"
-              :disabled="isClosing || strokes.length === 0"
-              aria-label="Wyczyść rysunek"
-              @click="handleClear"
-            >
+            <button type="button" :disabled="!canRedo" aria-label="Ponów" title="Ponów" @click="redo">
+              <ion-icon :icon="ioniconsArrowRedoOutline" aria-hidden="true" />
+            </button>
+            <button type="button" :disabled="busy || !strokes.length" aria-label="Wyczyść rysunek" title="Wyczyść rysunek" @click="handleClear">
               <ion-icon :icon="ioniconsTrashOutline" aria-hidden="true" />
             </button>
           </div>
-        </div>
-
-        <div class="doodle-size-control">
-          <span :id="sizeLabelId" class="doodle-control-label">Rozmiar</span>
-          <div class="doodle-segment doodle-sizes" role="group" :aria-labelledby="sizeLabelId">
-            <button
-              v-for="option in currentSizeOptions"
-              :key="option.size"
-              type="button"
-              :aria-label="option.label"
-              :aria-pressed="currentSize === option.size"
-              @click="setSize(option.size)"
-            >
-              <span
-                class="doodle-size-dot"
-                :class="{ eraser: currentTool === 'eraser' }"
-                :style="{ '--dot-size': option.dotSize + 'px' }"
-                aria-hidden="true"
-              ></span>
+          <div role="group" aria-label="Powiększenie">
+            <button type="button" aria-label="Pomniejsz" :disabled="zoom <= 1 || busy" @click="zoomTo(zoom - 0.5)">
+              <ion-icon :icon="ioniconsRemoveOutline" aria-hidden="true" />
+            </button>
+            <button type="button" class="doodle-zoom" aria-label="Pokaż cały rysunek" title="Pokaż cały rysunek"
+              :disabled="busy" @click="zoomTo(1)">{{ Math.round(zoom * 100) }}%</button>
+            <button type="button" aria-label="Powiększ" :disabled="zoom >= MAX_ZOOM || busy" @click="zoomTo(zoom + 0.5)">
+              <ion-icon :icon="ioniconsAddOutline" aria-hidden="true" />
             </button>
           </div>
         </div>
+        <div
+          ref="containerRef"
+          class="doodle-canvas-container"
+          @pointerdown="handlePointerDown"
+          @pointermove="handlePointerMove"
+          @pointerup="handlePointerUp"
+          @pointercancel="handlePointerUp"
+          @lostpointercapture.self="handlePointerUp"
+          @contextmenu.prevent
+        >
+          <div class="doodle-board" :style="{ width: viewportWidth + 'px', height: viewportHeight + 'px' }">
+            <canvas ref="canvasRef" class="doodle-touch-canvas" :class="{ panning: moving }"
+              :width="canvasWidth" :height="canvasHeight" aria-label="Płótno Twojego rysunku"
+              @contextrestored="scheduleRedraw"></canvas>
+            <div v-if="!editorReady || (!strokes.length && !activeStroke && zoom === 1)" class="doodle-canvas-hint">
+              <svg v-if="editorReady" viewBox="0 0 124 48" fill="none" stroke="currentColor"
+                stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M3 32C24 10 39 42 57 34C73 27 89 9 76 5C68 2 62 12 61 16C58 3 43 2 43 14C43 26 58 37 63 41C83 19 96 39 121 18"/>
+              </svg>
+              <p role="status">{{ editorReady ? 'Narysuj coś miłego' : editorLoadFailed ? 'Nie udało się wczytać rysunku' : 'Wczytywanie rysunku…' }}</p>
+            </div>
+          </div>
+        </div>
+        <p class="doodle-help">
+          <template v-if="zoom > 1">Wybierz {{ Math.round(zoom * 100) }}%, aby zobaczyć całą kartkę.</template>
+          <template v-else>
+            <span class="touch-tip">Dwoma palcami powiększaj i przesuwaj kartkę.</span>
+            <span class="mouse-tip">Powiększ kartkę przyciskiem +, żeby dorysować szczegóły.</span>
+          </template>
+        </p>
+      </div>
 
-        <div class="doodle-color-control" :class="{ inactive: currentTool === 'eraser' }">
-          <label class="doodle-control-label" :for="colorId">Kolor</label>
-          <input
-            :id="colorId"
-            v-model.number="colorPosition"
-            class="doodle-color-range"
-            type="range"
-            min="0"
-            :max="lastColorPosition"
-            :disabled="currentTool === 'eraser'"
-            :style="{ '--doodle-color': currentColor, '--doodle-spectrum': colorSpectrum }"
-            @change="bumpDrawingIdleTimer"
-          />
+      <footer class="doodle-toolbar" aria-label="Narzędzia rysowania">
+        <div class="doodle-tools" role="group" aria-label="Narzędzie">
+          <button type="button" :aria-pressed="!moving && currentTool === 'brush'" @click="setTool('brush')">
+            <ion-icon :icon="ioniconsBrushOutline" aria-hidden="true" /> Pędzel
+          </button>
+          <button type="button" :aria-pressed="!moving && currentTool === 'eraser'" @click="setTool('eraser')">
+            <DuoIcon name="eraser" :size="19" aria-hidden="true" /> Gumka
+          </button>
+          <button type="button" :aria-pressed="moving" :disabled="zoom === 1" @click="moving = !moving">
+            <ion-icon :icon="ioniconsHandLeftOutline" aria-hidden="true" /> Przesuń
+          </button>
+        </div>
+        <label class="doodle-width">
+          <svg viewBox="0 0 80 46" aria-hidden="true">
+            <path d="M15 28Q29 11 40 23T65 18" fill="none" stroke-linecap="round"
+              :stroke="currentTool === 'eraser' ? 'var(--dn-field-line)' : currentColor"
+              :stroke-width="Math.min(26, currentSize * 0.8)" />
+          </svg>
+          <input v-model.number="currentSize" type="range" min="2" :max="maxSize" step="0.5"
+            :aria-label="currentTool === 'eraser' ? 'Rozmiar gumki' : 'Grubość pędzla'"
+            :style="{ '--fill': (currentSize - 2) * 100 / (maxSize - 2) + '%' }"
+            @input="moving = false; bumpDrawingIdleTimer()" />
+          <span>{{ currentSize.toLocaleString('pl-PL') }}</span>
+        </label>
+        <div class="doodle-colors" role="group" aria-label="Kolor pędzla">
+          <button v-for="color in palette" :key="color.hex" type="button" :aria-label="color.label"
+            :aria-pressed="currentColor === color.hex && currentTool === 'brush' && !moving"
+            @click="chooseColor(color.hex)">
+            <span class="swatch" :style="{ background: color.hex }"></span>
+          </button>
+          <label class="custom-color" :class="{ selected: customSelected }">
+            <span class="swatch" :style="{ background: customSelected ? currentColor : undefined }"></span>
+            <input type="color" aria-label="Własny kolor" :value="currentColor"
+              @input="chooseColor(($event.target as HTMLInputElement).value)" />
+          </label>
         </div>
       </footer>
     </div>
@@ -129,13 +121,12 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch, onMounted, onUnmounted, useId } from 'vue'
+import { computed, ref, shallowRef, watch, onMounted, onUnmounted, useId } from 'vue'
 import { useDuoState } from '~/composables/useDuoState'
 import type { DuoDoodleStroke } from '~/types/duo'
 import { newDocumentId } from '~/composables/duo/utils'
 import { trackDuoEvent } from '~/composables/useDuoAnalytics'
 import DuoIcon from '~/components/DuoIcon.vue'
-import { hslToHex } from '~/utils/duoColors'
 import { DOODLE_HEIGHT, DOODLE_WIDTH, doodleDayKey, drawDoodleStroke } from '~/utils/duoDoodle'
 
 const props = defineProps<{
@@ -160,85 +151,62 @@ let editorDay = today.value
 let editorPartnershipId: string | undefined
 let editorAuthorId: string | undefined
 const titleId = useId()
-const sizeLabelId = useId()
-const colorId = useId()
-
-// Elements
+const { confirm, confirmState } = useConfirm()
 const containerRef = ref<HTMLDivElement | null>(null)
 const canvasRef = ref<HTMLCanvasElement | null>(null)
-const boardWidth = ref(0)
+const width = ref(0)
+const height = ref(0)
 const pixelRatio = ref(1)
-const canvasWidth = computed(() => Math.max(2, 2 * Math.round(boardWidth.value * pixelRatio.value / 2)))
-const canvasHeight = computed(() => canvasWidth.value / 2)
-// The viewport uses fractions of the unzoomed board. Saved strokes always use board coordinates.
-let scale = 1
-let offsetX = 0
-let offsetY = 0
+const MAX_ZOOM = 5
+const zoom = ref(1)
+const moving = ref(false)
+const boardWidth = computed(() => Math.min(width.value, height.value * DOODLE_WIDTH / DOODLE_HEIGHT) * zoom.value)
+const boardHeight = computed(() => boardWidth.value * DOODLE_HEIGHT / DOODLE_WIDTH)
+const viewportWidth = computed(() => Math.min(width.value, boardWidth.value))
+const viewportHeight = computed(() => Math.min(height.value, boardHeight.value))
+const canvasWidth = computed(() => Math.max(1, Math.round(viewportWidth.value * pixelRatio.value)))
+const canvasHeight = computed(() => Math.max(1, Math.round(viewportHeight.value * pixelRatio.value)))
+
 type Contact = { x: number; y: number }
+const center = { x: 0.5, y: 0.5 }
 const contacts = new Map<number, Contact>()
 let drawingPointer: number | null = null
 let touchStroke = false
 let strokeStartTime = 0
 let strokeEstablished = false
-let pinch: { distance: number; scale: number; anchor: Contact } | null = null
+let gesture: { distance: number; zoom: number; anchor: Contact } | null = null
 let renderFrame = 0
 
-// Drawing State
 const currentTool = ref<'brush' | 'eraser'>('brush')
-const currentBrushSize = ref(5)
-const currentEraserSize = ref(16)
-
-const brushSizes = [
-  { size: 2.5, dotSize: 4, label: 'Cienki pędzel' },
-  { size: 5, dotSize: 7, label: 'Normalny pędzel' },
-  { size: 10, dotSize: 12, label: 'Gruby pędzel' },
-  { size: 22, dotSize: 17, label: 'Marker' }
-]
-
-const eraserSizes = [
-  { size: 8, dotSize: 6, label: 'Mała gumka' },
-  { size: 16, dotSize: 10, label: 'Średnia gumka' },
-  { size: 26, dotSize: 14, label: 'Duża gumka' },
-  { size: 44, dotSize: 18, label: 'Szeroka gumka' }
-]
-
-const currentSizeOptions = computed(() => currentTool.value === 'eraser' ? eraserSizes : brushSizes)
-const currentSize = computed(() => currentTool.value === 'eraser' ? currentEraserSize.value : currentBrushSize.value)
-
-const grayEnd = 32
-const hueStart = 56
-const firstHue = 348
-const lastColorPosition = hueStart + 360
-const colorPosition = ref(hueStart)
-
-const getBrushColor = (position: number) => {
-  if (position <= grayEnd) {
-    return hslToHex(0, 0, 90 * position / grayEnd)
+const brushSize = ref(6)
+const eraserSize = ref(24)
+const maxSize = computed(() => currentTool.value === 'eraser' ? 64 : 32)
+const currentSize = computed({
+  get: () => currentTool.value === 'eraser' ? eraserSize.value : brushSize.value,
+  set: (size: number) => {
+    if (currentTool.value === 'eraser') eraserSize.value = size
+    else brushSize.value = size
   }
-  if (position < hueStart) {
-    const progress = (position - grayEnd) / (hueStart - grayEnd)
-    return hslToHex(firstHue, 77 * progress, 90 - 40 * progress)
-  }
-  return hslToHex((firstHue + position - hueStart) % 360, 77, 50)
-}
-
-const currentColor = computed(() => getBrushColor(colorPosition.value))
-const spectrumPositions = [
-  0, grayEnd, (grayEnd + hueStart) / 2, hueStart,
-  ...[0, 60, 120, 180, 240, 300].map(hue => hueStart + 360 - firstHue + hue),
-  lastColorPosition
-]
-const spectrumStops = spectrumPositions.map(position => {
-  return `${getBrushColor(position)} ${100 * position / lastColorPosition}%`
 })
-const colorSpectrum = `linear-gradient(to right, ${spectrumStops.join(', ')})`
+const palette = [
+  { hex: '#28242c', label: 'Grafitowy' },
+  { hex: '#ed4168', label: 'Malinowy' },
+  { hex: '#ff9250', label: 'Pomarańczowy' },
+  { hex: '#ffc533', label: 'Żółty' },
+  { hex: '#22b78a', label: 'Zielony' },
+  { hex: '#448bfa', label: 'Niebieski' },
+  { hex: '#9860e9', label: 'Fioletowy' }
+]
+const currentColor = ref('#ed4168')
+const customSelected = computed(() => !moving.value && currentTool.value === 'brush' &&
+  !palette.some(color => color.hex === currentColor.value))
 
-// Strokes list (each point is normalized 0..1)
-const strokes = ref<DuoDoodleStroke[]>([])
-let currentActiveStroke: DuoDoodleStroke | null = null
-let isDrawingActive = false
+// Completed strokes are immutable. History shares their point arrays.
+const strokes = shallowRef<DuoDoodleStroke[]>([])
+const activeStroke = shallowRef<DuoDoodleStroke | null>(null)
+const earlier = shallowRef<DuoDoodleStroke[][]>([])
+const later = shallowRef<DuoDoodleStroke[][]>([])
 
-let resizeObserver: ResizeObserver | null = null
 let autoSaveTimer: ReturnType<typeof setTimeout> | null = null
 let lastSavedStrokesJson = '[]'
 let loadGeneration = 0
@@ -254,6 +222,81 @@ const isClosing = ref(false)
 const editorAccountMatches = () => !!editorPartnershipId &&
   partnership.value?.id === editorPartnershipId && currentUser.value.id === editorAuthorId
 
+const busy = computed(() => !editorReady.value || isClosing.value || !!activeStroke.value)
+const canUndo = computed(() => !busy.value && (earlier.value.length > 0 || strokes.value.length > 0))
+const canRedo = computed(() => !busy.value && later.value.length > 0)
+const saveFailed = ref(false)
+const saveStatus = computed(() => {
+  if (saveFailed.value) return 'Błąd zapisu'
+  if (isSavingDoodle.value) return 'Zapisywanie…'
+  if (hasLocalChanges.value || activeStroke.value) return 'Zapis za chwilę'
+  return savedInSession.value ? 'Zapisano' : 'Dla drugiej osoby'
+})
+
+function replaceDrawing(next: DuoDoodleStroke[]) {
+  earlier.value = []
+  later.value = []
+  strokes.value = next
+  saveFailed.value = false
+  scheduleRedraw()
+}
+
+function edit(next: DuoDoodleStroke[], delay = IDLE_AUTO_SAVE_MS) {
+  earlier.value = [...earlier.value.slice(-49), strokes.value]
+  later.value = []
+  strokes.value = next
+  hasLocalChanges.value = true
+  scheduleRedraw()
+  scheduleAutoSave(delay)
+}
+
+function undo() {
+  if (!canUndo.value) return
+  later.value = [...later.value, strokes.value]
+  strokes.value = earlier.value.at(-1) ?? strokes.value.slice(0, -1)
+  earlier.value = earlier.value.slice(0, -1)
+  afterHistoryChange()
+}
+
+function redo() {
+  if (!canRedo.value) return
+  earlier.value = [...earlier.value, strokes.value]
+  strokes.value = later.value.at(-1)!
+  later.value = later.value.slice(0, -1)
+  afterHistoryChange()
+}
+
+function afterHistoryChange() {
+  hasLocalChanges.value = JSON.stringify(strokes.value) !== lastSavedStrokesJson
+  if (!hasLocalChanges.value) saveFailed.value = false
+  scheduleRedraw()
+  scheduleAutoSave(2000)
+}
+
+function handleShortcut(event: KeyboardEvent) {
+  if (!props.isOpen || confirmState.value.isOpen || event.defaultPrevented) return
+  if (!(event.metaKey || event.ctrlKey) || event.altKey) return
+  const key = event.key.toLowerCase()
+  if (key !== 'z' && key !== 'y') return
+  event.preventDefault()
+  if (key === 'y' || event.shiftKey) redo()
+  else undo()
+}
+
+async function handleClear() {
+  if (busy.value || !strokes.value.length) return
+  const drawing = strokes.value
+  const accepted = await confirm({
+    title: 'Wyczyścić rysunek?',
+    message: 'Cały rysunek zniknie z kartki. Możesz cofnąć tę zmianę przed zamknięciem edytora.',
+    confirmText: 'Wyczyść', cancelText: 'Anuluj', type: 'danger', icon: 'trash'
+  })
+  if (!accepted || !props.isOpen || busy.value || drawing !== strokes.value) return
+  edit([], 1500)
+  zoomTo(1)
+  setTool('brush')
+}
+
 const cancelAutoSave = () => {
   clearTimeout(autoSaveTimer ?? undefined)
   autoSaveTimer = null
@@ -268,41 +311,41 @@ const scheduleAutoSave = (delayMs = IDLE_AUTO_SAVE_MS) => {
 }
 
 const saveCurrentStrokes = async (): Promise<boolean> => {
-  const snapshot = JSON.stringify(strokes.value)
+  const pending = strokes.value
+  const snapshot = JSON.stringify(pending)
   if (snapshot === lastSavedStrokesJson) {
     hasLocalChanges.value = false
     return true
   }
 
-  const savedStrokes = JSON.parse(snapshot) as DuoDoodleStroke[]
-  const share = !sharedInSession && savedStrokes.length > 0
-  if (!editorAccountMatches() || !await saveDoodle(savedStrokes, editorDay, share)) return false
+  const share = !sharedInSession && pending.length > 0
+  if (!editorAccountMatches() || !await saveDoodle(pending, editorDay, share)) return false
   sharedInSession ||= share
   lastSavedStrokesJson = snapshot
-  hasLocalChanges.value = JSON.stringify(strokes.value) !== snapshot
+  hasLocalChanges.value = strokes.value !== pending && JSON.stringify(strokes.value) !== snapshot
   savedInSession.value = true
   return true
 }
 
 const performAutoSave = async () => {
   if (!props.isOpen || isClosing.value || activeSavePromise || !hasLocalChanges.value) return
-  if (isDrawingActive) {
+  if (activeStroke.value) {
     scheduleAutoSave()
     return
   }
 
   isSavingDoodle.value = true
-  const snapshot = JSON.stringify(strokes.value)
+  const pending = strokes.value
   const saving = saveCurrentStrokes()
   activeSavePromise = saving
   try {
-    await saving
+    saveFailed.value = !await saving
   } catch {
-    // A manual save or the next edit can retry.
+    saveFailed.value = true
   } finally {
     isSavingDoodle.value = false
     activeSavePromise = null
-    if (props.isOpen && !isClosing.value && snapshot !== JSON.stringify(strokes.value) && hasLocalChanges.value) {
+    if (props.isOpen && !isClosing.value && pending !== strokes.value && hasLocalChanges.value) {
       scheduleAutoSave()
     }
   }
@@ -310,7 +353,7 @@ const performAutoSave = async () => {
 
 const loadOwnStrokes = async () => {
   const pid = partnership.value?.id
-  if (!props.isOpen || !pid || !editorAccountMatches() || !ownDoodleLoaded.value || hasLocalChanges.value || isDrawingActive || isSavingDoodle.value) return
+  if (!props.isOpen || !pid || !editorAccountMatches() || !ownDoodleLoaded.value || hasLocalChanges.value || activeStroke.value || isSavingDoodle.value) return
 
   const generation = ++loadGeneration
   const day = editorDay
@@ -320,9 +363,10 @@ const loadOwnStrokes = async () => {
     // A device in another timezone may already have saved for the next local date.
     const drawing = latest?.day_key === dayKey ? latest
       : latest && latest.day_key > dayKey ? await readOwnDoodleForDay(pid, day) : null
-    if (generation !== loadGeneration || !editorAccountMatches() || hasLocalChanges.value || isDrawingActive) return
-    lastSavedStrokesJson = JSON.stringify(drawing?.strokes ?? [])
-    strokes.value = JSON.parse(lastSavedStrokesJson)
+    if (generation !== loadGeneration || !editorAccountMatches() || hasLocalChanges.value || activeStroke.value) return
+    const snapshot = JSON.stringify(drawing?.strokes ?? [])
+    if (snapshot !== lastSavedStrokesJson) replaceDrawing(JSON.parse(snapshot))
+    lastSavedStrokesJson = snapshot
     editorLoadFailed.value = false
     editorReady.value = true
     scheduleRedraw()
@@ -332,15 +376,14 @@ const loadOwnStrokes = async () => {
 }
 
 watch(() => props.isOpen, (open) => {
-  resetContacts()
-  scale = 1
-  offsetX = offsetY = 0
+  resetContacts(true)
+  zoomTo(1)
   if (open) {
     editorDay = today.value
     editorPartnershipId = partnership.value?.id
     editorAuthorId = currentUser.value.id
     lastSavedStrokesJson = '[]'
-    strokes.value = []
+    replaceDrawing([])
     editorReady.value = false
     editorLoadFailed.value = false
     hasLocalChanges.value = false
@@ -348,6 +391,7 @@ watch(() => props.isOpen, (open) => {
     sharedInSession = false
     void loadOwnStrokes()
   } else {
+    backing = null
     loadGeneration++
     cancelAutoSave()
   }
@@ -358,188 +402,226 @@ watch([() => partnership.value?.id, () => currentUser.value.id], () => {
   if (props.isOpen && !editorAccountMatches()) emit('close')
 })
 
-// Setup ResizeObserver when containerRef is available
-const setupResizeObserver = (el: HTMLElement) => {
-  resizeObserver = new ResizeObserver(([entry]) => {
-    const { width, height } = entry.contentRect
-    boardWidth.value = Math.min(width, height * DOODLE_WIDTH / DOODLE_HEIGHT)
+watch(containerRef, (el, _, onCleanup) => {
+  if (!el) return
+  const observer = new ResizeObserver(([entry]) => {
+    if (!entry) return
+    width.value = entry.contentRect.width
+    height.value = entry.contentRect.height
     pixelRatio.value = Math.min(window.devicePixelRatio || 1, 3)
+    clampCenter()
+    scheduleRedraw()
   })
-  resizeObserver.observe(el)
-}
-
-watch(containerRef, (el) => {
-  resizeObserver?.disconnect()
-  resizeObserver = null
-  if (el) {
-    setupResizeObserver(el)
-  }
+  observer.observe(el)
+  onCleanup(() => observer.disconnect())
 }, { flush: 'post' })
 watch([canvasRef, canvasWidth, canvasHeight], scheduleRedraw, { flush: 'post' })
 
-const bumpDrawingIdleTimer = () => {
-  if (hasLocalChanges.value && !isDrawingActive) scheduleAutoSave()
+function bumpDrawingIdleTimer() {
+  if (hasLocalChanges.value && !activeStroke.value) scheduleAutoSave()
 }
 
-const setTool = (tool: 'brush' | 'eraser') => {
+function setTool(tool: 'brush' | 'eraser') {
+  moving.value = false
   currentTool.value = tool
   bumpDrawingIdleTimer()
 }
 
-const setSize = (size: number) => {
-  const selectedSize = currentTool.value === 'eraser' ? currentEraserSize : currentBrushSize
-  selectedSize.value = size
-  bumpDrawingIdleTimer()
+function chooseColor(color: string) {
+  // Pure white is reserved for legacy ink by the shared doodle renderer.
+  currentColor.value = color === '#ffffff' ? '#fefefe' : color
+  setTool('brush')
 }
 
-function redrawFullCanvas() {
-  const canvas = canvasRef.value
-  const ctx = canvas?.getContext('2d')
-  if (!canvas || !ctx) return
-  ctx.resetTransform()
-  ctx.clearRect(0, 0, canvas.width, canvas.height)
-  ctx.setTransform(scale * canvas.width / DOODLE_WIDTH, 0, 0, scale * canvas.height / DOODLE_HEIGHT,
-    offsetX * canvas.width, offsetY * canvas.height)
-  for (const stroke of strokes.value) drawDoodleStroke(ctx, stroke)
-}
+// Rasterize completed strokes once per edit or viewport change, including erasures.
+// While drawing, only the new stroke needs to be traced on top of that snapshot.
+let backing: HTMLCanvasElement | null = null
+let dirty = true
 
 function scheduleRedraw() {
+  dirty = true
+  requestPaint()
+}
+
+function requestPaint() {
   if (renderFrame) return
-  renderFrame = requestAnimationFrame(() => { renderFrame = 0; redrawFullCanvas() })
+  renderFrame = requestAnimationFrame(() => {
+    renderFrame = 0
+    const canvas = canvasRef.value
+    const ctx = canvas?.getContext('2d')
+    if (!props.isOpen || !canvas || !ctx || !boardWidth.value) return
+    const scale = pixelRatio.value * boardWidth.value / DOODLE_WIDTH
+    const left = canvas.width / 2 - center.x * scale * DOODLE_WIDTH
+    const top = canvas.height / 2 - center.y * scale * DOODLE_HEIGHT
+    if (dirty || !backing) {
+      backing ??= document.createElement('canvas')
+      if (backing.width !== canvas.width) backing.width = canvas.width
+      if (backing.height !== canvas.height) backing.height = canvas.height
+      const base = backing.getContext('2d')
+      if (!base) return
+      base.resetTransform()
+      base.clearRect(0, 0, canvas.width, canvas.height)
+      base.setTransform(scale, 0, 0, scale, left, top)
+      for (const stroke of strokes.value) drawDoodleStroke(base, stroke)
+      dirty = false
+    }
+    ctx.resetTransform()
+    ctx.clearRect(0, 0, canvas.width, canvas.height)
+    ctx.drawImage(backing, 0, 0)
+    if (activeStroke.value) {
+      ctx.setTransform(scale, 0, 0, scale, left, top)
+      drawDoodleStroke(ctx, activeStroke.value)
+      // Only show the eraser footprint on the live canvas, never in the saved strokes.
+      if (activeStroke.value.isEraser) {
+        const { points, width } = activeStroke.value
+        ctx.beginPath()
+        ctx.arc(points.at(-2)! * DOODLE_WIDTH, points.at(-1)! * DOODLE_HEIGHT,
+          width * DOODLE_HEIGHT / 800, 0, Math.PI * 2)
+        ctx.lineWidth = pixelRatio.value / scale
+        ctx.strokeStyle = '#6d5e67'
+        ctx.stroke()
+      }
+    }
+  })
 }
 
-function resetContacts() {
-  contacts.clear()
-  pinch = null
+function clampCenter() {
+  if (!boardWidth.value) return
+  const dx = viewportWidth.value / boardWidth.value / 2
+  const dy = viewportHeight.value / boardHeight.value / 2
+  center.x = Math.max(dx, Math.min(1 - dx, center.x))
+  center.y = Math.max(dy, Math.min(1 - dy, center.y))
+}
+
+function zoomTo(value: number) {
+  zoom.value = Math.max(1, Math.min(MAX_ZOOM, value))
+  if (zoom.value === 1) {
+    moving.value = false
+    center.x = center.y = 0.5
+  }
+  clampCenter()
+  scheduleRedraw()
+}
+
+function finishStroke(discard = false) {
+  const stroke = activeStroke.value
   drawingPointer = null
-  currentActiveStroke = null
-  isDrawingActive = false
-}
-
-function pinchGeometry() {
-  const [a, b] = contacts.values()
-  if (!a || !b) return null
-  return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2,
-    distance: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)) }
-}
-
-function startPinch(rect: DOMRect) {
-  const pair = pinchGeometry()
-  pinch = pair && {
-    distance: pair.distance, scale,
-    anchor: { x: ((pair.x - rect.left) / rect.width - offsetX) / scale,
-      y: ((pair.y - rect.top) / rect.height - offsetY) / scale }
+  activeStroke.value = null
+  if (stroke && !discard) edit([...strokes.value, stroke])
+  else if (stroke) {
+    requestPaint()
+    bumpDrawingIdleTimer()
   }
 }
 
-function boardPoint(e: PointerEvent, rect: DOMRect) {
+function resetContacts(discard = false) {
+  contacts.clear()
+  gesture = null
+  finishStroke(discard)
+}
+
+// Contacts are relative to the fixed workspace center, even as the visible paper grows.
+function contactPoint(e: PointerEvent, rect: DOMRect) {
+  const x = e.clientX - rect.left - rect.width / 2
+  const y = e.clientY - rect.top - rect.height / 2
+  return { x, y }
+}
+
+function boardPoint(point: Contact) {
   const clamp = (n: number) => Math.max(0, Math.min(1, n))
-  return [clamp(((e.clientX - rect.left) / rect.width - offsetX) / scale),
-    clamp(((e.clientY - rect.top) / rect.height - offsetY) / scale)] as const
+  return [clamp(center.x + point.x / boardWidth.value), clamp(center.y + point.y / boardHeight.value)] as const
+}
+
+function gestureGeometry() {
+  const [a, b] = contacts.values()
+  if (!a || !b) return { x: a?.x ?? 0, y: a?.y ?? 0, distance: 1 }
+  return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, distance: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)) }
+}
+
+function startGesture() {
+  const pair = gestureGeometry()
+  gesture = {
+    distance: pair.distance, zoom: zoom.value,
+    anchor: { x: center.x + pair.x / boardWidth.value, y: center.y + pair.y / boardHeight.value }
+  }
 }
 
 function handlePointerDown(e: PointerEvent) {
   if (!editorReady.value || !editorAccountMatches() || isClosing.value || editorDay !== today.value || e.button !== 0) return
-  const rect = canvasRef.value?.getBoundingClientRect()
-  if (!rect?.width || !rect.height) return
-  if (contacts.size && (e.pointerType !== 'touch' || drawingPointer !== null && !touchStroke)) return
-  contacts.set(e.pointerId, { x: e.clientX, y: e.clientY })
+  if (!boardWidth.value || (contacts.size && (e.pointerType !== 'touch' || !touchStroke))) return
   const surface = e.currentTarget as HTMLElement
+  const point = contactPoint(e, surface.getBoundingClientRect())
+  contacts.set(e.pointerId, point)
   surface.setPointerCapture(e.pointerId)
   if (contacts.size > 1) {
     if (contacts.size === 2) {
-      // Discard the first touch of a pinch, but keep a line already drawn before the gesture.
-      if (currentActiveStroke && !strokeEstablished && strokes.value.at(-1)?.id === currentActiveStroke.id) {
-        strokes.value.pop()
-      }
-      currentActiveStroke = null
-      drawingPointer = null
-      isDrawingActive = false
-      hasLocalChanges.value = JSON.stringify(strokes.value) !== lastSavedStrokesJson
-      bumpDrawingIdleTimer()
-      startPinch(rect)
-      scheduleRedraw()
+      finishStroke(!strokeEstablished)
+      startGesture()
     }
     return
   }
-  if (e.target !== canvasRef.value) return
-  drawingPointer = e.pointerId
   touchStroke = e.pointerType === 'touch'
+  if (moving.value) {
+    startGesture()
+    return
+  }
+  if (e.target !== canvasRef.value || (currentTool.value === 'eraser' && !strokes.value.length)) return
+  drawingPointer = e.pointerId
   strokeStartTime = e.timeStamp
   strokeEstablished = false
-  hasLocalChanges.value = true
-  isDrawingActive = true
   cancelAutoSave()
-  currentActiveStroke = {
+  activeStroke.value = {
     id: newDocumentId('stroke-'), color: currentColor.value, width: currentSize.value,
-    points: [...boardPoint(e, rect)], isEraser: currentTool.value === 'eraser'
+    points: boardPoint(point), isEraser: currentTool.value === 'eraser'
   }
-  strokes.value.push(currentActiveStroke)
-  scheduleRedraw()
+  requestPaint()
 }
 
 function handlePointerMove(e: PointerEvent) {
   if (!contacts.has(e.pointerId)) return
-  const rect = canvasRef.value?.getBoundingClientRect()
-  if (!rect?.width || !rect.height) return
-  contacts.set(e.pointerId, { x: e.clientX, y: e.clientY })
-  if (pinch) {
-    const pair = pinchGeometry()
-    if (!pair) return
-    scale = Math.max(1, Math.min(5, pinch.scale * pair.distance / pinch.distance))
-    const clampOffset = (n: number) => Math.max(1 - scale, Math.min(0, n))
-    offsetX = clampOffset((pair.x - rect.left) / rect.width - pinch.anchor.x * scale)
-    offsetY = clampOffset((pair.y - rect.top) / rect.height - pinch.anchor.y * scale)
-    scheduleRedraw()
+  const rect = (e.currentTarget as HTMLElement).getBoundingClientRect()
+  contacts.set(e.pointerId, contactPoint(e, rect))
+  if (gesture) {
+    const pair = gestureGeometry()
+    zoomTo(gesture.zoom * pair.distance / gesture.distance)
+    center.x = gesture.anchor.x - pair.x / boardWidth.value
+    center.y = gesture.anchor.y - pair.y / boardHeight.value
+    clampCenter()
     return
   }
-  if (drawingPointer !== e.pointerId || !currentActiveStroke) return
-  const [x, y] = boardPoint(e, rect)
-  const pts = currentActiveStroke.points
-  if (Math.hypot(x - pts[pts.length - 2]!, y - pts[pts.length - 1]!) < 0.002 / scale) return
-  if (!strokeEstablished && e.timeStamp - strokeStartTime >= 120) {
-    strokeEstablished = Math.hypot((x - pts[0]!) * rect.width, (y - pts[1]!) * rect.height) * scale >= 8
+  if (drawingPointer !== e.pointerId || !activeStroke.value) return
+  const points = activeStroke.value.points
+  const samples = e.getCoalescedEvents?.()
+  for (const sample of samples?.length ? samples : [e]) {
+    const [x, y] = boardPoint(contactPoint(sample, rect))
+    const dx = (x - points[points.length - 2]!) * boardWidth.value
+    const dy = (y - points[points.length - 1]!) * boardHeight.value
+    if (dx * dx + dy * dy < 1) continue
+    if (!strokeEstablished && e.timeStamp - strokeStartTime >= 120) {
+      strokeEstablished = Math.hypot((x - points[0]!) * boardWidth.value, (y - points[1]!) * boardHeight.value) >= 8
+    }
+    points.push(x, y)
   }
-  pts.push(x, y)
-  scheduleRedraw()
+  requestPaint()
 }
 
 function handlePointerUp(e: PointerEvent) {
-  if (!contacts.delete(e.pointerId)) return
+  if (!contacts.has(e.pointerId)) return
   if (drawingPointer === e.pointerId) {
-    drawingPointer = null
-    isDrawingActive = false
-    currentActiveStroke = null
-    scheduleAutoSave()
+    if (e.type === 'pointerup') handlePointerMove(e)
+    finishStroke()
   }
-  const rect = canvasRef.value?.getBoundingClientRect()
-  if (rect && contacts.size >= 2) startPinch(rect)
-  else pinch = null
+  contacts.delete(e.pointerId)
+  if (contacts.size >= 2 || (contacts.size === 1 && moving.value)) startGesture()
+  else gesture = null
 }
-
-const handleUndo = () => {
-  if (isDrawingActive || strokes.value.length === 0) return
-  strokes.value.pop()
-  hasLocalChanges.value = JSON.stringify(strokes.value) !== lastSavedStrokesJson
-  redrawFullCanvas()
-  scheduleAutoSave(2000)
-}
-
-const handleClear = () => {
-  resetContacts()
-  strokes.value = []
-  hasLocalChanges.value = lastSavedStrokesJson !== '[]'
-  redrawFullCanvas()
-  scheduleAutoSave(1500)
-}
-
 
 const flushBeforeClosing = async () => {
   if (isClosing.value) return false
   isClosing.value = true
   try {
-    cancelAutoSave()
     resetContacts()
+    cancelAutoSave()
     await activeSavePromise?.catch(() => false)
     if (!hasLocalChanges.value || !editorAccountMatches()) return true
 
@@ -551,6 +633,7 @@ const flushBeforeClosing = async () => {
     isSavingDoodle.value = false
     isClosing.value = false
   }
+  saveFailed.value = true
   triggerToast('Nie zapisano rysunku', { type: 'warning' })
   return false
 }
@@ -580,33 +663,31 @@ const handleSave = async () => {
 
 const handleDocumentVisibilityChange = () => {
   if (!props.isOpen || isClosing.value || document.visibilityState !== 'hidden') return
-  cancelAutoSave()
   resetContacts()
+  cancelAutoSave()
   void performAutoSave()
 }
 
 onMounted(() => {
   if (typeof document !== 'undefined') {
     document.addEventListener('visibilitychange', handleDocumentVisibilityChange)
+    window.addEventListener('keydown', handleShortcut)
   }
 })
 
 onUnmounted(() => {
+  resetContacts(true)
   cancelAnimationFrame(renderFrame)
-  resetContacts()
   cancelAutoSave()
   if (typeof document !== 'undefined') {
     document.removeEventListener('visibilitychange', handleDocumentVisibilityChange)
-  }
-  if (resizeObserver) {
-    resizeObserver.disconnect()
-    resizeObserver = null
+    window.removeEventListener('keydown', handleShortcut)
   }
 })
 </script>
 
 <style scoped>
-.duo-doodle-modal {
+ion-modal.duo-doodle-modal {
   --background: var(--dn-canvas);
   --border-radius: 0;
   --height: 100%;
@@ -616,312 +697,242 @@ onUnmounted(() => {
 .doodle-studio {
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto;
-  gap: 12px;
-  box-sizing: border-box;
   height: 100%;
-  padding: max(8px, env(safe-area-inset-top))
-    max(12px, env(safe-area-inset-right))
-    max(8px, env(safe-area-inset-bottom))
-    max(12px, env(safe-area-inset-left));
-  background: var(--dn-canvas);
   color: var(--dn-ink);
+  background: radial-gradient(circle, var(--dn-line) 0.9px, transparent 1px) center / 18px 18px,
+    var(--dn-canvas);
   user-select: none;
   -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.doodle-studio button, .custom-color {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 44px;
+  min-width: 0;
+  padding: 0;
+  border-radius: 14px;
+  color: var(--dn-ink);
+  background: transparent;
+  cursor: pointer;
+  touch-action: manipulation;
+  font-size: .875rem;
+  font-weight: 800;
+}
+
+.doodle-studio ion-icon { font-size: 21px; }
+.doodle-studio button:disabled { opacity: .38; cursor: default; }
+.doodle-studio button:not(:disabled):active { opacity: .7; }
+.doodle-studio :is(button,input):focus-visible {
+  outline: 2px solid var(--dn-ink);
+  outline-offset: 1px;
 }
 
 .doodle-header {
   display: grid;
   grid-template-columns: 44px minmax(0, 1fr) auto;
   align-items: center;
-  gap: 10px;
-  padding: 6px 8px;
-  border: 1px solid var(--dn-line);
-  border-radius: 22px;
+  gap: 12px;
+  padding: calc(10px + var(--ion-safe-area-top, env(safe-area-inset-top))) max(14px, env(safe-area-inset-right))
+    10px max(14px, env(safe-area-inset-left));
   background: var(--dn-bg);
+  border-bottom: 1px solid var(--dn-line);
 }
-
-.duo-doodle-modal.section-page--drawing .doodle-header {
-  background: var(--dn-accent);
+.doodle-header h2 { margin: 0; font-size: 1.18rem; font-weight: 900; }
+.doodle-header span { font-size: .8rem; color: var(--dn-muted); font-weight: 600; }
+.doodle-header button { border-radius: 24px; background: var(--dn-canvas); }
+.doodle-header .doodle-save-btn, .doodle-tools button[aria-pressed="true"] {
+  color: var(--dn-bg);
+  background: var(--dn-ink);
 }
+.doodle-header .doodle-save-btn { padding: 0 18px; }
 
-.doodle-heading h2 {
-  margin: 0;
-  font-family: var(--dn-serif);
-  font-size: clamp(1.125rem, 5vw, 1.625rem);
-  font-weight: 600;
-  line-height: 1.1;
+.doodle-workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  min-width: 0;
+  min-height: 0;
+  gap: 12px;
+  padding: 16px max(10px, env(safe-area-inset-right)) 14px max(10px, env(safe-area-inset-left));
 }
-
-.doodle-icon-btn,
-.doodle-segment button {
-  display: inline-flex;
-  justify-content: center;
-  align-items: center;
-  min-width: 44px;
-  min-height: 44px;
-  padding: 0;
-  border-radius: 999px;
-  color: var(--dn-ink);
-  cursor: pointer;
-  touch-action: manipulation;
+.doodle-controls {
+  display: flex;
+  justify-content: space-between;
+  justify-self: center;
+  width: min(100%, 940px);
 }
-
-.doodle-icon-btn {
-  border: 1px solid var(--dn-line);
+.doodle-controls > div {
+  display: flex;
+  min-width: 0;
   background: var(--dn-bg);
-  font-size: 20px;
+  border-radius: 28px;
+  box-shadow: 0 2px 6px rgba(var(--dn-ink-rgb), .08);
 }
-
-.doodle-icon-btn:disabled {
-  opacity: 0.42;
-  cursor: default;
-}
-
-.doodle-save-btn {
-  min-height: 44px;
-  padding: 0 14px;
-  font-size: 0.875rem;
-  border-radius: 999px;
-}
-
+.doodle-controls button { width: 44px; border-radius: 50%; }
+.doodle-controls .doodle-zoom { width: 56px; font-variant-numeric: tabular-nums; }
+.doodle-controls ion-icon { font-size: 19px; }
 .doodle-canvas-container {
   touch-action: none;
-  user-select: none;
   display: grid;
-  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   place-items: center;
-  min-height: 0;
-  margin: 8px;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  -webkit-touch-callout: none;
 }
-
 .doodle-board {
   position: relative;
-}
-
-.doodle-board::before {
-  content: '';
-  position: absolute;
-  inset: -8px;
-  border: 1px solid var(--dn-line);
-  border-radius: 24px;
   background: var(--dn-bg);
-  pointer-events: none;
+  border-radius: 12px;
+  box-shadow: 0 5px 16px rgba(var(--dn-ink-rgb), .10), 0 1px 3px rgba(var(--dn-ink-rgb), .06);
 }
-
 .doodle-touch-canvas {
-  position: relative;
   display: block;
   width: 100%;
-  height: auto;
-  touch-action: none;
+  height: 100%;
   cursor: crosshair;
 }
-
+.doodle-touch-canvas.panning { cursor: grab; }
+.doodle-touch-canvas.panning:active { cursor: grabbing; }
 .doodle-canvas-hint {
   position: absolute;
   inset: 0;
   display: grid;
   place-content: center;
   justify-items: center;
-  gap: 8px;
-  padding: 12px;
-  color: var(--dn-muted);
-  text-align: center;
+  gap: 10px;
   pointer-events: none;
 }
-
-.doodle-canvas-hint ion-icon {
-  padding: 12px;
-  border: 1px solid var(--dn-line);
-  border-radius: 50%;
-  background: var(--dn-accent);
-  color: var(--dn-accent-ink);
-  font-size: 24px;
-}
-
-.doodle-canvas-hint p {
+.doodle-canvas-hint svg { width: 106px; color: #ed6987; }
+.doodle-canvas-hint p, .doodle-help {
   margin: 0;
-  font-size: 0.8125rem;
+  text-align: center;
+  color: var(--dn-muted);
+  font-weight: 700;
+}
+.doodle-canvas-hint p { font-size: .9rem; }
+.doodle-help { font-size: .8rem; }
+.mouse-tip { display: none; }
+@media (hover: hover) and (pointer: fine) {
+  .touch-tip { display: none; }
+  .mouse-tip { display: inline; }
 }
 
 .doodle-toolbar {
   display: grid;
-  gap: 6px 12px;
-  box-sizing: border-box;
-  width: min(100%, 640px);
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
   justify-self: center;
-  padding: 8px;
-  border: 1px solid var(--dn-line);
-  border-radius: 24px;
+  width: min(100%, 570px);
   background: var(--dn-bg);
+  border-radius: 26px 26px 0 0;
+  padding: 14px 14px max(12px, var(--ion-safe-area-bottom, env(safe-area-inset-bottom)));
+  box-shadow: 0 -3px 14px rgba(var(--dn-ink-rgb), .06);
 }
-
-.doodle-toolbar-actions,
-.doodle-size-control,
-.doodle-color-control {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-}
-
-.doodle-canvas-actions {
-  display: flex;
-  gap: 4px;
-}
-
-.doodle-segment {
+.doodle-tools, .doodle-colors {
   display: grid;
-  gap: 2px;
-  padding: 2px;
-  border: 1px solid var(--dn-line);
-  border-radius: 999px;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+}
+.doodle-tools {
   background: var(--dn-canvas);
+  padding: 4px;
+  border-radius: 24px;
 }
-
-.doodle-tool-modes {
-  flex: 1;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+.doodle-tools button { gap: 6px; border-radius: 22px; }
+.doodle-tools ion-icon { font-size: 19px; }
+.doodle-width {
+  display: grid;
+  grid-template-columns: 72px minmax(0, 1fr) 42px;
+  align-items: center;
+  gap: 8px;
+  font-weight: 800;
+  font-size: .86rem;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
 }
-
-.doodle-segment button {
-  --dn-button-surface: var(--dn-button-state, transparent);
-  gap: 4px;
-  background: transparent;
-  font-size: 0.8125rem;
-  font-weight: 600;
-}
-
-.doodle-segment button ion-icon {
-  font-size: 16px;
-}
-
-.doodle-segment button[aria-pressed="true"] {
-  --dn-button-surface: var(--dn-accent-deep);
-  --dn-button-ink: var(--dn-accent-ink);
-}
-
-.doodle-size-control {
-  justify-content: space-between;
-}
-
-.doodle-sizes {
-  grid-template-columns: repeat(4, 44px);
-}
-
-.doodle-size-dot {
-  width: var(--dot-size);
-  height: var(--dot-size);
-  border: 1.5px solid currentColor;
-  border-radius: 50%;
-  background: currentColor;
-}
-
-.doodle-size-dot.eraser {
-  background: transparent;
-}
-
-.doodle-control-label {
-  flex: 0 0 4rem;
-  padding-inline-start: 4px;
-  color: var(--dn-muted);
-  font-size: 0.8125rem;
-  font-weight: 600;
-}
-
-.doodle-color-control.inactive {
-  opacity: 0.45;
-}
-
-.doodle-color-range {
-  flex: 1;
-  min-width: 0;
-  height: 44px;
+.doodle-width svg { width: 100%; }
+.doodle-width input {
+  appearance: none;
+  -webkit-appearance: none;
   margin: 0;
-  appearance: none;
-  -webkit-appearance: none;
-  background: transparent;
-  cursor: pointer;
+  width: 100%;
+  height: 44px;
+  background: linear-gradient(to right, var(--dn-ink) var(--fill), var(--dn-line) var(--fill)) center / 100% 5px no-repeat;
   touch-action: none;
+  cursor: pointer;
 }
-
-.doodle-color-range:disabled {
-  cursor: default;
-}
-
-.doodle-color-range::-webkit-slider-runnable-track {
-  height: 12px;
-  border-radius: 999px;
-  background: var(--doodle-spectrum);
-  box-shadow: inset 0 0 0 1px var(--dn-line);
-}
-
-.doodle-color-range::-moz-range-track {
-  height: 12px;
-  border-radius: 999px;
-  background: var(--doodle-spectrum);
-  box-shadow: inset 0 0 0 1px var(--dn-line);
-}
-
-.doodle-color-range::-webkit-slider-thumb {
-  width: 28px;
-  height: 28px;
-  margin-top: -8px;
-  border: 3px solid var(--dn-bg);
-  border-radius: 50%;
-  box-shadow: 0 0 0 1px var(--dn-muted);
-  background: var(--doodle-color);
-  appearance: none;
+.doodle-width input::-webkit-slider-thumb {
   -webkit-appearance: none;
-}
-
-.doodle-color-range::-moz-range-thumb {
-  box-sizing: border-box;
-  width: 28px;
-  height: 28px;
-  border: 3px solid var(--dn-bg);
+  width: 24px;
+  height: 24px;
+  border: 2px solid var(--dn-ink);
+  background: var(--dn-bg);
   border-radius: 50%;
-  box-shadow: 0 0 0 1px var(--dn-muted);
-  background: var(--doodle-color);
 }
-
-.doodle-studio :is(button, input):focus-visible {
+.doodle-width input::-moz-range-thumb {
+  width: 20px;
+  height: 20px;
+  border: 2px solid var(--dn-ink);
+  background: var(--dn-bg);
+  border-radius: 50%;
+}
+.swatch {
+  width: min(30px, 74%);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px rgba(var(--dn-ink-rgb), .08);
+}
+.doodle-colors button[aria-pressed="true"] .swatch, .custom-color.selected .swatch {
   outline: 2px solid var(--dn-ink);
-  outline-offset: 2px;
+  outline-offset: 3px;
 }
-
-@media (min-width: 560px) {
-  .doodle-toolbar {
-    grid-template-columns: auto minmax(0, 1fr);
-  }
-
-  .doodle-toolbar-actions {
-    grid-column: 1 / -1;
-    justify-content: space-between;
-  }
-
-  .doodle-tool-modes {
-    flex: 0 1 260px;
-  }
-
-  .doodle-color-control .doodle-control-label {
-    flex-basis: auto;
-  }
+.custom-color { position: relative; }
+.custom-color .swatch {
+  display: grid;
+  place-items: center;
+  background: conic-gradient(#ff668e, #ffc533, #22b78a, #448bfa, #9860e9, #ff668e);
 }
+.custom-color:not(.selected) .swatch::after {
+  content: '';
+  width: 54%;
+  aspect-ratio: 1;
+  background: var(--dn-bg);
+  border-radius: 50%;
+}
+.custom-color input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.custom-color:focus-within { outline: 2px solid var(--dn-ink); }
 
-@media (min-width: 650px) and (max-height: 480px) and (orientation: landscape) {
+@media (hover: hover) {
+  .doodle-controls button:enabled:hover, .doodle-tools button[aria-pressed="false"]:enabled:hover {
+    background: var(--dn-accent);
+  }
+  .doodle-colors button:hover .swatch { transform: scale(1.06); }
+}
+@media (max-width: 360px), (max-height: 500px) {
+  .doodle-toolbar { padding-inline: 8px; }
+  .doodle-tools button { gap: 4px; font-size: .8rem; }
+  .doodle-header { gap: 8px; }
+  .doodle-header h2 { font-size: 1rem; }
+}
+@media (max-height: 580px) {
+  .doodle-help { display: none; }
+  .doodle-workspace { padding-block: 8px; gap: 6px; }
+}
+@media (max-height: 640px) {
+  .doodle-controls { gap: 6px; }
+}
+@media (orientation: landscape) and (min-width: 580px) and (max-height: 540px) {
   .doodle-studio {
-    grid-template-columns: minmax(0, 1fr) 280px;
+    grid-template-columns: minmax(0, 1fr) 292px;
     grid-template-rows: auto minmax(0, 1fr);
+    padding-right: env(safe-area-inset-right);
+    padding-bottom: env(safe-area-inset-bottom);
   }
-
-  .doodle-header {
-    grid-column: 1 / -1;
-  }
-
-  .doodle-toolbar {
-    grid-template-columns: minmax(0, 1fr);
-    align-self: end;
-  }
+  .doodle-header { grid-column: 1 / -1; padding-block: max(4px, env(safe-area-inset-top)) 4px; }
+  .doodle-toolbar { align-self: center; border-radius: 20px; padding-block: 10px; }
+  .doodle-workspace { padding-right: 12px; }
+  .doodle-controls { max-width: 100%; }
 }
 </style>
