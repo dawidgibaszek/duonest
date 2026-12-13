@@ -13,4 +13,4 @@ const asset = { 'duonest-pets': 'bunny-status.riv', 'duonest-cat': 'duonest-cat.
 if (!asset) throw new Error('Unknown pet rig project: ' + projectName)
 execFileSync('rive', [project, '--verify'], { stdio: 'inherit' })
 execFileSync('rive', [project, '--publish=local'], { stdio: 'inherit' })
-copyFileSync(join(project, 'build', projectName + '.riv'), new URL('../assets/' + asset, import.meta.url))
+copyFileSync(join(project, 'build', projectName + '.riv'), new URL('../tools/pet-assets/rigs/' + asset, import.meta.url))

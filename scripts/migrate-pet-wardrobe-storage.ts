@@ -14,12 +14,13 @@ const { applicationDefault, cert, deleteApp, initializeApp } = functionsRequire(
 const { FieldValue, getFirestore } = functionsRequire('firebase-admin/firestore') as typeof import('firebase-admin/firestore')
 const { getStorage } = functionsRequire('firebase-admin/storage') as typeof import('firebase-admin/storage')
 
+const petAssets = new URL('../tools/pet-assets/', import.meta.url)
 const previews = {
-  white: 'pet-fur-white.png',
-  beret: 'pet-beret.png',
-  plum_snapback: 'pet-snapback.png',
-  smoke_shades: 'pet-sunglasses.png',
-  gold_chain: 'pet-chain.png'
+  white: 'wardrobe/built-in/pet-fur-white.png',
+  beret: 'wardrobe/built-in/pet-beret.png',
+  plum_snapback: 'wardrobe/built-in/pet-snapback.png',
+  smoke_shades: 'wardrobe/built-in/pet-sunglasses.png',
+  gold_chain: 'wardrobe/built-in/pet-chain.png'
 } as const
 
 // This migration covers the old PNG catalog. sync-pet-fur-palettes publishes the expanded catalog.
@@ -42,7 +43,7 @@ async function uploadAsset(
   path: string,
   contentType: string
 ) {
-  const bytes = typeof file === 'string' ? await readFile(new URL(`../assets/${file}`, import.meta.url)) : file
+  const bytes = typeof file === 'string' ? await readFile(new URL(file, petAssets)) : file
   const object = bucket.file(path)
   try {
     await object.save(bytes, {
@@ -56,7 +57,7 @@ async function uploadAsset(
 
 async function loadExpressions() {
   type Entry = Pick<PetWardrobeItem, 'id' | 'label' | 'slot' | 'rarity'> & Pick<PetWardrobeArt, 'x' | 'y' | 'width'>
-  const rows = JSON.parse(await readFile(new URL('../assets/wardrobe/catalog.json', import.meta.url), 'utf8')) as Entry[]
+  const rows = JSON.parse(await readFile(new URL('wardrobe/catalog.json', petAssets), 'utf8')) as Entry[]
   const expressions = rows.filter(row => row.slot === 'pet_expression')
   if (!expressions.length || new Set(expressions.map(row => row.id)).size !== expressions.length) {
     throw new Error('Katalog minek jest pusty lub zawiera powtarzające się identyfikatory.')
@@ -67,7 +68,7 @@ async function loadExpressions() {
       x < 0 || y < 0 || x + width > 1 || y + width > 1 || width < PET_WARDROBE_LIMITS.minArtWidth) {
       throw new Error(`Nieprawidłowy wpis katalogu: ${id}.`)
     }
-    const bytes = await readFile(new URL(`../assets/wardrobe/${id}.png`, import.meta.url))
+    const bytes = await readFile(new URL(`wardrobe/${id}.png`, petAssets))
     if (bytes.length < 45 || bytes.toString('base64').length > PET_WARDROBE_LIMITS.maxImageBase64Length ||
       bytes.subarray(0, 16).toString('hex') !== '89504e470d0a1a0a0000000d49484452' ||
       ![bytes.readUInt32BE(16), bytes.readUInt32BE(20)].every(size => size > 0 && size <= PET_WARDROBE_LIMITS.maxImageSide)) {
@@ -120,7 +121,7 @@ async function main() {
     return
   }
   const rigs = Object.values(PET_SPECIES).map(({ assetFile, rigPath }) => ({
-    file: assetFile, path: rigPath, contentType: 'application/octet-stream'
+    file: `rigs/${assetFile}`, path: rigPath, contentType: 'application/octet-stream'
   }))
   const emulated = !!process.env.FIRESTORE_EMULATOR_HOST || !!process.env.FIREBASE_STORAGE_EMULATOR_HOST
   if (emulated && (!process.env.FIRESTORE_EMULATOR_HOST || !process.env.FIREBASE_STORAGE_EMULATOR_HOST)) {
@@ -167,14 +168,14 @@ async function main() {
     if (!apply) return
 
     const sources = [
-      { file: 'bunny.riv', path: 'pet-wardrobe/rig/bunny-v1.riv', contentType: 'application/octet-stream' },
-      { file: 'bunny-v2.riv', path: 'pet-wardrobe/rig/bunny-v2.riv', contentType: 'application/octet-stream' },
-      { file: 'bunny-v3.riv', path: 'pet-wardrobe/rig/bunny-v3.riv', contentType: 'application/octet-stream' },
-      { file: 'bunny-v4.riv', path: 'pet-wardrobe/rig/bunny-v4.riv', contentType: 'application/octet-stream' },
-      { file: 'bunny-v5.riv', path: 'pet-wardrobe/rig/bunny-v5.riv', contentType: 'application/octet-stream' },
-      { file: 'bunny-v6.riv', path: 'pet-wardrobe/rig/bunny-v6.riv', contentType: 'application/octet-stream' },
-      { file: 'bunny-v7.riv', path: 'pet-wardrobe/rig/bunny-v7.riv', contentType: 'application/octet-stream' },
-      { file: 'bunny-v12.riv', path: 'pet-wardrobe/rig/bunny-v12.riv', contentType: 'application/octet-stream' },
+      { file: 'rigs/bunny.riv', path: 'pet-wardrobe/rig/bunny-v1.riv', contentType: 'application/octet-stream' },
+      { file: 'rigs/bunny-v2.riv', path: 'pet-wardrobe/rig/bunny-v2.riv', contentType: 'application/octet-stream' },
+      { file: 'rigs/bunny-v3.riv', path: 'pet-wardrobe/rig/bunny-v3.riv', contentType: 'application/octet-stream' },
+      { file: 'rigs/bunny-v4.riv', path: 'pet-wardrobe/rig/bunny-v4.riv', contentType: 'application/octet-stream' },
+      { file: 'rigs/bunny-v5.riv', path: 'pet-wardrobe/rig/bunny-v5.riv', contentType: 'application/octet-stream' },
+      { file: 'rigs/bunny-v6.riv', path: 'pet-wardrobe/rig/bunny-v6.riv', contentType: 'application/octet-stream' },
+      { file: 'rigs/bunny-v7.riv', path: 'pet-wardrobe/rig/bunny-v7.riv', contentType: 'application/octet-stream' },
+      { file: 'rigs/bunny-v12.riv', path: 'pet-wardrobe/rig/bunny-v12.riv', contentType: 'application/octet-stream' },
       ...rigs,
       ...coats.map(item => ({ file: `wardrobe/${item.id}.png`, path: item.previewPath, contentType: 'image/png' })),
       ...PET_WARDROBE_BUILT_INS.map(item => ({
@@ -189,7 +190,7 @@ async function main() {
     if (convertOriginals) {
       for (const [id, placement] of Object.entries(accessoryPlacement)) {
         if (snapshot.docs.some(doc => doc.id === id && doc.get('art')) || (await removals.doc(id).get()).exists) continue
-        const png = await readFile(new URL(`../assets/${previews[id as keyof typeof previews]}`, import.meta.url))
+        const png = await readFile(new URL(previews[id as keyof typeof previews], petAssets))
         staged.set(id, await storePetWardrobeArt(bucket, id, { ...placement, strokes: [], image: png.toString('base64') }))
       }
     }

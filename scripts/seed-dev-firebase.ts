@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
+import { fileURLToPath } from 'node:url'
 import { deleteApp, initializeApp } from 'firebase-admin/app'
 import { getAuth } from 'firebase-admin/auth'
 import { getDatabase } from 'firebase-admin/database'
@@ -32,6 +33,7 @@ async function seedLocalFood(db: ReturnType<typeof getFirestore>, folder: URL) {
 
 export async function seedDevFirebase() {
   const projectId = DUONEST_EMULATOR_PROJECT_ID
+  const petAssets = new URL('../tools/pet-assets/', import.meta.url)
   assert.equal(process.env.GCLOUD_PROJECT, projectId)
   for (const [service, port] of Object.entries({
     FIREBASE_AUTH_EMULATOR_HOST: 9099,
@@ -83,10 +85,10 @@ export async function seedDevFirebase() {
     await Promise.all([
       Promise.all([syncPetCosmeticRuntime(true), catalogImport]).then(async () => {
         await syncPetFurPalettes(true)
-        await seedLocalFood(db, new URL('../assets/pet-food/', import.meta.url))
+        await seedLocalFood(db, new URL('food/', petAssets))
         await seedLocalFood(db, new URL('../.local-pet-food/', import.meta.url))
       }),
-      ...Object.values(PET_SPECIES).map(({ assetFile, rigPath }) => bucket.upload(`assets/${assetFile}`, {
+      ...Object.values(PET_SPECIES).map(({ assetFile, rigPath }) => bucket.upload(fileURLToPath(new URL(`rigs/${assetFile}`, petAssets)), {
         destination: rigPath,
         metadata: { contentType: 'application/octet-stream' }
       }))

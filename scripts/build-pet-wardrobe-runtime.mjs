@@ -7,7 +7,7 @@ const source = process.argv[2]
 if (!source) throw new Error('Usage: node scripts/build-pet-wardrobe-runtime.mjs <directory containing the three Rive projects>')
 
 const projects = { rabbit: 'duonest-pets', cat: 'duonest-cat', dog: 'duonest-dog' }
-const output = new URL('../assets/pet-wardrobe-runtime/', import.meta.url)
+const output = new URL('../tools/pet-assets/runtime/', import.meta.url)
 const slotCount = 31
 // Species-specific artwork shares the existing palette slots. Keep the
 // 31-color contract so already released clients can use an updated rig.

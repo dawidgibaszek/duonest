@@ -77,7 +77,7 @@ test('wardrobe preserves animated artwork, tempo and the static fallback through
   const app = initializeApp({ projectId: 'demo-duonest-pet-gif' }, id)
   const db = getFirestore(app)
   const bucket = getStorage(app).bucket('demo-duonest-pet-gif.appspot.com')
-  const fixture = join(__dirname, '../../assets/wardrobe/rgb_wave_cap')
+  const fixture = join(__dirname, '../../tools/pet-assets/wardrobe/rgb_wave_cap')
   const gif = readFileSync(fixture + '.gif')
   const image = readFileSync(fixture + '.png', 'base64')
   const art = { x: 0.321, y: 0.223, width: 0.36, image, gif: gif.toString('base64'), gifSpeed: 1.5, strokes: [] }

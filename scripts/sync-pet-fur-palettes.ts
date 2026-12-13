@@ -81,10 +81,10 @@ export async function syncPetFurPalettes(apply: boolean, production = false, set
   }) : []
 
   const art = new Map(await Promise.all(missing.map(async ({ id, tone, previewPath }) => {
-    const original = tone === 'white' ? 'pet-fur-white.png' : `wardrobe/${id}.png`
+    const original = tone === 'white' ? 'built-in/pet-fur-white.png' : `${id}.png`
     const bytes = PET_FUR_PALETTES[tone].index <= 6
-      ? await readFile(new URL(`../assets/${original}`, import.meta.url))
-      : await sharp(await readFile(new URL(`../assets/pet-wardrobe-runtime/previews/rabbit-${tone}.webp`, import.meta.url))).png().toBuffer()
+      ? await readFile(new URL(`../tools/pet-assets/wardrobe/${original}`, import.meta.url))
+      : await sharp(await readFile(new URL(`../tools/pet-assets/runtime/previews/rabbit-${tone}.webp`, import.meta.url))).png().toBuffer()
     return [previewPath, bytes] as const
   })))
   if (!apply || (!missing.length && !priceChanges.length)) {
