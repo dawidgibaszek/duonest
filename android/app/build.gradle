@@ -32,6 +32,11 @@ android {
     }
 }
 
+// PlayScreenFilterTest reads the source manifest, including changes that don't affect Java.
+tasks.withType(Test).configureEach {
+    inputs.file('src/main/AndroidManifest.xml')
+}
+
 repositories {
     flatDir{
         dirs '../capacitor-cordova-android-plugins/src/main/libs', 'libs'
