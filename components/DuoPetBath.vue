@@ -21,10 +21,10 @@ type Point = { x: number; y: number }
 type BathTool = 'soap' | 'shower'
 type Drop = Point & { vx: number; vy: number; life: number; splashed: boolean }
 type PendingGrab = { id?: number; button: HTMLButtonElement; cancelled: boolean; latest?: Point }
-const home = { soap: { x: .79, y: .855 }, shower: { x: .21, y: .855 } }
+const home = { soap: { x: .84, y: .86 }, shower: { x: .16, y: .86 } }
 const tools = [
-  { id: 'soap', label: 'Mydło' },
-  { id: 'shower', label: 'Słuchawka prysznicowa' }
+  { id: 'soap', label: 'Mydło', action: 'Namydl' },
+  { id: 'shower', label: 'Słuchawka prysznicowa', action: 'Spłucz' }
 ] as const
 const scrubRadius = .09
 const scrubDistance = .38
@@ -294,7 +294,7 @@ function runWater(now: number) {
   ctx.clearRect(0, 0, room.width, room.height)
   ctx.lineCap = 'round'
 
-  // The spray starts on the perforated face of the scaled shower head.
+  // The nozzle in shower.svg is centred at (73, 35) in its 100 × 100 viewBox.
   const size = showerButton.value?.offsetWidth ?? 0
   dropCount += dt * 100
   while (dropCount >= 1) {
@@ -457,8 +457,8 @@ onBeforeUnmount(() => {
       @keydown="moveWithKeyboard"
       @blur="blurTool(tool.id, $event)"
     >
-      <img :src="`/pet-rooms/${tool.id}.webp`" alt="" draggable="false" />
-      <DuoPetPropHint v-if="!visibleTool" />
+      <img :src="`/pet-rooms/${tool.id}.svg`" alt="" draggable="false" />
+      <DuoPetPropHint v-if="!visibleTool" :label="tool.action" />
     </button>
   </div>
 </template>
@@ -506,16 +506,13 @@ onBeforeUnmount(() => {
   transition: transform 160ms ease;
 }
 .briar-soap img { width: 92%; }
-.briar-shower { --hint-x: 24%; }
-.briar-soap { --hint-x: 84%; }
 .briar-bath-tool:not(.is-held, .is-mirrored)::before {
   content: '';
   position: absolute;
   inset: auto 8% 0;
   height: 12%;
   border-radius: 50%;
-  background: #59351d33;
-  filter: blur(3px);
+  background: rgb(70 43 23 / 15%);
 }
 @media (hover: hover) {
   .briar-bath-tool:enabled:not(.is-held):hover img { transform: translateY(-2px); }

@@ -185,7 +185,7 @@
               :disabled="lampDisabled"
               @click="switchLamp"
             >
-              <img src="/pet-rooms/bedside-lamp.webp" alt="" draggable="false" />
+              <img src="/pet-rooms/bedside-lamp.svg" alt="" draggable="false" />
               <DuoPetPropHint :icon="powerOutline" :label="sleeping ? 'Zapal' : 'Zgaś'" />
             </button>
             <template v-if="room.id === 'dining-room'">
@@ -194,7 +194,7 @@
                 :aria-haspopup="visiblePortion ? undefined : 'dialog'"
                 :disabled="!stats || !!busyAction || returningFood || sharedFood?.phase === 'serving' || petLive.food.remote?.phase === 'held'"
                 @click="useFridge">
-                <img src="/pet-rooms/fridge.webp" alt="" draggable="false" />
+                <img src="/pet-rooms/fridge.svg" alt="" draggable="false" />
                 <DuoPetPropHint v-if="visiblePortion" :icon="arrowUndoOutline" label="Odłóż" />
                 <DuoPetPropHint v-else :icon="restaurantOutline" label="Otwórz" />
               </button>
@@ -205,8 +205,8 @@
                 :preview="previewMeal" :consume="serveFood" @aim="character?.aimAtFood($event)" @put-back="portion = undefined" />
             </template>
             <button v-if="room.id === 'game-room'" type="button" class="briar-arcade dn-button-preview"
-              aria-label="Graj na automacie" aria-haspopup="dialog" @click="openArcade">
-              <img src="/pet-rooms/arcade-cabinet.webp" alt="" draggable="false" />
+              aria-label="Graj na konsoli" aria-haspopup="dialog" @click="openArcade">
+              <img src="/pet-rooms/console.svg" alt="" draggable="false" />
               <DuoPetPropHint :icon="play" label="Graj" />
             </button>
             <DuoPetPlayBall v-if="room.id === 'game-room' && characterArea" :key="`ball-${species}`"
@@ -1193,7 +1193,7 @@ async function savePet() {
 
 <style scoped>
 .briar-content {
-  --background: #ebdccd;
+  --background: var(--dn-canvas);
   --padding-bottom: 0 !important;
 }
 
@@ -1204,12 +1204,21 @@ async function savePet() {
   --dn-line: #35251820;
   --hud-top: calc(var(--ion-safe-area-top, env(safe-area-inset-top, 0px)) + clamp(8px, 2vh, 20px));
   --nav-space: calc(70px + max(12px, env(safe-area-inset-bottom, 0px)));
-  --hud-shadow: 0 3px 2px #53382c16, 0 6px 16px #56311c12;
-  --hud-surface: rgb(255 253 248 / 96%);
+  --hud-shadow: 0 2px 4px #53382c1a;
+  --hud-surface: #fffdf8;
   position: absolute;
   inset: 0;
+  max-width: max(440px, 60vh);
+  margin-inline: auto;
+  background: #fffdf8;
   overflow: hidden;
   color: var(--dn-ink);
+}
+.briar-view:has(.briar-stage.is-dark) { background: #454959; }
+.briar-view:has(.briar-stage.is-dark) .briar-name { color: white; }
+@media (prefers-reduced-motion: no-preference) {
+  .briar-view { transition: background-color 1.6s ease; }
+  .briar-name { transition: color 1.6s ease; }
 }
 .briar-hud {
   position: absolute;
@@ -1260,25 +1269,26 @@ async function savePet() {
   place-items: center;
   align-self: stretch;
   position: relative;
-  font-size: 15px;
+  font-size: 17px;
 }
 .briar-edit-button::after { position: absolute; inset: -6px 0; content: ''; }
 .briar-mood {
   grid-column: 1 / -1;
   gap: 4px;
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 800;
 }
 .briar-mood ion-icon { flex: none; font-size: 14px; }
-.briar-wallet, .briar-hud .briar-shortcut, .briar-stats, .briar-room-picker > button {
-  border-radius: 999px;
+.briar-wallet, .briar-hud .briar-shortcut, .briar-stats, .briar-room-picker {
+  border: 1px solid #39263738;
+  border-radius: 16px;
   background: var(--hud-surface);
   box-shadow: var(--hud-shadow);
 }
 .briar-wallet {
-  min-height: 38px;
+  min-height: 44px;
   padding-inline: 3px;
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 900;
 }
 .briar-balance { gap: 4px; padding-inline: clamp(5px, 1.7vw, 10px); }
@@ -1292,8 +1302,7 @@ async function savePet() {
   font-size: 22px;
 }
 .briar-stats {
-  margin-top: clamp(8px, 1.6vh, 16px);
-  border-radius: 24px;
+  margin-top: 10px;
   font-variant-numeric: tabular-nums;
 }
 .briar-stats > .nest-disclosure { border-radius: inherit; }
@@ -1301,7 +1310,7 @@ async function savePet() {
   display: grid;
   grid-template-columns: repeat(6, minmax(0, 1fr)) 22px;
   gap: 0;
-  padding: 10px 6px 9px;
+  padding: 8px 6px;
   border-radius: inherit;
 }
 .briar-stats :deep(.nest-disclosure-chevron) { margin: auto; font-size: 16px; color: inherit; }
@@ -1310,7 +1319,7 @@ async function savePet() {
   display: grid;
   justify-items: center;
   gap: 4px;
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 900;
   line-height: 1.1;
 }
@@ -1329,7 +1338,7 @@ async function savePet() {
   display: grid;
   place-items: center;
   position: relative;
-  width: clamp(34px, 10vw, 44px);
+  width: clamp(32px, 9.5vw, 40px);
   aspect-ratio: 1;
   border-radius: 50%;
   background: conic-gradient(var(--tone) var(--briar-stat-level), #e6e1d9 0);
@@ -1347,13 +1356,13 @@ async function savePet() {
   height: 52%;
 }
 .briar-stat-ring ion-icon, .briar-stat-details ion-icon {
-  color: color-mix(in srgb, var(--tone) 78%, #2f1e0a);
+  color: color-mix(in srgb, var(--tone) 65%, #24221f);
   --ionicon-stroke-width: 44px;
 }
 .briar-stat-details {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px 20px;
+  gap: 14px 16px;
   margin: 0;
   padding: 14px 16px 18px;
   list-style: none;
@@ -1365,7 +1374,7 @@ async function savePet() {
   align-items: center;
   gap: 5px;
   font-weight: 700;
-  font-size: clamp(11px, 3vw, 14px);
+  font-size: 13px;
 }
 .briar-stat-details ion-icon { font-size: 16px; }
 .briar-stat-track {
@@ -1378,16 +1387,17 @@ async function savePet() {
 .briar-stat-track span { display: block; height: 100%; background: var(--tone); }
 .briar-stats .is-neglected { color: #a42516; }
 .briar-stats .is-neglected .briar-stat-ring { outline: 2px dashed currentColor; outline-offset: 1px; }
-.briar-stats:has([aria-expanded="true"]) { background: #fffdf8; }
 .briar-stats-message { margin: 0; padding: 12px; text-align: center; font-size: 14px; }
 .briar-stats-message button { text-decoration: underline; font-weight: 900; }
 .briar-room-picker {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin: clamp(12px, 3.5vh, 36px) auto 0;
-  width: min(100%, 248px);
+  margin: 12px auto 0;
+  width: 232px;
   text-align: center;
+  border-radius: 30px;
+  padding: 2px 4px;
 }
 .briar-room-picker[inert] { opacity: 0; visibility: hidden; }
 @media (prefers-reduced-motion: no-preference) {
@@ -1407,7 +1417,8 @@ async function savePet() {
     transition: transform 260ms cubic-bezier(.16, 1, .3, 1) var(--fill-delay, 90ms);
   }
 }
-.briar-room-picker strong { font-size: 24px; font-weight: 900; letter-spacing: -.025em; }
+.briar-room-picker > button { border-radius: 50%; }
+.briar-room-picker strong { display: block; padding-top: 3px; font-size: 20px; font-weight: 900; line-height: 1.1; }
 .briar-room-options { display: flex; justify-content: center; }
 .briar-room-option { display: grid; place-items: center; width: 26px; height: 24px; }
 .briar-room-option::before {
@@ -1415,11 +1426,10 @@ async function savePet() {
   width: 7px;
   height: 7px;
   background: currentColor;
-  opacity: .36;
+  opacity: .45;
   border-radius: 8px;
 }
 .briar-room-option[aria-pressed="true"]::before { width: 20px; opacity: 1; }
-.briar-view:has(.is-dark) :is(.briar-name, .briar-room-picker > div) { color: white; }
 .briar-hud button:enabled:active { transform: scale(.96); }
 @media (hover: hover) {
   .briar-hud button:enabled:hover { filter: brightness(.92); }
@@ -1461,9 +1471,11 @@ async function savePet() {
 }
 .briar-stage {
   --briar-lighting-duration: v-bind('`${bedroomLightingDuration}ms`');
-  --briar-prop-shadow: drop-shadow(0 3px 2px rgb(61 37 23 / 22%));
+  --briar-prop-shadow: drop-shadow(0 2px 1px rgb(61 37 23 / 14%));
   --floor: min(75%, 100% - var(--nav-space) - 24px);
-  --play-top: calc(var(--hud-top) + clamp(188px, 28vh, 240px));
+  /* Keep the skylight below the stats, with one coordinate system for the art and props. */
+  top: calc(var(--hud-top) + 108px);
+  --play-top: 114px;
   transform: translateZ(0);
   touch-action: pan-y;
 }
@@ -1479,7 +1491,7 @@ async function savePet() {
   position: absolute;
   z-index: 1;
   inset: 0;
-  background: radial-gradient(ellipse at 7% 42%, rgb(200 220 255 / 14%), transparent 57%);
+  background: radial-gradient(ellipse at 74% 17%, rgb(200 220 255 / 14%), transparent 57%);
   opacity: 0;
   pointer-events: none;
   transition: opacity 1.6s ease;
@@ -1494,10 +1506,10 @@ async function savePet() {
 }
 .briar-scenery {
   position: absolute;
-  inset: -10% 0 auto;
+  inset: 0;
   display: block;
   width: 100%;
-  height: 110%;
+  height: 100%;
   object-fit: fill;
   pointer-events: none;
   animation: briar-room-appear 220ms ease-out both;
@@ -1514,30 +1526,26 @@ async function savePet() {
   width: min(91%, 64vh, 580px);
   transform: translate(-50%, -83%);
 }
-/* The rug is centred at (45%, 78.6%) in the dining room illustration. */
-.briar-stage[data-room="dining-room"] .briar-scenery { top: calc(var(--floor) - 92%); height: 117%; }
-.briar-stage[data-room="dining-room"] .briar-character { left: 45%; }
-.briar-stage[data-room="game-room"] .briar-scenery { top: -17%; height: 117%; }
-.briar-stage[data-room="game-room"] .briar-character { left: 56%; }
+.briar-stage[data-room="dining-room"] .briar-character { left: 57%; }
+.briar-stage[data-room="game-room"] .briar-character { left: 53%; }
 .briar-stage[data-room="bedroom"] .briar-scenery { transition: filter 1.6s ease; }
 .briar-stage[data-room="bedroom"] .briar-character {
   width: min(79%, 55vh, 490px);
-  left: 45%;
-  top: 70%;
+  left: 33%;
+  top: 57%;
   transition: filter 1.6s ease;
 }
 .briar-stage.is-dark :is(.briar-scenery, .briar-character) {
   filter: brightness(.58) saturate(.66) sepia(.18) hue-rotate(184deg);
 }
-/* Follow the sloped window frame and treetops in bedroom-portrait.webp. */
+/* Inner skylight corners in bedroom-portrait.webp (887 × 1774). */
 .briar-window-sky {
   position: absolute;
-  left: 0;
-  width: 14.9%;
-  top: 30.35%;
-  height: 22.4%;
-  clip-path: polygon(0 0, 100% 15.5%, 100% 100%, 61% 98%, 30% 100%,
-    28% 92%, 18% 91%, 13% 85%, 7% 84%, 0 86%);
+  left: 52.75%;
+  width: 41.85%;
+  top: 8.9%;
+  height: 17.25%;
+  clip-path: polygon(0 15%, 67.7% 0, 100% 94.5%, 39.5% 100%);
   overflow: hidden;
   pointer-events: none;
 }
@@ -1545,10 +1553,10 @@ async function savePet() {
   position: absolute;
   inset: 0;
   background:
-    radial-gradient(circle at 22% 26%, #eee7cb 0 .45%, transparent .8%),
-    radial-gradient(circle at 68% 16%, #f8eaca 0 .5%, transparent .85%),
-    radial-gradient(circle at 80% 47%, #ddd9ce 0 .45%, transparent .8%),
-    radial-gradient(circle at 33% 61%, #f6e8ca 0 .35%, transparent .7%),
+    radial-gradient(circle at 22% 26%, #eee7cb 1px, transparent 2px),
+    radial-gradient(circle at 61% 16%, #f8eaca 1px, transparent 2px),
+    radial-gradient(circle at 76% 57%, #ddd9ce 1px, transparent 2px),
+    radial-gradient(circle at 37% 76%, #f6e8ca 1px, transparent 2px),
     linear-gradient(#29395c, #596c91 70%, #a697a9);
   opacity: 0;
   transition: opacity 1.6s ease;
@@ -1557,9 +1565,10 @@ async function savePet() {
 .is-dark .briar-window-sky::before { opacity: 1; }
 .briar-window-sun, .briar-window-moon {
   position: absolute;
-  left: 28%;
-  top: 39%;
-  width: 44%;
+  left: 38%;
+  top: 55%;
+  translate: 0 -50%;
+  width: min(24%, 5vh);
   aspect-ratio: 1;
 }
 .briar-window-sun {
@@ -1576,9 +1585,9 @@ async function savePet() {
   mask: radial-gradient(transparent 54%, black 57% 68%, transparent 71%);
   content: '';
 }
-.is-dark .briar-window-sun { transform: translate(40%, 16vh) rotate(18deg); transition-delay: 0s; }
+.is-dark .briar-window-sun { transform: translate(40%, 300%) rotate(18deg); transition-delay: 0s; }
 .briar-window-moon {
-  transform: translate(-42%, 16vh) rotate(-24deg);
+  transform: translate(-42%, 300%) rotate(-24deg);
   filter: drop-shadow(0 0 5px #dceaffaa);
   transition: transform calc(var(--briar-lighting-duration) - .55s) ease-in-out;
 }
@@ -1610,19 +1619,20 @@ async function savePet() {
   cursor: pointer;
 }
 .briar-fridge {
-  right: max(3%, 50% - 396px);
-  width: min(24%, 12.5vh);
+  left: 5%;
+  width: min(24%, 11.5vh);
 }
 .briar-arcade {
-  left: max(3%, 50% - 435px);
-  bottom: calc(100% - var(--floor) + 2%);
-  width: min(25%, 31vh, 202px);
+  left: 4%;
+  bottom: max(18%, var(--nav-space) + 8px);
+  width: min(29%, 16vh);
+  min-height: 44px;
 }
 .briar-lamp {
-  right: 14%;
+  right: 19%;
   transform: translateX(50%);
-  bottom: 42.6%;
-  width: min(19%, 8vh);
+  bottom: 51.5%;
+  width: min(17%, 7.5vh);
 }
 :is(.briar-lamp, .briar-fridge, .briar-arcade) img {
   position: relative;
@@ -1633,7 +1643,7 @@ async function savePet() {
   transition: filter 280ms ease, transform 150ms ease;
   pointer-events: none;
 }
-.briar-lamp img { filter: drop-shadow(0 -5px 12px #fff3bbad) var(--briar-prop-shadow); }
+.briar-lamp img { filter: drop-shadow(0 -6px 12px #fff3bbad) var(--briar-prop-shadow); }
 .is-dark .briar-lamp img { filter: brightness(.68) saturate(.62) var(--briar-prop-shadow); }
 .briar-fridge::before, .briar-arcade::before {
   content: '';
@@ -1641,8 +1651,7 @@ async function savePet() {
   inset: auto 5% -1%;
   height: 7%;
   border-radius: 50%;
-  background: rgb(70 43 23 / 26%);
-  filter: blur(3px);
+  background: rgb(70 43 23 / 15%);
 }
 @media (hover: hover) {
   :is(.briar-lamp, .briar-fridge, .briar-arcade):enabled:hover img { transform: translateY(-3px); }
@@ -1958,7 +1967,7 @@ ion-modal.briar-game-screen {
   text-align: center;
 }
 
-@media (max-width: 375px), (max-width: 700px) and (max-height: 520px) {
+@media (max-width: 375px), (max-height: 520px) {
   .briar-hud { inset-inline: max(8px, env(safe-area-inset-left)) max(8px, env(safe-area-inset-right)); }
   .briar-identity { gap: 5px; }
   .briar-balance { padding-inline: 4px; gap: 2px; }
@@ -1970,12 +1979,11 @@ ion-modal.briar-game-screen {
   .briar-stat-details li { grid-template-columns: 1fr auto; }
 }
 @media (max-height: 700px) {
-  .briar-stage { --play-top: calc(var(--hud-top) + 174px); }
-  .briar-room-picker { margin-top: 8px; width: 220px; }
-  .briar-room-picker strong { font-size: 20px; }
+  .briar-stage { top: calc(var(--hud-top) + 88px); --play-top: 86px; }
+  .briar-room-picker { margin: 8px 0 0; width: 220px; }
   .briar-stat-ring { width: 30px; }
   .briar-hud :deep(.briar-stat-strip) { padding-block: 6px; }
-  .briar-stat { font-size: 11px; gap: 2px; }
+  .briar-stat { font-size: 13px; gap: 2px; }
   .briar-character { width: min(85%, 54vh); }
   .briar-stage[data-room="bedroom"] .briar-character { width: min(72%, 45vh); }
 }
@@ -1983,6 +1991,21 @@ ion-modal.briar-game-screen {
   .briar-stat-details { padding-block: 6px 12px; row-gap: 6px; }
   .briar-stat-details li { row-gap: 3px; }
   .briar-stage[data-room="dining-room"] { --floor: min(77%, 100% - var(--nav-space) - 24px); }
+}
+@media (orientation: landscape) and (max-height: 520px) {
+  .briar-view { max-width: 700px; }
+  .briar-hud {
+    left: max(8px, env(safe-area-inset-left));
+    right: 51%;
+  }
+  .briar-room-picker { margin-inline: auto; }
+  .briar-stage {
+    inset: 0 0 0 50%;
+    --play-top: var(--hud-top);
+  }
+  .briar-fridge { left: auto; right: 7%; }
+  .briar-stage[data-room="dining-room"] .briar-character { left: 40%; }
+  .briar-arcade { width: 29%; }
 }
 @media (prefers-reduced-motion: reduce) {
   .briar-scenery { animation: none; }

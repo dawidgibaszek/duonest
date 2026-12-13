@@ -10,7 +10,7 @@ const emit = defineEmits<{ aim: [target: Point | null]; hit: [contact: Point & {
 const scene = ref<HTMLElement>()
 const sharedItem = usePetLiveItem(props, scene)
 const button = ref<HTMLButtonElement>()
-const home = reactive({ x: .8, y: .9 })
+const home = reactive({ x: .84, y: .86 })
 const position = ref(home)
 const rotation = ref(0)
 const held = shallowRef<{
@@ -321,7 +321,7 @@ onMounted(() => {
     if (!area.clientHeight) return
     // A throw integrates pixel velocities captured for one room size.
     if (playing.value || held.value || claiming.value) reset(true)
-    home.y = Math.min(.91, 1 - (ball.offsetWidth / 2 + 5) / area.clientHeight)
+    home.y = Math.min(.86, 1 - (ball.offsetWidth / 2 + 5) / area.clientHeight)
   })
   resize.observe(area)
   resize.observe(ball)
@@ -340,8 +340,8 @@ onBeforeUnmount(() => reset(true))
       :aria-busy="playing || shownBall?.phase === 'flight'" :disabled="disabled"
       @pointerdown.stop="lift" @pointermove.stop="drag" @pointerup.stop="release"
       @pointercancel.stop="release" @lostpointercapture="release" @click.stop="activate">
-      <img class="briar-ball-art" src="/pet-rooms/play-ball.webp" alt="" draggable="false" />
-      <DuoPetPropHint v-if="!held && !claiming && !playing && !shownBall" />
+      <img class="briar-ball-art" src="/pet-rooms/play-ball.svg" alt="" draggable="false" />
+      <DuoPetPropHint v-if="!held && !claiming && !playing && !shownBall" label="Rzuć" />
     </button>
   </div>
 </template>
@@ -372,8 +372,7 @@ onBeforeUnmount(() => reset(true))
   inset: auto 10% 1%;
   height: 15%;
   border-radius: 50%;
-  background: rgb(44 31 28 / 32%);
-  filter: blur(2px);
+  background: rgb(70 43 23 / 15%);
   content: '';
 }
 .briar-ball:is(.is-held, .is-playing)::before { opacity: 0; }
