@@ -1,100 +1,149 @@
-const editable = 'input:not([readonly], [disabled], [type="file"], [type="checkbox"], [type="radio"], [type="range"], [type="button"], [type="submit"]), textarea:not([readonly], [disabled]), [contenteditable="true"]'
+import { keyboardScrollDelta, keyboardViewport } from '~/utils/keyboardViewport'
+
+const typingInput = new Set(['text', 'search', 'email', 'tel', 'url', 'password', 'number'])
 
 function focusedField() {
   let active = document.activeElement
   while (active?.shadowRoot?.activeElement) active = active.shadowRoot.activeElement
-  return active instanceof HTMLElement && active.matches(editable) ? active : null
+  if (!(active instanceof HTMLElement) || active.inputMode === 'none') return null
+  if (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement) {
+    if (active.disabled || active.readOnly) return null
+    if (active instanceof HTMLInputElement && !typingInput.has(active.type)) return null
+    return active
+  }
+  return active.isContentEditable ? active : null
 }
 
-function findParent<T extends Element>(element: Element, selector: string): T | null {
-  for (let node: Element | null = element; node;) {
-    const match = node.closest<T>(selector)
-    if (match) return match
-    const root = node.getRootNode()
-    node = root instanceof ShadowRoot ? root.host : null
+// Follow slots as well as shadow hosts to include the real scroll surface inside ion-content.
+function parentOf(node: Element): Element | null {
+  if (node.assignedSlot) return node.assignedSlot
+  if (node.parentElement) return node.parentElement
+  const root = node.getRootNode()
+  return root instanceof ShadowRoot ? root.host : null
+}
+
+function fieldLayout(field: HTMLElement) {
+  let control = field
+  const scrollers: HTMLElement[] = []
+  for (let node = parentOf(field); node; node = parentOf(node)) {
+    if (!(node instanceof HTMLElement)) continue
+    if (node.matches('ion-input, ion-textarea, ion-searchbar')) control = node
+    if (node.matches('ion-modal, ion-app')) return { surface: node, control, scrollers }
+    if (['auto', 'scroll'].includes(getComputedStyle(node).overflowY)) scrollers.push(node)
   }
   return null
 }
 
+function reveal(control: HTMLElement, scroll: HTMLElement, top: number, bottom: number) {
+  const box = scroll.getBoundingClientRect()
+  const content = scroll.getRootNode()
+  // Fullscreen ion-content can extend underneath the page header and footer.
+  if (content instanceof ShadowRoot && content.host.matches('ion-content')) {
+    const bounds = content.host.getBoundingClientRect()
+    top = Math.max(top, bounds.top)
+    bottom = Math.min(bottom, bounds.bottom)
+  }
+  const delta = keyboardScrollDelta(control.getBoundingClientRect(), Math.max(top, box.top), Math.min(bottom, box.bottom))
+  if (Math.abs(delta) >= 1) scroll.scrollTop += delta
+}
+
 export default defineNuxtPlugin((nuxtApp) => {
-  const modals: HTMLElement[] = []
   const events = new AbortController()
   const options = { signal: events.signal, capture: true }
   const viewport = window.visualViewport
-  let keyboardVisible = false
+  let restingHeight = window.innerHeight
+  let restingWidth = window.innerWidth
+  let nativeHeight: number | null = null
   let frame = 0
-  let paddedHost: HTMLElement | null = null
+  let settleTimer = 0
+  let surface: HTMLElement | null = null
+  let observed: HTMLElement[] = []
+  const observer = new ResizeObserver(() => schedule())
 
-  function resetPadding() {
-    paddedHost?.style.removeProperty('--dn-keyboard-overlap')
-    paddedHost = null
+  function observe(elements: HTMLElement[]) {
+    if (observed.length === elements.length && observed.every((el, i) => el === elements[i])) return
+    observer.disconnect()
+    observed = elements
+    for (const el of observed) observer.observe(el)
   }
 
-  async function revealField() {
-    while (modals.length && !modals[modals.length - 1].isConnected) modals.pop()
-    const field = focusedField()
-    const modal = modals[modals.length - 1]
-    if (!field || !modal || findParent(field, 'ion-modal') !== modal) return resetPadding()
-    const unscaledViewport = viewport?.scale === 1 ? viewport : null
-    const visibleBottom = unscaledViewport
-      ? Math.min(window.innerHeight, unscaledViewport.offsetTop + unscaledViewport.height)
-      : window.innerHeight
-    const occluded = window.innerHeight - visibleBottom
-    if (!keyboardVisible && occluded < 100) return resetPadding()
-    const host = findParent<HTMLIonContentElement | HTMLElement>(field, 'ion-content, .ion-content-scroll-host')
-    if (!host || findParent(host, 'ion-modal') !== modal) return
-    const scroll = host.tagName === 'ION-CONTENT' ? await (host as HTMLIonContentElement).getScrollElement() : host
-    if (focusedField() !== field || modals[modals.length - 1] !== modal) return
+  function reset() {
+    observe([])
+    surface?.removeAttribute('data-dn-keyboard')
+    surface?.style.removeProperty('--dn-keyboard-top')
+    surface?.style.removeProperty('--dn-keyboard-height')
+    surface = null
+  }
 
-    if (paddedHost !== host) resetPadding()
-    paddedHost = host
-    const bounds = scroll.getBoundingClientRect()
-    const bottom = Math.min(bounds.bottom, visibleBottom)
-    host.style.setProperty('--dn-keyboard-overlap', `${Math.max(0, bounds.bottom - bottom)}px`)
-    const fieldBounds = field.getBoundingClientRect()
-    const top = Math.max(bounds.top, unscaledViewport?.offsetTop ?? 0)
-    if (fieldBounds.top < top + 12 || fieldBounds.height >= bottom - top - 24) {
-      scroll.scrollTop += fieldBounds.top - top - 12
-    } else if (fieldBounds.bottom > bottom - 12) {
-      scroll.scrollTop += fieldBounds.bottom - bottom + 12
+  function update() {
+    frame = 0
+    const field = focusedField()
+    const height = window.innerHeight
+    const width = window.innerWidth
+    if (width !== restingWidth || (!field && nativeHeight === null) || height > restingHeight) {
+      restingWidth = width
+      restingHeight = height
     }
+    const visible = keyboardViewport({ restingHeight, layoutHeight: height, keyboardHeight: nativeHeight, visual: viewport })
+    if (!field || !visible) return reset()
+    const layout = fieldLayout(field)
+    if (!layout) return reset()
+    if (surface !== layout.surface) {
+      reset()
+      surface = layout.surface
+    }
+    const size = visible.height < 360 ? 'compact' : 'open'
+    if (surface.dataset.dnKeyboard !== size) surface.dataset.dnKeyboard = size
+    surface.style.setProperty('--dn-keyboard-top', visible.top + 'px')
+    surface.style.setProperty('--dn-keyboard-height', visible.height + 'px')
+    observe([layout.control, ...layout.scrollers])
+    for (const scroll of layout.scrollers) reveal(layout.control, scroll, visible.top, visible.top + visible.height)
   }
 
   function schedule() {
-    cancelAnimationFrame(frame)
-    frame = requestAnimationFrame(() => { void revealField() })
+    if (!frame) frame = requestAnimationFrame(update)
   }
 
-  document.addEventListener('ionModalWillPresent', event => {
-    if (event.target instanceof HTMLElement && event.target.matches('ion-modal')) modals.push(event.target)
-  }, options)
-  document.addEventListener('ionModalDidPresent', schedule, options)
+  // WebKit can pan the viewport after focus; sheet animations can also finish
+  // after the keyboard event. Always re-read the current focus at that point.
+  function settle() {
+    schedule()
+    window.clearTimeout(settleTimer)
+    settleTimer = window.setTimeout(schedule, 350)
+  }
+
+  function show(event: Event) {
+    const { keyboardHeight, detail } = event as CustomEvent<{ keyboardHeight?: number }> & { keyboardHeight?: number }
+    nativeHeight = Math.max(0, keyboardHeight ?? detail?.keyboardHeight ?? nativeHeight ?? 0)
+    settle()
+  }
+
+  function hide() {
+    nativeHeight = null
+    settle()
+  }
+
   document.addEventListener('ionModalWillDismiss', event => {
-    const modal = event.target
-    if (!(modal instanceof HTMLElement) || !modal.matches('ion-modal')) return
     const field = focusedField()
-    if (field && findParent(field, 'ion-modal') === modal) field.blur()
-    const index = modals.lastIndexOf(modal)
-    if (index >= 0) modals.splice(index, 1)
-    schedule()
+    if (field && fieldLayout(field)?.surface === event.target) field.blur()
+    settle()
   }, options)
-  document.addEventListener('focusin', schedule, options)
-  document.addEventListener('focusout', schedule, options)
-  window.addEventListener('keyboardDidShow', () => {
-    keyboardVisible = true
-    schedule()
-  }, options)
-  window.addEventListener('keyboardDidHide', () => {
-    keyboardVisible = false
-    schedule()
-  }, options)
-  window.addEventListener('resize', schedule, options)
-  viewport?.addEventListener('resize', schedule, options)
+  for (const name of ['focusin', 'focusout', 'ionModalDidPresent', 'ionBreakpointDidChange']) {
+    document.addEventListener(name, settle, options)
+  }
+  document.addEventListener('input', schedule, options)
+  window.addEventListener('keyboardWillShow', show, options)
+  window.addEventListener('keyboardDidShow', show, options)
+  window.addEventListener('keyboardWillHide', hide, options)
+  window.addEventListener('keyboardDidHide', hide, options)
+  window.addEventListener('resize', settle, options)
+  viewport?.addEventListener('resize', settle, options)
   viewport?.addEventListener('scroll', schedule, options)
 
   nuxtApp.vueApp.onUnmount(() => {
     events.abort()
     cancelAnimationFrame(frame)
-    resetPadding()
+    window.clearTimeout(settleTimer)
+    reset()
   })
 })

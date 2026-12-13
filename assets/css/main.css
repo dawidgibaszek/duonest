@@ -544,15 +544,47 @@ ion-modal ion-content.ion-padding {
   --padding-end: 20px;
 }
 
-ion-modal ion-content[style*="--dn-keyboard-overlap"] {
-  --keyboard-offset: var(--dn-keyboard-overlap);
+/* Keep the active page or overlay, including its footer, inside the visible viewport. */
+ion-app[data-dn-keyboard],
+ion-modal[data-dn-keyboard] {
+  top: var(--dn-keyboard-top);
+  bottom: auto;
+  height: var(--dn-keyboard-height);
 }
 
-ion-modal .ion-content-scroll-host[style*="--dn-keyboard-overlap"]::after {
-  content: "";
-  display: block;
-  flex: none;
-  height: var(--dn-keyboard-overlap);
+ion-modal[data-dn-keyboard]::part(content) {
+  max-height: 100%;
+}
+
+ion-modal[data-dn-keyboard] {
+  --ion-safe-area-bottom: 0px;
+}
+
+ion-modal[data-dn-keyboard="compact"] .dn-form-sheet-header ion-toolbar {
+  padding-block: 0 4px;
+}
+
+ion-modal[data-dn-keyboard="compact"] .dn-form-sheet-heading {
+  padding-block: 2px;
+}
+
+ion-modal[data-dn-keyboard="compact"] .dn-form-sheet-handle-spacer {
+  height: 14px;
+}
+
+ion-app[data-dn-keyboard] .duo-tab-bar-wrapper {
+  display: none;
+}
+
+/* Let long recipes and notes scroll internally once auto-grow would hide the caret. */
+[data-dn-keyboard] ion-textarea[auto-grow] .native-wrapper {
+  max-height: clamp(64px, calc(var(--dn-keyboard-height) * .34), 260px);
+  overflow: hidden;
+}
+
+[data-dn-keyboard] ion-textarea[auto-grow] textarea.native-textarea {
+  min-height: 0;
+  overflow-y: auto;
 }
 
 .dn-form-sheet-handle-spacer {

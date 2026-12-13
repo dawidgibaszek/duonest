@@ -172,8 +172,8 @@ const searchInput = ref<HTMLInputElement>()
 const menuOpen = ref(false)
 const detailId = ref<string>()
 const dayOpen = ref(false)
-const mode = ref<'month' | 'week' | 'agenda'>('month')
-const lastView = ref<'month' | 'week'>('month')
+const mode = ref<'month' | 'week' | 'agenda'>('week')
+const lastView = ref<'month' | 'week'>('week')
 watch(mode, (view, previous) => {
   if (previous !== 'agenda') lastView.value = previous
   if (view !== 'agenda') query.value = ''
@@ -351,7 +351,7 @@ async function editPlan(event: EventItem) {
 function onSaved(day: string, cat: EventItem['category'], id: string) {
   selected.value = day
   if (filter.value && filter.value !== cat) setFilter(null)
-  if (mode.value === 'agenda') mode.value = 'month'
+  if (mode.value === 'agenda') mode.value = lastView.value
   void nextTick(() => timeline.value?.reveal(id))
 }
 

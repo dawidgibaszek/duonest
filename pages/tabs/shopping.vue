@@ -624,6 +624,9 @@ const handleRefresh = ionRefresh(async () => {
   padding-block: 4px 8px;
   background: var(--dn-canvas);
 }
+ion-app[data-dn-keyboard] .shopping-quick:not(:focus-within) {
+  position: static;
+}
 .shopping-quick-form {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 44px;
