@@ -52,13 +52,10 @@ export {
   isAuthLoading,
   authRestoreFailed,
   isLoggingOut,
-  realtimeStatus,
   isPartnerOnline,
   partnerLastSeenAt,
-  activeToastMessage,
   activeToastItem,
   activeGestureAnimations,
-  activeGestureAnimation,
   isPaired,
   userPoints,
   partnerPoints,
@@ -80,18 +77,16 @@ export {
 import {
   authUser,
   authSession,
+  isAuthenticated,
   currentUser,
   partnerUser,
   partnership,
   tasksList,
   eventsList,
   nudgesList,
-  milestonesList,
   wishlistItems,
   moviesList,
   mealsList,
-  savingsGoals,
-  savingsContributions,
   ownDoodle,
   partnerDoodle,
   ownDoodleLoaded,
@@ -99,13 +94,10 @@ import {
   isAuthLoading,
   authRestoreFailed,
   isLoggingOut,
-  realtimeStatus,
   isPartnerOnline,
   partnerLastSeenAt,
-  activeToastMessage,
   activeToastItem,
   activeGestureAnimations,
-  activeGestureAnimation,
   isPaired,
   userPoints,
   partnerPoints,
@@ -147,9 +139,11 @@ import { useMeals } from './duo/useMeals'
 import { useMilestones } from './duo/useMilestones'
 import { useSavings } from './duo/useSavings'
 
+// Password accounts need confirmation. Google and Apple verify the address via the provider.
+const needsEmailVerification = computed(() => requiresVerifiedEmail(authUser.value))
+
 /**
  * Główny composable DuoNest agregujący wszystkie podmoduły stanu i logiki aplikacji.
- * Zachowuje 100% kompatybilności wstecznej ze wszystkimi komponentami i widokami.
  */
 export const useDuoState = () => {
   // 1. Podsystem synchronizacji w czasie rzeczywistym i powiadomień
@@ -172,67 +166,25 @@ export const useDuoState = () => {
   const pairingSecurity = usePairingSecurity({
     triggerToast: realtime.triggerToast,
     subscribeToPartnershipRealtime: realtime.subscribeToPartnershipRealtime,
-    broadcastToPartner: realtime.broadcastToPartner,
-    signOutUser: auth.signOutUser
+    broadcastToPartner: realtime.broadcastToPartner
   })
 
   // 4. Moduły domenowe
-  const shopping = useShopping({
+  const actions = {
     triggerToast: realtime.triggerToast,
     broadcastToPartner: realtime.broadcastToPartner
-  })
-
-  const tasks = useTasks({
-    triggerToast: realtime.triggerToast,
-    broadcastToPartner: realtime.broadcastToPartner
-  })
-
-  const events = useEvents({
-    triggerToast: realtime.triggerToast,
-    broadcastToPartner: realtime.broadcastToPartner
-  })
-
-  const nudges = useNudges({
-    triggerToast: realtime.triggerToast,
-    broadcastToPartner: realtime.broadcastToPartner
-  })
-
-  const wishlist = useWishlist({
-    triggerToast: realtime.triggerToast,
-    broadcastToPartner: realtime.broadcastToPartner
-  })
-
-  const movies = useMovies({
-    triggerToast: realtime.triggerToast,
-    broadcastToPartner: realtime.broadcastToPartner
-  })
-
-  const meals = useMeals({
-    triggerToast: realtime.triggerToast,
-    broadcastToPartner: realtime.broadcastToPartner
-  })
-
-  const milestones = useMilestones({
-    triggerToast: realtime.triggerToast,
-    broadcastToPartner: realtime.broadcastToPartner,
+  }
+  const verifiedActions = {
+    ...actions,
     verifyAccess: pairingSecurity.verifyUserAndPartnershipAccess
-  })
-
-  const savings = useSavings({
-    triggerToast: realtime.triggerToast,
-    broadcastToPartner: realtime.broadcastToPartner,
-    verifyAccess: pairingSecurity.verifyUserAndPartnershipAccess
-  })
-
-  const grammar = useDuoGrammar()
-
-  const isAuthenticated = computed(() => {
-    return Boolean(authUser.value || authSession.value)
-  })
-
-  // Password accounts stay blocked on /verify-email until the address is confirmed.
-  // Google / Apple accounts are verified by the provider (Apple may even hide the e-mail).
-  const needsEmailVerification = computed(() => requiresVerifiedEmail(authUser.value))
+  }
+  const {
+    items: shoppingItems,
+    pendingIds: pendingShoppingIds,
+    pendingCount: pendingShoppingCount,
+    isOffline: shoppingOffline,
+    ...shopping
+  } = useShopping(actions)
 
   return {
     // Stan autoryzacji
@@ -243,6 +195,7 @@ export const useDuoState = () => {
     isAuthLoading,
     authRestoreFailed,
     isLoggingOut,
+    initializeClientState: auth.initializeClientState,
     retrySessionRestore: auth.retrySessionRestore,
     signInWithEmail: auth.signInWithEmail,
     signUpWithEmail: auth.signUpWithEmail,
@@ -274,118 +227,56 @@ export const useDuoState = () => {
     normalizePairingCode,
 
     // Zakupy
-    shoppingItems: shopping.items,
-    pendingShoppingIds: shopping.pendingIds,
-    pendingShoppingCount: shopping.pendingCount,
-    shoppingOffline: shopping.isOffline,
-    setShoppingConnection: shopping.setShoppingConnection,
-    suggestedShoppingCategory: shopping.suggestedShoppingCategory,
-    shoppingCategories: shopping.shoppingCategories,
-    definedShoppingCategories: shopping.definedShoppingCategories,
-    shoppingCategoryLabel: shopping.shoppingCategoryLabel,
-    addShoppingCategory: shopping.addShoppingCategory,
-    renameShoppingCategory: shopping.renameShoppingCategory,
-    moveShoppingCategory: shopping.moveShoppingCategory,
-    moveShoppingItem: shopping.moveShoppingItem,
-    addShoppingItem: shopping.addShoppingItem,
-    toggleShoppingItem: shopping.toggleShoppingItem,
-    deleteShoppingItem: shopping.deleteShoppingItem,
-    clearCompletedShopping: shopping.clearCompletedShopping,
-    updateShoppingItem: shopping.updateShoppingItem,
+    shoppingItems,
+    pendingShoppingIds,
+    pendingShoppingCount,
+    shoppingOffline,
+    ...shopping,
 
     // Zadania i Zwierzak
     tasksList,
-    addTask: tasks.addTask,
-    toggleTask: tasks.toggleTask,
-    editTask: tasks.editTask,
-    deleteTask: tasks.deleteTask,
+    ...useTasks(actions),
 
     // Kalendarz
     eventsList,
-    addEvent: events.addEvent,
-    updateEvent: events.updateEvent,
-    toggleEventCompleted: events.toggleEventCompleted,
-    deleteEvent: events.deleteEvent,
+    ...useEvents(actions),
 
     // Gesty i nastrój
     nudgesList,
     activeGestureAnimations,
-    activeGestureAnimation,
     playGestureAnimation,
     dismissGestureAnimation,
     consumePendingPartnerGesture,
-    updateMood: nudges.updateMood,
-    sendNudge: nudges.sendNudge,
-    isNudgeRateLimited: nudges.isNudgeRateLimited,
-    hasSentDailyNudge: nudges.hasSentDailyNudge,
-    formattedNextNudgeTime: nudges.formattedNextNudgeTime,
-    nextNudgeRemainingMs: nudges.nextNudgeRemainingMs,
+    ...useNudges(actions),
 
     // Lista marzeń
     wishlistItems,
-    addWishlistItem: wishlist.addWishlistItem,
-    updateWishlistItem: wishlist.updateWishlistItem,
-    deleteWishlistItem: wishlist.deleteWishlistItem,
-    toggleWishlistCompleted: wishlist.toggleWishlistCompleted,
-    refreshWishlist: wishlist.refreshWishlist,
+    ...useWishlist(actions),
 
     // Filmy
     moviesList,
-    addMovie: movies.addMovie,
-    updateMovie: movies.updateMovie,
-    updateMovieProgress: movies.updateMovieProgress,
-    deleteMovie: movies.deleteMovie,
-    toggleMovieWatched: movies.toggleMovieWatched,
-    saveMovieReview: movies.saveMovieReview,
-    refreshMovies: movies.refreshMovies,
+    ...useMovies(actions),
 
     // Posiłki
     mealsList,
-    addMeal: meals.addMeal,
-    deleteMeal: meals.deleteMeal,
-    deleteSavedRecipe: meals.deleteSavedRecipe,
-    toggleMealCompleted: meals.toggleMealCompleted,
-    addIngredientsToShopping: meals.addIngredientsToShopping,
-    refreshMeals: meals.refreshMeals,
+    ...useMeals(actions),
 
     // Kamienie milowe
-    milestonesList,
-    addMilestone: milestones.addMilestone,
-    updateMilestone: milestones.updateMilestone,
-    deleteMilestone: milestones.deleteMilestone,
-    claimMilestone: milestones.claimMilestone,
-    reactivateMilestone: milestones.reactivateMilestone,
+    ...useMilestones(verifiedActions),
 
     // Skarbonki
-    savingsGoals,
-    savingsContributions,
-    addSavingsGoal: savings.addSavingsGoal,
-    updateSavingsGoal: savings.updateSavingsGoal,
-    deleteSavingsGoal: savings.deleteSavingsGoal,
-    addSavingsContribution: savings.addSavingsContribution,
-    deleteSavingsContribution: savings.deleteSavingsContribution,
+    ...useSavings(verifiedActions),
 
     ownDoodle,
     partnerDoodle,
     ownDoodleLoaded,
     partnerDoodleLoaded,
-    saveDoodle: realtime.saveDoodle,
-    readDoodleMonth: realtime.readDoodleMonth,
-    readOwnDoodleForDay: realtime.readOwnDoodleForDay,
-    broadcastToPartner: realtime.broadcastToPartner,
 
     // Synchronizacja, obecność i toast
-    realtimeStatus,
     isPartnerOnline,
     partnerLastSeenAt,
-    activeToastMessage,
     activeToastItem,
-    triggerToast: realtime.triggerToast,
-    dismissToast: realtime.dismissToast,
-    initializeClientState: auth.initializeClientState,
-    initFirebaseSync: realtime.initFirebaseSync,
-    subscribeToPartnershipRealtime: realtime.subscribeToPartnershipRealtime,
-    setNativeRealtimeActive: realtime.setNativeRealtimeActive,
+    ...realtime,
 
     // Poziomy, punkty i statystyki
     nestLevel,
@@ -406,25 +297,6 @@ export const useDuoState = () => {
     partnerCompletedTasksCount,
 
     // Gramatyka i formy językowe
-    userGrammar: grammar.userGrammar,
-    partnerGrammar: grammar.partnerGrammar,
-    partnerTitle: grammar.partnerTitle,
-    partnerDopelniacz: grammar.partnerDopelniacz,
-    partnerCelownik: grammar.partnerCelownik,
-    partnerBiernik: grammar.partnerBiernik,
-    partnerNarzednik: grammar.partnerNarzednik,
-    partnerMiejscownik: grammar.partnerMiejscownik,
-    partnerPossessive: grammar.partnerPossessive,
-    partnerPronoun: grammar.partnerPronoun,
-    partnerDisplayName: grammar.partnerDisplayName,
-    partnerDopelniaczName: grammar.partnerDopelniaczName,
-    partnerNarzednikName: grammar.partnerNarzednikName,
-    formatPartnerVerb: grammar.formatPartnerVerb,
-    formatUserVerb: grammar.formatUserVerb,
-    formatPartnerAdj: grammar.formatPartnerAdj,
-    formatUserAdj: grammar.formatUserAdj,
-    getPartnerNoun: grammar.getPartnerNoun,
-    GENDER_OPTIONS: grammar.GENDER_OPTIONS,
-    GRAMMAR_OPTIONS: grammar.GRAMMAR_OPTIONS
+    ...useDuoGrammar()
   }
 }

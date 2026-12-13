@@ -1,5 +1,5 @@
 import { translateAppError } from '~/utils/errorTranslator'
-import { ref, computed } from 'vue'
+import { ref } from 'vue'
 import { Capacitor } from '@capacitor/core'
 import { NATIVE_API_ORIGIN } from '~/utils/duoApiClient'
 import { prepareLastFmLogin } from '~/utils/lastFmLogin'
@@ -35,10 +35,6 @@ export const MUSIC_SERVICES = [
   { id: 'tidal', name: 'Tidal' },
   { id: 'lastfm', name: 'Last.fm' }
 ] as const
-
-// Backwards compatibility type aliases
-export type SpotifyPlayback = MusicPlayback
-export type SpotifyConnection = MusicConnection
 
 const connection = ref<MusicConnection>({
   connected: false,
@@ -330,17 +326,13 @@ export const setMusicService = async (service: string) => {
   }
 }
 
-const hasPartnerPlayback = computed(() => Boolean(partnerPlayback.value?.is_playing))
-
 export const useMusic = () => ({
   connection,
   myPlayback,
   partnerPlayback,
-  hasPartnerPlayback,
   isLoading,
   errorMessage,
 
-  // Modern naming
   refreshMusicStatus,
   connectMusic,
   connectMusicUsername,
@@ -348,18 +340,5 @@ export const useMusic = () => ({
   setMusicVisibility,
   setMusicService,
   startMusicPolling,
-  stopMusicPolling,
-
-  // Backwards compatibility aliases
-  refreshSpotifyStatus: refreshMusicStatus,
-  connectSpotify: connectMusic,
-  connectLastFm: connectMusic,
-  connectLastFmUsername: connectMusicUsername,
-  disconnectSpotify: disconnectMusic,
-  setSpotifyVisibility: setMusicVisibility,
-  startSpotifyPolling: startMusicPolling,
-  stopSpotifyPolling: stopMusicPolling
+  stopMusicPolling
 })
-
-export const useSpotify = useMusic
-

@@ -4,12 +4,11 @@ import { trackDuoEmailVerified, trackDuoSignup } from '~/composables/useDuoAnaly
 import { withDeadline } from '~/utils/asyncDeadline'
 import { closeLocalAccountSession, connectAccountSession, disconnectAccountSession } from '~/composables/useAccountSessions'
 import { ACCOUNT_DELETION_RECEIPT_KEY, type AccountDeletionResult } from '~/utils/accountDeletion'
-import { getFirebaseBridge } from '../useFirebaseBridge'
+import { getFirebaseBridge as getDb } from '../useFirebaseBridge'
 import { stopPartnershipRealtime } from './useRealtimeSync'
 import { detachNativePushOnLogout, isNativeApp } from '../usePushNotifications'
 import {
   currentUser,
-  partnerUser,
   partnership,
   authUser,
   authSession,
@@ -17,20 +16,9 @@ import {
   authRestoreFailed,
   isStateInitialized,
   isLoggingOut,
-  shoppingItems,
-  tasksList,
-  eventsList,
-  nudgesList,
-  milestonesList,
-  wishlistItems,
-  moviesList,
-  mealsList,
-  savingsGoals,
-  savingsContributions,
-  clearDoodles,
+  resetPartnershipState,
   lastNudgeSentAt,
   recentNudgeTimestamps,
-  partnerLastSeenAt,
   loginFailures,
   loginLockoutUntil
 } from './state'
@@ -69,54 +57,14 @@ export function useAuthSession(options: {
   loadPartnership: (pid: string, profileId: string, serverOnly: boolean) => Promise<boolean>
   triggerToast: (message: string, opts?: { type: 'warning' }) => void
 }) {
-  const getDb = () => getFirebaseBridge()
-
   const clearAllDuoState = () => {
     stopPartnershipRealtime()
     currentUser.value = createInitialProfile()
-    partnerUser.value = null
-    partnership.value = null
-    shoppingItems.value = []
-    tasksList.value = []
-    eventsList.value = []
-    nudgesList.value = []
-    milestonesList.value = []
-    wishlistItems.value = []
-    moviesList.value = []
-    mealsList.value = []
-    savingsGoals.value = []
-    savingsContributions.value = []
-    clearDoodles()
+    resetPartnershipState()
     lastNudgeSentAt.value = null
     recentNudgeTimestamps.value = []
-    partnerLastSeenAt.value = null
-
-    if (typeof window !== 'undefined') {
-      const keys = [
-        'duonest_auth_user',
-        'duonest_auth_session',
-        'duonest_user_pwd_hash',
-        'duonest_current_user',
-        'duonest_partner_user',
-        'duonest_partnership',
-        'duonest_pet_preview',
-        'duonest_shopping',
-        'duonest_tasks',
-        'duonest_events',
-        'duonest_calendar_sources',
-        'duonest_nudges',
-        'duonest_milestones',
-        'duonest_wishlist',
-        'duonest_movies',
-        'duonest_meals',
-        'duonest_savings_goals',
-        'duonest_savings_contributions',
-        'duonest_active_doodle',
-        'duonest_partner_last_seen'
-      ]
-      keys.forEach(k => {
-        try { localStorage.removeItem(k) } catch (_) {}
-      })
+    for (const key of ['auth_user', 'auth_session', 'user_pwd_hash', 'current_user']) {
+      saveToStorage('duonest_' + key, null)
     }
   }
 

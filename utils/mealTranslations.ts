@@ -1,4 +1,4 @@
-export const UNICODE_FRACTIONS: Record<string, string> = {
+const UNICODE_FRACTIONS: Record<string, string> = {
   '½': '1/2',
   '⅓': '1/3',
   '⅔': '2/3',
@@ -19,7 +19,7 @@ export const UNICODE_FRACTIONS: Record<string, string> = {
  *   3: lp dopełniacz (np. 1/2 łyżki, 1/2 szklanki, 1/2 ząbka)
  * ]
  */
-export function getPolishDeclension(
+function getPolishDeclension(
   numStr: string,
   forms: [string, string, string, string]
 ): string {
@@ -45,7 +45,7 @@ export function getPolishDeclension(
 /**
  * Tłumaczy angielskie miary kulinarne na język polski z zachowaniem poprawnej gramatyki
  */
-export function translateMeasurePl(rawMeasure?: string): string {
+export function formatMeasurePl(rawMeasure?: string): string {
   if (!rawMeasure) return ''
   let m = rawMeasure.trim()
   if (!m) return ''
@@ -316,12 +316,10 @@ export function translateMeasurePl(rawMeasure?: string): string {
   return m.replace(/\s{2,}/g, ' ').trim()
 }
 
-export const formatMeasurePl = translateMeasurePl
-
 // ------------------------------------------------------------------
 // CULINARY INGREDIENTS DICTIONARY (EN -> PL)
 // ------------------------------------------------------------------
-export const INGREDIENTS_PL_DICT: Record<string, string> = {
+const INGREDIENTS_PL_DICT: Record<string, string> = {
   // Mięsa i drób
   'chicken': 'Kurczak',
   'chicken breast': 'Pierś z kurczaka',

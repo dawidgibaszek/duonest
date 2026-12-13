@@ -68,32 +68,6 @@ export function calendarDays(day: string, week: boolean) {
   return Array.from({ length }, (_, i) => shiftDay(first, i - offset))
 }
 
-// Each Monday starts a fresh set of rows. Reserve a row across the entire
-// visible part of a plan so overlapping trips never cover each other.
-export function calendarBars<T extends { first: string; last: string }>(days: string[], plans: T[], limit: number) {
-  const cells = days.map(() => ({
-    bars: [] as { plan: T; row: number; span: number }[],
-    hidden: 0
-  }))
-  for (let week = 0; week < days.length; week += 7) {
-    const sunday = week + 6
-    const rows = Array.from({ length: limit }, () => week - 1)
-    for (const plan of plans) {
-      if (plan.last < days[week] || plan.first > days[sunday]) continue
-      const start = plan.first <= days[week] ? week : days.indexOf(plan.first, week)
-      const end = plan.last >= days[sunday] ? sunday : days.indexOf(plan.last, start)
-      // A busy first day must not hide a trip on later, quieter days.
-      const visibleStart = Math.max(start, Math.min(...rows) + 1)
-      for (let i = start; i < visibleStart && i <= end; i++) cells[i].hidden++
-      if (visibleStart > end) continue
-      const row = rows.findIndex(last => last < visibleStart)
-      rows[row] = end
-      cells[visibleStart].bars.push({ plan, row, span: end - visibleStart + 1 })
-    }
-  }
-  return cells
-}
-
 export function localPlanDate(day: string, time: string, original?: Date | null) {
   if (original && calendarDay(original) === day && calendarTime(original) === time) return original
   const date = new Date(`${day}T${time}:00`)

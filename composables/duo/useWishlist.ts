@@ -1,5 +1,6 @@
+import type { DuoActions } from './useRealtimeSync'
 import { trackDuoEvent } from '~/composables/useDuoAnalytics'
-import { getFirebaseBridge } from '../useFirebaseBridge'
+import { getFirebaseBridge as getDb } from '../useFirebaseBridge'
 import { wishlistItems, currentUser, authUser, partnership } from './state'
 import { newDocumentId, saveToStorage } from './utils'
 import type { WishlistItem } from '~/types/duo'
@@ -23,7 +24,7 @@ export function combineWishlist(items: WishlistItem[][]): WishlistItem[] {
 }
 
 export async function readWishlist(partnershipId: string, profileId: string, uid?: string, serverOnly = false): Promise<WishlistItem[]> {
-  const bridge = getFirebaseBridge()
+  const bridge = getDb()
   const results = await Promise.all(wishlistFilters(profileId, uid).map(async filter => {
     const request = bridge.from('wishlist_items', serverOnly).eq('partnership_id', partnershipId)
     for (const [key, value] of Object.entries(filter)) request.eq(key, value)
@@ -34,12 +35,7 @@ export async function readWishlist(partnershipId: string, profileId: string, uid
   return combineWishlist(results)
 }
 
-export function useWishlist(options: {
-  triggerToast: (msg: string, opts?: any) => void
-  broadcastToPartner: (action: string, data: any) => void
-}) {
-  const getDb = () => getFirebaseBridge()
-
+export function useWishlist(options: DuoActions) {
   const syncWishlistToStorage = () => {
     saveToStorage('duonest_wishlist', wishlistItems.value)
   }
@@ -84,8 +80,7 @@ export function useWishlist(options: {
 
   const persistUpdate = async (item: WishlistItem, changes: Partial<WishlistItem>) => {
     try {
-      const { error } = await getDb().from('wishlist_items').update(changes).eq('id', item.id)
-      if (error) throw error
+      await getDb().updateById('wishlist_items', item.id, changes)
       if (partnership.value?.id !== item.partnership_id) return null
       const updated = { ...item, ...changes }
       wishlistItems.value = wishlistItems.value.map(wish => wish.id === item.id ? updated : wish)
@@ -113,8 +108,7 @@ export function useWishlist(options: {
   const deleteWishlistItem = async (id: string) => {
     const pid = partnership.value?.id
     try {
-      const { error } = await getDb().from('wishlist_items').delete().eq('id', id)
-      if (error) throw error
+      await getDb().deleteById('wishlist_items', id)
       if (partnership.value?.id !== pid) return false
       wishlistItems.value = wishlistItems.value.filter(wish => wish.id !== id)
       syncWishlistToStorage()

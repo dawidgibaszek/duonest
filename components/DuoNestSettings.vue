@@ -1190,15 +1190,6 @@ const isLightColor = (hex: string): boolean => {
   return yiq >= 150
 }
 
-const hexToRgbString = (hex: string): string => {
-  let c = hex.replace('#', '').trim()
-  if (c.length === 3) c = c.split('').map(x => x + x).join('')
-  const r = parseInt(c.substring(0, 2), 16) || 0
-  const g = parseInt(c.substring(2, 4), 16) || 0
-  const b = parseInt(c.substring(4, 6), 16) || 0
-  return `RGB: ${r}, ${g}, ${b}`
-}
-
 const initialHsl = hexToHsl(currentUserAccentColor.value || '#0f172a')
 const pickerHue = ref(initialHsl.h)
 const pickerSaturation = ref(initialHsl.s)

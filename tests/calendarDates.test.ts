@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { calendarBars, calendarDays, dayTimeline, localPlanDate, planRange, shiftDay, shiftMonth } from '../utils/calendarDates'
+import { calendarDays, dayTimeline, localPlanDate, planRange, shiftDay, shiftMonth } from '../utils/calendarDates'
 
 test('timeline splits overlaps, reuses available columns and clips overnight plans', () => {
   const date = '2026-12-14'
@@ -19,18 +19,16 @@ test('timeline splits overlaps, reuses available columns and clips overnight pla
   ])
 })
 
-test('calendar bars wrap at Monday, avoid overlaps and count overflow on each affected day', () => {
-  const days = calendarDays('2026-12-13', false)
-  const trip = { first: '2026-12-12', last: '2026-12-15' }
-  const dinner = { first: '2026-12-13', last: '2026-12-13' }
-  const visit = { first: '2026-12-13', last: '2026-12-14' }
-  const grid = calendarBars(days, [trip, dinner, visit], 2)
-  assert.deepEqual(grid[12].bars, [{ plan: trip, row: 0, span: 2 }])
-  assert.deepEqual(grid[13].bars, [{ plan: dinner, row: 1, span: 1 }])
-  assert.equal(grid[13].hidden, 1)
-  assert.deepEqual(grid[14].bars, [{ plan: trip, row: 0, span: 2 }, { plan: visit, row: 1, span: 1 }])
-  assert.equal(grid[14].hidden, 0)
-  assert.equal(grid[15].bars.length, 0)
+test('timeline reserves space for short plans and clips missing end times at midnight', () => {
+  const day = '2026-12-14'
+  const slots = dayTimeline([
+    { start: new Date(day + 'T23:50'), end: null, allDay: false },
+    { start: new Date(day + 'T09:00'), end: new Date(day + 'T09:05'), allDay: false },
+    { start: new Date(day + 'T09:15'), end: null, allDay: false }
+  ], day)
+  assert.deepEqual(slots.map(s => [s.from, s.until, s.columns]), [
+    [540, 570, 2], [555, 615, 2], [1430, 1440, 1]
+  ])
 })
 
 test('calendar grids start on Monday and span complete weeks', () => {
@@ -41,15 +39,6 @@ test('calendar grids start on Monday and span complete weeks', () => {
   assert.deepEqual(calendarDays('2027-01-03', true), [
     '2026-12-28', '2026-12-29', '2026-12-30', '2026-12-31', '2027-01-01', '2027-01-02', '2027-01-03'
   ])
-})
-
-test('a later day still shows a trip when its first day is full', () => {
-  const days = calendarDays('2026-12-15', true)
-  const busy = { first: days[0], last: days[0] }
-  const trip = { first: days[0], last: days[2] }
-  const grid = calendarBars(days, [busy, trip], 1)
-  assert.equal(grid[0].hidden, 1)
-  assert.deepEqual(grid[1].bars, [{ plan: trip, row: 0, span: 2 }])
 })
 
 test('month navigation clamps to the last valid date', () => {

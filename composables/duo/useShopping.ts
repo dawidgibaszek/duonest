@@ -1,3 +1,4 @@
+import type { DuoActions } from './useRealtimeSync'
 import { computed } from 'vue'
 import { trackDuoEvent } from '~/composables/useDuoAnalytics'
 import {
@@ -33,10 +34,7 @@ const mergeShoppingQuantities = (current: string | null | undefined, incoming: s
   return currentQuantity.unit ? `${amount} ${currentQuantity.unit}` : amount
 }
 
-export function useShopping(options: {
-  triggerToast: (msg: string, opts?: any) => void
-  broadcastToPartner: (action: string, data: any) => void
-}) {
+export function useShopping(options: DuoActions) {
   const outbox = useShoppingOutbox({
     warn: message => options.triggerToast(message, { type: 'warning' }),
     notify: options.broadcastToPartner

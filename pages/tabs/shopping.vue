@@ -255,6 +255,7 @@
 <script setup lang="ts">
 import { ref, computed, nextTick, onMounted, onUnmounted } from 'vue'
 import { useDuoState } from '~/composables/useDuoState'
+import { ionRefresh } from '~/utils/ionRefresh'
 import type { ShoppingItem } from '~/types/duo'
 import { useConfirm } from '~/composables/useConfirm'
 import { compareShoppingPosition, normalizeShoppingText, parseShoppingEntry, shoppingDepartments, uncategorizedShopping } from '~/utils/shoppingList'
@@ -532,13 +533,9 @@ const handleClearCompleted = async () => {
     triggerToast('Usunięto wybrane produkty', { type: 'shopping' })
   }
 }
-const handleRefresh = async (event: CustomEvent) => {
-  try {
-    if (!shoppingOffline.value) await initFirebaseSync()
-  } finally {
-    (event.target as HTMLIonRefresherElement | null)?.complete()
-  }
-}
+const handleRefresh = ionRefresh(async () => {
+  if (!shoppingOffline.value) await initFirebaseSync()
+})
 </script>
 
 <style scoped>

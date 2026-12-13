@@ -155,7 +155,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, watch } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import { useIonRouter } from '@ionic/vue'
 import { useDuoState, sanitizeEmail } from '~/composables/useDuoState'
 import { getFirebaseBridge } from '~/composables/useFirebaseBridge'
@@ -170,7 +170,6 @@ const {
   signInWithEmail,
   signUpWithEmail,
   requestPasswordReset,
-  completePasswordReset,
   initializeClientState
 } = useDuoState()
 

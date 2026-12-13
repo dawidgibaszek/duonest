@@ -1615,6 +1615,7 @@ import {
 import DuoActionSheet, { type DuoActionSheetButton } from '~/components/DuoActionSheet.vue'
 import DuoNestIcon from '~/components/DuoNestIcon.vue'
 import { useDuoState } from '~/composables/useDuoState'
+import { ionRefresh } from '~/utils/ionRefresh'
 import type { MovieItem } from '~/types/duo'
 import { useConfirm } from '~/composables/useConfirm'
 
@@ -1625,7 +1626,6 @@ const {
   partnership,
   moviesList,
   addMovie,
-  updateMovie,
   updateMovieProgress,
   deleteMovie,
   toggleMovieWatched,
@@ -1918,10 +1918,6 @@ const loadTrendingForCategory = async (catId: 'all' | 'movie' | 'tv' | 'anime' =
   } finally {
     isTrendingLoading.value = false
   }
-}
-
-const loadTrendingIfEmpty = async () => {
-  return loadTrendingForCategory(searchCategory.value)
 }
 
 const normalizeMovieTitle = (str?: string | null): string => {
@@ -2593,13 +2589,7 @@ const getEmptyStateDesc = () => {
   return 'Wyszukajcie film, anime lub serial i stwórzcie Waszą prywatną filmotekę!'
 }
 
-const handleRefresh = async (event: any) => {
-  try {
-    await refreshMovies()
-  } finally {
-    event.target.complete()
-  }
-}
+const handleRefresh = ionRefresh(refreshMovies)
 
 onMounted(() => {
   try { localStorage.removeItem('duonest_tmdb_api_key') } catch {}

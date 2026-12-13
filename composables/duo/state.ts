@@ -16,7 +16,7 @@ import type {
   DuoToastItem
 } from '~/types/duo'
 import type { MinigameName } from '~/functions/src/minigameInvite'
-import { createInitialProfile, getCleanAccentColor } from './utils'
+import { createInitialProfile, getCleanAccentColor, saveToStorage } from './utils'
 
 // Podstawowe profile i stan związku
 export const currentUser = ref<Profile>(createInitialProfile())
@@ -57,13 +57,6 @@ export const partnerDoodle = ref<DuoDailyDoodle | null>(null)
 export const ownDoodleLoaded = ref(false)
 export const partnerDoodleLoaded = ref(false)
 
-export function clearDoodles() {
-  ownDoodle.value = null
-  partnerDoodle.value = null
-  ownDoodleLoaded.value = false
-  partnerDoodleLoaded.value = false
-}
-
 // Stan gestów (Nudge)
 export interface ActiveGestureAnimation {
   instanceId: string
@@ -80,19 +73,41 @@ export interface ActiveGestureAnimation {
 export const lastNudgeSentAt = ref<number | null>(null)
 export const recentNudgeTimestamps = ref<number[]>([])
 export const activeGestureAnimations = ref<ActiveGestureAnimation[]>([])
-export const activeGestureAnimation = computed(() => {
-  const list = activeGestureAnimations.value
-  return list[list.length - 1] ?? null
-})
 
 // Status połączenia i obecności
-export const realtimeStatus = ref<'disconnected' | 'connecting' | 'connected'>('connected')
 export const isPartnerOnline = ref(false)
 export const partnerLastSeenAt = ref<string | null>(null)
 export const minigameLobbyInvites = ref<Partial<Record<MinigameName, string | null>>>({})
 
+// Wylogowanie i rozłączenie pary usuwają te same dane po zatrzymaniu nasłuchów.
+export function resetPartnershipState() {
+  partnerUser.value = null
+  partnership.value = null
+  shoppingItems.value = []
+  shoppingCategoryState.value = undefined
+  tasksList.value = []
+  eventsList.value = []
+  nudgesList.value = []
+  milestonesList.value = []
+  wishlistItems.value = []
+  moviesList.value = []
+  mealsList.value = []
+  savingsGoals.value = []
+  savingsContributions.value = []
+  ownDoodle.value = null
+  partnerDoodle.value = null
+  ownDoodleLoaded.value = false
+  partnerDoodleLoaded.value = false
+  partnerLastSeenAt.value = null
+
+  for (const key of [
+    'partner_user', 'partnership', 'shopping', 'tasks', 'events', 'calendar_sources', 'nudges',
+    'milestones', 'wishlist', 'movies', 'meals', 'savings_goals', 'savings_contributions',
+    'active_doodle', 'partner_last_seen', 'pet_preview'
+  ]) saveToStorage('duonest_' + key, null)
+}
+
 // Toast
-export const activeToastMessage = ref<string | null>(null)
 export const activeToastItem = ref<DuoToastItem | null>(null)
 
 // Zabezpieczenia brute-force i recovery

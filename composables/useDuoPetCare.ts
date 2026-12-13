@@ -1,3 +1,4 @@
+import { onVisibleOrOnline } from '~/utils/onVisibleOrOnline'
 import { translateAppError } from '~/utils/errorTranslator'
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch, type Ref } from 'vue'
 import { App } from '@capacitor/app'
@@ -177,9 +178,7 @@ export function useDuoPetCare(active: Ref<boolean>) {
     if (clock) useSnapshot(next)
   })
 
-  function onVisible() {
-    if (!document.hidden) void refresh()
-  }
+  let stopRefresh: (() => void) | undefined
 
   onMounted(() => {
     watch([active, scope], ([shown, account], _, onCleanup) => {
@@ -190,8 +189,7 @@ export function useDuoPetCare(active: Ref<boolean>) {
       const timer = window.setInterval(() => { if (!document.hidden) now.value = serverTime() }, 1000)
       onCleanup(() => window.clearInterval(timer))
     }, { immediate: true })
-    document.addEventListener('visibilitychange', onVisible)
-    window.addEventListener('online', onVisible)
+    stopRefresh = onVisibleOrOnline(refresh)
     if (Capacitor.isNativePlatform()) {
       void App.addListener('appStateChange', ({ isActive }) => { if (isActive) void refresh() }).then(handle => {
         if (disposed) void handle.remove()
@@ -203,8 +201,7 @@ export function useDuoPetCare(active: Ref<boolean>) {
   onBeforeUnmount(() => {
     generation++
     disposed = true
-    document.removeEventListener('visibilitychange', onVisible)
-    window.removeEventListener('online', onVisible)
+    stopRefresh?.()
     void nativeListener?.remove()
   })
 

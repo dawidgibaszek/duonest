@@ -1,16 +1,11 @@
+import type { VerifiedDuoActions } from './useRealtimeSync'
 import { translateAppError } from '~/utils/errorTranslator'
-import { getFirebaseBridge } from '../useFirebaseBridge'
+import { getFirebaseBridge as getDb } from '../useFirebaseBridge'
 import { milestonesList, currentUser, partnership } from './state'
 import { newDocumentId, saveToStorage } from './utils'
 import type { NestMilestone } from '~/types/duo'
 
-export function useMilestones(options: {
-  triggerToast: (msg: string, opts?: any) => void
-  broadcastToPartner: (action: string, data: any) => void
-  verifyAccess?: () => Promise<boolean>
-}) {
-  const getDb = () => getFirebaseBridge()
-
+export function useMilestones(options: VerifiedDuoActions) {
   const syncMilestonesToStorage = () => {
     saveToStorage('duonest_milestones', milestonesList.value)
   }
@@ -57,8 +52,7 @@ export function useMilestones(options: {
     if (!pid || (options.verifyAccess && !(await options.verifyAccess()))) return false
     if (!milestonesList.value.some(goal => goal.id === id)) return false
     try {
-      const { error } = await getDb().from('milestones').update(updates).eq('id', id)
-      if (error) throw error
+      await getDb().updateById('milestones', id, updates)
       if (partnership.value?.id !== pid) return false
       const goal = milestonesList.value.find(item => item.id === id)
       if (goal) Object.assign(goal, updates)
@@ -76,8 +70,7 @@ export function useMilestones(options: {
     const pid = partnership.value?.id
     if (!pid || (options.verifyAccess && !(await options.verifyAccess()))) return false
     try {
-      const { error } = await getDb().from('milestones').delete().eq('id', id)
-      if (error) throw error
+      await getDb().deleteById('milestones', id)
       if (partnership.value?.id !== pid) return false
       milestonesList.value = milestonesList.value.filter(goal => goal.id !== id)
       syncMilestonesToStorage()

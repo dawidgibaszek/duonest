@@ -23,7 +23,7 @@
       </ion-toolbar>
     </ion-header>
     <ion-content class="planner-bg dn-refreshable" :scroll-y="mode === 'agenda'">
-      <ion-refresher v-if="mode === 'agenda'" slot="fixed" @ionRefresh="refresh">
+      <ion-refresher v-if="mode === 'agenda'" slot="fixed" @ionRefresh="handleRefresh">
         <ion-refresher-content pulling-text="Przeciągnij, aby odświeżyć" refreshing-spinner="crescent" />
       </ion-refresher>
       <main class="planner dn-local-button-colors" :class="{ 'list-mode': mode === 'agenda' }">
@@ -158,6 +158,7 @@ import { provideCalendarSources } from '~/composables/useCalendarSources'
 import DuoCalendarPlanModal from '~/components/DuoCalendarPlanModal.vue'
 import DuoCalendarDaySheet from '~/components/DuoCalendarDaySheet.vue'
 import DuoCalendarTimeline from '~/components/DuoCalendarTimeline.vue'
+import { ionRefresh } from '~/utils/ionRefresh'
 import { calendarDay, calendarDays, calendarTime, dayAtNoon, planCategories, planRange, shiftDay, shiftMonth } from '~/utils/calendarDates'
 import { downloadIcsFile, generateGoogleCalendarUrl, generateOutlookCalendarUrl, generateSingleEventIcs } from '~/utils/calendarSync'
 
@@ -409,11 +410,11 @@ const exportButtons = computed(() => {
     cancel
   ] : []
 })
-async function refresh(event?: CustomEvent) {
+async function refresh() {
   try { await Promise.all([initFirebaseSync(), reload()]) }
   catch { triggerToast('Nie udało się odświeżyć terminarza.', { type: 'warning' }) }
-  finally { await (event?.target as HTMLIonRefresherElement | undefined)?.complete() }
 }
+const handleRefresh = ionRefresh(refresh)
 function tick() {
   const followToday = selected.value === today.value
   now.value = new Date()

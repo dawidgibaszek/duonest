@@ -478,31 +478,27 @@ export class FirebaseBridge {
     return promise
   }
 
+  public updateById(table: string, id: string, updates: object) {
+    return updateDoc(doc(this.db, table, id), firestoreValue(updates))
+  }
+
+  public deleteById(table: string, id: string) {
+    return deleteDoc(doc(this.db, table, id))
+  }
+
   public from(tableName: string, serverOnly = false) {
     const self = this
     const readDoc = serverOnly ? getDocFromServer : getDoc
     const readDocs = serverOnly ? getDocsFromServer : getDocs
 
     return {
-      _tableName: tableName,
       _filters: [] as Array<{ field: string; op: any; val: any }>,
       _orders: [] as Array<{ field: string; ascending: boolean }>,
       _limit: null as number | null,
-      _isSingle: false,
       _isMaybeSingle: false,
 
       eq(field: string, val: any) {
         this._filters.push({ field, op: '==', val })
-        return this
-      },
-
-      neq(field: string, val: any) {
-        this._filters.push({ field, op: '!=', val })
-        return this
-      },
-
-      gt(field: string, val: any) {
-        this._filters.push({ field, op: '>', val })
         return this
       },
 
@@ -516,25 +512,6 @@ export class FirebaseBridge {
         return this
       },
 
-      lte(field: string, val: any) {
-        this._filters.push({ field, op: '<=', val })
-        return this
-      },
-
-      is(field: string, val: any) {
-        this._filters.push({ field, op: '==', val })
-        return this
-      },
-
-      in(field: string, vals: any[]) {
-        if (!vals || vals.length === 0) {
-          this._filters.push({ field, op: '==', val: '__empty__' })
-        } else {
-          this._filters.push({ field, op: 'in', val: vals })
-        }
-        return this
-      },
-
       order(field: string, { ascending = true }: { ascending?: boolean } = {}) {
         this._orders.push({ field, ascending })
         return this
@@ -542,11 +519,6 @@ export class FirebaseBridge {
 
       limit(n: number) {
         this._limit = n
-        return this
-      },
-
-      single() {
-        this._isSingle = true
         return this
       },
 
@@ -563,8 +535,6 @@ export class FirebaseBridge {
             const docData = firestoreValue({ ...item, id })
             const docRef = doc(self.db, tableName, id)
             await setDoc(docRef, docData, { merge: true })
-
-
           }
           return { data: payload, error: null }
         } catch (err) {
@@ -576,80 +546,6 @@ export class FirebaseBridge {
         return this.insert(payload)
       },
 
-      update(payload: any) {
-        const updateSelf = this
-        return {
-          eq(field: string, val: any) {
-            updateSelf.eq(field, val)
-            return this
-          },
-          in(field: string, vals: any[]) {
-            updateSelf.in(field, vals)
-            return this
-          },
-          async then(resolve: any, reject?: any) {
-            try {
-              // Jeśli aktualizujemy po pojedynczym 'id'
-              const idFilter = updateSelf._filters.find(f => f.field === 'id' && f.op === '==')
-              if (idFilter) {
-                const docId = String(idFilter.val)
-                const docRef = doc(self.db, tableName, docId)
-                await updateDoc(docRef, firestoreValue(payload))
-                return resolve({ data: payload, error: null })
-              }
-
-              // W przeciwnym razie pobierz dokumenty i zaktualizuj każdy
-              const { data: docs } = await updateSelf.executeFetch()
-              if (docs && docs.length > 0) {
-                for (const d of docs) {
-                  const docRef = doc(self.db, tableName, d.id)
-                  await updateDoc(docRef, firestoreValue(payload))
-                }
-              }
-              return resolve({ data: payload, error: null })
-            } catch (err) {
-              if (reject) reject(err)
-              else resolve({ data: null, error: err })
-            }
-          }
-        }
-      },
-
-      delete() {
-        const deleteSelf = this
-        return {
-          eq(field: string, val: any) {
-            deleteSelf.eq(field, val)
-            return this
-          },
-          in(field: string, vals: any[]) {
-            deleteSelf.in(field, vals)
-            return this
-          },
-          async then(resolve: any, reject?: any) {
-            try {
-              const idFilter = deleteSelf._filters.find(f => f.field === 'id' && f.op === '==')
-              if (idFilter) {
-                const docId = String(idFilter.val)
-                await deleteDoc(doc(self.db, tableName, docId))
-                return resolve({ data: null, error: null })
-              }
-
-              const { data: docs } = await deleteSelf.executeFetch()
-              if (docs && docs.length > 0) {
-                for (const d of docs) {
-                  await deleteDoc(doc(self.db, tableName, d.id))
-                }
-              }
-              return resolve({ data: null, error: null })
-            } catch (err) {
-              if (reject) reject(err)
-              else resolve({ data: null, error: err })
-            }
-          }
-        }
-      },
-
       async executeFetch() {
         try {
           // Optymalizacja dla bezpośredniego pobierania po 'id'
@@ -657,10 +553,10 @@ export class FirebaseBridge {
           if (idFilter && this._filters.length === 1) {
             const docSnap = await readDoc(doc(self.db, tableName, String(idFilter.val)))
             if (!docSnap.exists()) {
-              return { data: (this._isSingle || this._isMaybeSingle) ? null : [], error: null }
+              return { data: this._isMaybeSingle ? null : [], error: null }
             }
             const item = { ...docSnap.data(), id: docSnap.id }
-            return { data: (this._isSingle || this._isMaybeSingle) ? item : [item], error: null }
+            return { data: this._isMaybeSingle ? item : [item], error: null }
           }
 
           let q: any = collection(self.db, tableName)
@@ -704,9 +600,6 @@ export class FirebaseBridge {
             results = results.slice(0, this._limit)
           }
 
-          if (this._isSingle) {
-            return { data: results[0] || null, error: results.length === 0 ? new Error('Not found') : null }
-          }
           if (this._isMaybeSingle) {
             return { data: results[0] || null, error: null }
           }
@@ -716,7 +609,7 @@ export class FirebaseBridge {
           if (process.dev) {
             console.warn(`Firestore query failed on table [${tableName}]:`, err?.message || err)
           }
-          return { data: (this._isSingle || this._isMaybeSingle) ? null : [], error: err }
+          return { data: this._isMaybeSingle ? null : [], error: err }
         }
       },
 

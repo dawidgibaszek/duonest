@@ -1,17 +1,13 @@
+import type { DuoActions } from './useRealtimeSync'
 import { trackDuoEvent } from '~/composables/useDuoAnalytics'
-import { getFirebaseBridge } from '../useFirebaseBridge'
+import { getFirebaseBridge as getDb } from '../useFirebaseBridge'
 import { moviesList, currentUser, partnership } from './state'
 import { saveToStorage, deduplicateMoviesList } from './utils'
 import type { MovieItem, MovieReview } from '~/types/duo'
 
 let refreshMoviesInFlight = false
 
-export function useMovies(options: {
-  triggerToast: (msg: string, opts?: any) => void
-  broadcastToPartner: (action: string, data: any) => void
-}) {
-  const getDb = () => getFirebaseBridge()
-
+export function useMovies(options: DuoActions) {
   const syncMoviesToStorage = () => {
     moviesList.value = deduplicateMoviesList(moviesList.value)
     saveToStorage('duonest_movies', moviesList.value)
@@ -97,8 +93,7 @@ export function useMovies(options: {
   const persistMovieUpdate = async (movie: MovieItem, changes: Partial<MovieItem>) => {
     const patch = { ...changes, updated_at: new Date().toISOString() }
     try {
-      const { error } = await getDb().from('movies').update(patch).eq('id', movie.id)
-      if (error) throw error
+      await getDb().updateById('movies', movie.id, patch)
       if (partnership.value?.id !== movie.partnership_id) return false
       moviesList.value = moviesList.value.map(row => row.id === movie.id ? { ...row, ...patch } : row)
       syncMoviesToStorage()
@@ -172,8 +167,7 @@ export function useMovies(options: {
   const deleteMovie = async (id: string) => {
     const pid = partnership.value?.id
     try {
-      const { error } = await getDb().from('movies').delete().eq('id', id)
-      if (error) throw error
+      await getDb().deleteById('movies', id)
       if (partnership.value?.id !== pid) return false
       moviesList.value = moviesList.value.filter(movie => movie.id !== id)
       syncMoviesToStorage()

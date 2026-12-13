@@ -1,6 +1,7 @@
+import type { DuoActions } from './useRealtimeSync'
 import { trackDuoEvent } from '~/composables/useDuoAnalytics'
 import { computed, ref, watch } from 'vue'
-import { getFirebaseBridge } from '../useFirebaseBridge'
+import { getFirebaseBridge as getDb } from '../useFirebaseBridge'
 import {
   nudgesList,
   currentUser,
@@ -214,11 +215,7 @@ function ensureRateLimitSync() {
   )
 }
 
-export function useNudges(options: {
-  triggerToast: (msg: string, opts?: any) => void
-  broadcastToPartner: (action: string, data: any) => void
-}) {
-  const getDb = () => getFirebaseBridge()
+export function useNudges(options: DuoActions) {
   ensureRateLimitSync()
 
   const syncNudgesToStorage = () => {
@@ -317,8 +314,7 @@ export function useNudges(options: {
       mood_updated_at: new Date().toISOString()
     }
     try {
-      const { error } = await getDb().from('profiles').update(updates).eq('id', profileId)
-      if (error) throw error
+      await getDb().updateById('profiles', profileId, updates)
       if (currentUser.value.id !== profileId) return false
       Object.assign(currentUser.value, updates)
       saveToStorage('duonest_current_user', currentUser.value)
@@ -336,7 +332,6 @@ export function useNudges(options: {
     sendNudge,
     updateMood,
     isNudgeRateLimited,
-    hasSentDailyNudge: isNudgeRateLimited,
     nextNudgeRemainingMs,
     formattedNextNudgeTime
   }

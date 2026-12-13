@@ -1,5 +1,5 @@
 import { trackDuoPairing } from '~/composables/useDuoAnalytics'
-import { getFirebaseBridge } from '../useFirebaseBridge'
+import { getFirebaseBridge as getDb } from '../useFirebaseBridge'
 import { requestProfileAvatar } from '~/utils/avatarStorage'
 import { stopPartnershipRealtime } from './useRealtimeSync'
 import { pairingInput } from '~/utils/pairing'
@@ -11,12 +11,8 @@ import {
   authUser,
   isPaired,
   isLoggingOut,
-  isPartnerOnline,
-  partnerLastSeenAt,
   nestLevel,
-  shoppingItems, tasksList, eventsList, nudgesList, milestonesList,
-  wishlistItems, moviesList, mealsList, savingsGoals, savingsContributions,
-  clearDoodles
+  resetPartnershipState
 } from './state'
 import {
   saveToStorage,
@@ -34,38 +30,14 @@ export function usePairingSecurity(options: {
   triggerToast: (msg: string, opts?: any) => void
   subscribeToPartnershipRealtime?: (partnershipId: string) => void
   broadcastToPartner?: (action: string, data: any) => void | Promise<void>
-  signOutUser?: () => Promise<void>
 }) {
-  const getDb = () => getFirebaseBridge()
-
   const clearPartnershipData = () => {
     stopPartnershipRealtime()
-    partnerUser.value = null
-    partnership.value = null
+    resetPartnershipState()
     currentUser.value.partnership_id = null
     currentUser.value.pairing_code = ''
     currentUser.value.points = 0
-    shoppingItems.value = []
-    tasksList.value = []
-    eventsList.value = []
-    nudgesList.value = []
-    milestonesList.value = []
-    wishlistItems.value = []
-    moviesList.value = []
-    mealsList.value = []
-    savingsGoals.value = []
-    savingsContributions.value = []
-    clearDoodles()
-    isPartnerOnline.value = false
-    partnerLastSeenAt.value = null
-    if (typeof window !== 'undefined') {
-      for (const key of [
-        'partner_user', 'partnership', 'shopping', 'tasks', 'events', 'calendar_sources', 'nudges',
-        'milestones', 'wishlist', 'movies', 'meals', 'savings_goals',
-        'savings_contributions', 'active_doodle', 'partner_last_seen', 'pet_preview'
-      ]) localStorage.removeItem('duonest_' + key)
-      saveToStorage('duonest_current_user', currentUser.value)
-    }
+    saveToStorage('duonest_current_user', currentUser.value)
   }
 
   const readPartnership = async (pid: string, profileId: string, serverOnly: boolean) => {
@@ -281,8 +253,7 @@ export function usePairingSecurity(options: {
   const updateMyProfile = async (updates: Partial<Profile>) => {
     const id = currentUser.value.id
     if (!id) return false
-    const { error } = await getDb().from('profiles').update(updates).eq('id', id)
-    if (error) throw error
+    await getDb().updateById('profiles', id, updates)
     if (currentUser.value.id !== id) return false
     currentUser.value = { ...currentUser.value, ...updates }
     saveToStorage('duonest_current_user', currentUser.value)
@@ -318,8 +289,7 @@ export function usePairingSecurity(options: {
     const pid = partnership.value?.id
     const profileId = currentUser.value.id
     if (!pid) return false
-    const { error } = await getDb().from('partnerships').update(updates).eq('id', pid)
-    if (error) throw error
+    await getDb().updateById('partnerships', pid, updates)
     if (partnership.value?.id !== pid || currentUser.value.id !== profileId) return false
     partnership.value = { ...partnership.value, ...updates }
     saveToStorage('duonest_partnership', partnership.value)

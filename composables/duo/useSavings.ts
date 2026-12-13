@@ -1,3 +1,4 @@
+import type { VerifiedDuoActions } from './useRealtimeSync'
 import { translateAppError } from '~/utils/errorTranslator'
 import { trackDuoEvent } from '~/composables/useDuoAnalytics'
 import { getFirebaseBridge } from '../useFirebaseBridge'
@@ -7,11 +8,7 @@ import type { SavingsGoal, SavingsContribution } from '~/types/duo'
 
 type SavingsResponse = { goal?: SavingsGoal; contribution?: SavingsContribution | null; success?: boolean }
 
-export function useSavings(options: {
-  triggerToast: (msg: string, opts?: any) => void
-  broadcastToPartner: (action: string, data: any) => void
-  verifyAccess?: () => Promise<boolean>
-}) {
+export function useSavings(options: VerifiedDuoActions) {
   const syncSavingsToStorage = () => {
     saveToStorage('duonest_savings_goals', savingsGoals.value)
     saveToStorage('duonest_savings_contributions', savingsContributions.value)

@@ -351,6 +351,7 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, reactive, useId, watch } from 'vue'
 import { useDuoState } from '~/composables/useDuoState'
+import { ionRefresh } from '~/utils/ionRefresh'
 import { usePendingTasks } from '~/composables/duo/usePendingTasks'
 import { MAX_TASK_POINTS, taskRewardPoints } from '~/functions/src/taskPoints'
 import { customTaskMinutes, nextTaskOccurrence } from '~/functions/src/taskSchedule'
@@ -632,14 +633,7 @@ const handleSwipeDeleteTask = async (id: string) => {
   await deleteTask(id)
 }
 
-const handleRefresh = async (event: any) => {
-  try {
-    await initFirebaseSync()
-  } catch (_) {}
-  finally {
-    event.target.complete()
-  }
-}
+const handleRefresh = ionRefresh(() => initFirebaseSync().catch(() => undefined))
 </script>
 
 <style scoped>

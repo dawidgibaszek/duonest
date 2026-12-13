@@ -627,6 +627,7 @@
 import { useDuoAvatars } from '~/composables/useDuoAvatars'
 import { ref, computed, onMounted, onUnmounted, watch, nextTick } from 'vue'
 import { useDuoState } from '~/composables/useDuoState'
+import { ionRefresh } from '~/utils/ionRefresh'
 import { isTaskPending } from '~/functions/src/taskSchedule'
 import { useMusic } from '~/composables/useMusic'
 import { useConfirm } from '~/composables/useConfirm'
@@ -667,7 +668,6 @@ const {
   toggleTask,
   currentUserAccentColor,
   partnerUserAccentColor,
-  getUserAccentColor,
   hexToRgba,
   userPoints,
   partnerPoints,
@@ -834,22 +834,17 @@ const partnerActivityLabel = computed(() => {
     : `${name} jest offline.`
 })
 
-const stageNames: Record<number, { name: string; desc: string }> = {
-  1: { name: 'Przytulne Gałązki', desc: 'Fundament Waszego wspólnego domu. Każde drobne zadanie splata nowe gałązki.' },
-  2: { name: 'Ciepły Puch i Mech', desc: 'Gniazdko staje się wyjątkowo miękkie i przytulne. Znakomicie współpracujecie!' },
-  3: { name: 'Wygodny Szałas Marzeń', desc: 'Solidna kryjówka pełna miłości, harmonii i wspólnych rytuałów.' },
-  4: { name: 'Mistrzowskie Gniazdo', desc: 'Prawdziwe arcydzieło domowego ładu i partnerstwa. Jesteście zgranym duetem!' },
-  5: { name: 'Magiczny Zamek Miłości', desc: 'Najwyższy stopień zaufania i wspólnego szczęścia. Legendarne gniazdo!' }
+const stageNames: Record<number, string> = {
+  1: 'Przytulne Gałązki',
+  2: 'Ciepły Puch i Mech',
+  3: 'Wygodny Szałas Marzeń',
+  4: 'Mistrzowskie Gniazdo',
+  5: 'Magiczny Zamek Miłości'
 }
 
 const currentStageName = computed(() => {
   const lvl = Math.min(Math.max(nestLevel.value, 1), 5)
-  return stageNames[lvl]?.name || 'Przytulne Gniazdko'
-})
-
-const currentStageDescription = computed(() => {
-  const lvl = Math.min(Math.max(nestLevel.value, 1), 5)
-  return stageNames[lvl]?.desc || ''
+  return stageNames[lvl] || 'Przytulne Gniazdko'
 })
 
 const getStageIcon = (level: number) => {
@@ -1183,14 +1178,7 @@ const handleReactivateMilestone = (goal: any) => {
   reactivateMilestone(goal.id)
 }
 
-const handleRefresh = async (event: any) => {
-  try {
-    await initFirebaseSync()
-  } catch (_) {}
-  finally {
-    event.target.complete()
-  }
-}
+const handleRefresh = ionRefresh(() => initFirebaseSync().catch(() => undefined))
 </script>
 
 <style scoped>

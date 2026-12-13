@@ -1,12 +1,11 @@
 import { ref, watch } from 'vue'
 import { needsPairingOnboarding } from '~/composables/useDuoPersonalization'
-import { getFirebaseBridge } from '../useFirebaseBridge'
+import { getFirebaseBridge as getDb } from '../useFirebaseBridge'
 import {
   currentUser,
   partnerUser,
   partnership,
   authUser,
-  realtimeStatus,
   isPartnerOnline,
   partnerLastSeenAt,
   minigameLobbyInvites,
@@ -27,8 +26,7 @@ import {
   partnerDoodleLoaded,
   isAuthLoading,
   isLoggingOut,
-  activeToastItem,
-  activeToastMessage
+  activeToastItem
 } from './state'
 import {
   saveToStorage,
@@ -51,9 +49,6 @@ let activePartnershipUid: string | null = null
 let nativeRealtimeSuspended = false
 const nativeAppForeground = ref(true)
 let partnershipDisposers: Array<() => void> = []
-let activeSecurityChannel: any = null
-let activeSecurityUserId: string | null = null
-let activeSecurityPartnershipId: string | null = null
 let activeInitSyncPromise: Promise<void> | null = null
 let heartbeatTimer: any = null
 let lastHeartbeatSentAt = 0
@@ -66,8 +61,7 @@ export function stopPartnershipRealtime() {
   activePartnershipUid = null
   for (const stop of partnershipDisposers.splice(0)) stop()
   minigameLobbyInvites.value = {}
-  if (channel) getFirebaseBridge().removeChannel(channel)
-  realtimeStatus.value = 'disconnected'
+  if (channel) getDb().removeChannel(channel)
   isPartnerOnline.value = false
 }
 
@@ -93,15 +87,15 @@ function normalizeDoodle<T extends DuoDoodle>(doc: T): T {
   }
 }
 
+export type DuoActions = Pick<ReturnType<typeof useRealtimeSync>, 'triggerToast' | 'broadcastToPartner'>
+export type VerifiedDuoActions = DuoActions & { verifyAccess?: () => Promise<boolean> }
+
 export function useRealtimeSync(options?: {
   loadPartnershipAndPartner?: (partnershipId: string, currentUserId: string) => Promise<boolean>
   restoreAccount?: () => void
 }) {
-  const getDb = () => getFirebaseBridge()
-
   const dismissToast = () => {
     activeToastItem.value = null
-    activeToastMessage.value = null
   }
 
   const triggerToast = (
@@ -119,7 +113,6 @@ export function useRealtimeSync(options?: {
     const type = (typeof msgOrPayload === 'object' && msgOrPayload.type) || toastOptions?.type || inferred.type
     const duration = (typeof msgOrPayload === 'object' && msgOrPayload.duration) || toastOptions?.duration || 2400
 
-    activeToastMessage.value = rawMsg
     activeToastItem.value = {
       id: 'toast_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
       message: rawMsg,
@@ -260,7 +253,6 @@ export function useRealtimeSync(options?: {
     stopPartnershipRealtime()
     activePartnershipUid = uid
     activePartnershipId = pid
-    realtimeStatus.value = 'connecting'
 
     let stopped = false
     let retry: ReturnType<typeof setTimeout> | undefined
@@ -520,10 +512,7 @@ export function useRealtimeSync(options?: {
     partnershipDisposers.push(() => document.removeEventListener('visibilitychange', syncVisibility))
     syncVisibility()
 
-    channel.subscribe((status: string) => {
-      if (!isCurrent()) return
-      realtimeStatus.value = status === 'SUBSCRIBED' ? 'connected' : 'disconnected'
-    })
+    channel.subscribe()
   }
 
   const setNativeRealtimeActive = (isActive: boolean, isForeground: boolean) => {
@@ -538,46 +527,6 @@ export function useRealtimeSync(options?: {
       subscribeToPartnershipRealtime(pid)
       void sendHeartbeat(true)
     }
-  }
-
-  const subscribeToSecurityChannel = (userId: string, partnershipId?: string | null) => {
-    const bridge = getDb()
-    if (!bridge || typeof window === 'undefined' || !userId) return
-
-    const channelName = `duonest_sec_${userId}`
-    const targetPartnershipId = partnershipId || null
-
-    if (
-      activeSecurityChannel &&
-      activeSecurityUserId === userId &&
-      activeSecurityPartnershipId === targetPartnershipId &&
-      (activeSecurityChannel.state === 'joined' || activeSecurityChannel.state === 'joining')
-    ) {
-      return
-    }
-
-    if (activeSecurityChannel) {
-      try {
-        bridge.removeChannel(activeSecurityChannel)
-      } catch (_) {}
-      activeSecurityChannel = null
-    }
-
-    activeSecurityUserId = userId
-    activeSecurityPartnershipId = targetPartnershipId
-
-    const channel = bridge.channel(channelName, { config: { private: true } })
-    activeSecurityChannel = channel
-
-    channel.subscribe((status: string) => {
-      if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
-        if (activeSecurityChannel === channel) {
-          activeSecurityChannel = null
-          activeSecurityUserId = null
-          activeSecurityPartnershipId = null
-        }
-      }
-    })
   }
 
   const loadPartnershipData = async (partnershipId: string, serverOnly = false): Promise<boolean> => {
@@ -641,10 +590,7 @@ export function useRealtimeSync(options?: {
     const bridge = getDb()
     if (bridge && currentUser.value.id) {
       try {
-        await bridge
-          .from('profiles')
-          .update({ last_seen_at: nowIso, updated_at: nowIso })
-          .eq('id', currentUser.value.id)
+        await bridge.updateById('profiles', currentUser.value.id, { last_seen_at: nowIso, updated_at: nowIso })
       } catch (_) {}
     }
   }
@@ -707,10 +653,6 @@ export function useRealtimeSync(options?: {
     readOwnDoodleForDay,
     subscribeToPartnershipRealtime,
     setNativeRealtimeActive,
-    subscribeToSecurityChannel,
-    loadPartnershipData,
-    sendHeartbeat,
-    setupHeartbeat,
     initFirebaseSync
   }
 }

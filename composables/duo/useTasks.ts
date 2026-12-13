@@ -1,18 +1,14 @@
+import type { DuoActions } from './useRealtimeSync'
 import { translateAppError } from '~/utils/errorTranslator'
 import { trackDuoEvent } from '~/composables/useDuoAnalytics'
 import { taskRewardPoints } from '~/functions/src/taskPoints'
 import { isTaskPending } from '~/functions/src/taskSchedule'
-import { getFirebaseBridge } from '../useFirebaseBridge'
+import { getFirebaseBridge as getDb } from '../useFirebaseBridge'
 import { tasksList, currentUser, partnership } from './state'
 import { newDocumentId, saveToStorage } from './utils'
 import type { TaskEdit, TaskItem } from '~/types/duo'
 
-export function useTasks(options: {
-  triggerToast: (msg: string, opts?: any) => void
-  broadcastToPartner: (action: string, data: any) => void
-}) {
-  const getDb = () => getFirebaseBridge()
-
+export function useTasks(options: DuoActions) {
   const syncTasksToStorage = () => {
     saveToStorage('duonest_tasks', tasksList.value)
   }

@@ -584,6 +584,7 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue'
 import { useDuoState } from '~/composables/useDuoState'
+import { ionRefresh } from '~/utils/ionRefresh'
 import type { SavingsGoal, SavingsContribution } from '~/types/duo'
 import { useConfirm } from '~/composables/useConfirm'
 import { playNotificationChime } from '~/composables/usePushNotifications'
@@ -626,6 +627,7 @@ const {
   addSavingsContribution,
   deleteSavingsContribution,
   getUserAccentColor,
+  initFirebaseSync,
   triggerToast
 } = useDuoState()
 
@@ -1050,15 +1052,7 @@ const goalActionButtons = computed(() => [
   }
 ])
 
-const handleRefresh = async (event: any) => {
-  try {
-    const { initFirebaseSync } = useDuoState()
-    await initFirebaseSync(true)
-  } catch (_) {
-  } finally {
-    event.target.complete()
-  }
-}
+const handleRefresh = ionRefresh(() => initFirebaseSync(true).catch(() => undefined))
 </script>
 
 <style scoped>

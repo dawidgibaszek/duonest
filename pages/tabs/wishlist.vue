@@ -242,7 +242,7 @@
             <!-- PREVIEW CARD INSIDE MODAL IF SCRAPED -->
             <div v-if="formData.image_url || formData.site_name" class="modal-scraped-preview">
               <div class="preview-thumb-box" v-if="formData.image_url">
-                <img :src="formData.image_url" alt="Podgląd" @error="onPreviewImageError" />
+                <img :src="formData.image_url" alt="Podgląd" @error="onImageError" />
               </div>
               <div class="preview-info-box">
                 <span class="preview-store-pill" v-if="formData.site_name">
@@ -454,7 +454,7 @@
 
 <script setup lang="ts">
 import { getFirebaseBridge } from '~/composables/useFirebaseBridge'
-import { ref, computed, onMounted, onUnmounted, nextTick, reactive } from 'vue'
+import { ref, computed, onMounted, nextTick, reactive } from 'vue'
 import {
   openOutline as ioniconsOpenOutline,
   pencilOutline as ioniconsPencilOutline,
@@ -464,6 +464,7 @@ import DuoActionSheet, { type DuoActionSheetButton } from '~/components/DuoActio
 import DuoNestIcon from '~/components/DuoNestIcon.vue'
 import DuoPasteButton from '~/components/DuoPasteButton.vue'
 import { useDuoState } from '~/composables/useDuoState'
+import { ionRefresh } from '~/utils/ionRefresh'
 import type { WishlistItem } from '~/types/duo'
 import { useConfirm } from '~/composables/useConfirm'
 import { formatSiteName, extractTitleFromUrl } from '~/utils/wishlistParser'
@@ -1014,21 +1015,8 @@ const onImageError = (e: Event) => {
   }
 }
 
-const onPreviewImageError = (e: Event) => {
-  const target = e.target as HTMLElement
-  if (target) {
-    target.style.display = 'none'
-  }
-}
-
 // Pull to refresh handler
-const handleRefresh = async (event: any) => {
-  try {
-    await refreshWishlist()
-  } finally {
-    event?.target?.complete()
-  }
-}
+const handleRefresh = ionRefresh(refreshWishlist)
 
 // Target badge helpers
 const getTargetLabel = (item: WishlistItem): string => {

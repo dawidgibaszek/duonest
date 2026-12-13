@@ -1,3 +1,4 @@
+import { onVisibleOrOnline } from '~/utils/onVisibleOrOnline'
 import { App } from '@capacitor/app'
 import { Capacitor } from '@capacitor/core'
 import type { User } from 'firebase/auth'
@@ -84,16 +85,14 @@ function watchSession(entry: TrackedSession) {
     if (foreground) refresh()
   }) : undefined
   void appListener?.catch(() => {})
-  addEventListener('online', refresh)
-  document.addEventListener('visibilitychange', refresh)
+  const stopRefresh = onVisibleOrOnline(refresh)
   entry.disconnect = () => {
     if (disconnected) return
     disconnected = true
     unwatch()
     clearInterval(timer)
     void appListener?.then(handle => handle.remove()).catch(() => {})
-    removeEventListener('online', refresh)
-    document.removeEventListener('visibilitychange', refresh)
+    stopRefresh()
   }
 }
 

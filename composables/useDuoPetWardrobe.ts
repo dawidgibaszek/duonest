@@ -1,3 +1,4 @@
+import { onVisibleOrOnline } from '~/utils/onVisibleOrOnline'
 import { translateAppError } from '~/utils/errorTranslator'
 import { computed, onScopeDispose, ref, shallowRef, watch, type Ref } from 'vue'
 import { authUser, partnership } from '~/composables/duo/state'
@@ -153,13 +154,10 @@ export function useDuoPetWardrobe(active: Readonly<Ref<boolean>>, open: Readonly
         ? next !== (catalogRevision.value ?? 0)
         : previous !== undefined || (lastRead?.catalog !== undefined && lastRead.catalog !== next))) void refresh(true)
     })
-    const onVisible = () => { if (!document.hidden) void refresh() }
-    document.addEventListener('visibilitychange', onVisible)
-    window.addEventListener('online', onVisible)
+    const stopRefresh = onVisibleOrOnline(refresh)
     onCleanup(() => {
       stop()
-      document.removeEventListener('visibilitychange', onVisible)
-      window.removeEventListener('online', onVisible)
+      stopRefresh()
     })
   }, { immediate: true })
   watch(open, shown => {

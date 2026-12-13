@@ -1,6 +1,7 @@
+import type { DuoActions } from './useRealtimeSync'
 import { translateAppError } from '~/utils/errorTranslator'
 import { trackDuoEvent } from '~/composables/useDuoAnalytics'
-import { getFirebaseBridge } from '../useFirebaseBridge'
+import { getFirebaseBridge as getDb } from '../useFirebaseBridge'
 import { mealsList, shoppingItems, currentUser, partnership } from './state'
 import { newDocumentId, saveToStorage } from './utils'
 import type { MealItem, MealIngredient, ShoppingItem } from '~/types/duo'
@@ -30,11 +31,7 @@ const matchesRecipe = (meal: MealItem, recipe: SavedRecipeKey) => {
 
 let refreshMealsInFlight = false
 
-export function useMeals(options: {
-  triggerToast: (msg: string, opts?: any) => void
-  broadcastToPartner: (action: string, data: any) => void
-}) {
-  const getDb = () => getFirebaseBridge()
+export function useMeals(options: DuoActions) {
   const syncMeals = () => saveToStorage('duonest_meals', mealsList.value)
   const notifyFailure = () => options.triggerToast('Nie zapisano zmiany.', { type: 'warning' })
 
@@ -83,8 +80,7 @@ export function useMeals(options: {
   const persistMealUpdate = async (meal: MealItem, updates: Pick<MealItem, 'is_completed' | 'completed_at'>) => {
     try {
       const patch = { ...updates, updated_at: new Date().toISOString() }
-      const { error } = await getDb().from('meals').update(patch).eq('id', meal.id)
-      if (error) throw error
+      await getDb().updateById('meals', meal.id, patch)
       if (partnership.value?.id !== meal.partnership_id) return false
       mealsList.value = mealsList.value.map(item => item.id === meal.id ? { ...item, ...patch } : item)
       syncMeals()
@@ -110,8 +106,7 @@ export function useMeals(options: {
     const pid = partnership.value?.id
     if (!pid || !mealsList.value.some(item => item.id === id && item.partnership_id === pid)) return false
     try {
-      const { error } = await getDb().from('meals').delete().eq('id', id)
-      if (error) throw error
+      await getDb().deleteById('meals', id)
       if (partnership.value?.id !== pid) return false
       mealsList.value = mealsList.value.filter(item => item.id !== id)
       syncMeals()

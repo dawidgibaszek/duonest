@@ -1796,18 +1796,14 @@ import {
 import DuoActionSheet, { type DuoActionSheetButton } from '~/components/DuoActionSheet.vue'
 import DuoPasteButton from '~/components/DuoPasteButton.vue'
 import { useDuoState } from '~/composables/useDuoState'
+import { ionRefresh } from '~/utils/ionRefresh'
 import type { MealItem, MealIngredient } from '~/types/duo'
 import { useConfirm } from '~/composables/useConfirm'
 
 const {
   mealsList,
   currentUser,
-  partnerUser,
   partnerDisplayName,
-  currentUserAccentColor,
-  partnerUserAccentColor,
-  getUserAccentColor,
-  hexToRgba,
   addMeal,
   deleteMeal,
   deleteSavedRecipe,
@@ -1852,7 +1848,7 @@ const markRecipePreviewImageFailed = (meal: RecipePreviewImageSource) => {
 const activeSubView = ref<'calendar' | 'my-recipes' | 'explore'>('calendar')
 
 // --- TWOJE PRZEPISY (COOKBOOK / HISTORY) ---
-export interface SavedRecipe {
+interface SavedRecipe {
   key: string
   title: string
   titlePl?: string
@@ -1872,6 +1868,12 @@ export interface SavedRecipe {
   lastCookedDate?: string
   latestMealId?: string
   createdAt?: string
+}
+
+function compareRecentRecipes(a: SavedRecipe, b: SavedRecipe) {
+  const dateA = a.lastCookedDate || a.createdAt || ''
+  const dateB = b.lastCookedDate || b.createdAt || ''
+  return dateB.localeCompare(dateA)
 }
 
 const savedRecipes = computed<SavedRecipe[]>(() => {
@@ -1930,11 +1932,7 @@ const savedRecipes = computed<SavedRecipe[]>(() => {
     }
   }
 
-  return Array.from(map.values()).sort((a, b) => {
-    const dateA = a.lastCookedDate || a.createdAt || ''
-    const dateB = b.lastCookedDate || b.createdAt || ''
-    return dateB.localeCompare(dateA)
-  })
+  return Array.from(map.values()).sort(compareRecentRecipes)
 })
 
 const savedSearchQuery = ref('')
@@ -2057,12 +2055,7 @@ const filteredSavedRecipes = computed(() => {
   } else if (savedSortOption.value === 'ingredients') {
     sorted.sort((a, b) => (a.ingredients?.length || 0) - (b.ingredients?.length || 0))
   } else {
-    // 'recent'
-    sorted.sort((a, b) => {
-      const dateA = a.lastCookedDate || a.createdAt || ''
-      const dateB = b.lastCookedDate || b.createdAt || ''
-      return dateB.localeCompare(dateA)
-    })
+    sorted.sort(compareRecentRecipes)
   }
 
   return sorted
@@ -2216,45 +2209,6 @@ const getCookLabel = (cookId?: string): string => {
   return currentUser.value?.name ? `Gotuje: ${currentUser.value.name}` : 'Gotuję Ja'
 }
 
-const getCookIcon = (cookId?: string) => {
-  if (cookId === 'partner') return ioniconsHeartOutline
-  if (cookId === 'both') return ioniconsPeopleOutline
-  if (cookId === 'restaurant') return ioniconsStorefrontOutline
-  if (cookId === 'takeout') return ioniconsBicycleOutline
-  return ioniconsPersonOutline
-}
-
-const getCookBadgeStyle = (cookId?: string) => {
-  if (cookId === 'partner') {
-    const col = partnerUserAccentColor.value || '#1e293b'
-    return {
-      backgroundColor: hexToRgba(col, 0.12),
-      color: col,
-      borderColor: hexToRgba(col, 0.28)
-    }
-  }
-  if (cookId === 'restaurant' || cookId === 'takeout') {
-    return {
-      backgroundColor: 'rgba(30, 41, 59, 0.1)',
-      color: '#1e293b',
-      borderColor: 'rgba(30, 41, 59, 0.24)'
-    }
-  }
-  if (cookId === 'both') {
-    return {
-      backgroundColor: 'rgba(15, 23, 42, 0.1)',
-      color: '#0f172a',
-      borderColor: 'rgba(15, 23, 42, 0.24)'
-    }
-  }
-  const myCol = currentUserAccentColor.value || '#0f172a'
-  return {
-    backgroundColor: hexToRgba(myCol, 0.12),
-    color: myCol,
-    borderColor: hexToRgba(myCol, 0.28)
-  }
-}
-
 // Meal actions
 const handleToggleCompleted = async (meal: MealItem) => {
   await toggleMealCompleted(meal.id)
@@ -2289,11 +2243,7 @@ const handleDeleteMeal = async (id: string, mealTitle?: string) => {
 const handleAddMealIngredientsToShopping = async (meal: MealItem) => {
   const recipe = await lookupCatalogRecipe(meal)
   if (!recipe.ingredients?.length) return
-  const translated = recipeApiId(recipe) ? recipe.ingredients : recipe.ingredients.map(ing => ({
-    name: translateIngredientName(ing.name),
-    measure: ing.measure ? formatMeasurePl(ing.measure) : ''
-  }))
-  await addIngredientsToShopping(translated)
+  await addRecipeIngredientsToShopping(recipe)
 }
 
 // --- EXPLORE / RECIPES CATALOG STATE ---
@@ -2395,12 +2345,6 @@ const triggerSearch = () => {
   void loadCatalogPage()
 }
 
-const clearSearch = () => {
-  searchQuery.value = ''
-  currentPage.value = 1
-  void loadCatalogPage()
-}
-
 const goToPage = (page: number | string) => {
   if (typeof page !== 'number') return
   if (page < 1 || page > pagination.value.totalPages || page === pagination.value.page) return
@@ -2452,14 +2396,17 @@ const openAssignFromDetails = (meal: any) => {
   detailsTransition.closeThen(() => { void openAssignModal(meal) })
 }
 
-const handleAddIngredientsFromDetails = async () => {
-  const meal = activeSelectedMeal.value
-  if (!meal?.ingredients) return
-  const translated = recipeApiId(meal) ? meal.ingredients : meal.ingredients.map(ing => ({
+async function addRecipeIngredientsToShopping(recipe: { id?: string; api_id?: string; source?: string; ingredients?: MealIngredient[] }) {
+  if (!recipe.ingredients) return
+  const translated = recipeApiId(recipe) ? recipe.ingredients : recipe.ingredients.map(ing => ({
     name: translateIngredientName(ing.name),
     measure: ing.measure ? formatMeasurePl(ing.measure) : ''
   }))
   await addIngredientsToShopping(translated)
+}
+
+const handleAddIngredientsFromDetails = async () => {
+  if (activeSelectedMeal.value) await addRecipeIngredientsToShopping(activeSelectedMeal.value)
 }
 
 // --- ASSIGN MEAL TO DAY MODAL ---
@@ -2891,16 +2838,12 @@ const handleSaveImportedRecipe = async () => {
   }
 }
 
-const handleRefresh = async (event: any) => {
-  try {
-    await refreshMeals()
-    if (activeSubView.value === 'explore') {
-      await loadCatalogPage()
-    }
-  } finally {
-    event.target.complete()
+const handleRefresh = ionRefresh(async () => {
+  await refreshMeals()
+  if (activeSubView.value === 'explore') {
+    await loadCatalogPage()
   }
-}
+})
 
 onMounted(() => {
   refreshMeals()

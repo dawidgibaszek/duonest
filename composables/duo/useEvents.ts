@@ -1,15 +1,11 @@
+import type { DuoActions } from './useRealtimeSync'
 import { trackDuoEvent } from '~/composables/useDuoAnalytics'
-import { getFirebaseBridge } from '../useFirebaseBridge'
+import { getFirebaseBridge as getDb } from '../useFirebaseBridge'
 import { eventsList, currentUser, partnership } from './state'
 import { newDocumentId, saveToStorage } from './utils'
 import type { EventItem } from '~/types/duo'
 
-export function useEvents(options: {
-  triggerToast: (msg: string, opts?: any) => void
-  broadcastToPartner: (action: string, data: any) => void
-}) {
-  const getDb = () => getFirebaseBridge()
-
+export function useEvents(options: DuoActions) {
   const syncEventsToStorage = () => {
     saveToStorage('duonest_events', eventsList.value)
   }
@@ -61,8 +57,7 @@ export function useEvents(options: {
   const persistUpdate = async (event: EventItem, updates: Partial<EventItem>) => {
     const patch = { category: event.category, start_time: event.start_time, ...updates, updated_at: new Date().toISOString() }
     try {
-      const { error } = await getDb().from('events').update(patch).eq('id', event.id)
-      if (error) throw error
+      await getDb().updateById('events', event.id, patch)
       if (partnership.value?.id !== event.partnership_id) return false
       eventsList.value = eventsList.value.map(item => item.id === event.id ? { ...item, ...patch } : item)
         .sort((a, b) => a.start_time.localeCompare(b.start_time))
@@ -99,8 +94,7 @@ export function useEvents(options: {
   const deleteEvent = async (id: string) => {
     const pid = partnership.value?.id
     try {
-      const { error } = await getDb().from('events').delete().eq('id', id)
-      if (error) throw error
+      await getDb().deleteById('events', id)
       if (partnership.value?.id !== pid) return false
       eventsList.value = eventsList.value.filter(event => event.id !== id)
       syncEventsToStorage()

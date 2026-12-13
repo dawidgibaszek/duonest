@@ -3,7 +3,7 @@
  * Zawiera kompletny słownik 793 dań TheMealDB oraz reguły gramatyczne dla przepisów własnych.
  */
 
-export const EXACT_MEAL_TITLES_PL: Record<string, string> = {
+const EXACT_MEAL_TITLES_PL: Record<string, string> = {
   // ==========================================
   // BREAKFAST (19)
   // ==========================================
@@ -1299,5 +1299,3 @@ export function formatMealTitlePl(rawTitle?: string): string {
   // 3. Ogólne dopasowanie proceduralne
   return generalTranslate(s)
 }
-
-export const translateRecipeTitle = formatMealTitlePl

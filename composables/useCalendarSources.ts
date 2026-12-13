@@ -1,3 +1,4 @@
+import { onVisibleOrOnline } from '~/utils/onVisibleOrOnline'
 import { computed, inject, onMounted, onUnmounted, provide, ref, shallowRef, watch, type InjectionKey } from 'vue'
 import { useRouter } from 'vue-router'
 import { authUser, partnership, currentUser } from './duo/state'
@@ -96,6 +97,7 @@ export function provideCalendarSources() {
   function resume() {
     if (!document.hidden && active.value && (offline.value || Date.now() - lastRead > 15_000)) void send({ action: 'open' })
   }
+  let stopRefresh: (() => void) | undefined
   let timer: ReturnType<typeof setInterval>
   onMounted(() => {
     watch(scope, (owner, previous) => {
@@ -113,8 +115,7 @@ export function provideCalendarSources() {
       if (visible) resume()
       else lastRead = 0
     })
-    document.addEventListener('visibilitychange', resume)
-    window.addEventListener('online', resume)
+    stopRefresh = onVisibleOrOnline(resume)
     timer = setInterval(() => {
       if (active.value && !document.hidden && Date.now() - lastRead >= 120_000) {
         // The server checks its per-source cooldown and lease before fetching.
@@ -126,8 +127,7 @@ export function provideCalendarSources() {
   onUnmounted(() => {
     clear()
     clearInterval(timer)
-    document.removeEventListener('visibilitychange', resume)
-    window.removeEventListener('online', resume)
+    stopRefresh?.()
   })
 
   const manager = {
