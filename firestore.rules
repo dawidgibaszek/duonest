@@ -58,9 +58,19 @@ service cloud.firestore {
         : request.resource.data.diff(resource.data).affectedKeys();
     }
 
+    function prohibitedTextPattern() {
+      return '(?is)(^|.*[^\\p{L}\\p{N}])(zabiję\\s+cię|zabije\\s+cie|zamorduję\\s+cię|zamorduje\\s+cie|zgwałcę\\s+cię|zgwalce\\s+cie|kill\\s+yourself)($|[^\\p{L}\\p{N}].*)';
+    }
+
     function text(value, limit) {
       return value == null || (value is string && value.size() <= limit
-        && (limit > 3000 || !value.matches('(?is)(^|.*[^\\p{L}\\p{N}])(zabiję\\s+cię|zabije\\s+cie|zamorduję\\s+cię|zamorduje\\s+cie|zgwałcę\\s+cię|zgwalce\\s+cie|kill\\s+yourself)($|[^\\p{L}\\p{N}].*)')));
+        && (limit > 3000 || !value.matches(prohibitedTextPattern())));
+    }
+
+    // A full TMDB record validates 20 text fields. matches() requires a string,
+    // and all limits here are below the moderation threshold in text().
+    function movieText(value, limit) {
+      return value == null || (value.size() <= limit && !value.matches(prohibitedTextPattern()));
     }
 
     function textField(data, fields, key, limit) {
@@ -345,9 +355,9 @@ service cloud.firestore {
 
     function validMovieFields() {
       let data = request.resource.data;
-      let fields = writtenFields();
-      let updating = resource != null;
-      return fields.hasOnly([
+      let changed = writtenFields();
+      let fields = resource == null ? changed : changed.intersection(data.keys().toSet());
+      return changed.hasOnly([
         'release_year', 'media_type', 'status', 'target_date', 'watched_at', 'created_at',
         'updated_at', 'genre', 'last_watched_at', 'streaming_platform', 'id', 'partnership_id',
         'added_by', 'title', 'original_title', 'overview', 'description', 'poster_path',
@@ -355,33 +365,33 @@ service cloud.firestore {
         'last_watched_episode', 'year', 'runtime_minutes', 'watch_progress_minutes', 'genres',
         'reviews'
       ])
-        && ((updating && !('release_year' in fields)) || text(data.get('release_year', null), 10))
-        && ((updating && !('media_type' in fields)) || text(data.get('media_type', null), 40))
-        && ((updating && !('status' in fields)) || text(data.get('status', null), 40))
-        && ((updating && !('target_date' in fields)) || text(data.get('target_date', null), 40))
-        && ((updating && !('watched_at' in fields)) || text(data.get('watched_at', null), 40))
-        && ((updating && !('created_at' in fields)) || text(data.get('created_at', null), 40))
-        && ((updating && !('updated_at' in fields)) || text(data.get('updated_at', null), 40))
-        && ((updating && !('genre' in fields)) || text(data.get('genre', null), 40))
-        && ((updating && !('last_watched_at' in fields)) || text(data.get('last_watched_at', null), 40))
-        && ((updating && !('streaming_platform' in fields)) || text(data.get('streaming_platform', null), 100))
-        && ((updating && !('id' in fields)) || text(data.get('id', null), 160))
-        && ((updating && !('partnership_id' in fields)) || text(data.get('partnership_id', null), 160))
-        && ((updating && !('added_by' in fields)) || text(data.get('added_by', null), 160))
-        && ((updating && !('title' in fields)) || text(data.get('title', null), 160))
-        && ((updating && !('original_title' in fields)) || text(data.get('original_title', null), 160))
-        && ((updating && !('overview' in fields)) || text(data.get('overview', null), 2000))
-        && ((updating && !('description' in fields)) || text(data.get('description', null), 2000))
-        && ((updating && !('poster_path' in fields)) || text(data.get('poster_path', null), 2048))
-        && ((updating && !('backdrop_path' in fields)) || text(data.get('backdrop_path', null), 2048))
-        && ((updating && !('poster_url' in fields)) || text(data.get('poster_url', null), 2048))
-        && ((updating && !('tmdb_id' in fields)) || data.get('tmdb_id', null) == null || data.get('tmdb_id', null) is number)
-        && ((updating && !('vote_average' in fields)) || data.get('vote_average', null) == null || data.get('vote_average', null) is number)
-        && ((updating && !('last_watched_season' in fields)) || data.get('last_watched_season', null) == null || data.get('last_watched_season', null) is number)
-        && ((updating && !('last_watched_episode' in fields)) || data.get('last_watched_episode', null) == null || data.get('last_watched_episode', null) is number)
-        && ((updating && !('year' in fields)) || data.get('year', null) == null || data.get('year', null) is number)
-        && ((updating && !('runtime_minutes' in fields)) || data.get('runtime_minutes', null) == null || data.get('runtime_minutes', null) is number)
-        && ((updating && !('watch_progress_minutes' in fields)) || data.get('watch_progress_minutes', null) == null || data.get('watch_progress_minutes', null) is number)
+        && (!('release_year' in fields) || movieText(data.release_year, 10))
+        && (!('media_type' in fields) || movieText(data.media_type, 40))
+        && (!('status' in fields) || movieText(data.status, 40))
+        && (!('target_date' in fields) || movieText(data.target_date, 40))
+        && (!('watched_at' in fields) || movieText(data.watched_at, 40))
+        && (!('created_at' in fields) || movieText(data.created_at, 40))
+        && (!('updated_at' in fields) || movieText(data.updated_at, 40))
+        && (!('genre' in fields) || movieText(data.genre, 40))
+        && (!('last_watched_at' in fields) || movieText(data.last_watched_at, 40))
+        && (!('streaming_platform' in fields) || movieText(data.streaming_platform, 100))
+        && (!('id' in fields) || movieText(data.id, 160))
+        && (!('partnership_id' in fields) || movieText(data.partnership_id, 160))
+        && (!('added_by' in fields) || movieText(data.added_by, 160))
+        && (!('title' in fields) || movieText(data.title, 160))
+        && (!('original_title' in fields) || movieText(data.original_title, 160))
+        && (!('overview' in fields) || movieText(data.overview, 2000))
+        && (!('description' in fields) || movieText(data.description, 2000))
+        && (!('poster_path' in fields) || movieText(data.poster_path, 2048))
+        && (!('backdrop_path' in fields) || movieText(data.backdrop_path, 2048))
+        && (!('poster_url' in fields) || movieText(data.poster_url, 2048))
+        && (!('tmdb_id' in fields) || data.tmdb_id == null || data.tmdb_id is number)
+        && (!('vote_average' in fields) || data.vote_average == null || data.vote_average is number)
+        && (!('last_watched_season' in fields) || data.last_watched_season == null || data.last_watched_season is number)
+        && (!('last_watched_episode' in fields) || data.last_watched_episode == null || data.last_watched_episode is number)
+        && (!('year' in fields) || data.year == null || data.year is number)
+        && (!('runtime_minutes' in fields) || data.runtime_minutes == null || data.runtime_minutes is number)
+        && (!('watch_progress_minutes' in fields) || data.watch_progress_minutes == null || data.watch_progress_minutes is number)
         && (!('genres' in fields) || validGenres(data.get('genres', null)))
         && (!('reviews' in fields) || data.get('reviews', {}) is map);
     }
@@ -597,12 +607,12 @@ service cloud.firestore {
       }
 
       allow read, delete: if inPartnership(resource.data.partnership_id);
-      allow create: if newShared(id) && validMovieFields() && isMe(request.resource.data.added_by)
-        && request.resource.data.get('reviews', {}) == {};
-      allow update: if samePartnership() && validMovieFields()
+      allow create: if resource == null && newShared(id) && isMe(request.resource.data.added_by)
+        && request.resource.data.get('reviews', {}) == {} && validMovieFields();
+      allow update: if resource != null && samePartnership()
         && request.resource.data.id == resource.data.id
         && request.resource.data.get('added_by', null) == resource.data.get('added_by', null)
-        && reviewsAreValid();
+        && reviewsAreValid() && validMovieFields();
     }
 
     match /daily_doodles/{id} {

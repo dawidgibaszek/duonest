@@ -45,6 +45,7 @@ test('Firestore enforces text and task reward limits and preserves legacy awards
   ]
   try {
     await Promise.all([
+      db.doc(`community_terms/${uid}`).set({ version: 1 }),
       db.doc(`profiles/${uid}`).set(profile),
       db.doc(`members/${uid}`).set({ profile_id: uid, partnership_id: partnershipId }),
       db.doc(`partnerships/${partnershipId}`).set({ partner1_id: uid, partner2_id: partner })
