@@ -14,7 +14,7 @@
         android:maxLines="2"
         android:text="@string/widget_location_unavailable"
         android:textColor="@color/widget_ink"
-        android:textSize="13sp"
+        android:textSize="14sp"
         tools:text="ul. Długa 12, Kraków" />
     <TextView
         android:id="@+id/widget_location_time"
@@ -30,11 +30,16 @@
         tools:visibility="visible" />
     <TextView
         android:id="@+id/widget_location_distance"
-        android:layout_width="match_parent"
+        android:layout_width="wrap_content"
+        android:layout_marginTop="4dp"
+        android:paddingHorizontal="8dp"
+        android:paddingVertical="2dp"
+        android:background="@drawable/widget_empty_bg"
+        android:textStyle="bold"
         android:layout_height="wrap_content"
         android:ellipsize="end"
         android:maxLines="1"
-        android:textColor="@color/widget_muted"
+        android:textColor="@color/widget_ink"
         android:textSize="11sp"
         android:visibility="gone" />
 </LinearLayout>

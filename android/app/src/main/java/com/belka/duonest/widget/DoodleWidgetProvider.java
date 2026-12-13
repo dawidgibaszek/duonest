@@ -21,11 +21,12 @@ import java.util.List;
 public class DoodleWidgetProvider extends AppWidgetProvider {
 
     private static final long MIN_RENDER_INTERVAL_MS = 120;
-    private static final int PADDING_DP = 12;
+    private static final int PADDING_DP = 10;
     private static final int COMPACT_PADDING_DP = 3;
 
     private static final Object LOCK = new Object();
     private static Handler renderHandler;
+    private static final List<PendingResult> broadcasts = new java.util.ArrayList<>();
     private static boolean renderPending;
     private static long lastRenderAt;
 
@@ -71,15 +72,19 @@ public class DoodleWidgetProvider extends AppWidgetProvider {
 
     @Override
     public void onUpdate(Context context, AppWidgetManager manager, int[] appWidgetIds) {
-        restore(context, appWidgetIds);
         DoodleRefreshWorker.enqueue(context);
         DoodleRefreshWorker.schedulePeriodic(context);
+        restore(context, appWidgetIds);
+    }
+
+    static boolean hasWidgets(Context context) {
+        AppWidgetManager manager = AppWidgetManager.getInstance(context);
+        return homeIds(context, manager).length > 0 || lockIds(context, manager).length > 0;
     }
 
     @Override
     public void onDisabled(Context context) {
-        AppWidgetManager manager = AppWidgetManager.getInstance(context);
-        if (homeIds(context, manager).length == 0 && lockIds(context, manager).length == 0) {
+        if (!hasWidgets(context)) {
             DoodleRefreshWorker.cancelPeriodic(context);
         }
     }
@@ -91,23 +96,28 @@ public class DoodleWidgetProvider extends AppWidgetProvider {
         requestRender(context);
     }
 
-    private static void restore(Context context, int[] ids) {
+    private void restore(Context context, int[] ids) {
         // The launcher may have discarded its RemoteViews after an update or restore.
         synchronized (DoodleWidgetProvider.class) {
             for (int id : ids) displayed.remove(id);
         }
-        requestRender(context);
+        requestRender(context, goAsync());
     }
 
     @Override
     public void onAppWidgetOptionsChanged(Context context, AppWidgetManager manager, int appWidgetId, Bundle newOptions) {
-        requestRender(context);
+        requestRender(context, goAsync());
     }
 
     /** Coalesces widget updates that arrive together. */
     static void requestRender(Context context) {
+        requestRender(context, null);
+    }
+
+    private static void requestRender(Context context, @Nullable PendingResult broadcast) {
         Context app = context.getApplicationContext();
         synchronized (LOCK) {
+            if (broadcast != null) broadcasts.add(broadcast);
             if (renderPending) return;
             renderPending = true;
             if (renderHandler == null) {
@@ -117,11 +127,15 @@ public class DoodleWidgetProvider extends AppWidgetProvider {
             }
             long delay = Math.max(0, lastRenderAt + MIN_RENDER_INTERVAL_MS - SystemClock.uptimeMillis());
             renderHandler.postDelayed(() -> {
+                List<PendingResult> pending;
                 synchronized (LOCK) {
+                    pending = new java.util.ArrayList<>(broadcasts);
+                    broadcasts.clear();
                     renderPending = false;
                     lastRenderAt = SystemClock.uptimeMillis();
                 }
-                renderAll(app);
+                try { renderAll(app); }
+                finally { pending.forEach(PendingResult::finish); }
             }, delay);
         }
     }
@@ -148,9 +162,9 @@ public class DoodleWidgetProvider extends AppWidgetProvider {
                 float fontScale = Math.max(1, context.getResources().getConfiguration().fontScale);
                 boolean compact = lockScreen
                     ? isCompactLockScreen(size, fontScale)
-                    : widthDp < 120 * fontScale || heightDp < 52 * fontScale;
+                    : widthDp < 108 * fontScale || heightDp < 96 * fontScale;
                 boolean hasContent = snapshot.connected && !snapshot.strokes.isEmpty();
-                boolean headerVisible = !hasContent && !compact && heightDp >= 104 * fontScale;
+                boolean headerVisible = !hasContent && !compact && widthDp >= 150 * fontScale && heightDp >= 132 * fontScale;
                 String authorLabel = hasContent ? snapshot.authorName : "";
 
                 DisplayedState previous = displayed.get(id);
@@ -213,15 +227,11 @@ public class DoodleWidgetProvider extends AppWidgetProvider {
         describeDrawing(context, views, authorLabel);
         int header = headerVisible ? View.VISIBLE : View.GONE;
         views.setViewVisibility(R.id.widget_header, header);
-        views.setViewVisibility(R.id.widget_board_gap, header);
         views.setInt(R.id.widget_root, "setBackgroundResource", bitmap == null ? R.drawable.widget_card_bg : R.drawable.widget_doodle_bg);
-        int padding = bitmap == null ? Math.round(paddingDp * context.getResources().getDisplayMetrics().density) : 0;
+        int padding = Math.round(paddingDp * context.getResources().getDisplayMetrics().density);
         views.setViewPadding(R.id.widget_root, padding, padding, padding, padding);
 
         if (!boardChanged) return views;
-        views.setInt(R.id.widget_empty, "setBackgroundResource", compact ? android.R.color.transparent : R.drawable.widget_empty_bg);
-        int emptyPadding = compact ? 0 : Math.round(8 * context.getResources().getDisplayMetrics().density);
-        views.setViewPadding(R.id.widget_empty, emptyPadding, emptyPadding, emptyPadding, emptyPadding);
         setDrawing(views, bitmap, empty, compact);
         return views;
     }

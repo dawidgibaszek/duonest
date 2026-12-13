@@ -28,6 +28,14 @@ import org.junit.runner.RunWith;
 @RunWith(AndroidJUnit4.class)
 public class PetWidgetOutfitTest {
     @Test
+    public void missingCatPortraitDoesNotShowRabbitAtlas() throws Exception {
+        Context target = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        JSONObject cat = new JSONObject().put("species", "cat").put("animation", 0);
+        assertTrue(PetWidgetFrames.load(target, cat, true).isEmpty());
+        assertNull(PetWidgetFrames.still(target, cat));
+    }
+
+    @Test
     public void keepsDressedPortraitUntilTheNewLoopIsReady() throws Exception {
         Context target = InstrumentationRegistry.getInstrumentation().getTargetContext();
         File directory = File.createTempFile("pet-outfit-", ".test", target.getCacheDir());
@@ -43,10 +51,6 @@ public class PetWidgetOutfitTest {
         constructor.setAccessible(true);
         DoodleWidgetStore store = constructor.newInstance(storage);
         DoodleWidgetStore.Session account = new DoodleWidgetStore.Session("user", "profile", "pair", "");
-        String revision = null;
-        String previewRevision = null;
-        String sleepRevision = null;
-        String remoteRevision = null;
         try {
             store.setSession(account);
             assertTrue(store.setPet(account, new JSONObject().put("animation", 0).put("species", "rabbit").put("revision", 2)));
@@ -54,34 +58,35 @@ public class PetWidgetOutfitTest {
             String calmKey = "motion:[\"rive-ios-v6\",\"pair:0\",\"rabbit\",2,[],0]";
             String[] chunk = new String[12];
             Arrays.fill(chunk, frame);
+            long fetchVersion = store.petVersion();
             for (int offset = 0; offset < 96; offset += chunk.length) {
                 assertEquals(offset == 84 ? 1 : 0,
                     store.setPetPortrait(account, new JSONArray(Arrays.asList(chunk)), 0, calmKey, offset, 96));
             }
-            PetWidgetFrames.Sequence calmLoop = PetWidgetFrames.load(target, store.pet(), target.getPackageName(), true);
-            assertNotNull(calmLoop);
-            assertEquals(96, calmLoop.images().size());
-            String calmRevision = calmLoop.revision();
-            try {
-                assertTrue(store.setPet(account, new JSONObject().put("animation", 60).put("mood", "Głodny")));
-                JSONObject hungry = store.pet();
-                assertEquals("Głodny", hungry.getString("mood"));
-                PetWidgetFrames.Sequence stillHungry = PetWidgetFrames.load(target, hungry, target.getPackageName(), true);
-                assertNotNull(stillHungry);
-                assertEquals(1, stillHungry.images().size());
-                revision = stillHungry.revision();
-            } finally {
-                deleteFrameCache(target, calmRevision);
-            }
+            // A portrait rendered while a network read was in flight must survive
+            // the merge without suppressing the latest status from the server.
+            JSONObject fresh = new JSONObject().put("animation", 0).put("species", "rabbit")
+                .put("revision", 2).put("name", "Figa");
+            assertTrue(store.applyPetRefresh(account, fetchVersion, fresh, null));
+            assertEquals("Figa", store.pet().getString("name"));
+            assertEquals(calmKey, store.pet().getString("motionKey"));
+            var calmLoop = PetWidgetFrames.load(target, store.pet(), true);
+            assertTrue(calmLoop.stream().mapToInt(Bitmap::getByteCount).sum() <= 4_000_000);
+            assertEquals(1, PetWidgetFrames.load(target, store.pet(), false).size());
+            assertEquals(48, calmLoop.size());
+            assertTrue(store.setPet(account, new JSONObject().put("animation", 60).put("mood", "Głodny")));
+            JSONObject hungry = store.pet();
+            assertEquals("Głodny", hungry.getString("mood"));
+            var stillHungry = PetWidgetFrames.load(target, hungry, true);
+            assertNotNull(stillHungry);
+            assertEquals(1, stillHungry.size());
             assertTrue(store.setPet(account, new JSONObject().put("animation", 20).put("sleeping", true)));
             JSONObject retained = store.pet();
             assertNotNull(retained);
             assertEquals(0, retained.getInt("frameAnimation"));
-            PetWidgetFrames.Sequence fallback = PetWidgetFrames.load(target, retained, target.getPackageName(), true);
+            var fallback = PetWidgetFrames.load(target, retained, true);
             assertNotNull(fallback);
-            revision = fallback.revision();
-            assertEquals(1, fallback.images().size());
-            assertTrue(new File(target.getCacheDir(), "pet_widget_frames/" + revision + "/0.webp").isFile());
+            assertEquals(1, fallback.size());
             assertPortraitColor(target, retained, Color.MAGENTA);
 
             String previewKey = "preview:[\"rive-care-v4\",20]";
@@ -90,13 +95,12 @@ public class PetWidgetOutfitTest {
             assertNotNull(preview);
             assertEquals(previewKey, preview.getString("motionKey"));
             assertPortraitColor(target, preview, Color.CYAN);
-            PetWidgetFrames.Sequence previewMotion = PetWidgetFrames.load(target, preview, target.getPackageName(), true);
+            var previewMotion = PetWidgetFrames.load(target, preview, true);
             assertNotNull(previewMotion);
-            previewRevision = previewMotion.revision();
-            assertEquals(1, previewMotion.images().size());
-            PetWidgetFrames.Sequence reducedMotion = PetWidgetFrames.load(target, preview, target.getPackageName(), false);
+            assertEquals(1, previewMotion.size());
+            var reducedMotion = PetWidgetFrames.load(target, preview, false);
             assertNotNull(reducedMotion);
-            assertEquals(1, reducedMotion.images().size());
+            assertEquals(1, reducedMotion.size());
 
             assertTrue(store.setPet(account, new JSONObject().put("animation", 0)));
             assertEquals(1, store.setPetPortrait(account, new JSONArray().put(frame), 0, "preview:" + calmKey, 0, 1));
@@ -110,10 +114,9 @@ public class PetWidgetOutfitTest {
             assertPortraitColor(target, store.pet(), Color.MAGENTA);
             assertTrue(store.setPet(account, new JSONObject().put("animation", 20).put("sleeping", true)));
             JSONObject asleep = store.pet();
-            sleepRevision = asleep.getString("frameRevision");
-            PetWidgetFrames.Sequence sleepLoop = PetWidgetFrames.load(target, asleep, target.getPackageName(), true);
+            var sleepLoop = PetWidgetFrames.load(target, asleep, true);
             assertNotNull(sleepLoop);
-            assertEquals(96, sleepLoop.images().size());
+            assertEquals(48, sleepLoop.size());
             assertPortraitColor(target, asleep, Color.CYAN);
             assertTrue(store.setPet(account, new JSONObject().put("animation", 0)));
             assertPortraitColor(target, store.pet(), Color.MAGENTA);
@@ -125,10 +128,9 @@ public class PetWidgetOutfitTest {
             assertFalse(store.applyPetRefresh(account, version - 1, changed, remote));
             assertTrue(store.applyPetRefresh(account, version, changed, remote));
             assertPortraitColor(target, store.pet(), Color.GREEN);
-            PetWidgetFrames.Sequence remoteMotion = PetWidgetFrames.load(target, store.pet(), target.getPackageName(), true);
+            var remoteMotion = PetWidgetFrames.load(target, store.pet(), true);
             assertNotNull(remoteMotion);
-            remoteRevision = remoteMotion.revision();
-            assertEquals(1, remoteMotion.images().size());
+            assertEquals(1, remoteMotion.size());
 
             String nextSleepKey = "motion:[\"rive-ios-v6\",\"pair:0\",\"rabbit\",3,[],20]";
             assertEquals(1, store.setPetPortrait(account, new JSONArray().put(portrait(Color.CYAN)), 20, nextSleepKey, 0, 1));
@@ -137,22 +139,10 @@ public class PetWidgetOutfitTest {
             assertNull(store.pet());
             assertEquals("", store.sleepMotionKey());
         } finally {
-            deleteFrameCache(target, revision);
-            deleteFrameCache(target, previewRevision);
-            deleteFrameCache(target, sleepRevision);
-            deleteFrameCache(target, remoteRevision);
             for (File file : directory.listFiles()) file.delete();
             directory.delete();
             target.deleteSharedPreferences(directory.getName());
         }
-    }
-
-    private static void deleteFrameCache(Context context, String revision) {
-        if (revision == null) return;
-        File directory = new File(context.getCacheDir(), "pet_widget_frames/" + revision);
-        File[] images = directory.listFiles();
-        if (images != null) for (File image : images) image.delete();
-        directory.delete();
     }
 
     private static String portrait(int color) {

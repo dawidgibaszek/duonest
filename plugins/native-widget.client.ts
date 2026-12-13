@@ -16,10 +16,7 @@ export default defineNuxtPlugin(() => {
   if (!Capacitor.isNativePlatform()) return
   const isIos = Capacitor.getPlatform() === 'ios'
   const flushRevocations = () => { void retryWidgetRevocations() }
-  window.addEventListener('online', flushRevocations)
-  void App.addListener('appStateChange', ({ isActive }) => { if (isActive) flushRevocations() }).catch(ignore)
   flushRevocations()
-  if (import.meta.hot) import.meta.hot.dispose(() => window.removeEventListener('online', flushRevocations))
   const { theirPosition, mapVisible } = useDuoLocation()
   const bridge = getFirebaseBridge()
   const { isFeatureEnabled } = useDuoPersonalization()
@@ -27,6 +24,9 @@ export default defineNuxtPlugin(() => {
   let active = true
   let confirmedAccess: { key: string; credential: string; renewedAt: number } | null = null
   let accessInFlight = false
+  let checkAgain = false
+  let retryDelay = 5_000
+  let accessTimer: ReturnType<typeof setTimeout> | undefined
   let sessionQueue: Promise<void> = Promise.resolve()
 
   function sessionMatches(key: string | null) {
@@ -51,7 +51,7 @@ export default defineNuxtPlugin(() => {
         if (!isIos && session.credential) void DuoWidget.refresh?.().catch(ignore)
       }
     })
-    void sessionQueue.catch(ignore)
+    return sessionQueue
   }
 
   function pushDoodle() {
@@ -102,16 +102,23 @@ export default defineNuxtPlugin(() => {
   }
 
   async function syncWidgetAccess() {
-    if (!active || isAuthLoading.value || isLoggingOut.value || accessInFlight) return
+    clearTimeout(accessTimer)
+    if (!active || isAuthLoading.value || isLoggingOut.value) return
+    if (accessInFlight) {
+      checkAgain = true
+      return
+    }
     const user = bridge.auth.currentUser
     const pid = partnership.value?.id
     if (!user || currentUser.value.auth_user_id !== user.uid || !pid) return
     const key = `${user.uid}:${pid}:${currentUser.value.id}`
     if (!sessionMatches(key)) return
     accessInFlight = true
+    let delay = 0
     try {
       const credential = getWidgetCredential(user.uid)
       const { valid } = await DuoWidget.hasReadAccess({ uid: user.uid, partnershipId: pid })
+      if (!isCurrent()) return
       if (!valid || confirmedAccess?.key !== key || confirmedAccess.credential !== credential ||
           Date.now() - confirmedAccess.renewedAt > 12 * 60 * 60_000) {
         const result = await bridge.callApi<{ success: boolean }>('/api/widget/session', { token: credential })
@@ -121,20 +128,35 @@ export default defineNuxtPlugin(() => {
           return
         }
         if (!isCurrent()) return
+        await queueSession({ ...sessionIdentity(user, pid), credential }, key)
+        if (!isCurrent()) return
         confirmedAccess = { key, credential, renewedAt: Date.now() }
-        queueSession({ ...sessionIdentity(user, pid), credential }, key)
       }
+      // Recheck long-running foreground sessions, even without an auth change.
+      delay = 60 * 60_000
       if (!isIos) return
+      // WidgetKit may provide a token after the widget is added.
+      delay = 60_000
       const { token, environment } = await DuoWidget.getPushToken()
       if (!token || !isCurrent()) return
+      delay = 5 * 60_000
       const marker = `${key}:${environment}:${token}`
       if (localStorage.getItem(UPLOADED_WIDGET_PUSH_KEY) === marker) return
       const response = await bridge.callApi<{ success: boolean }>('/api/push/subscribe', { widgetPushToken: token, environment })
       if (response?.success && isCurrent()) localStorage.setItem(UPLOADED_WIDGET_PUSH_KEY, marker)
+      else delay = 0
     } catch (error) {
+      delay = 0
       if (import.meta.dev) console.warn('[Widget] Could not register the widget', (error as { status?: number })?.status)
     } finally {
       accessInFlight = false
+      if (checkAgain) {
+        checkAgain = false
+        void syncWidgetAccess()
+      } else if (active && isCurrent()) {
+        accessTimer = setTimeout(syncWidgetAccess, delay || retryDelay)
+        retryDelay = delay ? 5_000 : Math.min(retryDelay * 2, 5 * 60_000)
+      }
     }
 
     function isCurrent() {
@@ -149,12 +171,13 @@ export default defineNuxtPlugin(() => {
       const user = bridge.auth.currentUser
       if (!accessToken || !user || !pid || currentUser.value.auth_user_id !== user.uid) {
         confirmedAccess = null
-        queueSession({}, null)
+        clearTimeout(accessTimer)
+        void queueSession({}, null).catch(ignore)
         return
       }
       if (onboarding) return
       const key = `${user.uid}:${pid}:${currentUser.value.id}`
-      queueSession(sessionIdentity(user, pid), key)
+      void queueSession(sessionIdentity(user, pid), key).catch(ignore)
       void syncWidgetAccess()
     },
     { immediate: true }
@@ -186,29 +209,26 @@ export default defineNuxtPlugin(() => {
   watch(() => [partnership.value?.pet_care, partnership.value?.pet_name, partnership.value?.pet_wardrobe_revision, isFeatureEnabled('pet')], () => {
     sessionQueue = sessionQueue.catch(ignore).then(pushPet)
   })
-  void App.addListener('appStateChange', ({ isActive }) => {
-    if (isActive) sessionQueue = sessionQueue.catch(ignore).then(pushPet)
-  }).catch(ignore)
-
-  if (isIos) {
-    // WidgetKit can deliver its token after the Home Screen widget is added.
-    let polling: ReturnType<typeof setInterval> | undefined
-    const monitor = (isActive: boolean) => {
-      active = isActive
-      clearInterval(polling)
-      if (!active) return
-      void syncWidgetAccess()
-      polling = setInterval(() => { void syncWidgetAccess() }, 15_000)
-    }
-    monitor(true)
-    void App.addListener('appStateChange', ({ isActive }) => monitor(isActive)).catch(ignore)
-  } else {
-    void App.addListener('appStateChange', ({ isActive }) => {
-      active = isActive
-      if (isActive) void syncWidgetAccess()
-      if (isActive && activeWidgetSession()) void DuoWidget.refresh?.().catch(ignore)
-    }).catch(ignore)
+  function resume() {
+    if (!active) return
+    flushRevocations()
+    sessionQueue = sessionQueue.catch(ignore).then(pushPet)
+    void syncWidgetAccess()
+    if (!isIos && activeWidgetSession()) void DuoWidget.refresh?.().catch(ignore)
   }
+  window.addEventListener('online', resume)
+  const lifecycle = App.addListener('appStateChange', ({ isActive }) => {
+    active = isActive
+    if (active) resume()
+    else clearTimeout(accessTimer)
+  })
+  void lifecycle.catch(ignore)
+  if (import.meta.hot) import.meta.hot.dispose(() => {
+    active = false
+    clearTimeout(accessTimer)
+    window.removeEventListener('online', resume)
+    void lifecycle.then(listener => listener.remove()).catch(ignore)
+  })
 
   let lastLocationRead = ''
   watch([() => theirPosition.value?.captured_at, mapVisible], ([capturedAt, mapOpen]) => {

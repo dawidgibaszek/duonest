@@ -22,7 +22,6 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicBoolean;
 import org.json.JSONException;
 import org.json.JSONObject;
 
@@ -40,7 +39,7 @@ public final class PartnerLocationRefreshWorker extends Worker {
     private static final Constraints NETWORK = new Constraints.Builder()
         .setRequiredNetworkType(NetworkType.CONNECTED).build();
     private static final int TIMEOUT_MS = 4_000;
-    private static final AtomicBoolean CAPTURING_MAP = new AtomicBoolean();
+    private static final Object MAP_LOCK = new Object();
     private static final long MAP_RETRY_INTERVAL_MS = TimeUnit.MINUTES.toMillis(5);
     private static long mapRetryAt;
 
@@ -132,15 +131,7 @@ public final class PartnerLocationRefreshWorker extends Worker {
                     status = connection.getResponseCode();
                 }
                 if (isStopped()) return Result.success();
-                if (status == 401 || status == 403) {
-                    store.clearRevokedSession(session);
-                    if (store.session() == null) cancel(context);
-                    return Result.success();
-                }
-                if (status == 426) {
-                    store.setPartnerLocation(session, null);
-                    return Result.success();
-                }
+                if (DuoWidgetPlugin.handleAccessFailure(context, session, status)) return Result.success();
                 if (status != 200) {
                     Log.w("DuoWidget", "Location widget endpoint returned HTTP " + status);
                     return status == 408 || status == 429 || status >= 500 ? retryRead() : Result.failure();
@@ -157,6 +148,10 @@ public final class PartnerLocationRefreshWorker extends Worker {
                         }
                     }
                     response = new JSONObject(contents.toString());
+                    if (response.optLong("readAt") <= 0 || !response.has("location") ||
+                        (!response.isNull("location") && response.optJSONObject("location") == null)) {
+                        throw new IOException("Incomplete location response");
+                    }
                 }
             } finally {
                 connection.disconnect();
@@ -173,7 +168,7 @@ public final class PartnerLocationRefreshWorker extends Worker {
             return retryRead();
         } catch (JSONException error) {
             Log.w("DuoWidget", "Invalid location widget response");
-            return Result.failure();
+            return retryRead();
         } finally {
             PartnerLocationWidgetProvider.render(context);
         }
@@ -214,16 +209,15 @@ public final class PartnerLocationRefreshWorker extends Worker {
     }
 
     private void captureMap(Context context, DoodleWidgetStore store, DoodleWidgetStore.Session session, PartnerLocation location) {
-        if (!CAPTURING_MAP.compareAndSet(false, true)) return;
-        try {
+        // If a newer fix arrives during a capture, let it recheck the cache
+        // when the first capture finishes instead of losing the newer map.
+        synchronized (MAP_LOCK) {
             if (isStopped() || !PartnerLocationWidgetProvider.hasHomeWidgets(context) ||
                 SystemClock.elapsedRealtime() < mapRetryAt || !store.sameLocationSession(session) ||
                 !location.sameMapArea(store.partnerLocation()) || store.mapForLocation(session, location) != null) return;
             Bitmap map = PartnerLocationMap.snapshot(context, location);
             if (map != null && !isStopped()) store.restoreLocationMap(session, location, map);
             else if (!isStopped()) mapRetryAt = SystemClock.elapsedRealtime() + MAP_RETRY_INTERVAL_MS;
-        } finally {
-            CAPTURING_MAP.set(false);
         }
     }
 }

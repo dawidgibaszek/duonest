@@ -1,45 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/widget_tap_area"
-    xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
-    android:layout_height="match_parent"
-    android:contentDescription="@string/widget_doodle_title">
-<LinearLayout
-    android:id="@+id/widget_root"
-    android:layout_width="match_parent"
-    android:layout_height="match_parent"
-    android:layout_gravity="center"
-    android:background="@drawable/widget_card_bg"
-    android:clipToOutline="true"
-    android:orientation="vertical"
-    android:padding="3dp">
-
-    <TextView
-        android:id="@+id/widget_header"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:ellipsize="end"
-        android:fontFamily="sans-serif"
-        android:letterSpacing="-0.02"
-        android:maxLines="1"
-        android:text="@string/widget_doodle_title"
-        android:textColor="@color/widget_ink"
-        android:textSize="16sp"
-        android:textStyle="bold"
-        android:visibility="gone" />
-
-    <TextView
-        android:id="@+id/widget_board_gap"
-        android:layout_width="match_parent"
-        android:layout_height="8dp"
-        android:importantForAccessibility="no"
-        android:visibility="gone" />
-
+    android:layout_height="match_parent">
     <FrameLayout
+        android:id="@+id/widget_root"
         android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_weight="1">
+        android:layout_height="match_parent"
+        android:background="@drawable/widget_card_bg"
+        android:clipToOutline="true">
 
         <ImageView
             android:id="@+id/widget_doodle"
@@ -49,32 +18,6 @@
             android:scaleType="fitCenter"
             android:visibility="gone" />
 
-        <LinearLayout
-            android:id="@+id/widget_empty"
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:gravity="center"
-            android:orientation="horizontal">
-
-            <ImageView
-                android:layout_width="20dp"
-                android:layout_height="20dp"
-                android:importantForAccessibility="no"
-                android:src="@drawable/ic_widget_brush" />
-
-            <TextView
-                android:id="@+id/widget_empty_text"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="8dp"
-                android:gravity="start"
-                android:maxLines="2"
-                android:text="@string/widget_doodle_signed_out"
-                android:textColor="@color/widget_muted"
-                android:textSize="12sp"
-                android:visibility="gone"
-                tools:text="@string/widget_doodle_empty" />
-        </LinearLayout>
+        <include layout="@layout/widget_empty" />
     </FrameLayout>
-</LinearLayout>
 </FrameLayout>

@@ -1,14 +1,41 @@
 package com.belka.duonest.widget;
 
+import android.content.Context;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 
-/** Bridge for plugins/native-widget.client.ts: the app publishes saved partner drawings to the widget. */
+/** Bridge for local snapshots and the shared widget read credential. */
 @CapacitorPlugin(name = "DuoWidget")
 public class DuoWidgetPlugin extends Plugin {
+    private boolean renewLocation;
+
+    // The three endpoints share one credential. Dropping only the requesting
+    // widget's view can leave the other widgets showing revoked data indefinitely.
+    static boolean handleAccessFailure(Context context, DoodleWidgetStore.Session session, int status) {
+        if (status != 401 && status != 403 && status != 426) return false;
+        DoodleWidgetStore store = DoodleWidgetStore.get(context);
+        synchronized (store) {
+            if (!store.clearRevokedSession(session)) return true;
+            cancelRefreshes(context);
+        }
+        renderAll(context);
+        return true;
+    }
+
+    private static void cancelRefreshes(Context context) {
+        DoodleRefreshWorker.cancelPeriodic(context);
+        PartnerLocationRefreshWorker.cancel(context);
+        PetWidgetRefreshWorker.cancel(context);
+    }
+
+    private static void renderAll(Context context) {
+        DoodleWidgetProvider.requestRender(context);
+        PartnerLocationWidgetProvider.render(context);
+        PetWidgetProvider.render(context);
+    }
 
     @PluginMethod
     public void setSession(PluginCall call) {
@@ -18,22 +45,23 @@ public class DuoWidgetPlugin extends Plugin {
             call.reject("Incomplete widget session");
             return;
         }
-        DoodleWidgetStore.Session previous = store.session();
-        store.setAppSession(session, call.getString("partnerName", ""));
-        DoodleWidgetProvider.requestRender(getContext());
-        PartnerLocationWidgetProvider.render(getContext());
-        PetWidgetProvider.render(getContext());
-        if (session != null) {
-            PartnerLocationRefreshWorker.schedulePeriodic(getContext());
-            if (previous == null || !store.sameLocationSession(previous)) {
-                PartnerLocationRefreshWorker.heartbeat(getContext());
-            } else {
-                PartnerLocationRefreshWorker.invalidate(getContext());
+        Context context = getContext();
+        synchronized (store) {
+            DoodleWidgetStore.Session previous = store.session();
+            store.setAppSession(session, call.getString("partnerName", ""));
+            if (previous != null && !store.sameLocationSession(previous)) {
+                cancelRefreshes(context);
+                renewLocation = false;
             }
-            if (!session.credential.isEmpty()) PetWidgetRefreshWorker.enqueue(getContext());
-        } else {
-            PartnerLocationRefreshWorker.cancel(getContext());
+            if (session != null && !session.credential.isEmpty()) {
+                // The bridge calls refresh after publishing the local snapshots.
+                // Schedule the fallbacks now, but fetch just once in refresh.
+                DoodleRefreshWorker.schedulePeriodic(context);
+                PartnerLocationRefreshWorker.schedulePeriodic(context);
+                renewLocation = true;
+            }
         }
+        renderAll(context);
         call.resolve();
     }
 
@@ -47,7 +75,7 @@ public class DuoWidgetPlugin extends Plugin {
 
     @PluginMethod
     public void refreshLocation(PluginCall call) {
-        PartnerLocationRefreshWorker.enqueue(getContext());
+        PartnerLocationRefreshWorker.invalidate(getContext());
         call.resolve();
     }
 
@@ -98,7 +126,12 @@ public class DuoWidgetPlugin extends Plugin {
     public void refresh(PluginCall call) {
         DoodleWidgetProvider.restore(getContext());
         PartnerLocationWidgetProvider.restore(getContext());
-        PartnerLocationRefreshWorker.enqueue(getContext());
+        if (renewLocation) {
+            renewLocation = false;
+            PartnerLocationRefreshWorker.heartbeat(getContext());
+        } else {
+            PartnerLocationRefreshWorker.enqueue(getContext());
+        }
         PetWidgetRefreshWorker.enqueue(getContext());
         DoodleWidgetSync.refreshAsync(getContext(), call::resolve);
     }

@@ -4,15 +4,11 @@ import android.content.Context;
 import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
-import android.net.Uri;
 import android.os.Build;
-import android.util.AtomicFile;
 import android.util.Base64;
 import androidx.core.content.FileProvider;
 import com.belka.duonest.R;
 import java.io.File;
-import java.io.FileOutputStream;
-import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import org.json.JSONArray;
@@ -23,53 +19,58 @@ final class PetWidgetFrames {
     static final int SLEEP_ANIMATION = 20;
     private static final int COLUMNS = 8;
     private static final int READ = Intent.FLAG_GRANT_READ_URI_PERMISSION;
-    private static final String RIG_REVISION = "rig-care-v3-";
-    private static final String PORTRAIT_REVISION = "portrait-still-v2-";
     private static final String SAVED_REVISION = "[0-9a-f-]{36}";
 
-    record Sequence(String revision, List<Uri> images) {}
-
-    static Sequence load(Context context, JSONObject pet, String launcher, boolean animate) {
+    // Bind pixels to RemoteViews so launcher restarts cannot invalidate file grants.
+    // Sample 24 fps source loops at 12 fps (see widget_pet.xml) with a fixed memory ceiling.
+    static List<Bitmap> load(Context context, JSONObject pet, boolean animate) {
         JSONArray saved = currentFrames(pet);
-        byte[] remote = saved == null ? readRemotePortrait(pet) : null;
-        byte[] portrait = saved == null ? remote != null ? remote : decodeFrame(fallbackFrame(pet)) : null;
-        int animation = animation(pet);
-        int count = !animate || portrait != null ? 1 : saved != null ? saved.length() : frameCount(animation);
-        String revision;
-        if (saved != null || portrait != null) {
-            String savedRevision = pet.optString(remote == null ? "frameRevision" : "remoteFrameRevision");
-            if (!savedRevision.matches(SAVED_REVISION)) return null;
-            revision = portrait != null ? PORTRAIT_REVISION + savedRevision : savedRevision;
-        } else {
-            revision = RIG_REVISION + animation;
-        }
-        File directory = new File(cache(context), revision);
-        if (!directory.isDirectory() && !directory.mkdirs()) return null;
+        if (!animate || (saved != null && saved.length() == 1) ||
+            (saved == null && (readRemotePortrait(pet) != null || decodeFrame(fallbackFrame(pet)) != null ||
+                !hasBundledPortrait(pet)))) return single(context, pet);
 
-        List<Uri> images = new ArrayList<>(count);
-        Bitmap source = null;
+        int animation = animation(pet);
+        int count = frameCount(animation) / 2;
+        var metrics = context.getResources().getDisplayMetrics();
+        int budget = Math.min(4_000_000, metrics.widthPixels * metrics.heightPixels * 2);
+        // Before Android 12 we cannot explicitly move pixel data to shared memory.
+        if (Build.VERSION.SDK_INT < 31) budget = Math.min(640_000, budget);
+        int side = (int) Math.sqrt(budget / (4 * count));
+        if (side < 48) return single(context, pet);
+        List<Bitmap> images = new ArrayList<>(count);
+        Bitmap atlas = saved == null ? BitmapFactory.decodeResource(context.getResources(), atlasResource(animation)) : null;
         try {
-            for (int frame = 0; frame < count; frame++) {
-                File file = new File(directory, frame + ".webp");
-                if (!file.isFile()) {
-                    byte[] data = saved != null ? decodeFrame(saved.optString(frame)) : remote == null ? portrait : null;
-                    if (saved != null && data == null) return null;
-                    if (data == null && source == null) {
-                        source = portrait != null ? BitmapFactory.decodeByteArray(portrait, 0, portrait.length)
-                            : BitmapFactory.decodeResource(context.getResources(), atlasResource(animation));
-                    }
-                    writeFrame(file, data, source, frame, portrait != null);
+            for (int frame = 0; frame < count * 2; frame += 2) {
+                Bitmap tile;
+                if (saved != null) {
+                    byte[] data = decodeFrame(saved.optString(frame));
+                    if (data == null) return single(context, pet);
+                    tile = BitmapFactory.decodeByteArray(data, 0, data.length);
+                } else {
+                    if (atlas == null) return single(context, pet);
+                    tile = Bitmap.createBitmap(atlas, frame % COLUMNS * SIZE, frame / COLUMNS * SIZE, SIZE, SIZE);
                 }
-                Uri uri = contentUri(context, file);
-                context.grantUriPermission(launcher, uri, READ);
-                images.add(uri);
+                if (tile == null) return single(context, pet);
+                Bitmap scaled = Bitmap.createScaledBitmap(tile, side, side, true);
+                if (tile != scaled) tile.recycle();
+                Bitmap image = Build.VERSION.SDK_INT >= 31 ? scaled.asShared() : scaled;
+                if (image != scaled) scaled.recycle();
+                images.add(image);
             }
-            return new Sequence(revision, images);
-        } catch (IOException | IllegalArgumentException | SecurityException error) {
-            return null;
+            return images;
         } finally {
-            if (source != null) source.recycle();
+            if (atlas != null) atlas.recycle();
         }
+    }
+
+    private static List<Bitmap> single(Context context, JSONObject pet) {
+        Bitmap image = still(context, pet);
+        return image == null ? java.util.Collections.emptyList() : java.util.Collections.singletonList(image);
+    }
+
+    // Only the default rabbit has a bundled animation atlas.
+    private static boolean hasBundledPortrait(JSONObject pet) {
+        return "rabbit".equals(pet.optString("species", "rabbit"));
     }
 
     static Bitmap still(Context context, JSONObject pet) {
@@ -78,6 +79,7 @@ final class PetWidgetFrames {
         if (saved == null && data == null) data = decodeFrame(fallbackFrame(pet));
         Bitmap portrait = data != null ? BitmapFactory.decodeByteArray(data, 0, data.length) : null;
         if (portrait == null) {
+            if (!hasBundledPortrait(pet)) return null;
             Bitmap atlas = BitmapFactory.decodeResource(context.getResources(), atlasResource(animation(pet)));
             if (atlas == null) return null;
             portrait = Bitmap.createBitmap(atlas, 0, 0, SIZE, SIZE);
@@ -88,28 +90,24 @@ final class PetWidgetFrames {
         return result;
     }
 
-    static void retain(Context context, String active) {
+    static void clearLegacyCache(Context context) {
         File[] versions = cache(context).listFiles();
         if (versions == null) return;
         for (File version : versions) {
-            if (version.getName().equals(active)) continue;
             File[] files = version.listFiles();
             if (files != null) {
                 for (File file : files) {
-                    context.revokeUriPermission(contentUri(context, file), READ);
+                    context.revokeUriPermission(FileProvider.getUriForFile(context, context.getPackageName() + ".fileprovider", file), READ);
                     file.delete();
                 }
             }
             version.delete();
         }
+        cache(context).delete();
     }
 
     private static File cache(Context context) {
         return new File(context.getCacheDir(), "pet_widget_frames");
-    }
-
-    private static Uri contentUri(Context context, File file) {
-        return FileProvider.getUriForFile(context, context.getPackageName() + ".fileprovider", file);
     }
 
     private static JSONArray currentFrames(JSONObject pet) {
@@ -143,6 +141,8 @@ final class PetWidgetFrames {
     }
 
     private static byte[] readRemotePortrait(JSONObject pet) {
+        if (!pet.optString("remoteSpecies").equals(pet.optString("species")) ||
+            pet.optLong("remoteRevision", -1) != pet.optLong("revision", -1)) return null;
         String encoded = pet.optString("remotePortrait");
         if (encoded.isEmpty() || encoded.length() > 512_000) return null;
         try {
@@ -172,30 +172,6 @@ final class PetWidgetFrames {
             return bounds.outWidth == SIZE && bounds.outHeight == SIZE && "image/webp".equals(bounds.outMimeType) ? bytes : null;
         } catch (IllegalArgumentException error) {
             return null;
-        }
-    }
-
-    private static void writeFrame(File file, byte[] data, Bitmap source, int frame, boolean portrait) throws IOException {
-        AtomicFile atomic = new AtomicFile(file);
-        FileOutputStream out = atomic.startWrite();
-        try {
-            if (data != null) out.write(data);
-            else {
-                if (source == null) throw new IOException("Missing pet animation");
-                Bitmap tile = portrait ? Bitmap.createScaledBitmap(source, SIZE, SIZE, true)
-                    : Bitmap.createBitmap(source, frame % COLUMNS * SIZE, frame / COLUMNS * SIZE, SIZE, SIZE);
-                try {
-                    Bitmap.CompressFormat format = Build.VERSION.SDK_INT >= 30
-                        ? Bitmap.CompressFormat.WEBP_LOSSY : Bitmap.CompressFormat.WEBP;
-                    if (!tile.compress(format, 90, out)) throw new IOException("Could not encode pet frame");
-                } finally {
-                    if (tile != source) tile.recycle();
-                }
-            }
-            atomic.finishWrite(out);
-        } catch (IOException | RuntimeException error) {
-            atomic.failWrite(out);
-            throw error;
         }
     }
 

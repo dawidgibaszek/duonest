@@ -29,7 +29,16 @@ final class DoodleWidgetSync {
 
     private DoodleWidgetSync() {}
 
+    static boolean canRefresh(Context context) {
+        DoodleWidgetStore.Session session = DoodleWidgetStore.get(context).session();
+        return session != null && !session.credential.isEmpty() && DoodleWidgetProvider.hasWidgets(context);
+    }
+
     static void refreshAsync(Context context, @Nullable Runnable done) {
+        if (!canRefresh(context)) {
+            if (done != null) done.run();
+            return;
+        }
         enqueueRefresh(context.getApplicationContext(), done);
     }
 
@@ -51,7 +60,7 @@ final class DoodleWidgetSync {
         Context app = context.getApplicationContext();
         DoodleWidgetStore.Session session = DoodleWidgetStore.get(app).session();
         String recipient = data.get("recipientProfileId");
-        if (session == null || session.credential.isEmpty() || !session.profileId.equals(recipient)) return;
+        if (session == null || !session.profileId.equals(recipient) || !canRefresh(app)) return;
 
         String action = data.get("action");
         if ("DOODLE_SAVE".equals(action) || "DOODLE_CLEAR".equals(action)) {
@@ -65,8 +74,10 @@ final class DoodleWidgetSync {
                 } catch (TimeoutException e) {
                     DoodleRefreshWorker.enqueue(app);
                 } catch (InterruptedException e) {
+                    DoodleRefreshWorker.enqueue(app);
                     Thread.currentThread().interrupt();
                 } catch (ExecutionException e) {
+                    DoodleRefreshWorker.enqueue(app);
                     Log.w(TAG, "Widget push sync failed", e);
                 }
             }
@@ -80,7 +91,7 @@ final class DoodleWidgetSync {
     private static synchronized boolean refreshInternal(Context context) {
         DoodleWidgetStore store = DoodleWidgetStore.get(context);
         DoodleWidgetStore.Session session = store.session();
-        if (session == null || session.credential.isEmpty()) {
+        if (session == null || session.credential.isEmpty() || !DoodleWidgetProvider.hasWidgets(context)) {
             return true;
         }
         try {
@@ -90,19 +101,17 @@ final class DoodleWidgetSync {
             connection.setConnectTimeout(TIMEOUT_MS);
             connection.setReadTimeout(TIMEOUT_MS);
             connection.setInstanceFollowRedirects(false);
+            connection.setUseCaches(false);
             connection.setRequestProperty("Authorization", "Bearer " + session.credential);
             try {
                 int status = connection.getResponseCode();
-                if (status == 401 || status == 403 || status == 426) {
-                    store.clearRevokedSession(session);
-                    PartnerLocationWidgetProvider.render(context);
-                    return true;
-                }
+                if (DuoWidgetPlugin.handleAccessFailure(context, session, status)) return true;
                 if (status != 200) throw new IOException("Doodle request failed");
                 JSONObject response = new JSONObject(readAll(connection.getInputStream()));
                 JSONObject doodle = response.optJSONObject("doodle");
                 if (!response.has("doodle") || (doodle == null && !response.isNull("doodle")) ||
-                    (doodle != null && !DoodleWidgetStore.isPartnerDoodle(session, doodle))) return false;
+                    (doodle != null && (doodle.optJSONArray("strokes") == null ||
+                        !DoodleWidgetStore.isPartnerDoodle(session, doodle)))) return false;
                 store.applyRefresh(session, previousRevision, doodle);
             } finally {
                 connection.disconnect();
@@ -119,7 +128,10 @@ final class DoodleWidgetSync {
             ByteArrayOutputStream out = new ByteArrayOutputStream();
             byte[] buffer = new byte[8192];
             int read;
-            while ((read = in.read(buffer)) != -1) out.write(buffer, 0, read);
+            while ((read = in.read(buffer)) != -1) {
+                if (out.size() + read > 4 * 1024 * 1024) throw new IOException("Doodle response too large");
+                out.write(buffer, 0, read);
+            }
             return out.toString("UTF-8");
         }
     }

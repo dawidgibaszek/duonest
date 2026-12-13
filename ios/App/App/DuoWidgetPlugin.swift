@@ -103,7 +103,7 @@ final class DuoWidgetPlugin: CAPPlugin, CAPBridgedPlugin {
         }
         let pose = PetWidgetPose(key: key, animation: animation, image: image, fromScreen: call.getBool("fromScreen"))
         let result = store.setPetPose(pose, session: session)
-        if result.reload { WidgetCenter.shared.reloadTimelines(ofKind: PetWidgetConfig.kind) }
+        if result.reload { WidgetReloader.reload(PetWidgetConfig.kind) }
         call.resolve(["saved": result.saved])
     }
 
@@ -191,17 +191,24 @@ enum DoodleWidgetPush {
     /// Returns false for messages that are not meant for the widget.
     static func handle(_ userInfo: [AnyHashable: Any], completion: @escaping (UIBackgroundFetchResult) -> Void) -> Bool {
         guard userInfo["widget"] as? String == "doodle" else { return false }
-        guard let session = DoodleWidgetStore.shared.session(),
+        guard let session = DoodleWidgetStore.shared.session(), session.credential != nil,
               userInfo["recipientProfileId"] as? String == session.profileId else {
             completion(.noData)
             return true
         }
         switch userInfo["action"] as? String {
         case "DOODLE_SAVE", "DOODLE_CLEAR":
-            Task {
-                let refreshed = await DoodleWidgetSync.refresh()
-                for kind in DoodleWidgetConfig.kinds { WidgetCenter.shared.reloadTimelines(ofKind: kind) }
-                completion(refreshed != nil ? .newData : .failed)
+            // Both display variants use the same timeline read. Avoid downloading
+            // a drawing here and immediately downloading it again in the extension.
+            WidgetCenter.shared.getCurrentConfigurations { configurations in
+                guard DoodleWidgetStore.shared.session() == session else {
+                    completion(.noData)
+                    return
+                }
+                let kinds = Set(DoodleWidgetConfig.kinds)
+                let installed = (try? configurations.get()).map { kinds.intersection($0.map(\.kind)) } ?? kinds
+                for kind in installed { WidgetCenter.shared.reloadTimelines(ofKind: kind) }
+                completion(.noData)
             }
         default:
             completion(.noData)

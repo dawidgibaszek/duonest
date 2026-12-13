@@ -93,28 +93,16 @@ enum LocationWidgetSync {
     static func refreshInstalledTimeline() async {
         let store = DoodleWidgetStore.shared
         let previous = store.locationSnapshot()
-        guard let session = previous.session, let credential = session.credential else { return }
-        var request = URLRequest(url: URL(string: endpoint + "?refresh=1")!,
-                                 cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 8)
-        request.setValue("Bearer \(credential)", forHTTPHeaderField: "Authorization")
-        do {
-            let (data, response) = try await network.data(for: request)
-            let status = (response as? HTTPURLResponse)?.statusCode
-            if status == 401 || status == 403 || status == 426 {
-                store.invalidateReadAccess(session)
-                return
-            }
-            guard status == 200 else {
-                store.markLocationRefreshFailed(session: session, previousReadAt: previous.state.locationReadAt)
-                return
-            }
-            let body = try JSONDecoder().decode(Response.self, from: data)
-            store.applyLocation(body.location, name: body.partnerName, request: body.request,
-                                distanceMeters: body.distanceMeters, distanceExpiresAt: body.distanceExpiresAt,
-                                session: session, readAt: body.readAt)
-        } catch {
+        guard let session = previous.session, session.credential != nil else { return }
+        let url = URL(string: endpoint + "?refresh=1")!
+        guard let data = await WidgetRead.shared.fetch(url, session: session),
+              let body = try? JSONDecoder().decode(Response.self, from: data) else {
             store.markLocationRefreshFailed(session: session, previousReadAt: previous.state.locationReadAt)
+            return
         }
+        store.applyLocation(body.location, name: body.partnerName, request: body.request,
+                            distanceMeters: body.distanceMeters, distanceExpiresAt: body.distanceExpiresAt,
+                            session: session, readAt: body.readAt)
     }
 
     static func deactivate(_ session: DoodleWidgetSession) async {

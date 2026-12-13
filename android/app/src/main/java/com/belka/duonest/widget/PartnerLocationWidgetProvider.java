@@ -60,6 +60,8 @@ public class PartnerLocationWidgetProvider extends AppWidgetProvider {
                 scheduledExpiry = -1;
                 render(context);
             }
+            // A fix or revocation push may have been missed while the device slept.
+            PartnerLocationRefreshWorker.enqueue(context);
             return;
         }
         if (Intent.ACTION_BOOT_COMPLETED.equals(action) || Intent.ACTION_MY_PACKAGE_REPLACED.equals(action)) {
@@ -142,7 +144,7 @@ public class PartnerLocationWidgetProvider extends AppWidgetProvider {
         if (location != null) {
             address = location.address.isEmpty() ? context.getString(R.string.widget_location_no_address) : location.address;
             Date time = new Date(location.capturedAt);
-            String readAt = DateFormat.getDateFormat(context).format(time) + " · " + DateFormat.getTimeFormat(context).format(time);
+            String readAt = DateFormat.format("dd.MM", time) + " · " + DateFormat.getTimeFormat(context).format(time);
             timeLabel = context.getString(R.string.widget_location_read_at, readAt);
             expiresAt = location.expiresAt;
             if (location.distanceExpiresAt > now) {
@@ -175,13 +177,17 @@ public class PartnerLocationWidgetProvider extends AppWidgetProvider {
             if (next.equals(displayed.get(id))) continue;
             try {
                 manager.updateAppWidget(id, next.sizes.build(size -> next.textOnly
-                    ? buildLockScreenViews(context, size, title, address, time, distance)
+                    ? buildLockScreenViews(context, size, title, address, time, distanceLabel(context, distance))
                     : buildViews(context, size, next)));
                 displayed.put(id, next);
             } catch (RuntimeException error) {
                 Log.w("DuoWidget", "Location widget update failed", error);
             }
         }
+    }
+
+    private static String distanceLabel(Context context, String distance) {
+        return distance.isEmpty() ? "" : context.getString(R.string.widget_location_distance, distance);
     }
 
     private static String formatDistance(Context context, double meters) {
@@ -206,19 +212,35 @@ public class PartnerLocationWidgetProvider extends AppWidgetProvider {
         RemoteViews views = new RemoteViews(context.getPackageName(), layout);
         views.setImageViewBitmap(R.id.widget_location_map_image, display.map);
         WidgetTap.bind(context, views, "location");
-        views.setViewVisibility(R.id.widget_location_map_panel, display.located ? View.VISIBLE : View.GONE);
-        if (layout == R.layout.widget_partner_location_compact) {
+        boolean compact = layout == R.layout.widget_partner_location_compact;
+        boolean summary = compact && display.located && display.map == null &&
+            size.width() >= 58 * display.fontScale && size.height() >= 56 * display.fontScale;
+        boolean showMap = display.map != null || (compact && display.located && !summary);
+        views.setViewVisibility(R.id.widget_location_map_panel, showMap ? View.VISIBLE : View.GONE);
+        if (compact) {
             views.setViewVisibility(R.id.widget_location_compact_empty, display.located ? View.GONE : View.VISIBLE);
-            views.setContentDescription(R.id.widget_tap_area, display.name + " · " + display.address);
+            views.setViewVisibility(R.id.widget_location_summary, summary ? View.VISIBLE : View.GONE);
+            views.setTextViewText(R.id.widget_location_summary, display.distance.isEmpty() ? display.name : display.distance);
+            views.setContentDescription(R.id.widget_tap_area, display.name + " · " + display.address + " " + display.time + " " + display.distance);
             return views;
         }
 
         float height = size.height() / display.fontScale;
         boolean wide = layout == R.layout.widget_partner_location_wide;
-        boolean shallow = wide && height < 90;
-        boolean showTime = display.located && height >= (wide ? 96 : 160);
-        setLocationText(views, display.name, display.address, showTime ? display.time : "", showTime ? display.distance : "");
-        views.setInt(R.id.widget_location_address, "setMaxLines", display.located && !showTime || shallow ? 1 : 2);
+        boolean shallow = height < 90;
+        boolean showTime = display.located && height >= (showMap && !wide ? 142 : 86);
+        boolean showDistance = showTime && height >= (showMap && !wide ? 166 : 114);
+        boolean singleLine = shallow || height < (showMap && !wide ? 180 : 136);
+        setLocationText(views, display.name, display.address, showTime ? display.time : "",
+            showDistance ? distanceLabel(context, display.distance) : "");
+        views.setInt(R.id.widget_location_address, "setMaxLines", singleLine ? 1 : 2);
+        if (!showMap && !shallow && wide) {
+            views.setViewVisibility(R.id.widget_location_badge, View.VISIBLE);
+            views.setTextViewCompoundDrawablesRelative(R.id.widget_location_name, 0, 0, 0, 0);
+        } else {
+            if (wide) views.setViewVisibility(R.id.widget_location_badge, View.GONE);
+            views.setTextViewCompoundDrawablesRelative(R.id.widget_location_name, R.drawable.ic_widget_location, 0, 0, 0);
+        }
         if (shallow) {
             int padding = Math.round(6 * context.getResources().getDisplayMetrics().density);
             views.setViewPadding(R.id.widget_location_root, padding, padding, padding, padding);
@@ -234,7 +256,7 @@ public class PartnerLocationWidgetProvider extends AppWidgetProvider {
         WidgetTap.bind(context, views, "location");
         float height = size.height() / Math.max(1, context.getResources().getConfiguration().fontScale);
         setLocationText(views, name, address, height >= 74 ? time : "", height >= 94 ? distance : "");
-        if (height < 94) views.setInt(R.id.widget_location_address, "setMaxLines", 1);
+        views.setInt(R.id.widget_location_address, "setMaxLines", height < 116 ? 1 : 2);
         if (height < 74) {
             float density = context.getResources().getDisplayMetrics().density;
             int horizontal = Math.round(density * 12);

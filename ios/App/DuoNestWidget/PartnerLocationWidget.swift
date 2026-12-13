@@ -49,7 +49,7 @@ struct PartnerLocationEntry: TimelineEntry {
     var distanceExpiry: Date? = nil
 
     var emptyMessage: String {
-        if !connected { return "Otwórz DuoNest, aby połączyć widget" }
+        if !connected { return "Otwórz DuoNest" }
         if let message = request?.message(at: date) { return message }
         switch locationStatus {
         case "unavailable": return "Brak udostępnionej pozycji"
@@ -58,12 +58,15 @@ struct PartnerLocationEntry: TimelineEntry {
         }
     }
 
-    var detail: String? { request?.message(at: date) ?? distanceLabel }
+    var detail: String? {
+        if locationStatus == "failed" { return "Brak aktualizacji" }
+        return request?.message(at: date) ?? distanceLabel
+    }
 
     private var distanceLabel: String? {
         guard let meters = distanceMeters, let expiry = distanceExpiry, expiry > date else { return nil }
-        if meters < 1_000 { return "Około \(Int(meters.rounded())) m" }
-        return "Około \((meters / 1_000).formatted(.number.precision(.fractionLength(0...1)))) km"
+        if meters < 1_000 { return "\(Int(meters.rounded())) m od Ciebie" }
+        return "\((meters / 1_000).formatted(.number.precision(.fractionLength(0...1)))) km od Ciebie"
     }
 }
 
@@ -139,8 +142,10 @@ struct PartnerLocationProvider: TimelineProvider {
                 }
                 return next
             }
+            let waiting = (current.request?.pendingUntil ?? .distantPast) > current.date
+            let retrySoon = current.locationStatus == "failed" || waiting
             let policy: TimelineReloadPolicy = latest.session?.credential == nil
-                ? .never : .after(current.date.addingTimeInterval(Self.refreshInterval))
+                ? .never : .after(current.date.addingTimeInterval(retrySoon ? 5 * 60 : Self.refreshInterval))
             completion(Timeline(entries: entries, policy: policy))
         }
     }
@@ -199,9 +204,23 @@ struct PartnerLocationWidgetView: View {
     private var layout: PartnerLocationLayout { PartnerLocationLayout(family: family) }
 
     var body: some View {
+        Group {
+            if let point = entry.location {
+                content(point)
+            } else {
+                DuoWidgetEmptyState(icon: Image(systemName: "mappin.and.ellipse"),
+                                    title: entry.connected ? entry.name : "Lokalizacja", message: entry.emptyMessage)
+            }
+        }
+        .containerBackground(for: .widget) { entry.location == nil ? DuoWidgetPalette.canvas : Color.white }
+        .privacySensitive()
+        .widgetURL(URL(string: "com.belka.duonest://location/open"))
+    }
+
+    private func content(_ point: PartnerLocation) -> some View {
         GeometryReader { tile in
             Group {
-                if layout.wide, let point = entry.location {
+                if layout.wide {
                     HStack(spacing: layout.spacing) {
                         VStack(alignment: .leading, spacing: 6) {
                             heading
@@ -213,31 +232,21 @@ struct PartnerLocationWidgetView: View {
                 } else {
                     VStack(alignment: .leading, spacing: layout.spacing) {
                         heading
-                        if let point = entry.location {
-                            map
-                            VStack(alignment: .leading, spacing: 4) {
-                                details(point)
-                            }
-                        } else {
-                            Text(entry.emptyMessage)
-                                .font(.system(size: layout.large ? 15 : 12))
-                                .foregroundStyle(DuoWidgetPalette.muted)
-                                .lineLimit(3)
+                        map
+                        VStack(alignment: .leading, spacing: 3) {
+                            details(point)
                         }
                     }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: entry.location == nil ? .leading : .topLeading)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 }
             }
             .padding(layout.inset)
         }
-        .containerBackground(for: .widget) { Color.white }
-        .privacySensitive()
-        .widgetURL(URL(string: "com.belka.duonest://location/open"))
     }
 
     private var heading: some View {
-        Label(entry.name, systemImage: "mappin")
-            .font(.system(size: layout.large ? 20 : 15, weight: .bold))
+        Label(entry.name, systemImage: "mappin.and.ellipse")
+            .font(.system(size: layout.large ? 20 : 15, weight: .bold, design: .rounded))
             .foregroundStyle(DuoWidgetPalette.ink)
             .lineLimit(1)
             .minimumScaleFactor(0.75)
@@ -246,18 +255,19 @@ struct PartnerLocationWidgetView: View {
     @ViewBuilder
     private func details(_ point: PartnerLocation) -> some View {
         Text(point.label)
-            .font(.system(size: layout.large ? 15 : 12, weight: .medium))
+            .font(.system(size: layout.large ? 16 : 12, weight: .semibold, design: .rounded))
             .foregroundStyle(DuoWidgetPalette.ink)
             .lineLimit(layout.large ? 3 : 2)
-        Text("Odczyt: \(point.date.formatted(date: .numeric, time: .shortened))")
-            .font(.system(size: layout.large ? 12 : 10))
+        Label(point.date.formatted(date: .numeric, time: .shortened), systemImage: "clock")
+            .font(.system(size: layout.large ? 13 : 11, weight: .medium, design: .rounded))
+            .monospacedDigit()
             .foregroundStyle(DuoWidgetPalette.muted)
             .lineLimit(1)
             .minimumScaleFactor(0.8)
         if let detail = entry.detail {
             Text(detail)
-                .font(.system(size: layout.large ? 12 : 10))
-                .foregroundStyle(DuoWidgetPalette.muted)
+                .font(.system(size: layout.large ? 13 : 11, weight: .semibold, design: .rounded))
+                .foregroundStyle(DuoWidgetPalette.ink)
                 .lineLimit(layout.large || layout.wide ? 2 : 1)
                 .minimumScaleFactor(0.8)
         }
@@ -278,10 +288,10 @@ struct PartnerLocationWidgetView: View {
                 .shadow(color: .black.opacity(0.15), radius: 3, y: 2)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay {
             if renderingMode == .fullColor {
-                RoundedRectangle(cornerRadius: 12).strokeBorder(DuoWidgetPalette.line)
+                RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(DuoWidgetPalette.line)
             }
         }
         .accessibilityHidden(true)
@@ -306,15 +316,15 @@ private struct PartnerLocationLockScreenView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(entry.connected ? entry.name : "Lokalizacja")
-                .font(.subheadline.weight(.semibold))
+            Label(entry.connected ? entry.name : "Lokalizacja", systemImage: "mappin.and.ellipse")
+                .font(.system(.subheadline, design: .rounded, weight: .bold))
                 .lineLimit(1)
             if let point = entry.location {
                 Text(point.label)
                     .font(.caption)
                     .lineLimit(1)
                 HStack(spacing: 4) {
-                    Text("Odczyt \(point.date.formatted(date: .omitted, time: .shortened))")
+                    Text(point.date, format: .dateTime.day().month().hour().minute())
                         .monospacedDigit()
                         .fixedSize(horizontal: true, vertical: false)
                     if let detail = entry.detail {
@@ -329,6 +339,7 @@ private struct PartnerLocationLockScreenView: View {
                     .lineLimit(2)
             }
         }
+        .fontDesign(.rounded)
         .minimumScaleFactor(0.8)
         .foregroundStyle(.primary)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)

@@ -65,7 +65,7 @@ struct DoodleWidgetDoodle: Codable, Equatable {
     }
 }
 
-struct DoodleWidgetSession: Codable, Equatable {
+struct DoodleWidgetSession: Codable, Hashable {
     var uid: String
     var profileId: String
     var partnershipId: String
@@ -249,16 +249,6 @@ final class DoodleWidgetStore {
         }
     }
 
-    func consumeLocalPetUpdate() -> PetWidgetState? {
-        withSharedLock {
-            guard read(DoodleWidgetSession.self, from: sessionURL) != nil,
-                  var pet = read(PetWidgetState.self, from: petURL), pet.localUpdatePending == true else { return nil }
-            pet.localUpdatePending = false
-            write(pet, to: petURL)
-            return pet
-        }
-    }
-
     func setPet(_ details: PetWidgetDetails?, session: DoodleWidgetSession) -> Bool {
         withSharedLock {
             guard session.sameAccount(read(DoodleWidgetSession.self, from: sessionURL)) else { return false }
@@ -271,6 +261,7 @@ final class DoodleWidgetStore {
             details.room = details.room ?? pet.details?.room
             guard details != pet.details else { return false }
             pet.details = details
+            pet.localUpdateAt = Date()
             return write(pet, to: petURL)
         }
     }
@@ -291,7 +282,7 @@ final class DoodleWidgetStore {
             if sleeping { pet.asleep = pose }
             else { pet.awake = pose }
             let reload = (pet.details?.sleeping ?? false) == sleeping
-            if reload { pet.localUpdatePending = true }
+            if reload { pet.localUpdateAt = Date() }
             guard write(pet, to: petURL) else { return (false, false) }
             return (true, reload)
         }
@@ -307,8 +298,10 @@ final class DoodleWidgetStore {
                 return
             }
             var pet = previous ?? PetWidgetState()
+            guard (details.revision ?? 0) >= (pet.details?.revision ?? 0) else { return }
             details.room = pet.details?.room
             pet.details = details
+            pet.localUpdateAt = nil
             if let pose {
                 let active = details.sleeping ? pet.asleep : pet.awake
                 let olderRevision = (active?.wardrobeRevision ?? -1) > (pose.wardrobeRevision ?? -1)
@@ -545,29 +538,60 @@ extension UIColor {
     }
 }
 
+/// A home and lock screen timeline can start together. Share only concurrent reads
+/// for the exact same session, so later push notifications still make a fresh request.
+actor WidgetRead {
+    static let shared = WidgetRead()
+    private struct Key: Hashable {
+        let url: URL
+        let session: DoodleWidgetSession
+    }
+
+    private var pending: [Key: Task<Data?, Never>] = [:]
+    private let network: URLSession = {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.timeoutIntervalForResource = 8
+        configuration.urlCache = nil
+        return URLSession(configuration: configuration)
+    }()
+
+    func fetch(_ url: URL, session: DoodleWidgetSession) async -> Data? {
+        guard let credential = session.credential else { return nil }
+        let key = Key(url: url, session: session)
+        if let task = pending[key] { return await task.value }
+        let task = Task<Data?, Never> {
+            var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 8)
+            request.setValue("Bearer \(credential)", forHTTPHeaderField: "Authorization")
+            guard let (data, response) = try? await network.data(for: request),
+                  let http = response as? HTTPURLResponse else { return nil }
+            switch http.statusCode {
+            case 200: return data
+            case 401, 403, 426: DoodleWidgetStore.shared.invalidateReadAccess(session)
+            default: break
+            }
+            return nil
+        }
+        pending[key] = task
+        defer { pending.removeValue(forKey: key) }
+        return await task.value
+    }
+}
+
 /// The extension has read-only access to the latest saved drawing from the other account.
 enum DoodleWidgetSync {
     private static let endpoint = URL(string: "https://duonestapp.pl/api/widget/doodle")!
 
     static func refresh() async -> DoodleWidgetState? {
         let store = DoodleWidgetStore.shared
-        guard let session = store.session(), let credential = session.credential else { return nil }
+        guard let session = store.session(), session.credential != nil else { return nil }
         let previousRevision = store.state().partnerDoodleRevision
-        var request = URLRequest(url: endpoint, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 8)
-        request.setValue("Bearer \(credential)", forHTTPHeaderField: "Authorization")
         do {
-            let (data, response) = try await URLSession.shared.data(for: request)
-            guard let http = response as? HTTPURLResponse else { return nil }
-            let status = http.statusCode
-            if status == 401 || status == 403 || status == 426 {
-                store.invalidateReadAccess(session)
-                return store.state()
-            }
-            guard status == 200,
+            guard let data = await WidgetRead.shared.fetch(endpoint, session: session),
                   let body = try JSONSerialization.jsonObject(with: data) as? [String: Any],
                   let raw = body["doodle"] else { return nil }
             let doodle = DoodleWidgetDoodle(json: raw as? [String: Any])
-            guard raw is NSNull || doodle?.belongsToPartner(of: session) == true else { return nil }
+            guard raw is NSNull || (doodle?.belongsToPartner(of: session) == true && doodle?.strokes.isEmpty == false)
+            else { return nil }
             return store.applyRefresh(doodle, session: session, previousRevision: previousRevision)
         } catch {
             return nil

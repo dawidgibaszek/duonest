@@ -27,6 +27,8 @@ struct PetWidgetDetails: Codable, Equatable {
     let mood: String
     let animation: Int
     let sleeping: Bool
+    let species: String?
+    let revision: Int?
     var room: PetWidgetRoom?
 
     init?(json: [String: Any]) {
@@ -37,6 +39,8 @@ struct PetWidgetDetails: Codable, Equatable {
         self.mood = mood
         self.animation = animation
         self.sleeping = sleeping
+        species = json["species"] as? String
+        revision = json["revision"] as? Int
         room = (json["room"] as? String).flatMap(PetWidgetRoom.init(rawValue:))
     }
 }
@@ -47,14 +51,23 @@ struct PetWidgetPose: Codable, Equatable {
     let image: Data
     var fromScreen: Bool? = nil
 
-    var wardrobeRevision: Int? {
+    private var appearance: (species: String, revision: Int)? {
         if key.hasPrefix("remote:") {
             let parts = key.split(separator: ":")
-            return (4...5).contains(parts.count) ? Int(parts[2]) : nil
+            guard (4...5).contains(parts.count), let revision = Int(parts[2]) else { return nil }
+            return (String(parts[1]), revision)
         }
         guard let fields = (try? JSONSerialization.jsonObject(with: Data(key.utf8))) as? [Any],
-              fields.count > 3 else { return nil }
-        return fields[3] as? Int
+              fields.count > 3, let species = fields[2] as? String, let revision = fields[3] as? Int else { return nil }
+        return (species, revision)
+    }
+
+    var wardrobeRevision: Int? { appearance?.revision }
+
+    func matches(_ details: PetWidgetDetails) -> Bool {
+        guard let species = details.species, let revision = details.revision else { return true }
+        guard let appearance else { return false }
+        return species == appearance.species && revision == appearance.revision
     }
 }
 
@@ -62,5 +75,5 @@ struct PetWidgetState: Codable, Equatable {
     var details: PetWidgetDetails?
     var awake: PetWidgetPose?
     var asleep: PetWidgetPose?
-    var localUpdatePending: Bool? = nil
+    var localUpdateAt: Date?
 }

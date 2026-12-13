@@ -9,6 +9,16 @@ import io.capawesome.capacitorjs.plugins.firebase.messaging.MessagingService;
 public class DuoMessagingService extends MessagingService {
 
     @Override
+    public void onDeletedMessages() {
+        super.onDeletedMessages();
+        // FCM dropped an unknown set of updates. Read the latest snapshots for
+        // installed widgets without requesting another location measurement.
+        DoodleRefreshWorker.enqueue(this);
+        PartnerLocationRefreshWorker.invalidate(this);
+        PetWidgetRefreshWorker.invalidate(this);
+    }
+
+    @Override
     public void onMessageReceived(@NonNull RemoteMessage remoteMessage) {
         if ("duo_location_request".equals(remoteMessage.getData().get("action"))) {
             DuoLocationWorker.enqueue(this, remoteMessage.getData());
@@ -30,7 +40,7 @@ public class DuoMessagingService extends MessagingService {
         if ("pet".equals(widget)) {
             DoodleWidgetStore.Session session = DoodleWidgetStore.get(this).session();
             if (session != null && session.profileId.equals(remoteMessage.getData().get("recipientProfileId"))) {
-                PetWidgetRefreshWorker.enqueue(this);
+                PetWidgetRefreshWorker.invalidate(this);
             }
             return;
         }

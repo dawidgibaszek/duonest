@@ -96,10 +96,16 @@ struct DoodleProvider: TimelineProvider {
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<DoodleEntry>) -> Void) {
+        guard !context.isPreview else {
+            getSnapshot(in: context) { completion(Timeline(entries: [$0], policy: .never)) }
+            return
+        }
         Task {
-            _ = await DoodleWidgetSync.refresh()
+            let success = await DoodleWidgetSync.refresh() != nil
             let now = Date()
-            completion(Timeline(entries: [entry(at: now, size: context.displaySize)], policy: .after(now.addingTimeInterval(Self.refreshInterval))))
+            let policy: TimelineReloadPolicy = DoodleWidgetStore.shared.session()?.credential == nil
+                ? .never : .after(now.addingTimeInterval(success ? Self.refreshInterval : 5 * 60))
+            completion(Timeline(entries: [entry(at: now, size: context.displaySize)], policy: policy))
         }
     }
 
@@ -125,6 +131,47 @@ enum DuoWidgetPalette {
     static let accent = Color(uiColor: accentUIColor)
 }
 
+struct DuoWidgetEmptyState: View {
+    let icon: Image
+    let title: String
+    let message: String
+    @Environment(\.widgetRenderingMode) private var renderingMode
+    @Environment(\.widgetFamily) private var family
+
+    private var large: Bool { family == .systemLarge }
+    private var wide: Bool { family == .systemMedium }
+
+    var body: some View {
+        let layout = wide ? AnyLayout(HStackLayout(spacing: 16)) : AnyLayout(VStackLayout(spacing: large ? 16 : 9))
+        layout {
+            icon.resizable()
+                .scaledToFit()
+                .frame(width: large ? 34 : 24, height: large ? 34 : 24)
+                .foregroundStyle(DuoWidgetPalette.ink)
+                .padding(large ? 18 : 11)
+                .background {
+                    if renderingMode == .fullColor { Circle().fill(DuoWidgetPalette.cream) }
+                }
+                .accessibilityHidden(true)
+            VStack(alignment: wide ? .leading : .center, spacing: 4) {
+                Text(title)
+                    .font(.system(size: large ? 21 : 16, weight: .bold, design: .rounded))
+                    .foregroundStyle(DuoWidgetPalette.ink)
+                    .lineLimit(2)
+                Text(message)
+                    .font(.system(size: large ? 15 : 12, weight: .medium, design: .rounded))
+                    .foregroundStyle(DuoWidgetPalette.muted)
+                    .lineLimit(3)
+            }
+            .multilineTextAlignment(wide ? .leading : .center)
+            .minimumScaleFactor(0.8)
+        }
+        .padding(large ? 20 : 12)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .accessibilityElement(children: .combine)
+    }
+}
+
 extension Image {
     @ViewBuilder
     func duoWidgetFullColor() -> some View {
@@ -138,69 +185,25 @@ extension Image {
 
 struct DoodleWidgetView: View {
     let entry: DoodleEntry
-    @Environment(\.widgetRenderingMode) private var renderingMode
     @Environment(\.widgetFamily) private var family
-
-    private var large: Bool { family == .systemLarge }
-    private var inset: CGFloat { family == .systemSmall ? 12 : 16 }
-
-    private var emptyLabel: String {
-        entry.connected ? "Tu pojawi się rysunek od drugiej osoby" : "Otwórz DuoNest, aby zobaczyć rysunek"
-    }
 
     var body: some View {
         Group {
             if let image = entry.image {
-                GeometryReader { tile in
-                    Image(uiImage: image)
-                        .resizable()
-                        .duoWidgetFullColor()
-                        .scaledToFit()
-                        .frame(width: tile.size.width, height: tile.size.height)
-                        .clipped()
-                }
+                Image(uiImage: image)
+                    .resizable()
+                    .duoWidgetFullColor()
+                    .scaledToFit()
+                    .padding(family == .systemSmall ? 10 : 14)
                     .accessibilityLabel(entry.imageLabel)
             } else {
-                VStack(alignment: .leading, spacing: large ? 12 : 7) {
-                    Text("Rysunek dla Ciebie")
-                        .font(.system(size: large ? 20 : 15, weight: .bold))
-                        .foregroundStyle(DuoWidgetPalette.ink)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.75)
-                    Group {
-                        if large {
-                            VStack(spacing: 12) { emptyContent }
-                        } else {
-                            HStack(spacing: 7) { emptyContent }
-                        }
-                    }
-                    .padding(family == .systemSmall ? 8 : inset)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background {
-                        if renderingMode == .fullColor {
-                            RoundedRectangle(cornerRadius: 14).fill(DuoWidgetPalette.cream)
-                        }
-                    }
-                }
-                .padding(inset)
+                DuoWidgetEmptyState(icon: Image(systemName: "paintbrush.pointed"), title: "Rysunek dla Ciebie",
+                                    message: entry.connected ? "Tu pojawi się rysunek od drugiej osoby" : "Otwórz DuoNest")
             }
         }
-        .containerBackground(for: .widget) { Color.white }
+        .containerBackground(for: .widget) { entry.image == nil ? DuoWidgetPalette.canvas : Color.white }
         .privacySensitive()
         .widgetURL(URL(string: "com.belka.duonest://doodle/open"))
-    }
-
-    @ViewBuilder
-    private var emptyContent: some View {
-        Image(systemName: "paintbrush.pointed")
-            .font(.system(size: large ? 28 : 15))
-            .foregroundStyle(DuoWidgetPalette.accent)
-            .accessibilityHidden(true)
-        Text(emptyLabel)
-            .font(.system(size: large ? 15 : 11))
-            .foregroundStyle(DuoWidgetPalette.muted)
-            .multilineTextAlignment(large ? .center : .leading)
-            .lineLimit(3)
     }
 }
 
@@ -219,7 +222,7 @@ private struct DoodleLockScreenView: View {
                     .renderingMode(.template)
                     .resizable()
                     .scaledToFit()
-                    .padding(circular ? 9 : 3)
+                    .padding(circular ? 10 : 4)
                     .accessibilityLabel(entry.imageLabel)
             } else if circular {
                 Image(systemName: "paintbrush.pointed")
@@ -227,8 +230,9 @@ private struct DoodleLockScreenView: View {
                     .accessibilityLabel(emptyLabel)
             } else {
                 Label(emptyLabel, systemImage: "paintbrush.pointed")
-                    .font(.caption.weight(.semibold))
+                    .font(.system(.caption, design: .rounded, weight: .semibold))
                     .lineLimit(2)
+                    .minimumScaleFactor(0.8)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
         }

@@ -26,6 +26,7 @@ struct PetWidgetEntry: TimelineEntry {
     let sleeping: Bool
     let room: PetWidgetRoom
     let portrait: UIImage?
+    var species: String? = nil
 }
 
 struct PetWidgetProvider: TimelineProvider {
@@ -35,23 +36,32 @@ struct PetWidgetProvider: TimelineProvider {
     }
 
     func getSnapshot(in context: Context, completion: @escaping (PetWidgetEntry) -> Void) {
-        let entry = currentEntry()
-        completion(context.isPreview && entry.portrait == nil ? placeholder(in: context) : entry)
+        completion(context.isPreview ? placeholder(in: context) : currentEntry())
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<PetWidgetEntry>) -> Void) {
-        if let local = DoodleWidgetStore.shared.consumeLocalPetUpdate() {
-            completion(timeline(for: entry(for: local)))
+        if context.isPreview {
+            completion(Timeline(entries: [placeholder(in: context)], policy: .never))
+            return
+        }
+        // A portrait written by the app should be visible immediately. A delayed
+        // timeline request must still check the server for newer partner activity.
+        if let local = DoodleWidgetStore.shared.petSnapshot(),
+           let update = local.localUpdateAt, (0...10).contains(Date().timeIntervalSince(update)),
+           let details = local.details, (details.sleeping ? local.asleep : local.awake)?.matches(details) == true {
+            completion(timeline(for: entry(for: local), interval: 15 * 60))
             return
         }
         Task {
-            await PetWidgetSync.refresh()
-            completion(timeline(for: currentEntry()))
+            let success = await PetWidgetSync.refresh()
+            completion(timeline(for: currentEntry(), interval: success ? 30 * 60 : 5 * 60))
         }
     }
 
-    private func timeline(for entry: PetWidgetEntry) -> Timeline<PetWidgetEntry> {
-        Timeline(entries: [entry], policy: .after(Date().addingTimeInterval(30 * 60)))
+    private func timeline(for entry: PetWidgetEntry, interval: TimeInterval) -> Timeline<PetWidgetEntry> {
+        let policy: TimelineReloadPolicy = DoodleWidgetStore.shared.session()?.credential == nil
+            ? .never : .after(entry.date.addingTimeInterval(interval))
+        return Timeline(entries: [entry], policy: policy)
     }
 
     private func currentEntry() -> PetWidgetEntry {
@@ -68,7 +78,11 @@ struct PetWidgetProvider: TimelineProvider {
             mood: details?.mood ?? "Otwórz DuoNest",
             sleeping: sleeping,
             room: sleeping ? .bedroom : details?.room ?? .diningRoom,
-            portrait: pose.flatMap { UIImage(data: $0.image) }
+            portrait: details.flatMap { details in
+                guard let pose, pose.matches(details) else { return nil }
+                return UIImage(data: pose.image)
+            },
+            species: details?.species
         )
     }
 }
@@ -81,32 +95,32 @@ private enum PetWidgetSync {
         }
         let pet: PetWidgetDetails?
         let portrait: Portrait?
+
+        private enum CodingKeys: String, CodingKey { case pet, portrait }
+
+        init(from decoder: Decoder) throws {
+            let values = try decoder.container(keyedBy: CodingKeys.self)
+            // Only an explicit null clears the cached pet.
+            pet = try values.decode(PetWidgetDetails?.self, forKey: .pet)
+            portrait = try values.decodeIfPresent(Portrait.self, forKey: .portrait)
+        }
     }
 
-    static func refresh() async {
+    static func refresh() async -> Bool {
         let store = DoodleWidgetStore.shared
-        guard let session = store.session(), let credential = session.credential else { return }
+        guard let session = store.session(), session.credential != nil else { return false }
         let previous = store.petSnapshot()
-        var request = URLRequest(url: URL(string: "https://duonestapp.pl/api/widget/pet")!,
-                                 cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 8)
-        request.setValue("Bearer \(credential)", forHTTPHeaderField: "Authorization")
-        do {
-            let (data, response) = try await URLSession.shared.data(for: request)
-            let status = (response as? HTTPURLResponse)?.statusCode
-            if status == 401 || status == 403 || status == 426 {
-                store.invalidateReadAccess(session)
-                return
-            }
-            guard status == 200, data.count <= 550_000 else { return }
-            let body = try JSONDecoder().decode(Response.self, from: data)
-            let pose = body.portrait.flatMap { portrait -> PetWidgetPose? in
-                guard let details = body.pet, let image = UIImage(data: portrait.image),
-                      image.cgImage?.width == PetWidgetConfig.portraitSize,
-                      image.cgImage?.height == PetWidgetConfig.portraitSize else { return nil }
-                return PetWidgetPose(key: portrait.key, animation: details.animation, image: portrait.image)
-            }
-            store.applyPetRefresh(body.pet, pose: pose, session: session, previous: previous)
-        } catch { return }
+        let url = URL(string: "https://duonestapp.pl/api/widget/pet")!
+        guard let data = await WidgetRead.shared.fetch(url, session: session), data.count <= 550_000,
+              let body = try? JSONDecoder().decode(Response.self, from: data) else { return false }
+        let pose = body.portrait.flatMap { portrait -> PetWidgetPose? in
+            guard let details = body.pet, let image = UIImage(data: portrait.image),
+                  image.cgImage?.width == PetWidgetConfig.portraitSize,
+                  image.cgImage?.height == PetWidgetConfig.portraitSize else { return nil }
+            return PetWidgetPose(key: portrait.key, animation: details.animation, image: portrait.image)
+        }
+        store.applyPetRefresh(body.pet, pose: pose, session: session, previous: previous)
+        return true
     }
 }
 
@@ -119,15 +133,42 @@ struct PetWidgetView: View {
     private var large: Bool { family == .systemLarge }
 
     var body: some View {
+        Group {
+            if entry.name.isEmpty {
+                DuoWidgetEmptyState(icon: Image("PetDefaultAwake"), title: "Zwierzak DuoNest", message: "Otwórz DuoNest")
+            } else {
+                room
+            }
+        }
+        .containerBackground(for: .widget) {
+            if entry.name.isEmpty {
+                DuoWidgetPalette.canvas
+            } else {
+                GeometryReader { geometry in
+                    Image(entry.room.imageName)
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: geometry.size.width, height: geometry.size.height)
+                        .clipped()
+                }
+            }
+        }
+        .privacySensitive()
+        .widgetURL(URL(string: "com.belka.duonest://pet/open"))
+    }
+
+    private var room: some View {
         GeometryReader { geometry in
             let size = geometry.size
             let inset: CGFloat = family == .systemSmall ? 8 : 16
-            let portraitSide = wide ? min(size.width * 0.53, size.height * 0.9) : min(size.width, size.height) * 0.79
+            let portraitSide = wide ? min(size.width * 0.53, size.height * 0.9) : min(size.width, size.height) * 0.76
             ZStack(alignment: wide ? .leading : .topLeading) {
                 portrait
                     .resizable()
                     .duoWidgetFullColor()
                     .scaledToFit()
+                    .foregroundStyle(DuoWidgetPalette.ink)
+                    .padding(entry.portrait == nil && (entry.species == "dog" || entry.species == "cat") ? portraitSide * 0.18 : 0)
                     .frame(width: portraitSide, height: portraitSide)
                     .padding(.trailing, wide ? inset : 0)
                     .padding(.bottom, min(size.width, size.height) * 0.03)
@@ -148,32 +189,21 @@ struct PetWidgetView: View {
         }
         .clipped()
         .contentTransition(.identity)
-        .containerBackground(for: .widget) {
-            GeometryReader { geometry in
-                Image(entry.room.imageName)
-                    .resizable()
-                    .scaledToFill()
-                    .frame(width: geometry.size.width, height: geometry.size.height)
-                    .clipped()
-            }
-        }
-        .privacySensitive()
-        .widgetURL(URL(string: "com.belka.duonest://pet/open"))
     }
 
     private var status: some View {
         VStack(alignment: .leading, spacing: 3) {
-            if family != .systemSmall && !entry.name.isEmpty {
+            if family != .systemSmall {
                 Text(entry.name)
-                    .font(.system(size: large ? 20 : 16, weight: .bold))
+                    .font(.system(size: large ? 20 : 16, weight: .bold, design: .rounded))
             }
             Label {
                 Text(entry.mood)
             } icon: {
                 Image(systemName: entry.sleeping ? "moon.fill" : "leaf")
-                    .foregroundStyle(entry.sleeping ? DuoWidgetPalette.accent : Color(uiColor: UIColor(hex: "#246B54")))
+                    .foregroundStyle(DuoWidgetPalette.ink)
             }
-            .font(.system(size: large ? 14 : 11, weight: .bold))
+            .font(.system(size: large ? 14 : 12, weight: .semibold, design: .rounded))
         }
         .lineLimit(1)
         .minimumScaleFactor(0.75)
@@ -182,20 +212,24 @@ struct PetWidgetView: View {
         .padding(.vertical, family == .systemSmall ? 5 : 8)
         .background {
             if renderingMode == .fullColor {
-                RoundedRectangle(cornerRadius: 12).fill(DuoWidgetPalette.cream)
+                RoundedRectangle(cornerRadius: 14, style: .continuous).fill(DuoWidgetPalette.canvas)
             }
         }
         .overlay {
             if renderingMode == .fullColor {
-                RoundedRectangle(cornerRadius: 12).strokeBorder(DuoWidgetPalette.line)
+                RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(DuoWidgetPalette.line)
             }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(entry.name.isEmpty ? entry.mood : "\(entry.name) · \(entry.mood)")
+        .accessibilityLabel("\(entry.name) · \(entry.mood)")
     }
 
     private var portrait: Image {
         if let portrait = entry.portrait { return Image(uiImage: portrait) }
+        // The bundled portrait is a rabbit. Never show it for another species
+        // while waiting for the matching wardrobe image.
+        if entry.species == "cat" { return Image(systemName: "cat.fill") }
+        if entry.species == "dog" { return Image(systemName: "dog.fill") }
         return Image(entry.sleeping ? "PetDefaultSleep" : "PetDefaultAwake")
     }
 }

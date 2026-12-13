@@ -15,11 +15,14 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:ellipsize="end"
+        android:drawableStart="@drawable/ic_widget_location"
+        android:drawablePadding="4dp"
+        android:gravity="center_vertical"
         android:fontFamily="sans-serif-medium"
         android:maxLines="1"
         android:text="@string/widget_location_title"
         android:textColor="@color/widget_muted"
-        android:textSize="12sp" />
+        android:textSize="13sp" />
 
     <TextView
         android:id="@+id/widget_location_address"
@@ -30,7 +33,7 @@
         android:maxLines="2"
         android:text="@string/widget_location_signed_out"
         android:textColor="@color/widget_ink"
-        android:textSize="16sp"
+        android:textSize="14sp"
         android:textStyle="bold" />
 
     <TextView
@@ -41,7 +44,7 @@
         android:ellipsize="end"
         android:maxLines="1"
         android:textColor="@color/widget_muted"
-        android:textSize="12sp"
+        android:textSize="11sp"
         android:visibility="gone" />
 
     <TextView
@@ -51,6 +54,6 @@
         android:ellipsize="end"
         android:maxLines="1"
         android:textColor="@color/widget_muted"
-        android:textSize="12sp"
+        android:textSize="11sp"
         android:visibility="gone" />
 </LinearLayout>

@@ -24,6 +24,7 @@ public final class DoodleRefreshWorker extends Worker {
     }
 
     static void enqueue(Context context) {
+        if (!DoodleWidgetSync.canRefresh(context)) return;
         OneTimeWorkRequest.Builder request = new OneTimeWorkRequest.Builder(DoodleRefreshWorker.class)
             .setConstraints(new Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build());
         if (android.os.Build.VERSION.SDK_INT >= 31) {
@@ -31,19 +32,22 @@ public final class DoodleRefreshWorker extends Worker {
         }
         WorkManager.getInstance(context).enqueueUniqueWork(
             WORK_NAME,
-            ExistingWorkPolicy.REPLACE,
+            ExistingWorkPolicy.KEEP,
             request.build()
         );
     }
 
     static void schedulePeriodic(Context context) {
+        if (!DoodleWidgetSync.canRefresh(context)) return;
         PeriodicWorkRequest request = new PeriodicWorkRequest.Builder(DoodleRefreshWorker.class, 30, TimeUnit.MINUTES)
             .setConstraints(new Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+            .setInitialDelay(30, TimeUnit.MINUTES)
             .build();
         WorkManager.getInstance(context).enqueueUniquePeriodicWork(PERIODIC_WORK_NAME, ExistingPeriodicWorkPolicy.KEEP, request);
     }
 
     static void cancelPeriodic(Context context) {
+        WorkManager.getInstance(context).cancelUniqueWork(WORK_NAME);
         WorkManager.getInstance(context).cancelUniqueWork(PERIODIC_WORK_NAME);
     }
 
@@ -52,7 +56,7 @@ public final class DoodleRefreshWorker extends Worker {
     public Result doWork() {
         Context context = getApplicationContext();
         boolean refreshed = DoodleWidgetSync.refresh(context);
-        DoodleWidgetProvider.requestRender(context);
+        DoodleWidgetProvider.renderAll(context);
         if (refreshed) return Result.success();
         return getRunAttemptCount() < 4 ? Result.retry() : Result.failure();
     }

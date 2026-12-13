@@ -43,10 +43,6 @@ final class DoodleWidgetStore {
             this.credential = credential;
         }
 
-        Session withCredential(String token) {
-            return new Session(uid, profileId, partnershipId, token);
-        }
-
         boolean sameAccount(@Nullable Session other) {
             return other != null && uid.equals(other.uid) && profileId.equals(other.profileId) && partnershipId.equals(other.partnershipId);
         }
@@ -166,8 +162,14 @@ final class DoodleWidgetStore {
     }
 
     synchronized void setAppSession(@Nullable Session next, String name) {
-        if (next != null && next.sameAccount(session) && next.credential.isEmpty()) {
-            next = next.withCredential(session.credential);
+        if (next != null && next.sameAccount(session)) {
+            // Profile updates carry no credential. An explicit renewal can reuse the
+            // same token, but must supersede pending authorization failures.
+            if (next.credential.isEmpty() || next.credential.equals(session.credential)) {
+                if (!next.credential.isEmpty()) session = next;
+                setPartnerName(name);
+                return;
+            }
         }
         setSession(next);
         if (next != null) setPartnerName(name);
@@ -243,6 +245,7 @@ final class DoodleWidgetStore {
                 }
             } catch (JSONException ignored) { }
         }
+        petVersion++;
         writePet(petFile(), expected, pet);
         return true;
     }
@@ -284,6 +287,7 @@ final class DoodleWidgetStore {
             }
         }
         if (previous != null && previous.toString().equals(pet.toString())) return false;
+        petVersion++;
         writePet(petFile(), expected, pet);
         return true;
     }
@@ -324,7 +328,8 @@ final class DoodleWidgetStore {
     }
 
     private void writePet(File file, Session expected, JSONObject pet) {
-        petVersion++;
+        // Portrait-only writes must not invalidate an in-flight metadata read.
+        // applyPetRefresh merges frames from the latest file under the same lock.
         writeJson(file, () -> new JSONObject()
             .put("uid", expected.uid).put("profileId", expected.profileId)
             .put("partnershipId", expected.partnershipId).put("pet", pet));
@@ -422,8 +427,10 @@ final class DoodleWidgetStore {
         new AtomicFile(locationFile()).delete();
     }
 
-    synchronized void clearRevokedSession(Session expected) {
-        if (sameLocationSession(expected)) setSession(null);
+    synchronized boolean clearRevokedSession(Session expected) {
+        if (session != expected) return false;
+        setSession(null);
+        return true;
     }
 
     synchronized long doodleRevision() {
