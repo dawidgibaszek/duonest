@@ -49,9 +49,18 @@ export async function seedDevFirebase() {
   const bucket = getStorage(app).bucket()
 
   try {
-    // The CLI may load rules only for <project>-default-rtdb. The app and
-    // membership mirror use the <project> namespace in the local emulator.
-    await rtdb.setRules(await readFile(new URL('../database.rules.json', import.meta.url), 'utf8'))
+    // The CLI may only configure <project>-default-rtdb. Install the same rules
+    // for <project> directly, as Admin SDK setRules requests Google credentials even locally.
+    const host = process.env.FIREBASE_DATABASE_EMULATOR_HOST
+    const response = await fetch(`http://${host}/.settings/rules.json?ns=${projectId}`, {
+      method: 'PUT',
+      headers: { Authorization: 'Bearer owner', 'Content-Type': 'application/json' },
+      body: await readFile(new URL('../database.rules.json', import.meta.url), 'utf8'),
+      redirect: 'error',
+      signal: AbortSignal.timeout(10_000)
+    })
+    if (!response.ok) throw new Error(`Emulator RTDB odrzucił reguły dla ${projectId} (HTTP ${response.status}).`)
+
     const [first, second] = await Promise.all(['test@test.pl', 'test2@test.pl'].map(async (email, index) => {
       const settings = { email, password: 'test123', emailVerified: true, displayName: `Test ${index + 1}` }
       const existing = await auth.getUserByEmail(email).catch((error: { code?: string }) => {
