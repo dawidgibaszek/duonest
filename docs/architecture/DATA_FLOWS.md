@@ -51,6 +51,8 @@ Saldo do wydania to zdobyte punkty profilu pomniejszone o jego wpis w `partnersh
 
 ## Warianty komunikacji
 
+Po utworzeniu konta `provisionDuoProfile` w [Firebase Functions](../../functions/src/index.ts) ponownie pobiera użytkownika przez [findAuthUser](../../functions/src/authUser.ts). Gdy konto już nie istnieje, kończy pracę. Inne błędy Firebase Auth trafiają do mechanizmu ponowień.
+
 Przy starcie [odtwarzanie sesji](../../composables/duo/useAuthSession.ts) potwierdza sesję urządzenia, członkostwo i profil. Dla pary pobiera też Gniazdko i profil drugiej osoby. Poszczególne odczyty mają limit czasu. Po błędzie klient ponawia próbę z rosnącym odstępem. Gdy dostęp jest potwierdzony i zakończono konfigurację, [app.vue](../../app.vue) uruchamia [nasłuch list](../../composables/duo/useRealtimeSync.ts). Pobranie list nie opóźnia już opuszczenia ekranu startowego.
 
 | Obszar | Kontrakt i właściciel |

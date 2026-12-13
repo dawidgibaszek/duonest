@@ -39,7 +39,7 @@ If existing emulators occupy those ports, keep them running and create a separat
 
 ## Current gaps
 
-- Functions already compiles with TypeScript. Its declared lint script points to an ESLint executable absent from its package manifest. The root has no standalone Vue template type-check command or browser E2E suite. Build and targeted Playwright checks cover different failure modes.
+- Functions already compiles with TypeScript. The root has no standalone Vue template type-check command or browser E2E suite. Build and targeted Playwright checks cover different failure modes.
 - A baseline Functions run reported one existing assertion mismatch in `tiktokRecipeImport.cjs` for the missing-caption message. Keep the report line when evaluating subsequent changes.
 - Add a targeted test for new authorization, serialization, retry or behavioral regressions when existing coverage misses the change. Migration scripts are operational tools. Review the input, dry-run support and rollback conditions before real execution.
 - The code graph helps find import cycles and critical cross-module edges. Unused and duplicate candidates require corroboration with framework auto-imports, templates, events, aliases and native registrations. There is no global dead-code or duplication gate.

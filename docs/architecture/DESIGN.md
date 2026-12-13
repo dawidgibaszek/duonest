@@ -21,6 +21,7 @@ tags:
 
 | Element | Istniejący wzorzec |
 | --- | --- |
+| Linki tekstowe | `main.css` zachowuje przezroczyste tło `.dn-button-link` i `.dn-auth-link`. Fokus klawiatury ma obrys o grubości 2 px. Kolory linków logowania określa `auth.css` przez `--dn-auth-ink` i `--dn-auth-muted`. |
 | Pola konta | `DuoAuthField.vue` i style `auth.css`. Sprawdź etykietę i fokus. |
 | Dolne arkusze i potwierdzenia | Przyciemnienie dolnego arkusza ustępuje w rytmie ruchu panelu. Podczas przeciągania dopasowuje się do jego położenia. W potwierdzeniu tło gaśnie przed końcem przejścia panelu. Sprawdź zamknięcie przyciskiem, dotknięciem tła i gestem, a także obsługę klawiatury i kolejność fokusu. [Modale Ionic](../../plugins/modal-motion.client.ts), [arkusze akcji](../../components/DuoActionSheet.vue), [potwierdzenia](../../components/DuoConfirmModal.vue), [sekwencja ekranów](../../composables/useSheetTransition.ts). |
 | Komunikaty i stany | `DuoToast.vue`, `DuoOfflineScreen.vue`, `DuoRequiredUpdate.vue`. Pokaż oczekiwanie, brak danych, błąd lub przerwanie tam, gdzie użytkownik może je napotkać. |

@@ -46,7 +46,7 @@ flowchart LR
 | --- | --- |
 | Gniazdko / partnership | Wspólna przestrzeń pary. Dokument `partnerships/{pid}` wskazuje dwa profile. |
 | UID / profile ID | UID Firebase Auth identyfikuje konto. Identyfikator profilu należy do modelu domenowego. Łączy je `members/{uid}`. |
-| Bridge | `FirebaseBridge` implementuje lokalną fasadę dla Auth, Firestore, RTDB i wywołań API, również z interfejsem `from(...)`. |
+| Bridge | `FirebaseBridge` implementuje lokalną fasadę dla Auth, Firestore, RTDB i wywołań API, z interfejsem `from(...)` do odczytu i dodawania danych. Do zmiany i usuwania pojedynczego dokumentu służą `updateById` i `deleteById`. |
 | Doodle | Rysunek zapisywany jako dane trwałe. Sygnały rysowania na żywo mają odrębny kanał w RTDB. |
 | Room / settlement | Pokój Colyseus prowadzi sesję gry, a rozliczenie zapisuje wynik i skutki w trwałych danych. |
 
