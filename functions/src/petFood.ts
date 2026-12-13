@@ -9,6 +9,7 @@ export const PET_FOOD_STATS = {
 export const PET_FOOD_STAT_KEYS = Object.keys(PET_FOOD_STATS) as (keyof PetStats)[]
 export const PET_FOOD_MAX_IMAGE_LENGTH = 48 * 1024
 export const PET_FOOD_MAX_ITEMS = 50
+export const PET_FOOD_MAX_PURCHASE = 99
 export const PET_FOOD_DEFAULT_PRICE = 1
 
 export type PetFoodEffects = Partial<PetStats>

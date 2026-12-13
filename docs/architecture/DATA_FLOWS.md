@@ -110,7 +110,7 @@ JSON błędów zależy od endpointu. `callApi` rozpoznaje kilka dotychczasowych 
 
 ### Jedzenie w lodówce
 
-W [Lodówce](../../components/DuoPetFridge.vue) zakładka **Sklep** wysyła `pet/buy-food` przez `POST /api/duo/mutate`. [Serwer](../../functions/src/petCareMutations.ts) sprawdza członkostwo w parze, dostępność produktu dla gatunku, cenę i saldo. W jednej transakcji odejmuje monety z `pet_wallet` i dodaje sztukę do `pet_food_stock` pary. Ponowienie tego samego zakupu z tym samym `requestId` korzysta z potwierdzenia w `pet_care_requests`.
+W [Lodówce](../../components/DuoPetFridge.vue) zakładka **Sklep** wysyła `pet/buy-food` przez `POST /api/duo/mutate`. Pole `priceCoins` oznacza cenę jednostkową, a `quantity` liczbę sztuk jednego produktu od 1 do 99. [Serwer](../../functions/src/petCareMutations.ts) sprawdza członkostwo w parze, dostępność produktu dla gatunku, cenę i saldo. W jednej transakcji odejmuje łączną cenę z `pet_wallet` i zwiększa `pet_food_stock` pary o kupioną liczbę sztuk. Ponowienie z tym samym `requestId` wymaga zgodności produktu, ceny i liczby sztuk z potwierdzeniem w `pet_care_requests`. Brak `quantity` w starszych żądaniach i potwierdzeniach oznacza jedną sztukę.
 
 W zakładce **Zapasy** akcja `pet/take-food` sprawdza, czy porcja jest dostępna. [Jadalnia](../../components/DuoPetTab.vue) pokazuje ją obok zwierzaka i synchronizuje jej położenie przez [RTDB](../../composables/useDuoPetLive.ts). Odłożenie porcji kończy tę interakcję. Dopiero `pet/care` z `kind: food` zużywa jedną sztukę i aktualizuje statystyki we wspólnej transakcji. Dzięki temu przerwane karmienie zachowuje zapasy.
 

@@ -2,7 +2,7 @@ import type { Firestore, Transaction } from 'firebase-admin/firestore'
 import { documentId, DuoDataError, type PartnershipAccess } from './partnershipAccess'
 import { applyPetCare, calculatePetCare, createPetCareState, markPetInteraction, PET_ACTIONS, PET_LIMITS, PET_TICKLE, type PetActionType, type PetBathProgress, type PetCareState } from './petCare'
 import { PET_DIRT_SPOT_COUNT, petDirtiness, petDirtSpots, visibleDirtCount } from './petDirt'
-import { PET_FOOD_STAT_KEYS, petFoodPrice, petFoodQuantity, petFoodStatValue, type PetFoodItem, type PetFoodStock } from './petFood'
+import { PET_FOOD_MAX_PURCHASE, PET_FOOD_STAT_KEYS, petFoodPrice, petFoodQuantity, petFoodStatValue, type PetFoodItem, type PetFoodStock } from './petFood'
 import { readPetFridge } from './petFoodCatalog'
 import { isPetSpecies, resolvePetSpecies } from './petSpecies'
 import { readPetWallet } from './petWallet'
@@ -77,6 +77,11 @@ export async function managePetCare(
     throw new DuoDataError(400, 'Nieprawidłowa akcja opieki.')
   }
 
+  const purchaseQuantity = buyingFood && body.quantity !== undefined ? body.quantity : 1
+  if (typeof purchaseQuantity !== 'number' || !Number.isSafeInteger(purchaseQuantity) ||
+      purchaseQuantity < 1 || purchaseQuantity > PET_FOOD_MAX_PURCHASE) {
+    throw new DuoDataError(400, `Możesz kupić od 1 do ${PET_FOOD_MAX_PURCHASE} sztuk jedzenia naraz.`)
+  }
   const foodId = fridgeAction || kind === 'food' ? documentId(body.foodId) : null
   const bath = kind === 'clean' && body.bath !== undefined ? readBath(body.bath) : undefined
   const bathKey = bath ? JSON.stringify(bath) : null
@@ -93,7 +98,8 @@ export async function managePetCare(
   const quantity = foodId ? petFoodQuantity(stock, foodId) : 0
   if (receipt) {
     if (receipt.kind !== kind || (receipt.foodId ?? null) !== foodId || (receipt.bathKey ?? null) !== bathKey ||
-        (receipt.strokes ?? 0) !== strokes || (buyingFood && receipt.priceCoins !== body.priceCoins)) {
+        (receipt.strokes ?? 0) !== strokes ||
+        (buyingFood && (receipt.priceCoins !== body.priceCoins || (receipt.quantity ?? 1) !== purchaseQuantity))) {
       throw new DuoDataError(409, 'To żądanie dotyczy innej akcji opieki.')
     }
     if (takingFood && !quantity) {
@@ -114,14 +120,18 @@ export async function managePetCare(
     if (buyingFood) {
       const price = petFoodPrice(item.priceCoins)
       if (body.priceCoins !== price) throw new DuoDataError(409, 'Cena się zmieniła. Otwórz lodówkę ponownie.')
+      const totalPrice = price * purchaseQuantity
+      const nextQuantity = quantity + purchaseQuantity
       const wallet = readPetWallet(access.partnership.pet_wallet)
-      if (wallet.coins < price) throw new DuoDataError(409, 'Za mało monet na ten produkt.')
-      if (quantity >= Number.MAX_SAFE_INTEGER) throw new DuoDataError(409, 'Zapasy tego produktu są pełne.')
+      if (!Number.isSafeInteger(totalPrice) || wallet.coins < totalPrice) {
+        throw new DuoDataError(409, 'Za mało monet na ten produkt.')
+      }
+      if (!Number.isSafeInteger(nextQuantity)) throw new DuoDataError(409, 'Zapasy tego produktu są pełne.')
       tx.update(ref, {
-        pet_wallet: { ...wallet, coins: wallet.coins - price },
-        pet_food_stock: { ...stock, [foodId]: quantity + 1 }
+        pet_wallet: { ...wallet, coins: wallet.coins - totalPrice },
+        pet_food_stock: { ...stock, [foodId]: nextQuantity }
       })
-      tx.create(receiptRef, { kind, foodId, priceCoins: price, expires_at })
+      tx.create(receiptRef, { kind, foodId, priceCoins: price, quantity: purchaseQuantity, expires_at })
       return {}
     }
     if (!quantity) throw new DuoDataError(409, 'Brakuje tej porcji. Wybierz jedzenie z lodówki.')

@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { translateAppError } from '~/utils/errorTranslator'
-import { checkmarkCircle, checkmarkOutline, chevronDownOutline, chevronForwardOutline, optionsOutline, restaurantOutline } from 'ionicons/icons'
+import { addOutline, checkmarkCircle, checkmarkOutline, chevronDownOutline, chevronForwardOutline, optionsOutline, removeOutline, restaurantOutline } from 'ionicons/icons'
 import { getFirebaseBridge } from '~/composables/useFirebaseBridge'
 import { newDocumentId } from '~/composables/duo/utils'
-import { PET_FOOD_STATS, petFoodQuantity, type PetFoodStock, type PetFridge } from '~/functions/src/petFood'
+import { PET_FOOD_MAX_PURCHASE, PET_FOOD_STATS, petFoodQuantity, type PetFoodStock, type PetFridge } from '~/functions/src/petFood'
 import { petStatOptions } from '~/utils/petStatOptions'
 import type { PetSpecies } from '~/functions/src/petSpecies'
 import { formatPetCurrency, formatPetCurrencyFull } from '~/utils/petCurrencyFormat'
@@ -17,8 +17,10 @@ const error = ref(false)
 const attempt = ref(0)
 const processing = ref<string>()
 const selectionError = ref('')
-const purchased = shallowRef<Food & { requestId: string }>()
-const pendingRequests = reactive(new Map<string, string>())
+type FoodRequest = { requestId: string; quantity: number }
+const purchased = shallowRef<Food & FoodRequest>()
+const pendingRequests = reactive(new Map<string, FoodRequest>())
+const amounts = reactive(new Map<string, number>())
 const content = ref<{ $el: HTMLIonContentElement }>()
 const stockOnly = ref(false)
 const includeNegative = ref(false)
@@ -31,9 +33,13 @@ const items = computed(() => catalog.value?.items.flatMap(item => {
   if (!deltas.some(Boolean)) return []
   const quantity = petFoodQuantity(props.stock, item.id)
   const beneficial = deltas.some(delta => delta > 0)
-  const retryingPurchase = pendingRequests.has(requestKey(item.id, item.priceCoins))
-  const tooExpensive = !stockOnly.value && !retryingPurchase && props.coins < item.priceCoins
-  return [{ item, quantity, beneficial, tooExpensive, retryingPurchase }]
+  // A lost response can arrive after the wallet update. Retry the original batch unchanged.
+  const pending = pendingRequests.get(requestKey(item.id, item.priceCoins))
+  const count = pending?.quantity ?? amounts.get(item.id) ?? 1
+  const total = item.priceCoins * count
+  const tooExpensive = !pending && props.coins < total
+  const canAdd = count < PET_FOOD_MAX_PURCHASE && props.coins >= total + item.priceCoins
+  return [{ item, quantity, beneficial, count, total, tooExpensive, canAdd, retryingPurchase: !!pending }]
 }) ?? [])
 
 const stockItems = computed(() => items.value.filter(row => row.quantity))
@@ -67,6 +73,7 @@ watch(stockOnly, () => {
 watch(() => props.partnershipId, () => pendingRequests.clear())
 
 function resetFilters() {
+  amounts.clear()
   stockOnly.value = false
   includeNegative.value = false
   effect.value = ''
@@ -79,7 +86,14 @@ function showPurchase() {
   stockOnly.value = true
 }
 
-async function select(item: Food) {
+function enterAmount(foodId: string, event: Event) {
+  const input = event.target as HTMLInputElement
+  const count = input.validity.valid && input.value ? input.valueAsNumber : 0
+  input.value = count ? String(count) : ''
+  amounts.set(foodId, count)
+}
+
+async function select(item: Food, count: number) {
   const id = props.partnershipId
   const shown = catalog.value
   if (!id || !open.value || !shown || processing.value || props.busy) return
@@ -88,17 +102,24 @@ async function select(item: Food) {
   const priceCoins = taking ? null : item.priceCoins
   const key = requestKey(item.id, priceCoins)
   const retry = pendingRequests.get(key)
-  if (taking ? !petFoodQuantity(props.stock, item.id) : (!retry && props.coins < item.priceCoins)) return
-  const requestId = retry ?? newDocumentId('pet_')
-  pendingRequests.set(key, requestId)
+  const quantity = retry?.quantity ?? (taking ? 1 : count)
+  if (!Number.isInteger(quantity) || quantity < 1 || quantity > PET_FOOD_MAX_PURCHASE) return
+  if (taking ? !petFoodQuantity(props.stock, item.id) : (!retry && props.coins < item.priceCoins * quantity)) return
+  const requestId = retry?.requestId ?? newDocumentId('pet_')
+  pendingRequests.set(key, { requestId, quantity })
   processing.value = item.id
   selectionError.value = ''
   try {
-    await getFirebaseBridge().callApi('/api/duo/mutate', { action, id, foodId: item.id, priceCoins, requestId })
+    await getFirebaseBridge().callApi('/api/duo/mutate', {
+      action, id, foodId: item.id, priceCoins, requestId, ...(!taking && { quantity })
+    })
     pendingRequests.delete(key)
     if (open.value && props.partnershipId === id && catalog.value === shown) {
       if (taking) emit('select', item)
-      else purchased.value = { ...item, requestId }
+      else {
+        amounts.delete(item.id)
+        purchased.value = { ...item, requestId, quantity }
+      }
     }
   } catch (cause) {
     const status = (cause as { status?: number })?.status
@@ -172,7 +193,7 @@ watch([open, () => props.partnershipId, () => props.species, attempt], async ([s
               <img v-if="purchased.image" :src="purchased.image" alt="" width="34" height="34">
               <ion-icon :icon="checkmarkCircle" />
             </span>
-            <span><strong>Zakup udany</strong>Jedzenie znajdziesz w zapasach.</span>
+            <span><strong>{{ purchased.label }} · {{ purchased.quantity }} szt.</strong>Dodano do zapasów</span>
             <ion-icon :icon="chevronForwardOutline" aria-hidden="true" />
           </button>
         </div>
@@ -199,8 +220,9 @@ watch([open, () => props.partnershipId, () => props.species, attempt], async ([s
         </div>
         <template v-else>
           <div class="fridge-items">
-            <button v-for="{ item, quantity, tooExpensive, retryingPurchase } in visibleItems" :key="item.id" class="fridge-item dn-button-preview" type="button"
-              :aria-busy="processing === item.id" :disabled="!!processing || busy || tooExpensive" @click="select(item)">
+            <div v-for="{ item, quantity, count, total, tooExpensive, canAdd, retryingPurchase } in visibleItems"
+              :key="item.id" class="fridge-item dn-local-button-colors" role="group" :aria-label="item.label"
+              :aria-busy="processing === item.id">
               <span class="fridge-art" aria-hidden="true">
                 <img v-if="item.image" :src="item.image" alt="" loading="lazy">
                 <ion-icon v-else :icon="restaurantOutline" />
@@ -213,21 +235,37 @@ watch([open, () => props.partnershipId, () => props.species, attempt], async ([s
                   </span>
                 </span>
               </span>
-              <span v-if="!stockOnly && quantity" class="fridge-quantity">W zapasach · {{ quantity }} szt.</span>
-              <span class="fridge-action">
+              <span v-if="quantity" class="fridge-quantity">W zapasach · {{ quantity }} szt.</span>
+              <div v-if="!stockOnly" class="fridge-stepper">
+                <button type="button" :aria-label="`Zmniejsz liczbę sztuk: ${item.label}`"
+                  :disabled="!!processing || busy || retryingPurchase || count <= 1" @click="amounts.set(item.id, count - 1)">
+                  <ion-icon :icon="removeOutline" aria-hidden="true" />
+                </button>
+                <input type="number" inputmode="numeric" autocomplete="off" min="1" :max="PET_FOOD_MAX_PURCHASE" :value="count || ''"
+                  :aria-label="`Liczba sztuk: ${item.label}`" :disabled="!!processing || busy || retryingPurchase"
+                  @input="enterAmount(item.id, $event)" @blur="!count && amounts.delete(item.id)" />
+                <button type="button" :aria-label="`Zwiększ liczbę sztuk: ${item.label}`"
+                  :disabled="!!processing || busy || retryingPurchase || !canAdd" @click="amounts.set(item.id, count + 1)">
+                  <ion-icon :icon="addOutline" aria-hidden="true" />
+                </button>
+              </div>
+              <button type="button" class="fridge-action" :class="{ 'is-stock': stockOnly }"
+                :disabled="!!processing || busy || (!stockOnly && (!count || tooExpensive))"
+                @click="select(item, count)">
                 <ion-spinner v-if="processing === item.id" name="crescent" :aria-label="stockOnly ? 'Wyjmowanie jedzenia' : 'Kupowanie jedzenia'" />
-                <span v-else-if="stockOnly" class="fridge-price">Wyjmij · {{ quantity }} szt.</span>
+                <span v-else-if="stockOnly" class="fridge-price">Wyjmij 1 szt.</span>
                 <span v-else-if="retryingPurchase" class="fridge-price">Ponów zakup</span>
+                <span v-else-if="!count" class="fridge-price">1–{{ PET_FOOD_MAX_PURCHASE }} szt.</span>
                 <span v-else-if="item.priceCoins === 0" class="fridge-price">Dodaj za darmo</span>
-                <span v-else class="fridge-price" role="img"
-                  :aria-label="`${tooExpensive ? 'Cena w monetach' : 'Kup za'} ${formatPetCurrencyFull(item.priceCoins)}${tooExpensive ? ' · za mało monet' : ''}`">
+                <span v-else class="fridge-price" role="img" aria-live="polite"
+                  :aria-label="`${count} szt. · ${tooExpensive ? 'Cena w monetach' : 'Kup za'} ${formatPetCurrencyFull(total)}`">
                   {{ tooExpensive ? 'Cena' : 'Kup za' }}
                   <img src="/pet-currencies/coin.webp" alt="" width="18" height="18">
-                  {{ formatPetCurrency(item.priceCoins, { exact: true }) }}
+                  {{ formatPetCurrency(total, { exact: true }) }}
                 </span>
-                <small v-if="tooExpensive">Za mało monet</small>
-              </span>
-            </button>
+                <small v-if="!stockOnly && tooExpensive">Za mało monet</small>
+              </button>
+            </div>
           </div>
         </template>
       </div>
@@ -333,6 +371,7 @@ ion-modal.pet-fridge {
   gap: 12px;
 }
 .fridge-item {
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -345,8 +384,8 @@ ion-modal.pet-fridge {
   overflow-wrap: anywhere;
   box-shadow: 0 3px 10px rgb(var(--dn-ink-rgb) / .05);
 }
-.fridge-item:not(:disabled) { cursor: pointer; }
-.pet-fridge button:focus-visible { outline: 2px solid var(--dn-ink); outline-offset: 2px; }
+.fridge-item button:not(:disabled) { cursor: pointer; }
+.pet-fridge :is(button, input):focus-visible { outline: 2px solid var(--dn-ink); outline-offset: 2px; }
 .fridge-art {
   display: grid;
   place-items: center;
@@ -355,7 +394,7 @@ ion-modal.pet-fridge {
   font-size: 32px;
 }
 .fridge-art img { width: 100%; height: 74px; object-fit: contain; }
-.fridge-details { display: grid; width: 100%; gap: 8px; }
+.fridge-details { display: grid; width: 100%; gap: 8px; text-align: center; }
 .fridge-details strong { font-size: .95rem; line-height: 1.2; font-weight: 850; text-wrap: balance; }
 .fridge-effects { display: grid; gap: 3px; color: var(--dn-ink-soft); font-size: .8125rem; line-height: 1.35; }
 .fridge-effect { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 3px; }
@@ -380,7 +419,7 @@ ion-modal.pet-fridge {
   text-align: left;
   cursor: pointer;
 }
-.fridge-purchase strong { display: block; color: var(--dn-ink); font-size: .9rem; font-weight: 850; }
+.fridge-purchase strong { display: block; color: var(--dn-ink); font-size: .9rem; font-weight: 850; overflow-wrap: anywhere; }
 .fridge-purchase > ion-icon { flex: none; margin-left: auto; font-size: 17px; }
 .fridge-purchase-art {
   position: relative;
@@ -410,26 +449,58 @@ ion-modal.pet-fridge {
   @keyframes fridge-purchase-in { from { opacity: 0; transform: translateY(-4px); } }
 }
 .fridge-quantity { color: var(--dn-ink-soft); font-size: .75rem; line-height: 1.3; }
+.fridge-stepper {
+  display: grid;
+  grid-template-columns: 1fr 36px 1fr;
+  width: 100%;
+  margin-top: auto;
+  background: var(--dn-canvas);
+  border-radius: 12px;
+}
+.fridge-stepper button, .fridge-stepper input {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  min-width: 0;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  color: var(--dn-ink);
+  background: transparent;
+  font: inherit;
+  font-weight: 850;
+  text-align: center;
+}
+.fridge-stepper ion-icon { font-size: 20px; }
+.fridge-stepper input { appearance: textfield; }
+.fridge-stepper input::-webkit-inner-spin-button,
+.fridge-stepper input::-webkit-outer-spin-button { appearance: none; }
+.fridge-stepper button:disabled { opacity: .35; }
+.fridge-stepper button:enabled:active { background: var(--dn-line); }
 .fridge-action {
   display: grid;
   place-items: center;
-  margin-top: auto;
   width: 100%;
-  min-height: 36px;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
   background: var(--dn-ink);
   color: var(--dn-bg);
   border-radius: 11px;
   font-size: .8125rem;
 }
+.fridge-action.is-stock { margin-top: auto; }
+.fridge-action.is-stock::after { content: ''; position: absolute; inset: 0; }
 .fridge-price { flex-wrap: wrap; padding: 4px; }
-.fridge-item:disabled .fridge-action { background: var(--dn-canvas); color: var(--dn-ink-soft); }
+.fridge-action:disabled { background: var(--dn-canvas); color: var(--dn-ink-soft); }
 .fridge-action small { font-size: .73rem; font-weight: 650; margin-bottom: 5px; }
 .fridge-item ion-spinner { width: 22px; height: 22px; }
 .fridge-empty { text-align: center; padding: 48px 0; color: var(--dn-ink-soft); }
 .fridge-empty ion-icon { font-size: 38px; margin-bottom: 12px; }
 @media (hover: hover) and (prefers-reduced-motion: no-preference) {
   .fridge-art img { transition: transform .18s ease-out; }
-  .fridge-item:hover:not(:disabled) .fridge-art img { transform: translateY(-3px); }
+  .fridge-item:has(.fridge-action:enabled:hover) .fridge-art img { transform: translateY(-3px); }
 }
 @media (min-width: 550px) {
   .fridge-items { grid-template-columns: repeat(3, minmax(0, 1fr)); }
@@ -438,5 +509,10 @@ ion-modal.pet-fridge {
   .fridge-filters .fridge-effect-picker { gap: 4px; padding-inline: 6px; }
   .fridge-item { padding: 10px 8px; }
   .fridge-items { gap: 8px; }
+}
+@media (max-height: 620px) {
+  .fridge-content { padding-top: 10px; }
+  .fridge-art, .fridge-art img { height: 50px; }
+  .fridge-item { gap: 6px; }
 }
 </style>
