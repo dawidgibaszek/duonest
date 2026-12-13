@@ -10,6 +10,7 @@ import { databaseUrlForProject } from './firebaseProject'
 import express from 'express'
 import cors from 'cors'
 import { getCalendarFeed, updateCalendarSubscription } from './calendarCore'
+import { manageCalendarSources, syncDueCalendarSources } from './calendarSources'
 import { mutateDuoData } from './duoMutations'
 import { DuoDataError } from './partnershipAccess'
 import { processScrape } from './wishlistScraper'
@@ -163,6 +164,12 @@ export const refreshPartnerLocationWidgets = region('europe-west1')
     const deadline = (after.exists ? after : before).get('expires_at')?.toMillis?.()
     if (deadline !== undefined && deadline <= (after.exists ? now : occurred)) return
     await notifyLocationWidgets(db, getMessaging(), context.params.pid, context.params.profileId)
+  })
+
+export const refreshCalendarSources = region('europe-west1')
+  .runWith({ serviceAccount: apiServiceAccount, timeoutSeconds: 240, memory: '512MB', maxInstances: 1 })
+  .pubsub.schedule('every 10 minutes').timeZone('Etc/UTC').onRun(async () => {
+    if (process.env.FUNCTIONS_EMULATOR !== 'true') await syncDueCalendarSources(db)
   })
 
 export const pollPartnerLocationWidgets = region('europe-west1')
@@ -451,6 +458,18 @@ app.get('/api/calendar/feed', async (req, res) => {
     respondToDataError(res, error)
   }
 })
+
+app.post('/api/calendar/sources', requireAuth,
+  limit('calendar-sources', 18, 'Zbyt wiele operacji na planach. Spróbuj ponownie za minutę.'),
+  async (req: any, res) => {
+    res.set('Cache-Control', 'private, no-store')
+    try {
+      if (['connect', 'change'].includes(req.body?.action)) await requireCommunityTerms(db, req.user.uid)
+      res.json(await manageCalendarSources(db, req.user.uid, req.body ?? {}))
+    } catch (error) {
+      respondToDataError(res, error)
+    }
+  })
 
 app.post('/api/calendar/subscription', requireAuth, async (req: any, res) => {
   res.set('Cache-Control', 'no-store')

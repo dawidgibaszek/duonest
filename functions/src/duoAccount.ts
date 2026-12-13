@@ -454,6 +454,7 @@ export async function disconnectPartnership(
       tx.set(db.collection('members').doc(uid), membership(profileId, null))
       tx.delete(db.collection('partner_profiles').doc(profileId))
       tx.delete(db.collection('calendar_subscriptions').doc(uid))
+      tx.delete(db.collection('calendar_sources').doc(uid))
       removeDuoLocationForPair(db, tx, uid, pid, profileId)
       stopHistoryForPair(db, tx, uid)
     }

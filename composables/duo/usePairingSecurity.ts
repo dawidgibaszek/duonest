@@ -60,7 +60,7 @@ export function usePairingSecurity(options: {
     partnerLastSeenAt.value = null
     if (typeof window !== 'undefined') {
       for (const key of [
-        'partner_user', 'partnership', 'shopping', 'tasks', 'events', 'nudges',
+        'partner_user', 'partnership', 'shopping', 'tasks', 'events', 'calendar_sources', 'nudges',
         'milestones', 'wishlist', 'movies', 'meals', 'savings_goals',
         'savings_contributions', 'active_doodle', 'partner_last_seen', 'pet_preview'
       ]) localStorage.removeItem('duonest_' + key)

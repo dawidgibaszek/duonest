@@ -103,6 +103,7 @@ export function useAuthSession(options: {
         'duonest_shopping',
         'duonest_tasks',
         'duonest_events',
+        'duonest_calendar_sources',
         'duonest_nudges',
         'duonest_milestones',
         'duonest_wishlist',

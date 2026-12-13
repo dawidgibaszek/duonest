@@ -185,7 +185,7 @@ export async function completeAccountDeletion(db: Firestore, rtdb: Database | nu
       .map(collection => db.collection(collection).doc(id).delete())),
     ...['account_sessions', 'location_history_consents', 'location_history_v3_consents', 'location_grants', 'location_sharing_grants']
       .map(collection => db.recursiveDelete(db.collection(collection).doc(uid))),
-    ...['calendar_subscriptions', 'pairing_limits']
+    ...['calendar_subscriptions', 'calendar_sources', 'pairing_limits']
       .map(collection => db.collection(collection).doc(uid).delete()),
     db.collection('community_terms').doc(uid).delete(),
     db.recursiveDelete(db.collection('user_blocks').doc(uid)),

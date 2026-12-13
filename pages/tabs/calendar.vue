@@ -1,1852 +1,647 @@
 <template>
-  <ion-page class="section-page section-page--calendar">
+  <ion-page class="section-page section-page--calendar" :class="{ 'compact-calendar': narrow, 'pocket-month': pocketMonth }">
     <ion-header class="ion-no-border" :translucent="true">
-      <DuoSectionBack />
-      <ion-toolbar>
-        <div class="dn-page-header">
-          <div class="header-action-row">
-            <div>
-              <h1 class="dn-header-title">Terminarz</h1>
-              <div class="header-status-line" v-if="isPartnerOnline">
-                <span class="partner-online-pill">
-                  <span class="pulsing-dot"></span>
-                  <span>{{ partnerUser?.name || partnerTitle }} w aplikacji</span>
-                </span>
-              </div>
-            </div>
-
-            <div class="header-buttons-group">
-              <button
-                type="button"
-                class="dn-header-btn dn-header-btn--icon dn-header-btn--soft"
-                @click="showSyncModal = true"
-                title="Synchronizuj z kalendarzem w telefonie, Google, Apple i Outlook"
-                aria-label="Synchronizacja kalendarza"
-              >
-                <ion-icon :icon="ioniconsSyncOutline" />
-              </button>
-              <button
-                type="button"
-                class="dn-header-btn dn-header-btn--icon"
-                aria-label="Dodaj plan"
-                @click="openAddModalForDate(selectedDateStr)"
-              >
-                <ion-icon :icon="ioniconsAddOutline" />
-              </button>
-            </div>
+      <ion-toolbar v-if="narrow">
+        <div class="pocket-header dn-local-button-colors">
+          <NuxtLink to="/tabs/daily" replace aria-label="Wróć do organizacji"><ion-icon :icon="arrowBackOutline" /></NuxtLink>
+          <h1 v-if="mode === 'agenda'" class="month-label">Terminarz</h1>
+          <label v-else class="month-label">
+            <strong aria-live="polite">{{ period }}</strong>
+            <ion-icon :icon="chevronDownOutline" aria-hidden="true" />
+            <input type="date" :value="selected" aria-label="Przejdź do daty" @change="jump" />
+          </label>
+          <button :aria-expanded="filtersOpen" :class="{ filtered: filter }" aria-label="Filtruj plany" @click="filtersOpen = !filtersOpen">
+            <ion-icon :icon="optionsOutline" />
+          </button>
+          <button aria-label="Synchronizacja kalendarza" @click="showSync = true"><ion-icon :icon="syncOutline" /></button>
+          <button v-if="mode !== 'agenda'" class="today" @click="selected = today">Dziś</button>
+        </div>
+      </ion-toolbar>
+      <DuoSectionBack v-else />
+      <ion-toolbar v-if="!narrow">
+        <div class="dn-page-header planner-header">
+          <button type="button" class="dn-header-btn dn-header-btn--icon" aria-label="Synchronizacja kalendarza" @click="showSync = true">
+            <ion-icon :icon="syncOutline" />
+          </button>
+          <div>
+            <h1 class="dn-header-title">Terminarz</h1>
+            <small v-if="isPartnerOnline">{{ partnerUser?.name || partnerTitle }} w aplikacji</small>
           </div>
+          <button type="button" class="dn-header-btn dn-header-btn--icon new-plan" aria-label="Dodaj plan" @click="addPlan()">
+            <ion-icon :icon="addOutline" />
+          </button>
         </div>
       </ion-toolbar>
     </ion-header>
-
-    <ion-content :fullscreen="true" class="calendar-page-content dn-refreshable">
-      <ion-refresher slot="fixed" @ionRefresh="handleRefresh($event)">
-        <ion-refresher-content pulling-text="Przeciągnij, aby odświeżyć..." refreshing-spinner="crescent" />
+    <ion-content ref="content" class="planner-bg dn-refreshable" :fullscreen="!narrow">
+      <ion-refresher slot="fixed" @ionRefresh="refresh">
+        <ion-refresher-content pulling-text="Przeciągnij, aby odświeżyć" refreshing-spinner="crescent" />
       </ion-refresher>
-      <main class="calendar-content-wrap">
-      <!-- VIEW MODE SEGMENT SWITCHER -->
-      <div class="view-mode-bar">
-        <div class="dn-subtabs">
-          <button
-            type="button" class="dn-subtab"
-            :class="{ active: activeViewMode === 'month' }"
-            :aria-pressed="activeViewMode === 'month'"
-            @click="activeViewMode = 'month'"
-          >
-            <ion-icon :icon="ioniconsGridOutline" />
-            <span>Miesiąc</span>
-          </button>
-          <button
-            type="button" class="dn-subtab"
-            :class="{ active: activeViewMode === 'week' }"
-            :aria-pressed="activeViewMode === 'week'"
-            @click="activeViewMode = 'week'"
-          >
-            <ion-icon :icon="ioniconsCalendarOutline" />
-            <span>Tydzień</span>
-          </button>
-          <button
-            type="button" class="dn-subtab"
-            :class="{ active: activeViewMode === 'agenda' }"
-            :aria-pressed="activeViewMode === 'agenda'"
-            @click="activeViewMode = 'agenda'"
-          >
-            <ion-icon :icon="ioniconsListOutline" />
-            <span>Agenda</span>
+      <main class="planner dn-local-button-colors" :class="{ 'list-mode': mode === 'agenda' }">
+        <div class="tools">
+          <div class="views" role="group" aria-label="Widok terminarza">
+            <button v-for="view in views" :key="view.id" :aria-pressed="mode === view.id" @click="mode = view.id">
+              <ion-icon :icon="view.icon" aria-hidden="true" />{{ view.label }}
+            </button>
+          </div>
+          <div v-if="narrow && mode !== 'agenda'" class="step-month">
+            <button :aria-label="mode === 'week' ? 'Poprzedni tydzień' : 'Poprzedni miesiąc'" @click="navigate(-1)"><ion-icon :icon="chevronBackOutline" /></button>
+            <button :aria-label="mode === 'week' ? 'Następny tydzień' : 'Następny miesiąc'" @click="navigate(1)"><ion-icon :icon="chevronForwardOutline" /></button>
+          </div>
+          <button v-else-if="narrow" class="agenda-add" aria-label="Dodaj plan" @click="addPlan()"><ion-icon :icon="addOutline" />Dodaj</button>
+          <button v-if="!narrow" class="filter-toggle" :aria-expanded="filtersOpen" aria-controls="plan-filters" aria-label="Filtruj plany" @click="filtersOpen = !filtersOpen">
+            <ion-icon :icon="optionsOutline" />
           </button>
         </div>
-      </div>
-
-      <div class="category-filters" role="group" aria-label="Filtruj plany według kategorii">
-        <button
-          v-for="cat in calendarCategories"
-          :key="cat.value"
-          type="button"
-          class="category-filter"
-          :data-category="cat.value"
-          :aria-pressed="selectedCategoryFilter === cat.value"
-          :aria-label="cat.label"
-          @click="selectedCategoryFilter = cat.value"
-        >
-          <span class="category-filter-icon" aria-hidden="true">
-            <DuoIcon :name="'cat-' + cat.value" :size="19" />
-          </span>
-          <span>{{ cat.value === 'work' ? 'Wizyty' : cat.label }}</span>
+        <div v-if="filtersOpen" id="plan-filters" class="filters" role="group" aria-label="Filtr kategorii">
+          <button :aria-pressed="!filter" @click="setFilter(null)">Wszystkie</button>
+          <button v-if="sources.length || lessons.length" :aria-pressed="filter === 'classes'" @click="setFilter('classes')">
+            <ion-icon :icon="schoolOutline" />Zajęcia
+          </button>
+          <button v-for="cat in planCategories" :key="cat.value" :aria-pressed="filter === cat.value" @click="setFilter(cat.value)">
+            <DuoIcon :name="'cat-' + cat.value" :size="16" />{{ cat.label }}
+          </button>
+        </div>
+        <button v-else-if="filter" class="clear-filter" @click="setFilter(null)">
+          {{ filter === 'classes' ? 'Zajęcia' : category(filter).label }} <ion-icon :icon="closeOutline" aria-label="Usuń filtr" />
         </button>
-      </div>
+        <button v-if="sources.length && (offline || sources.some(source => source.failed))" class="sync-warning" @click="showSync = true">
+          <ion-icon :icon="syncOutline" />Plan zajęć może być nieaktualny
+        </button>
 
-      <!-- ============================================== -->
-      <!-- VIEW 1: INTERACTIVE MONTH CALENDAR GRID       -->
-      <!-- ============================================== -->
-      <div v-show="activeViewMode === 'month'" class="month-view-container">
-        <div
-          class="dn-card calendar-card"
-          data-no-swipe
-          @touchstart.stop="onCalendarTouchStart"
-          @touchend.stop="onCalendarTouchEnd"
-        >
-          <!-- Month Navigation Bar -->
-          <div class="month-nav-bar">
-            <button type="button" class="nav-arrow-btn" @click="prevMonth" aria-label="Poprzedni miesiąc">
-              <ion-icon class="dn-pastel-icon" :icon="ioniconsChevronBackOutline" />
-            </button>
-            
-            <div class="month-label-group">
-              <h2 class="month-label" aria-live="polite">{{ currentMonthName }} {{ currentYear }}</h2>
-              <button class="today-chip-btn" v-if="!isCurrentMonthViewed" @click="jumpToToday">
-                Dzisiaj
+        <div class="workspace">
+          <section v-if="mode !== 'agenda'" class="calendar-card" :class="{ week: mode === 'week' }" aria-label="Kalendarz"
+            @touchstart.passive="touchStart" @touchend.passive="touchEnd" @touchcancel="touch = null">
+            <div v-if="!narrow" class="month-nav">
+              <label class="month-label">
+                <strong aria-live="polite">{{ period }}</strong>
+                <ion-icon :icon="chevronDownOutline" aria-hidden="true" />
+                <input type="date" :value="selected" aria-label="Przejdź do daty" @change="jump" />
+              </label>
+              <button class="today" @click="selected = today">Dziś</button>
+              <button :aria-label="mode === 'week' ? 'Poprzedni tydzień' : 'Poprzedni miesiąc'" @click="navigate(-1)"><ion-icon :icon="chevronBackOutline" /></button>
+              <button :aria-label="mode === 'week' ? 'Następny tydzień' : 'Następny miesiąc'" @click="navigate(1)"><ion-icon :icon="chevronForwardOutline" /></button>
+            </div>
+            <div class="days" :style="{ '--weeks': days.length / 7, '--lanes': laneCount }">
+              <span v-for="name in weekdays" :key="name" class="weekday">{{ name }}</span>
+              <button v-for="(cell, i) in cells" :key="cell.day" class="day" :class="{ outside: cell.outside }"
+                :aria-label="cell.label" :aria-pressed="cell.day === selected" :aria-current="cell.day === today ? 'date' : undefined"
+                :data-day="cell.day" :tabindex="cell.day === selected ? 0 : -1"
+                @click="chooseDay(cell.day)" @keydown="dayKey($event, cell.day)">
+                <span class="number">{{ cell.number }}</span>
+                <template v-if="mode === 'month'">
+                  <small v-if="bars[i].hidden" class="overflow-count" aria-hidden="true">+{{ bars[i].hidden }}</small>
+                  <span v-for="bar in bars[i].bars" :key="bar.plan.event.id" class="bar" aria-hidden="true"
+                    :class="{ done: bar.plan.event.is_completed }"
+                    :style="{ ...bar.plan.style, '--row': bar.row, '--span': bar.span }">{{ bar.plan.event.title }}</span>
+                </template>
+                <span v-if="mode === 'week'" class="marks" aria-hidden="true">
+                  <i v-for="plan in cell.items.slice(0, 3)" :key="plan.event.id" :style="plan.style" :class="{ done: plan.event.is_completed }"></i>
+                  <span v-if="cell.items.length > 3">+</span>
+                </span>
+                <span v-if="mode === 'week'" class="previews" aria-hidden="true">
+                  <span v-for="plan in cell.items.slice(0, 2)" :key="plan.event.id" :style="plan.style" :class="{ done: plan.event.is_completed }">
+                    {{ plan.event.title }}
+                  </span>
+                  <small v-if="cell.items.length > 2">+{{ cell.items.length - 2 }}</small>
+                </span>
               </button>
             </div>
-
-            <button type="button" class="nav-arrow-btn" @click="nextMonth" aria-label="Następny miesiąc">
-              <ion-icon class="dn-pastel-icon" :icon="ioniconsChevronForwardOutline" />
-            </button>
-          </div>
-
-          <!-- Weekdays Header (Pon - Nie) -->
-          <div class="weekdays-grid">
-            <span v-for="day in weekDaysShort" :key="day" class="weekday-name">
-              {{ day }}
-            </span>
-          </div>
-
-          <!-- Month Days Grid -->
-          <div class="days-grid">
-            <button
-              type="button"
-              v-for="cell in calendarCells"
-              :key="cell.dateStr"
-              class="day-cell"
-              :class="{
-                'not-current-month': !cell.isCurrentMonth
-              }"
-              :aria-current="cell.isToday ? 'date' : undefined"
-              :aria-pressed="cell.dateStr === selectedDateStr"
-              :aria-label="cell.dateStr + (cell.events.length ? `, planów: ${cell.events.length}` : '')"
-              @click="selectDate(cell.dateStr)"
-            >
-              <span class="day-number">{{ cell.dayNumber }}</span>
-
-              <!-- Category event dots on this day -->
-              <span class="day-dots-container" v-if="cell.events.length > 0" aria-hidden="true">
-                <span
-                  v-for="(evt, idx) in cell.events.slice(0, 3)"
-                  :key="idx"
-                  class="category-dot"
-                  :class="'dot-' + evt.category"
-                ></span>
-                <span v-if="cell.events.length > 3" class="more-dots-badge">+{{ cell.events.length - 3 }}</span>
-              </span>
-            </button>
-          </div>
-        </div>
-      </div>
-
-      <!-- ============================================== -->
-      <!-- VIEW 2: WEEK HORIZONTAL STRIP VIEW             -->
-      <!-- ============================================== -->
-      <div v-show="activeViewMode === 'week'" class="week-view-container">
-        <div
-          class="dn-card week-strip-card"
-          data-no-swipe
-          @touchstart.stop="onWeekTouchStart"
-          @touchend.stop="onWeekTouchEnd"
-        >
-          <div class="week-strip-header">
-            <button type="button" class="nav-arrow-btn" @click="prevWeek" aria-label="Poprzedni tydzień">
-              <ion-icon class="dn-pastel-icon" :icon="ioniconsChevronBackOutline" />
-            </button>
-            <span class="week-strip-title">Tydzień: {{ formatWeekRangeLabel }}</span>
-            <button type="button" class="nav-arrow-btn" @click="nextWeek" aria-label="Następny tydzień">
-              <ion-icon class="dn-pastel-icon" :icon="ioniconsChevronForwardOutline" />
-            </button>
-          </div>
-
-          <div class="week-strip-grid">
-            <button
-              v-for="wDay in currentWeekDays"
-              :key="wDay.dateStr"
-              class="week-day-pill"
-              type="button"
-              :aria-current="wDay.isToday ? 'date' : undefined"
-              :aria-pressed="wDay.dateStr === selectedDateStr"
-              :aria-label="wDay.dateStr + (wDay.events.length ? `, planów: ${wDay.events.length}` : '')"
-              @click="selectDate(wDay.dateStr)"
-            >
-              <span class="w-name">{{ wDay.dayNameShort }}</span>
-              <span class="w-num">{{ wDay.dayNumber }}</span>
-              <span class="w-dot-line" aria-hidden="true">
-                <span
-                  v-for="(ev, idx) in wDay.events.slice(0, 2)"
-                  :key="idx"
-                  class="category-dot mini"
-                  :class="'dot-' + ev.category"
-                ></span>
-              </span>
-            </button>
-          </div>
-        </div>
-      </div>
-
-      <button
-        v-if="featuredUpcomingEvent && activeViewMode !== 'agenda'"
-        type="button"
-        class="featured-plan"
-        @click="selectDate(getDateOnly(featuredUpcomingEvent.start_time))"
-      >
-        <span class="featured-plan-icon" aria-hidden="true">
-          <DuoIcon name="calendar-heart" :size="20" />
-        </span>
-        <span class="featured-plan-text">
-          <span>Najbliższy plan</span>
-          <strong>{{ featuredUpcomingEvent.title }}</strong>
-        </span>
-        <span class="featured-countdown">{{ getCountdownLabel(featuredUpcomingEvent.start_time) }}</span>
-        <ion-icon :icon="ioniconsChevronForwardOutline" aria-hidden="true" />
-      </button>
-
-      <div v-show="activeViewMode !== 'agenda'" class="dn-card selected-day-card">
-        <div class="day-card-header">
-          <div class="day-header-left">
-            <span class="day-section-tag">Plan dnia</span>
-            <h2>{{ formattedSelectedDate }}</h2>
-          </div>
-          <button class="day-quick-add-btn" @click="openAddModalForDate(selectedDateStr)">
-            <ion-icon :icon="ioniconsAddOutline" />
-            <span>Zaplanuj</span>
-          </button>
-        </div>
-
-        <!-- Events List on Selected Day (Unified Agenda Card Design) -->
-        <TransitionGroup
-          name="dn-list"
-          tag="div"
-          class="agenda-cards-list day-events-cards-list"
-          v-if="filteredSelectedDayEvents.length > 0"
-        >
-          <div
-            v-for="evt in filteredSelectedDayEvents"
-            :key="evt.id"
-            class="dn-card agenda-card"
-            :class="[
-              'border-' + evt.category,
-              {
-                'is-event-done': evt.is_completed,
-                'dn-completing': completingEventIds.has(evt.id),
-                'dn-item-deleting': deletingEventIds.has(evt.id)
-              }
-            ]"
-            @click="openEditModal(evt)"
-          >
-            <div class="agenda-card-top">
-              <div class="top-left-badges">
-                <span class="upcoming-cat-badge" :class="'cat-' + evt.category">
-                  <DuoIcon :name="'cat-' + evt.category" :size="12" />
-                  <span>{{ getCategoryLabel(evt.category) }}</span>
-                </span>
-                <span v-if="evt.is_surprise" class="surprise-tag">
-                  <DuoIcon name="gift" :size="11" />
-                  <span>Niespodzianka</span>
-                </span>
-              </div>
-              <span class="countdown-badge">{{ getCountdownLabel(evt.start_time) }}</span>
+          </section>
+          <section v-else class="agenda-tools" aria-label="Wyszukiwanie planów">
+            <label><ion-icon :icon="searchOutline" /><input v-model="query" type="search" aria-label="Szukaj planu" placeholder="Szukaj po nazwie, miejscu lub notatce" /></label>
+            <div role="group" aria-label="Status planu">
+              <button v-for="tab in lists" :key="tab.id" :aria-pressed="list === tab.id" @click="list = tab.id">{{ tab.label }}</button>
             </div>
+          </section>
 
-            <h4
-              class="agenda-title"
-              :class="{
-                strike: evt.is_completed,
-                'dn-strike-animated': completingEventIds.has(evt.id)
-              }"
-            >
-              {{ evt.title }}
-            </h4>
-
-            <div class="agenda-meta-row" v-if="evt.start_time || evt.location">
-              <span class="meta-date" v-if="evt.start_time">
-                <ion-icon :icon="ioniconsTimeOutline" />
-                {{ formatTimeOnly(evt.start_time) }}<template v-if="evt.end_time"> - {{ formatTimeOnly(evt.end_time) }}</template>
-              </span>
-              <a
-                v-if="evt.location"
-                :href="getMapsUrl(evt.location)"
-                target="_blank"
-                class="meta-loc"
-                @click.stop
-              >
-                <ion-icon :icon="ioniconsLocationOutline" />
-                <span>{{ evt.location }}</span>
-                <ion-icon :icon="ioniconsOpenOutline" class="open-icon-mini" />
-              </a>
-            </div>
-
-            <div class="agenda-desc" v-if="evt.description">
-              {{ evt.description }}
-            </div>
-
-            <div class="agenda-footer-row">
-              <span
-                class="planner-text"
-                :style="{
-                  color: getUserAccentColor(evt.created_by),
-                  backgroundColor: hexToRgba(getUserAccentColor(evt.created_by), 0.1),
-                  borderColor: hexToRgba(getUserAccentColor(evt.created_by), 0.25)
-                }"
-              >
-                Inicjatywa: {{ evt.planner_name || (evt.created_by === currentUser?.id ? 'Ty' : (partnerUser?.name || partnerTitle)) }}
-              </span>
-              <div class="agenda-card-actions" @click.stop>
-                <button
-                  class="icon-action-btn"
-                  :class="{
-                    'done-btn': evt.is_completed,
-                    'dn-check-pop': completingEventIds.has(evt.id)
-                  }"
-                  @click="animatedToggleEvent(evt.id)"
-                  :title="evt.is_completed ? 'Oznacz jako niezrealizowane' : 'Oznacz jako zrealizowane'"
-                >
-                  <ion-icon :icon="evt.is_completed ? ioniconsCheckmarkCircle : ioniconsCheckmarkCircleOutline" />
-                </button>
-                <button
-                  class="icon-action-btn sync-action-btn"
-                  @click="handleQuickExportEvent(evt)"
-                  title="Dodaj do kalendarza w telefonie / Google / Apple"
-                  aria-label="Dodaj do zewnętrznego kalendarza"
-                >
-                  <ion-icon :icon="ioniconsCalendarOutline" />
-                </button>
-                <button class="icon-action-btn" @click="openEditModal(evt)" title="Edytuj">
-                  <ion-icon :icon="ioniconsPencilOutline" />
-                </button>
-                <button class="icon-action-btn delete" @click="confirmDeleteEvent(evt.id, evt.title)" title="Usuń">
-                  <ion-icon :icon="ioniconsTrashOutline" />
-                </button>
-              </div>
-            </div>
+          <div v-if="pocketMonth" class="month-actions">
+            <button class="focus-day" @click="dayOpen = true">
+              <span>{{ fullDay(selected) }}</span>
+              <small>{{ selectedSummary }}</small>
+            </button>
+            <button class="new-plan" aria-label="Dodaj plan" @click="addPlan()"><ion-icon :icon="addOutline" /></button>
           </div>
-        </TransitionGroup>
-
-        <p v-else class="empty-day-state">Brak planów na ten dzień</p>
-      </div>
-
-      <!-- ============================================== -->
-      <!-- VIEW 3: FULL AGENDA / TIMELINE VIEW            -->
-      <!-- ============================================== -->
-      <div v-show="activeViewMode === 'agenda'" class="agenda-view-container">
-        <!-- UPCOMING LIST -->
-        <div class="agenda-section" v-if="groupedAgenda.upcoming.length > 0">
-          <div class="agenda-section-title">
-            <ion-icon :icon="ioniconsFlameOutline" />
-            <span>NADCHODZĄCE PLANY ({{ groupedAgenda.upcoming.length }})</span>
-          </div>
-
-          <TransitionGroup name="dn-list" tag="div" class="agenda-cards-list">
-            <div
-              v-for="evt in groupedAgenda.upcoming"
-              :key="evt.id"
-              class="dn-card agenda-card"
-              :class="[
-                'border-' + evt.category,
-                {
-                  'is-event-done': evt.is_completed,
-                  'dn-completing': completingEventIds.has(evt.id),
-                  'dn-item-deleting': deletingEventIds.has(evt.id)
-                }
-              ]"
-              @click="selectDate(getDateOnly(evt.start_time)); activeViewMode = 'month'"
-            >
-              <div class="agenda-card-top">
-                <div class="top-left-badges">
-                  <span class="upcoming-cat-badge" :class="'cat-' + evt.category">
-                    <DuoIcon :name="'cat-' + evt.category" :size="12" />
-                    <span>{{ getCategoryLabel(evt.category) }}</span>
-                  </span>
-                  <span v-if="evt.is_surprise" class="surprise-tag">
-                    <DuoIcon name="gift" :size="11" />
-                    <span>Niespodzianka</span>
-                  </span>
-                </div>
-                <span class="countdown-badge">{{ getCountdownLabel(evt.start_time) }}</span>
-              </div>
-
-              <h4
-                class="agenda-title"
-                :class="{
-                  strike: evt.is_completed,
-                  'dn-strike-animated': completingEventIds.has(evt.id)
-                }"
-              >
-                {{ evt.title }}
-              </h4>
-
-              <div class="agenda-meta-row">
-                <span class="meta-date">
-                  <ion-icon :icon="ioniconsCalendarOutline" />
-                  {{ formatFullDate(evt.start_time) }}
-                </span>
-                <span class="meta-time" v-if="evt.end_time">
-                  <ion-icon :icon="ioniconsTimeOutline" />
-                  do {{ formatTimeOnly(evt.end_time) }}
-                </span>
-                <a
-                  v-if="evt.location"
-                  :href="getMapsUrl(evt.location)"
-                  target="_blank"
-                  class="meta-loc"
-                  @click.stop
-                >
-                  <ion-icon :icon="ioniconsLocationOutline" />
-                  <span>{{ evt.location }}</span>
-                  <ion-icon :icon="ioniconsOpenOutline" class="open-icon-mini" />
-                </a>
-              </div>
-
-              <div class="agenda-desc" v-if="evt.description">
-                {{ evt.description }}
-              </div>
-
-              <div class="agenda-footer-row">
-                <span
-                  class="planner-text"
-                  :style="{
-                    color: getUserAccentColor(evt.created_by),
-                    backgroundColor: hexToRgba(getUserAccentColor(evt.created_by), 0.1),
-                    borderColor: hexToRgba(getUserAccentColor(evt.created_by), 0.25)
-                  }"
-                >
-                  Inicjatywa: {{ evt.planner_name || (evt.created_by === currentUser?.id ? 'Ty' : (partnerUser?.name || partnerTitle)) }}
-                </span>
-                <div class="agenda-card-actions" @click.stop>
-                  <button
-                    class="icon-action-btn"
-                    :class="{
-                      'done-btn': evt.is_completed,
-                      'dn-check-pop': completingEventIds.has(evt.id)
-                    }"
-                    @click="animatedToggleEvent(evt.id)"
-                    :title="evt.is_completed ? 'Oznacz jako niezrealizowane' : 'Oznacz jako zrealizowane'"
-                  >
-                    <ion-icon :icon="evt.is_completed ? ioniconsCheckmarkCircle : ioniconsCheckmarkCircleOutline" />
-                  </button>
-                  <button
-                    class="icon-action-btn sync-action-btn"
-                    @click="handleQuickExportEvent(evt)"
-                    title="Dodaj do kalendarza w telefonie / Google / Apple"
-                    aria-label="Dodaj do zewnętrznego kalendarza"
-                  >
-                    <ion-icon :icon="ioniconsCalendarOutline" />
-                  </button>
-                  <button class="icon-action-btn" @click="openEditModal(evt)" title="Edytuj">
-                    <ion-icon :icon="ioniconsPencilOutline" />
-                  </button>
-                  <button class="icon-action-btn delete" @click="confirmDeleteEvent(evt.id, evt.title)" title="Usuń">
-                    <ion-icon :icon="ioniconsTrashOutline" />
+          <DuoCalendarDaySheet ref="details" :as-sheet="pocketMonth" :open="dayOpen" :label="fullDay(selected)" @close="dayOpen = false">
+            <section class="schedule dn-local-button-colors" aria-label="Plany">
+              <div v-for="(group, index) in groups" :key="group.day" class="day-group">
+                <h3 v-if="mode === 'week' && index === 1" class="week-rest">Pozostałe plany tygodnia</h3>
+                <div class="day-header">
+                  <h2>{{ fullDay(group.day) }}</h2>
+                  <button :aria-label="'Dodaj plan na ' + fullDay(group.day)" @click="addPlan(group.day)">
+                    <ion-icon :icon="addOutline" />Dodaj
                   </button>
                 </div>
-              </div>
-            </div>
-          </TransitionGroup>
-        </div>
-
-        <!-- COMPLETED EVENTS SECTION -->
-        <div class="agenda-section" v-if="groupedAgenda.completed.length > 0">
-          <div class="agenda-section-title completed-title">
-            <ion-icon :icon="ioniconsCheckmarkDoneCircleOutline" />
-            <span>ZREALIZOWANE WSPÓLNE CHWILE ({{ groupedAgenda.completed.length }})</span>
-          </div>
-
-          <TransitionGroup name="dn-list" tag="div" class="agenda-cards-list">
-            <div
-              v-for="evt in groupedAgenda.completed"
-              :key="evt.id"
-              class="dn-card agenda-card completed-agenda-card"
-              :class="{
-                'dn-item-deleting': deletingEventIds.has(evt.id)
-              }"
-            >
-              <div class="agenda-card-top">
-                <span class="upcoming-cat-badge completed-badge">
-                  <DuoIcon name="check-circle" :size="12" />
-                  <span>Zrealizowano</span>
-                </span>
-                <span class="meta-date">{{ formatFullDate(evt.start_time) }}</span>
-              </div>
-              <h4 class="agenda-title strike">{{ evt.title }}</h4>
-              <div class="agenda-footer-row" @click.stop>
-                <span class="planner-text">Wspomnienie we dwoje</span>
-                <button class="icon-action-btn delete" @click="confirmDeleteEvent(evt.id, evt.title)">
-                  <ion-icon :icon="ioniconsTrashOutline" />
-                </button>
-              </div>
-            </div>
-          </TransitionGroup>
-        </div>
-
-        <!-- EMPTY AGENDA STATE -->
-        <div class="dn-card empty-agenda-card" v-if="groupedAgenda.upcoming.length === 0 && groupedAgenda.completed.length === 0">
-          <DuoIcon name="calendar-heart" :size="40" />
-          <h3>Wasz kalendarz czeka na pierwsze plany</h3>
-          <p>Zaplanujcie randkę, wspólny wyjazd lub domowy wieczór!</p>
-          <button class="dn-button-sea" @click="openAddModalForDate(selectedDateStr)">
-            <ion-icon :icon="ioniconsAddOutline" />
-            <span>Dodaj pierwszy plan</span>
-          </button>
-        </div>
-      </div>
-      </main>
-
-      <!-- ============================================== -->
-      <!-- MODAL DODAWANIA I EDYCJI PLANU DLA PAR         -->
-      <!-- ============================================== -->
-      <ion-modal
-        :is-open="showEventModal"
-        @didDismiss="closeEventModal"
-        class="dn-form-sheet-modal dn-pastel-sheet section-page section-page--calendar"
-        aria-labelledby="calendar-event-sheet-title"
-        :expand-to-scroll="false"
-        :breakpoints="[0, 0.92, 1]"
-        :initial-breakpoint="0.92"
-        :handle="true"
-        data-no-swipe="true"
-      >
-        <ion-header class="dn-form-sheet-header ion-no-border">
-          <div class="dn-form-sheet-handle-spacer" aria-hidden="true"></div>
-          <ion-toolbar>
-            <div class="dn-form-sheet-heading">
-              <div class="dn-form-sheet-title-row">
-                <DuoNestIcon name="calendar" tile />
-                <div class="dn-form-sheet-title-text">
-                  <h3 id="calendar-event-sheet-title" class="dn-form-sheet-title">{{ isEditingMode ? 'Edytuj plan' : 'Nowy plan' }}</h3>
+                <div v-if="!group.items.length" class="empty">
+                  <DuoIcon name="calendar-heart" :size="29" />
+                  <span>{{ filter ? 'Brak planów w tej kategorii' : 'Ten dzień jest wolny' }}</span>
+                  <button v-if="filter" @click="setFilter(null)">Pokaż wszystkie</button>
                 </div>
+                <article v-for="plan in group.items" :key="plan.event.id" class="plan" :style="plan.style"
+                  :class="{ completed: plan.event.is_completed }">
+                  <component :is="plan.lesson ? 'div' : 'button'" class="event-main" :class="{ lesson: plan.lesson }"
+                    :aria-label="plan.lesson ? undefined : 'Edytuj plan ' + plan.event.title" @click="!plan.lesson && editPlan(plan.event)">
+                    <span v-if="plan.allDay" class="time all-day">Cały dzień</span>
+                    <span v-else class="time">{{ calendarTime(plan.start) }}<small v-if="plan.end">{{ calendarTime(plan.end) }}</small></span>
+                    <span class="summary">
+                      <strong>{{ plan.event.title }}</strong>
+                      <span class="metadata">
+                        <span class="tag"><ion-icon v-if="plan.lesson" :icon="schoolOutline" />{{ plan.cat.label }}</span>
+                        <span v-if="plan.event.is_surprise"><ion-icon :icon="giftOutline" /> Niespodzianka</span>
+                        <span v-if="plan.event.planner_name && plan.event.planner_name !== 'Wspólnie'">{{ plan.event.planner_name }}</span>
+                      </span>
+                      <small v-if="plan.span">{{ plan.span }}</small>
+                    </span>
+                  </component>
+                  <button v-if="plan.event.description" class="note" @click="editPlan(plan.event)">{{ plan.event.description }}</button>
+                  <a v-if="plan.event.location" :href="'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(plan.event.location)"
+                    target="_blank" rel="noopener noreferrer" class="place">
+                    <ion-icon :icon="locationOutline" />{{ plan.event.location }}
+                  </a>
+                  <button v-if="!plan.lesson" class="complete" :aria-label="(plan.event.is_completed ? 'Cofnij ukończenie ' : 'Oznacz jako zrealizowane ') + plan.event.title"
+                    :aria-pressed="!!plan.event.is_completed" :disabled="busy.has(plan.event.id)" @click="toggle(plan.event.id)">
+                    <ion-icon :icon="plan.event.is_completed ? checkmarkCircle : ellipseOutline" />
+                  </button>
+                  <button v-if="!plan.lesson" class="more" :aria-label="'Opcje planu ' + plan.event.title" @click="actions = plan.event">
+                    <ion-icon :icon="ellipsisHorizontal" />
+                  </button>
+                </article>
               </div>
-              <button type="button" class="dn-form-sheet-close" @click="closeEventModal" aria-label="Zamknij">
-                <ion-icon :icon="ioniconsCloseOutline" />
+              <div v-if="!groups.length" class="empty">
+                <DuoIcon name="calendar-heart" :size="32" />
+                <span>{{ filter || query ? 'Brak pasujących planów' : emptyLabel }}</span>
+                <button v-if="filter || query" @click="query = ''; setFilter(null)">Wyczyść filtry</button>
+                <button v-else @click="addPlan()">Dodaj plan</button>
+              </div>
+              <button v-if="upcoming" class="upcoming" @click="selected = upcoming.first">
+                <ion-icon :icon="calendarOutline" />
+                <span><small>Najbliższy plan · {{ shortDay(upcoming.start) }}, {{ upcoming.allDay ? 'cały dzień' : calendarTime(upcoming.start) }}</small>
+                  <strong>{{ upcoming.event.title }}</strong></span>
+                <ion-icon :icon="chevronForwardOutline" />
               </button>
-            </div>
-          </ion-toolbar>
-        </ion-header>
-
-        <ion-content class="ion-padding modal-content-box">
-          <form id="calendar-event-form" @submit.prevent="handleSaveEvent" class="modal-form">
-            <section class="calendar-form-panel dn-sheet-section" aria-label="Informacje o planie">
-              <!-- TITLE -->
-              <div class="form-group">
-                <label class="form-label">Tytuł planu *</label>
-                <ion-input aria-label="Tytuł planu"
-                  v-model="modalForm.title"
-                  maxlength="100"
-                  placeholder="np. Kolacja we dwoje"
-                  class="modal-input"
-                  :clear-input="true"
-                />
-              </div>
-
-              <!-- CATEGORY SELECTOR -->
-              <div class="form-group">
-                <label class="form-label">Kategoria</label>
-                <div class="category-grid" role="group" aria-label="Kategoria planu">
-                  <button
-                    type="button"
-                    v-for="cat in eventCategories"
-                    :key="cat.value"
-                    class="cat-select-btn"
-                    :aria-pressed="modalForm.category === cat.value"
-                    @click="modalForm.category = cat.value"
-                  >
-                    <DuoIcon :name="'cat-' + cat.value" :size="20" />
-                    <span class="cat-text">{{ cat.label }}</span>
-                  </button>
-                </div>
-              </div>
             </section>
-
-            <DuoNestDisclosure class="calendar-form-panel dn-sheet-section" trigger-class="calendar-form-trigger">
-              <template #summary>
-                <ion-icon :icon="ioniconsCalendarOutline" aria-hidden="true" />
-                <span>
-                  <strong>Termin</strong>
-                  <small>{{ formatFullDate(modalForm.startTime) }}<template v-if="modalForm.endTime"> · do {{ formatTimeOnly(modalForm.endTime) }}</template></small>
-                </span>
-              </template>
-              <div class="calendar-form-panel-body">
-                <div class="form-group">
-                  <label class="form-label">Rozpoczęcie</label>
-                  <ion-datetime
-                    v-model="modalForm.startTime"
-                    aria-label="Data i godzina rozpoczęcia"
-                    presentation="date-time"
-                    locale="pl-PL"
-                    hour-cycle="h23"
-                    class="custom-datetime"
-                  />
-                </div>
-                <div class="form-group">
-                  <div class="calendar-end-heading">
-                    <label class="form-label">Zakończenie</label>
-                    <button v-if="modalForm.endTime" type="button" class="calendar-clear-time dn-input-clear" @click="modalForm.endTime = ''">
-                      Usuń godzinę
-                    </button>
-                  </div>
-                  <ion-datetime
-                    v-model="modalForm.endTime"
-                    aria-label="Godzina zakończenia"
-                    presentation="time"
-                    locale="pl-PL"
-                    hour-cycle="h23"
-                    class="custom-datetime"
-                  />
-                </div>
-              </div>
-            </DuoNestDisclosure>
-
-            <DuoNestDisclosure v-if="!isEditingMode" class="calendar-form-panel dn-sheet-section" label="Pomysły na plan" trigger-class="calendar-form-trigger">
-              <div class="calendar-form-panel-body">
-                <div class="modal-ideas-chips">
-                  <button
-                    type="button"
-                    v-for="idea in coupleIdeas"
-                    :key="idea.title"
-                    class="idea-pill-btn"
-                    @click="applyIdeaToForm(idea)"
-                  >
-                    <DuoIcon :name="'cat-' + idea.category" :size="12" />
-                    <span>{{ idea.title }}</span>
-                  </button>
-                </div>
-              </div>
-            </DuoNestDisclosure>
-
-            <DuoNestDisclosure class="calendar-form-panel dn-sheet-section" label="Miejsce, notatki i organizator" trigger-class="calendar-form-trigger">
-              <div class="calendar-form-panel-body">
-                <!-- WHO IS PLANNING / SURPRISE -->
-                <div class="form-group">
-                  <label class="form-label">Inicjator / Kto organizuje</label>
-                  <div class="planner-options-row">
-                    <button
-                      type="button"
-                      class="planner-chip"
-                      :class="{ active: modalForm.plannerName === 'Wspólnie' }"
-                      @click="modalForm.plannerName = 'Wspólnie'; modalForm.isSurprise = false"
-                    >
-                      Wspólny plan
-                    </button>
-                    <button
-                      type="button"
-                      class="planner-chip"
-                      :class="{ active: modalForm.plannerName === currentUser?.name }"
-                      @click="modalForm.plannerName = currentUser?.name || ''"
-                    >
-                      {{ currentUser?.name || 'Ja' }}
-                    </button>
-                    <button
-                      type="button"
-                      class="planner-chip"
-                      :class="{ active: modalForm.plannerName === (partnerUser?.name || partnerTitle) }"
-                      @click="modalForm.plannerName = partnerUser?.name || partnerTitle"
-                    >
-                      {{ partnerUser?.name || partnerTitle }}
-                    </button>
-                  </div>
-
-                  <!-- SURPRISE TOGGLE -->
-                  <div class="surprise-toggle-card" :class="{ active: modalForm.isSurprise }" @click="modalForm.isSurprise = !modalForm.isSurprise">
-                    <div class="surprise-left">
-                      <div class="gift-icon-box">
-                        <DuoIcon name="gift" :size="18" />
-                      </div>
-                      <div>
-                        <span class="surprise-title">Oznacz jako Niespodziankę</span>
-                        <span class="surprise-sub">Dla uśmiechu {{ partnerDopelniacz.toLowerCase() }}!</span>
-                      </div>
-                    </div>
-                    <ion-checkbox aria-label="Oznacz jako niespodziankę" :checked="modalForm.isSurprise" @click.stop @ionChange="modalForm.isSurprise = $event.detail.checked" />
-                  </div>
-                </div>
-
-                <!-- LOCATION -->
-                <div class="form-group">
-                  <label class="form-label">Lokalizacja / Miejsce (opcjonalnie)</label>
-                  <ion-input aria-label="Lokalizacja"
-                    v-model="modalForm.location"
-                    maxlength="100"
-                    placeholder="np. Restauracja Marcello, Kino Muranów, Park Oliwski..."
-                    class="modal-input"
-                    :clear-input="true"
-                  />
-                </div>
-
-                <!-- NOTES / WHAT TO BRING -->
-                <div class="form-group">
-                  <label class="form-label">Notatki lub co zabrać</label>
-                  <ion-textarea aria-label="Notatki lub co zabrać"
-                    v-model="modalForm.description"
-                    maxlength="500"
-                    placeholder="np. Stolik zarezerwowany na 19:30, zabrać ciepły sweter..."
-                    class="modal-input modal-textarea"
-                    :rows="2"
-                  />
-                </div>
-              </div>
-            </DuoNestDisclosure>
-
-            <!-- QUICK SYNC TO EXTERNAL CALENDAR (when editing) -->
-            <div class="modal-sync-box" v-if="isEditingMode && editingEventId">
-              <span class="modal-sync-label">Synchronizacja z kalendarzem w telefonie:</span>
-              <div class="modal-sync-buttons-row">
-                <button
-                  type="button"
-                  class="modal-sync-chip google"
-                  @click="addCurrentEditingEventToGoogle"
-                >
-                  <ion-icon :icon="ioniconsLogoGoogle" />
-                  <span>Google</span>
-                </button>
-                <button
-                  type="button"
-                  class="modal-sync-chip apple"
-                  @click="downloadCurrentEditingEventIcs"
-                >
-                  <ion-icon :icon="ioniconsLogoApple" />
-                  <span>Apple / .ics</span>
-                </button>
-                <button
-                  type="button"
-                  class="modal-sync-chip outlook"
-                  @click="addCurrentEditingEventToOutlook"
-                >
-                  <ion-icon :icon="ioniconsLogoWindows" />
-                  <span>Outlook</span>
-                </button>
-              </div>
-            </div>
-
-          </form>
-        </ion-content>
-        <ion-footer class="calendar-modal-footer ion-no-border">
-          <button type="submit" form="calendar-event-form" class="dn-button-primary submit-btn" :disabled="isSubmitting">
-            <ion-spinner v-if="isSubmitting" name="crescent" />
-            <ion-icon v-else :icon="ioniconsCheckmarkOutline" aria-hidden="true" />
-            <span>{{ isEditingMode ? 'Zapisz zmiany' : 'Dodaj plan' }}</span>
-          </button>
-        </ion-footer>
-      </ion-modal>
-
-      <!-- CALENDAR SYNC MODAL (APPLE, GOOGLE, OUTLOOK, WEBCAL, IMPORT/EXPORT) -->
-      <DuoCalendarSyncModal
-        :is-open="showSyncModal"
-        @close="showSyncModal = false"
-      />
-
-      <!-- QUICK SINGLE EVENT SYNC ACTION SHEET -->
-      <DuoActionSheet
-        section="calendar"
-        :is-open="showEventSyncActionSheet"
-        title="Dodaj do kalendarza"
-        :subtitle="selectedSyncEvent?.title || 'Wybierz aplikację kalendarza'"
-        :buttons="eventSyncActionSheetButtons"
-        @dismiss="showEventSyncActionSheet = false"
-      />
-
+          </DuoCalendarDaySheet>
+        </div>
+      </main>
+      <DuoCalendarPlanModal ref="editor" @saved="onSaved" @export="exportPlan = $event" />
+      <DuoCalendarSyncModal :is-open="showSync" @close="showSync = false" />
+      <DuoActionSheet section="calendar" :is-open="!!actions" :title="actions?.title" :buttons="actionButtons" @dismiss="actions = null" />
+      <DuoActionSheet section="calendar" :is-open="!!exportPlan" title="Dodaj do kalendarza" :subtitle="exportPlan?.title" :buttons="exportButtons" @dismiss="exportPlan = null" />
     </ion-content>
   </ion-page>
 </template>
 
 <script setup lang="ts">
-import { ref, computed, reactive, onMounted } from 'vue'
-import { useDuoState } from '~/composables/useDuoState'
-import type { EventItem } from '~/types/duo'
-import { useConfirm } from '~/composables/useConfirm'
-import DuoIcon from '~/components/DuoIcon.vue'
-import DuoNestIcon from '~/components/DuoNestIcon.vue'
-import DuoNestDisclosure from '~/components/DuoNestDisclosure.vue'
-import DuoCalendarSyncModal from '~/components/DuoCalendarSyncModal.vue'
+import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
 import {
-  generateGoogleCalendarUrl,
-  generateOutlookCalendarUrl,
-  generateSingleEventIcs,
-  downloadIcsFile
-} from '~/utils/calendarSync'
-import {
-  logoGoogle as ioniconsLogoGoogle,
-  logoApple as ioniconsLogoApple,
-  logoWindows as ioniconsLogoWindows
+  addOutline, arrowBackOutline, calendarOutline, checkmarkCircle, chevronBackOutline, chevronDownOutline, chevronForwardOutline,
+  closeOutline, ellipseOutline, ellipsisHorizontal, giftOutline, gridOutline, listOutline, locationOutline,
+  logoApple, logoGoogle, logoWindows, optionsOutline, pencilOutline, schoolOutline, searchOutline, syncOutline, trashOutline
 } from 'ionicons/icons'
+import type { EventItem } from '~/types/duo'
+import { useDuoState } from '~/composables/useDuoState'
+import { useConfirm } from '~/composables/useConfirm'
+import { provideCalendarSources } from '~/composables/useCalendarSources'
+import DuoCalendarPlanModal from '~/components/DuoCalendarPlanModal.vue'
+import DuoCalendarDaySheet from '~/components/DuoCalendarDaySheet.vue'
+import { calendarBars, calendarDay, calendarDays, calendarTime, dayAtNoon, planCategories, planRange, shiftDay, shiftMonth } from '~/utils/calendarDates'
+import { downloadIcsFile, generateGoogleCalendarUrl, generateOutlookCalendarUrl, generateSingleEventIcs } from '~/utils/calendarSync'
 
-const {
-  eventsList,
-  currentUser,
-  partnerUser,
-  partnerTitle,
-  partnerDopelniacz,
-  isPartnerOnline,
-  addEvent,
-  updateEvent,
-  deleteEvent,
-  toggleEventCompleted,
-  triggerToast,
-  getUserAccentColor,
-  hexToRgba,
-  initFirebaseSync
-} = useDuoState()
-
-const completingEventIds = ref<Set<string>>(new Set())
-const deletingEventIds = ref<Set<string>>(new Set())
-
-const animatedToggleEvent = async (id: string) => {
-  const evt = eventsList.value.find(e => e.id === id)
-  const willBeCompleted = evt ? !evt.is_completed : false
-  if (willBeCompleted) {
-    completingEventIds.value.add(id)
-    if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
-      navigator.vibrate(25)
-    }
-    await new Promise(r => setTimeout(r, 240))
-    completingEventIds.value.delete(id)
-  }
-  await toggleEventCompleted(id)
-}
-
+const { eventsList, partnerUser, partnerTitle, isPartnerOnline, deleteEvent, toggleEventCompleted, triggerToast, initFirebaseSync } = useDuoState()
 const { confirm } = useConfirm()
-
-// View modes: 'month' | 'week' | 'agenda'
-const activeViewMode = ref<'month' | 'week' | 'agenda'>('month')
-
-// Category Filter
-const selectedCategoryFilter = ref<string>('all')
-
-// Calendar Synchronization State
-const showSyncModal = ref(false)
-const selectedSyncEvent = ref<EventItem | null>(null)
-const showEventSyncActionSheet = ref(false)
-
-const handleQuickExportEvent = (event: EventItem) => {
-  selectedSyncEvent.value = event
-  showEventSyncActionSheet.value = true
+const editor = ref<InstanceType<typeof DuoCalendarPlanModal>>()
+const details = ref<InstanceType<typeof DuoCalendarDaySheet>>()
+const content = ref<{ $el: HTMLIonContentElement }>()
+const views = [
+  { id: 'month', label: 'Miesiąc', icon: gridOutline },
+  { id: 'week', label: 'Tydzień', icon: calendarOutline },
+  { id: 'agenda', label: 'Lista', icon: listOutline }
+] as const
+const lists = [
+  { id: 'next', label: 'Nadchodzące', empty: 'Brak nadchodzących planów' },
+  { id: 'past', label: 'Minione', empty: 'Brak minionych planów' },
+  { id: 'done', label: 'Zrealizowane', empty: 'Brak zrealizowanych planów' }
+] as const
+const weekdays = ['Pon', 'Wt', 'Śr', 'Czw', 'Pt', 'Sob', 'Nd']
+const mode = ref<typeof views[number]['id']>('month')
+const narrowScreen = import.meta.client ? window.matchMedia('(max-width: 979px)') : null
+const shortScreen = import.meta.client ? window.matchMedia('(max-height: 770px)') : null
+const short = ref(shortScreen?.matches ?? false)
+const resizeHeight = () => { short.value = shortScreen?.matches ?? false }
+const narrow = ref(narrowScreen?.matches ?? false)
+const pocketMonth = computed(() => narrow.value && mode.value === 'month')
+const dayOpen = ref(false)
+function resizeCalendar() {
+  narrow.value = narrowScreen?.matches ?? false
+  dayOpen.value = false
 }
-
-const addSelectedEventToGoogle = () => {
-  if (!selectedSyncEvent.value) return
-  const url = generateGoogleCalendarUrl(selectedSyncEvent.value)
-  if (typeof window !== 'undefined') window.open(url, '_blank', 'noopener')
-  showEventSyncActionSheet.value = false
+const list = ref<typeof lists[number]['id']>('next')
+const emptyLabel = computed(() => lists.find(tab => tab.id === list.value)?.empty)
+const query = ref('')
+const filtersOpen = ref(false)
+type CalendarFilter = EventItem['category'] | 'classes' | null
+const filter = ref<CalendarFilter>(null)
+const { sources, lessons, offline, reload } = provideCalendarSources()
+const showSync = ref(false)
+const busy = ref(new Set<string>())
+const now = ref(new Date())
+const today = computed(() => calendarDay(now.value))
+const selected = ref(today.value)
+const days = computed(() => calendarDays(selected.value, mode.value === 'week'))
+const monthFormat = new Intl.DateTimeFormat('pl-PL', { month: 'long', year: 'numeric' })
+const fullFormat = new Intl.DateTimeFormat('pl-PL', { weekday: 'long', day: 'numeric', month: 'long' })
+const shortFormat = new Intl.DateTimeFormat('pl-PL', { day: 'numeric', month: 'short' })
+const shortDay = (date: Date) => shortFormat.format(date)
+const capitalize = (value: string) => value.charAt(0).toUpperCase() + value.slice(1)
+const fullDay = (day: string) => {
+  const date = dayAtNoon(day)
+  const label = day === today.value ? 'Dziś, ' + date.toLocaleDateString('pl-PL', { day: 'numeric', month: 'long' }) : capitalize(fullFormat.format(date))
+  return day.slice(0, 4) === today.value.slice(0, 4) ? label : label + ' ' + date.getFullYear()
 }
-
-const addSelectedEventToOutlook = () => {
-  if (!selectedSyncEvent.value) return
-  const url = generateOutlookCalendarUrl(selectedSyncEvent.value)
-  if (typeof window !== 'undefined') window.open(url, '_blank', 'noopener')
-  showEventSyncActionSheet.value = false
+const period = computed(() => {
+  if (mode.value !== 'week') return capitalize(monthFormat.format(dayAtNoon(selected.value)))
+  const first = dayAtNoon(days.value[0])
+  const last = dayAtNoon(days.value[6])
+  return (first.getMonth() === last.getMonth() ? first.getDate() : shortDay(first)) + '–' + shortDay(last)
+})
+function setFilter(value: CalendarFilter) {
+  filter.value = value
+  filtersOpen.value = false
 }
-
-const downloadSelectedEventIcs = () => {
-  if (!selectedSyncEvent.value) return
-  const icsContent = generateSingleEventIcs(selectedSyncEvent.value)
-  const filename = `${selectedSyncEvent.value.title.replace(/[^a-zA-Z0-9żźćńółęąśŻŹĆŃÓŁĘĄŚ_-]/g, '_')}.ics`
-  downloadIcsFile(filename, icsContent)
-  triggerToast('Pobrano plik planu (.ics)')
-  showEventSyncActionSheet.value = false
-}
-
-const eventSyncActionSheetButtons = computed(() => [
-  {
-    text: 'Kalendarz Google',
-    description: 'Otwórz w aplikacji Google lub przeglądarce',
-    icon: ioniconsLogoGoogle,
-    handler: () => {
-      addSelectedEventToGoogle()
-    }
-  },
-  {
-    text: 'Kalendarz Apple / Telefon (.ics)',
-    description: 'Pobierz plik do otwarcia na iPhone, iPad lub Mac',
-    icon: ioniconsLogoApple,
-    handler: () => {
-      downloadSelectedEventIcs()
-    }
-  },
-  {
-    text: 'Microsoft Outlook',
-    description: 'Dodaj do kalendarza Outlook online',
-    icon: ioniconsLogoWindows,
-    handler: () => {
-      addSelectedEventToOutlook()
-    }
-  },
-  {
-    text: 'Anuluj',
-    role: 'cancel',
-    handler: () => {
-      showEventSyncActionSheet.value = false
-    }
-  }
+const category = (value: EventItem['category']) => planCategories.find(cat => cat.value === value) ?? planCategories[5]
+// Keep subscriptions out of the editable event store, outgoing feeds and points.
+const visibleEvents = computed(() => [
+  ...eventsList.value.map(event => ({ event, lesson: false, allDay: false, cat: category(event.category) })),
+  ...lessons.value.map(item => ({
+    lesson: true, allDay: !!item.dates,
+    cat: { label: item.mine ? sources.value.find(s => s.id === item.sourceId)?.name || 'Zajęcia' : 'Plan zajęć',
+      tone: item.mine ? 'teal' : 'lilac' },
+    event: {
+      id: 'class-' + item.id, title: item.title, location: item.location,
+      start_time: item.dates ? item.dates.from + 'T00:00:00' : item.start,
+      end_time: item.dates ? item.dates.until + 'T00:00:00' : item.end, category: 'other',
+      planner_name: item.mine ? 'Ty' : partnerUser.value?.name || partnerTitle.value,
+      partnership_id: '', created_at: item.start
+    } as EventItem
+  }))
 ])
+const plans = computed(() => visibleEvents.value.flatMap(({ event, lesson, allDay, cat }) => {
+  if (filter.value && (lesson ? 'classes' : event.category) !== filter.value) return []
+  const range = planRange(event)
+  if (!range) return []
+  const span = range.end && range.last !== range.first
+    ? shortDay(range.start) + ' – ' + shortDay(allDay ? dayAtNoon(range.last) : range.end) : ''
+  return [{ ...range, event, lesson, allDay, cat, span, style: { '--tone': 'var(--dn-icon-' + cat.tone + ')' } }]
+}).sort((a, b) => a.start.getTime() - b.start.getTime()))
+type Plan = typeof plans.value[number]
 
-const addCurrentEditingEventToGoogle = () => {
-  if (!editingEventId.value) return
-  const ev = eventsList.value.find(e => e.id === editingEventId.value)
-  if (!ev) return
-  const url = generateGoogleCalendarUrl(ev)
-  if (typeof window !== 'undefined') window.open(url, '_blank', 'noopener')
-}
-
-const downloadCurrentEditingEventIcs = () => {
-  if (!editingEventId.value) return
-  const ev = eventsList.value.find(e => e.id === editingEventId.value)
-  if (!ev) return
-  const icsContent = generateSingleEventIcs(ev)
-  const filename = `${ev.title.replace(/[^a-zA-Z0-9żźćńółęąśŻŹĆŃÓŁĘĄŚ_-]/g, '_')}.ics`
-  downloadIcsFile(filename, icsContent)
-  triggerToast('Pobrano plik planu (.ics)')
-}
-
-const addCurrentEditingEventToOutlook = () => {
-  if (!editingEventId.value) return
-  const ev = eventsList.value.find(e => e.id === editingEventId.value)
-  if (!ev) return
-  const url = generateOutlookCalendarUrl(ev)
-  if (typeof window !== 'undefined') window.open(url, '_blank', 'noopener')
-}
-
-onMounted(async () => {
-  try {
-    await initFirebaseSync()
-  } catch (_) {}
+const laneCount = computed(() => short.value && narrow.value && days.value.length === 42 ? 2 : 3)
+const bars = computed(() => calendarBars(days.value, plans.value, laneCount.value))
+const cells = computed(() => days.value.map(day => {
+  const items = plans.value.filter(plan => plan.first <= day && day <= plan.last)
+  return {
+    day, items, number: Number(day.slice(-2)),
+    outside: mode.value === 'month' && day.slice(0, 7) !== selected.value.slice(0, 7),
+    label: fullDay(day) + ', liczba planów: ' + items.length
+  }
+}))
+const selectedSummary = computed(() => {
+  const items = cells.value.find(cell => cell.day === selected.value)?.items ?? []
+  if (!items.length) return filter.value ? 'Brak planów w tej kategorii' : 'Ten dzień jest wolny'
+  const first = items[0]
+  const time = first.allDay ? 'Cały dzień · ' : first.first === selected.value ? calendarTime(first.start) + ' · ' : ''
+  return time + first.event.title + (items.length > 1 ? '  +' + (items.length - 1) : '')
 })
-
-// Local date formatting helpers
-const formatLocalDate = (d: Date): string => {
-  const y = d.getFullYear()
-  const m = String(d.getMonth() + 1).padStart(2, '0')
-  const day = String(d.getDate()).padStart(2, '0')
-  return `${y}-${m}-${day}`
-}
-
-const toLocalIsoString = (date: Date): string => {
-  const y = date.getFullYear()
-  const m = String(date.getMonth() + 1).padStart(2, '0')
-  const day = String(date.getDate()).padStart(2, '0')
-  const hh = String(date.getHours()).padStart(2, '0')
-  const mm = String(date.getMinutes()).padStart(2, '0')
-  const ss = String(date.getSeconds()).padStart(2, '0')
-  return `${y}-${m}-${day}T${hh}:${mm}:${ss}`
-}
-
-const toDbTimestamp = (dateStr: string): string => {
-  if (!dateStr) return new Date().toISOString()
-  const d = new Date(dateStr)
-  return !isNaN(d.getTime()) ? d.toISOString() : new Date().toISOString()
-}
-
-const toDbEndTimestamp = (endTimeStr: string, startDateStr: string): string | null => {
-  if (!endTimeStr || !endTimeStr.trim()) return null
-  const trimmed = endTimeStr.trim()
-  let endD: Date | null = null
-
-  if (/^\d{2}:\d{2}(:\d{2})?$/.test(trimmed)) {
-    const datePart = startDateStr ? startDateStr.split('T')[0] : formatLocalDate(new Date())
-    const fullLocal = `${datePart}T${trimmed.substring(0, 5)}:00`
-    const d = new Date(fullLocal)
-    if (!isNaN(d.getTime())) endD = d
-  } else {
-    const timeMatch = trimmed.match(/T(\d{2}:\d{2}(:\d{2})?)/)
-    if (timeMatch && startDateStr) {
-      const datePart = startDateStr.split('T')[0]
-      const fullLocal = `${datePart}T${timeMatch[1].substring(0, 5)}:00`
-      const d = new Date(fullLocal)
-      if (!isNaN(d.getTime())) endD = d
-    } else {
-      const d = new Date(trimmed)
-      if (!isNaN(d.getTime())) endD = d
-    }
-  }
-
-  if (!endD) return null
-
-  // Ensure end time is strictly after start time
-  const startD = new Date(toDbTimestamp(startDateStr))
-  if (endD.getTime() <= startD.getTime()) {
-    // If within 12 hours earlier, assume it extends past midnight into the next day
-    if (startD.getTime() - endD.getTime() < 12 * 60 * 60 * 1000) {
-      endD = new Date(endD.getTime() + 24 * 60 * 60 * 1000)
-    }
-  }
-
-  return endD.toISOString()
-}
-
-// Calendar Navigation State
-const viewDate = ref(new Date())
-const selectedDateStr = ref(formatLocalDate(new Date()))
-const selectedDay = computed(() => new Date(`${selectedDateStr.value}T00:00:00`))
-
-// Modal State
-const showEventModal = ref(false)
-const isEditingMode = ref(false)
-const editingEventId = ref<string | null>(null)
-
-const modalForm = reactive({
-  title: '',
-  category: 'date' as EventItem['category'],
-  startTime: toLocalIsoString(new Date()),
-  endTime: '',
-  location: '',
-  description: '',
-  plannerName: 'Wspólnie',
-  isSurprise: false
-})
-
-const weekDaysShort = ['Pn', 'Wt', 'Śr', 'Cz', 'Pt', 'So', 'Nd']
-const monthNamesPl = [
-  'Styczeń', 'Luty', 'Marzec', 'Kwiecień', 'Maj', 'Czerwiec',
-  'Lipiec', 'Sierpień', 'Wrzesień', 'Październik', 'Listopad', 'Grudzień'
-]
-
-const eventCategories: Array<{ value: EventItem['category']; label: string }> = [
-  { value: 'date', label: 'Randka' },
-  { value: 'trip', label: 'Wyjazd' },
-  { value: 'home', label: 'Dom' },
-  { value: 'anniversary', label: 'Rocznica' },
-  { value: 'work', label: 'Wizyty / Praca' },
-  { value: 'other', label: 'Inne' }
-]
-const calendarCategories = [{ value: 'all', label: 'Całość' } as const, ...eventCategories]
-
-// Quick inspirations for couples
-const coupleIdeas: Array<{ title: string; category: EventItem['category']; location?: string; desc?: string }> = [
-  { title: 'Romantyczna kolacja', category: 'date', location: 'Ulubiona restauracja', desc: 'Wieczór tylko we dwoje' },
-  { title: 'Wieczór filmowy & popcorn', category: 'home', desc: 'Kocyk, film i pyszne przekąski' },
-  { title: 'Spacer i wspólna kawa', category: 'date', location: 'Park / kawiarnia', desc: 'Dobre rozmowy i relaks' },
-  { title: 'Weekendowy wyjazd', category: 'trip', desc: 'Mała ucieczka za miasto' },
-  { title: 'Wspólne gotowanie nowego dania', category: 'home', desc: 'Odkrywanie nowych smaków razem' }
-]
-
-// Month View Computed
-const currentYear = computed(() => viewDate.value.getFullYear())
-const currentMonthIndex = computed(() => viewDate.value.getMonth())
-const currentMonthName = computed(() => monthNamesPl[currentMonthIndex.value])
-
-const isCurrentMonthViewed = computed(() => {
-  const now = new Date()
-  return now.getFullYear() === currentYear.value && now.getMonth() === currentMonthIndex.value
-})
-
-const prevMonth = () => {
-  viewDate.value = new Date(currentYear.value, currentMonthIndex.value - 1, 1)
-}
-
-const nextMonth = () => {
-  viewDate.value = new Date(currentYear.value, currentMonthIndex.value + 1, 1)
-}
-
-// Touch swipe gestures for Month & Week navigation
-let calTouchStartX = 0
-let calTouchStartY = 0
-
-const onCalendarTouchStart = (e: TouchEvent) => {
-  e.stopPropagation()
-  calTouchStartX = e.changedTouches[0].screenX
-  calTouchStartY = e.changedTouches[0].screenY
-}
-
-const onCalendarTouchEnd = (e: TouchEvent) => {
-  e.stopPropagation()
-  if (!calTouchStartX) return
-  const deltaX = e.changedTouches[0].screenX - calTouchStartX
-  const deltaY = e.changedTouches[0].screenY - calTouchStartY
-  calTouchStartX = 0
-
-  if (Math.abs(deltaX) > 40 && Math.abs(deltaX) > Math.abs(deltaY) * 1.3) {
-    if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
-      navigator.vibrate(12)
-    }
-    if (deltaX < 0) {
-      nextMonth()
-    } else {
-      prevMonth()
-    }
-  }
-}
-
-const onWeekTouchStart = (e: TouchEvent) => {
-  e.stopPropagation()
-  calTouchStartX = e.changedTouches[0].screenX
-  calTouchStartY = e.changedTouches[0].screenY
-}
-
-const onWeekTouchEnd = (e: TouchEvent) => {
-  e.stopPropagation()
-  if (!calTouchStartX) return
-  const deltaX = e.changedTouches[0].screenX - calTouchStartX
-  const deltaY = e.changedTouches[0].screenY - calTouchStartY
-  calTouchStartX = 0
-
-  if (Math.abs(deltaX) > 40 && Math.abs(deltaX) > Math.abs(deltaY) * 1.3) {
-    if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
-      navigator.vibrate(12)
-    }
-    if (deltaX < 0) {
-      nextWeek()
-    } else {
-      prevWeek()
-    }
-  }
-}
-
-const handleSwipeCompleteEvent = (evt: EventItem) => {
-  animatedToggleEvent(evt.id)
-}
-
-const jumpToToday = () => {
-  const now = new Date()
-  viewDate.value = new Date(now.getFullYear(), now.getMonth(), 1)
-  selectedDateStr.value = formatLocalDate(now)
-}
-
-const selectDate = (dateStr: string) => {
-  selectedDateStr.value = dateStr
-  const [year, month] = dateStr.split('-').map(Number)
-  if (year && month && (year !== currentYear.value || month - 1 !== currentMonthIndex.value)) {
-    viewDate.value = new Date(year, month - 1, 1)
-  }
-}
-
-// Helpers
-const getDateOnly = (isoString: string) => {
-  if (!isoString) return ''
-  try {
-    const d = new Date(isoString)
-    if (!isNaN(d.getTime())) {
-      return formatLocalDate(d)
-    }
-  } catch (_) {}
-  return isoString.split('T')[0] || ''
-}
-
-const formatTimeOnly = (isoString: string) => {
-  try {
-    if (!isoString) return ''
-    if (/^\d{2}:\d{2}(:\d{2})?$/.test(isoString)) {
-      return isoString.substring(0, 5)
-    }
-    const d = new Date(isoString)
-    if (!isNaN(d.getTime())) {
-      const hh = String(d.getHours()).padStart(2, '0')
-      const mm = String(d.getMinutes()).padStart(2, '0')
-      return `${hh}:${mm}`
-    }
-    const match = isoString.match(/T(\d{2}:\d{2})/)
-    return match ? match[1] : ''
-  } catch {
-    return ''
-  }
-}
-
-const getMapsUrl = (location: string) => {
-  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(location)}`
-}
-
-// Category Helpers
-const getCategoryLabel = (category: string) => {
-  const c = eventCategories.find(cat => cat.value === category)
-  return c ? c.label : 'Plan'
-}
-
-// Filtered events
-const filteredEventsList = computed(() => {
-  if (selectedCategoryFilter.value === 'all') return eventsList.value
-  return eventsList.value.filter(e => e.category === selectedCategoryFilter.value)
-})
-
-// Next Big Event for Hero Banner
-const featuredUpcomingEvent = computed(() => {
-  const now = Date.now() - 3600000 // 1 hour grace
-  const upcoming = filteredEventsList.value
-    .filter(e => !e.is_completed && new Date(e.start_time).getTime() >= now)
-    .sort((a, b) => new Date(a.start_time).getTime() - new Date(b.start_time).getTime())
-  return upcoming[0] || null
-})
-
-// Grid Cells for Month View
-interface CalendarCell {
-  dateStr: string
-  dayNumber: number
-  isCurrentMonth: boolean
-  isToday: boolean
-  events: EventItem[]
-}
-
-const calendarCells = computed<CalendarCell[]>(() => {
-  const year = currentYear.value
-  const month = currentMonthIndex.value
-  const todayStr = formatLocalDate(new Date())
-
-  const firstDayOfMonth = new Date(year, month, 1)
-  const lastDayOfMonth = new Date(year, month + 1, 0)
-  
-  let startDayOfWeek = firstDayOfMonth.getDay() - 1
-  if (startDayOfWeek === -1) startDayOfWeek = 6
-
-  const totalDays = lastDayOfMonth.getDate()
-  const prevMonthLastDay = new Date(year, month, 0).getDate()
-
-  const cells: CalendarCell[] = []
-
-  // 1. Previous month trailing days
-  for (let i = startDayOfWeek - 1; i >= 0; i--) {
-    const day = prevMonthLastDay - i
-    const d = new Date(year, month - 1, day)
-    const dateStr = formatLocalDate(d)
-    cells.push({
-      dateStr,
-      dayNumber: day,
-      isCurrentMonth: false,
-      isToday: dateStr === todayStr,
-      events: filteredEventsList.value.filter(e => getDateOnly(e.start_time) === dateStr)
+const groups = computed(() => {
+  if (mode.value !== 'agenda') {
+    const current = cells.value.find(cell => cell.day === selected.value)!
+    if (mode.value === 'month') return [current]
+    const seen = new Set(current.items)
+    const others = cells.value.map(cell => {
+      const items = cell.items.filter(item => !seen.has(item))
+      items.forEach(item => seen.add(item))
+      return { day: cell.day, items }
     })
+    return [current, ...others.filter(cell => cell.items.length)]
   }
-
-  // 2. Current month days
-  for (let day = 1; day <= totalDays; day++) {
-    const d = new Date(year, month, day)
-    const dateStr = formatLocalDate(d)
-    cells.push({
-      dateStr,
-      dayNumber: day,
-      isCurrentMonth: true,
-      isToday: dateStr === todayStr,
-      events: filteredEventsList.value.filter(e => getDateOnly(e.start_time) === dateStr)
-    })
+  const text = query.value.trim().toLocaleLowerCase('pl')
+  const result = new Map<string, Plan[]>()
+  for (const plan of plans.value) {
+    const { event } = plan
+    const status = event.is_completed ? 'done' : plan.last < today.value ? 'past' : 'next'
+    if (status !== list.value) continue
+    if (text && ![event.title, event.location, event.description].some(field => field?.toLocaleLowerCase('pl').includes(text))) continue
+    const items = result.get(plan.first) ?? []
+    items.push(plan)
+    result.set(plan.first, items)
   }
-
-  // 3. Next month leading days
-  const remaining = (7 - (cells.length % 7)) % 7
-  for (let day = 1; day <= remaining; day++) {
-    const d = new Date(year, month + 1, day)
-    const dateStr = formatLocalDate(d)
-    cells.push({
-      dateStr,
-      dayNumber: day,
-      isCurrentMonth: false,
-      isToday: dateStr === todayStr,
-      events: filteredEventsList.value.filter(e => getDateOnly(e.start_time) === dateStr)
-    })
-  }
-
-  return cells
+  const entries = Array.from(result, ([day, items]) => ({ day, items }))
+  return list.value === 'next' ? entries : entries.reverse()
+})
+const upcoming = computed(() => {
+  if (mode.value !== 'month') return null
+  const next = plans.value.find(plan => !plan.event.is_completed && plan.start >= now.value)
+  return next && next.first !== selected.value ? next : null
 })
 
-// Current Week Days (Week View Strip)
-const currentWeekDays = computed(() => {
-  const base = selectedDay.value
-  let dayOfWeek = base.getDay() - 1
-  if (dayOfWeek === -1) dayOfWeek = 6
-
-  const monday = new Date(base)
-  monday.setDate(base.getDate() - dayOfWeek)
-
-  const todayStr = formatLocalDate(new Date())
-  const weekDays = []
-
-  for (let i = 0; i < 7; i++) {
-    const d = new Date(monday)
-    d.setDate(monday.getDate() + i)
-    const dateStr = formatLocalDate(d)
-    weekDays.push({
-      dateStr,
-      date: d,
-      dayNumber: d.getDate(),
-      dayNameShort: weekDaysShort[i],
-      isToday: dateStr === todayStr,
-      events: filteredEventsList.value.filter(e => getDateOnly(e.start_time) === dateStr)
-    })
-  }
-  return weekDays
-})
-
-const weekRangeFormat = new Intl.DateTimeFormat('pl-PL', { day: 'numeric', month: 'short' })
-const formatWeekRangeLabel = computed(() =>
-  weekRangeFormat.formatRange(currentWeekDays.value[0]!.date, currentWeekDays.value[6]!.date).replace(/[–—]/g, '-')
-)
-
-const prevWeek = () => {
-  const cur = new Date(selectedDay.value)
-  cur.setDate(cur.getDate() - 7)
-  selectDate(formatLocalDate(cur))
+function navigate(step: number) {
+  selected.value = mode.value === 'week' ? shiftDay(selected.value, step * 7) : shiftMonth(selected.value, step)
+}
+function chooseDay(day: string) {
+  selected.value = day
+  if (pocketMonth.value) dayOpen.value = true
+}
+function jump(event: Event) {
+  const day = (event.target as HTMLInputElement).value
+  if (/^[1-9]\d{3}-\d{2}-\d{2}$/.test(day)) selected.value = day
+}
+async function dayKey(event: KeyboardEvent, day: string) {
+  const step = { ArrowRight: 1, ArrowLeft: -1, ArrowUp: -7, ArrowDown: 7 }[event.key]
+  if (!step) return
+  event.preventDefault()
+  const grid = (event.currentTarget as HTMLElement).parentElement
+  selected.value = shiftDay(day, step)
+  await nextTick()
+  grid?.querySelector<HTMLButtonElement>(`[data-day="${selected.value}"]`)?.focus()
+}
+let touch: Touch | null = null
+function touchStart(event: TouchEvent) {
+  touch = event.touches.length === 1 ? event.touches[0] : null
+}
+function touchEnd(event: TouchEvent) {
+  if (!touch) return
+  const dx = event.changedTouches[0].clientX - touch.clientX
+  const dy = event.changedTouches[0].clientY - touch.clientY
+  touch = null
+  if (Math.abs(dx) > 55 && Math.abs(dx) > 1.6 * Math.abs(dy)) navigate(dx < 0 ? 1 : -1)
 }
 
-const nextWeek = () => {
-  const cur = new Date(selectedDay.value)
-  cur.setDate(cur.getDate() + 7)
-  selectDate(formatLocalDate(cur))
+async function addPlan(day = mode.value === 'agenda' ? today.value : selected.value) {
+  if (dayOpen.value) await details.value?.dismiss()
+  editor.value?.open(day, filter.value && filter.value !== 'classes' ? filter.value : 'date')
+}
+async function editPlan(event: EventItem) {
+  if (dayOpen.value) await details.value?.dismiss()
+  editor.value?.open(selected.value, event.category, event)
+}
+function onSaved(day: string, cat: EventItem['category']) {
+  selected.value = day
+  if (filter.value && filter.value !== cat) setFilter(null)
+  if (mode.value === 'agenda') mode.value = 'month'
+  content.value?.$el.scrollToTop(0)
 }
 
-// Selected day events
-const filteredSelectedDayEvents = computed(() => {
-  return filteredEventsList.value.filter(e => getDateOnly(e.start_time) === selectedDateStr.value)
-})
-
-// Formatted label for selected day
-const formattedSelectedDate = computed(() =>
-  selectedDay.value.toLocaleDateString('pl-PL', { weekday: 'long', day: 'numeric', month: 'long' })
-)
-
-// Agenda / Upcoming Events
-const filteredUpcomingEvents = computed(() => {
-  const now = Date.now() - 86400000
-  return filteredEventsList.value.filter(e => !e.is_completed && new Date(e.start_time).getTime() >= now)
-})
-
-const groupedAgenda = computed(() => {
-  const upcoming = filteredUpcomingEvents.value
-  const completed = filteredEventsList.value
-    .filter(e => e.is_completed)
-    .sort((a, b) => new Date(b.start_time).getTime() - new Date(a.start_time).getTime())
-  return { upcoming, completed }
-})
-
-const formatFullDate = (dateStr: string) => {
-  try {
-    const d = new Date(dateStr)
-    return d.toLocaleDateString('pl-PL', {
-      weekday: 'short',
-      day: 'numeric',
-      month: 'short',
-      hour: '2-digit',
-      minute: '2-digit',
-      hour12: false
-    })
-  } catch {
-    return dateStr
-  }
+async function toggle(id: string) {
+  if (busy.value.has(id)) return
+  busy.value.add(id)
+  try { await toggleEventCompleted(id) } finally { busy.value.delete(id) }
 }
-
-const getCountdownLabel = (dateStr: string) => {
-  try {
-    const target = new Date(dateStr)
-    const now = new Date()
-    const targetDate = new Date(target.getFullYear(), target.getMonth(), target.getDate()).getTime()
-    const nowDate = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
-    const diffDays = Math.round((targetDate - nowDate) / (1000 * 60 * 60 * 24))
-
-    if (diffDays === 0) return 'Dzisiaj'
-    if (diffDays === 1) return 'Jutro'
-    if (diffDays === 2) return 'Pojutrze'
-    if (diffDays > 2) return `Za ${diffDays} dni`
-    if (diffDays === -1) return 'Wczoraj'
-    return `${Math.abs(diffDays)} dni temu`
-  } catch {
-    return ''
-  }
-}
-
-// Modal Handlers
-const openAddModalForDate = (dateStr: string) => {
-  isEditingMode.value = false
-  editingEventId.value = null
-  modalForm.title = ''
-  modalForm.category = 'date'
-  modalForm.startTime = `${dateStr}T19:00:00`
-  modalForm.endTime = ''
-  modalForm.location = ''
-  modalForm.description = ''
-  modalForm.plannerName = 'Wspólnie'
-  modalForm.isSurprise = false
-  showEventModal.value = true
-}
-
-const applyIdeaToForm = (idea: { title: string; category: EventItem['category']; location?: string; desc?: string }) => {
-  modalForm.title = idea.title
-  modalForm.category = idea.category
-  if (idea.location) modalForm.location = idea.location
-  if (idea.desc) modalForm.description = idea.desc
-}
-
-const openEditModal = (evt: EventItem) => {
-  isEditingMode.value = true
-  editingEventId.value = evt.id
-  modalForm.title = evt.title
-  modalForm.category = evt.category
-  const startD = new Date(evt.start_time)
-  modalForm.startTime = !isNaN(startD.getTime()) ? toLocalIsoString(startD) : evt.start_time
-  if (evt.end_time) {
-    const endD = new Date(evt.end_time)
-    modalForm.endTime = !isNaN(endD.getTime()) ? toLocalIsoString(endD) : evt.end_time
-  } else {
-    modalForm.endTime = ''
-  }
-  modalForm.location = evt.location || ''
-  modalForm.description = evt.description || ''
-  modalForm.plannerName = evt.planner_name || 'Wspólnie'
-  modalForm.isSurprise = !!evt.is_surprise
-  showEventModal.value = true
-}
-
-const closeEventModal = () => {
-  showEventModal.value = false
-  isEditingMode.value = false
-  editingEventId.value = null
-}
-
-const isSubmitting = ref(false)
-
-const handleSaveEvent = async () => {
-  if (isSubmitting.value) return
-  const cleanTitle = modalForm.title.trim().slice(0, 100)
-  if (!cleanTitle) {
-    if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
-      navigator.vibrate(40)
-    }
-    triggerToast('Wpisz nazwę wydarzenia przed zapisaniem', { type: 'warning' })
-    return
-  }
-
-  isSubmitting.value = true
-  try {
-    const startTimestamp = toDbTimestamp(modalForm.startTime)
-    const endTimestamp = toDbEndTimestamp(modalForm.endTime, modalForm.startTime)
-    const cleanLocation = modalForm.location.trim().slice(0, 100) || null
-    const cleanDesc = modalForm.description.trim().slice(0, 500) || null
-
-    if (isEditingMode.value && editingEventId.value) {
-      const saved = await updateEvent(editingEventId.value, {
-        title: cleanTitle,
-        category: modalForm.category,
-        start_time: startTimestamp,
-        end_time: endTimestamp,
-        location: cleanLocation,
-        description: cleanDesc,
-        planner_name: modalForm.plannerName,
-        is_surprise: modalForm.isSurprise
-      })
-      if (!saved) return
-    } else {
-      const saved = await addEvent(
-        cleanTitle,
-        modalForm.category,
-        startTimestamp,
-        cleanDesc || '',
-        cleanLocation || '',
-        endTimestamp || '',
-        modalForm.isSurprise,
-        modalForm.plannerName
-      )
-      if (!saved) return
-    }
-
-    closeEventModal()
-  } finally {
-    isSubmitting.value = false
-  }
-}
-
-const confirmDeleteEvent = async (id: string, title: string) => {
-  const confirmed = await confirm({
-    title: 'Usuń plan',
-    message: `Czy na pewno chcesz usunąć plan "${title}"?`,
-    itemHighlight: title,
-    confirmText: 'Usuń',
-    cancelText: 'Anuluj',
-    type: 'danger',
-    icon: 'trash'
+async function remove(event: EventItem) {
+  if (busy.value.has(event.id)) return
+  const accepted = await confirm({
+    title: 'Usuń plan', message: 'Usunąć ten plan ze wspólnego terminarza?', itemHighlight: event.title,
+    confirmText: 'Usuń', cancelText: 'Anuluj', type: 'danger', icon: 'trash'
   })
-  if (confirmed) {
-    if (deletingEventIds.value.has(id)) return
-    if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
-      navigator.vibrate([10, 30, 10])
-    }
-    deletingEventIds.value.add(id)
-    setTimeout(async () => {
-      try {
-        await deleteEvent(id)
-      } finally {
-        deletingEventIds.value.delete(id)
-      }
-    }, 240)
-  }
+  if (!accepted) return
+  busy.value.add(event.id)
+  try { await deleteEvent(event.id) } finally { busy.value.delete(event.id) }
 }
-
-const handleRefresh = async (event: any) => {
-  try {
-    await initFirebaseSync()
-  } catch (_) {}
-  finally {
-    event.target.complete()
-  }
+const actions = ref<EventItem | null>(null)
+const exportPlan = ref<EventItem | null>(null)
+const cancel = { text: 'Anuluj', role: 'cancel' }
+const actionButtons = computed(() => {
+  const event = actions.value
+  return event ? [
+    { text: 'Edytuj plan', icon: pencilOutline, handler: () => editPlan(event) },
+    { text: 'Dodaj do innego kalendarza', icon: calendarOutline, handler: () => { exportPlan.value = event } },
+    { text: 'Usuń plan', role: 'destructive', icon: trashOutline, handler: () => remove(event) },
+    cancel
+  ] : []
+})
+const exportButtons = computed(() => {
+  const event = exportPlan.value
+  return event ? [
+    { text: 'Kalendarz Google', icon: logoGoogle, handler: () => { window.open(generateGoogleCalendarUrl(event), '_blank', 'noopener') } },
+    { text: 'Apple / plik .ics', icon: logoApple, handler: () => {
+      downloadIcsFile(event.title.replace(/[^\p{L}\p{N}_-]/gu, '_') + '.ics', generateSingleEventIcs(event))
+      triggerToast('Pobrano plik planu (.ics)')
+    } },
+    { text: 'Microsoft Outlook', icon: logoWindows, handler: () => { window.open(generateOutlookCalendarUrl(event), '_blank', 'noopener') } },
+    cancel
+  ] : []
+})
+async function refresh(event?: CustomEvent) {
+  try { await Promise.all([initFirebaseSync(), reload()]) }
+  catch { triggerToast('Nie udało się odświeżyć terminarza.', { type: 'warning' }) }
+  finally { await (event?.target as HTMLIonRefresherElement | undefined)?.complete() }
 }
+function tick() {
+  const followToday = selected.value === today.value
+  now.value = new Date()
+  if (followToday) selected.value = today.value
+}
+let timer: ReturnType<typeof setInterval>
+onMounted(() => {
+  shortScreen?.addEventListener('change', resizeHeight)
+  narrowScreen?.addEventListener('change', resizeCalendar)
+  void refresh()
+  timer = setInterval(tick, 60_000)
+  document.addEventListener('visibilitychange', tick)
+})
+onUnmounted(() => {
+  shortScreen?.removeEventListener('change', resizeHeight)
+  narrowScreen?.removeEventListener('change', resizeCalendar)
+  clearInterval(timer)
+  document.removeEventListener('visibilitychange', tick)
+})
 </script>
 
 <style scoped>
-.calendar-page-content {
-  --background: var(--dn-canvas);
-}
-
-.calendar-content-wrap {
-  margin-inline: auto;
-  padding: 12px var(--calendar-gutter) 20px;
-}
-
-.section-page--calendar {
-  --calendar-gutter: clamp(12px, 4vw, 24px);
-  --calendar-width: 640px;
-  --calendar-ring: color-mix(in srgb, var(--dn-icon-fill) 53%, var(--dn-bg));
-}
-.calendar-content-wrap,.dn-page-header { max-width: var(--calendar-width); }
-.dn-page-header { margin-inline: auto; padding-inline: var(--calendar-gutter); }
-.header-action-row { display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px; gap: 8px; }
-.header-action-row > :first-child { grid-area: 1 / 2; text-align: center; }
-.header-buttons-group { display: contents; }
-.header-buttons-group button { grid-area: 1 / 1; width: 44px; height: 44px; border-radius: 50%; }
-.header-buttons-group button:last-child { grid-column: 3; }
+.section-page--calendar { --gutter: clamp(12px, 4vw, 26px); --limit: 1150px; }
+.planner-bg { --background: var(--dn-canvas); }
+.planner, .planner-header { max-width: var(--limit); margin-inline: auto; padding-inline: var(--gutter); color: var(--dn-ink); }
+.planner-header { display: grid; grid-template-columns: 44px 1fr 44px; align-items: center; text-align: center; }
+.planner-header button { height: 44px; width: 44px; border-radius: 50%; }
+.planner-header .new-plan { --dn-button-surface: var(--dn-ink); --dn-button-ink: var(--dn-bg); }
+.new-plan ion-icon { color: inherit; font-size: 24px; }
 .dn-header-title { justify-content: center; margin: 0; font-size: 25px; }
-.header-status-line { margin-top: 3px; color: var(--dn-muted); font-size: 11px; }
-
-.view-mode-bar { margin: 0 0 10px; }
-.view-mode-bar .dn-subtabs {
-  display: grid;
-  grid-template-columns: repeat(3,minmax(0,1fr));
-  gap: 3px;
-  padding: 3px;
-  border: 0;
-  border-radius: 999px;
-  background: var(--dn-accent);
+.planner-header small { font-size: 12px; color: var(--dn-muted); }
+.planner { padding-top: 10px; padding-bottom: 32px; font-size: 14px; font-variant-numeric: tabular-nums; }
+.week-rest { margin: 0 -20px; padding: 11px 20px; background: var(--dn-canvas); color: var(--dn-accent-ink); font-size: 14px; font-weight: 750; }
+:is(.planner,.schedule) button, .place { display: flex; align-items: center; justify-content: center; gap: 6px; background: transparent; padding: 0; color: inherit; font: inherit; font-weight: 750; line-height: 1.3; }
+:is(.planner,.schedule) button:focus-visible, :is(.planner,.schedule) a:focus-visible, .month-label:focus-within { outline: 2px solid var(--dn-accent-ink); outline-offset: -2px; }
+:is(.planner,.schedule) ion-icon { flex: none; font-size: 18px; }
+.tools, .month-nav, .views, .filters, .day-header, .agenda-tools div, .agenda-tools label { display: flex; align-items: center; }
+.tools { gap: 10px; margin-bottom: 12px; }
+.views { flex: 1; padding: 4px; background: var(--dn-accent); border-radius: 16px; }
+.views button, .agenda-tools button { flex: 1; min-height: 38px; border-radius: 12px; color: var(--dn-accent-ink); }
+.views button[aria-pressed=true], .agenda-tools button[aria-pressed=true] { background: white; color: var(--dn-ink); box-shadow: 0 2px 6px #24343312; }
+.views ion-icon { font-size: 16px; }
+.planner .filter-toggle { height: 44px; width: 44px; background: var(--dn-bg); border: 1px solid var(--dn-line); border-radius: 15px; }
+.filter-toggle ion-icon { font-size: 21px; }
+.planner .filter-toggle[aria-expanded=true] { color: white; background: var(--dn-ink); }
+.filters { gap: 6px; flex-wrap: wrap; margin-bottom: 12px; }
+.filters button, .planner .clear-filter { min-height: 38px; padding: 0 11px; border-radius: 12px; background: white; font-size: 13px; }
+.filters button[aria-pressed=true], .planner .clear-filter { background: var(--dn-ink); color: white; }
+.planner .clear-filter { margin-bottom: 12px; }
+.workspace { display: grid; gap: 14px; align-items: start; grid-template-columns: minmax(0, 1fr); }
+.calendar-card, .schedule { min-width: 0; border-radius: 22px; background: var(--dn-bg); border: 1px solid var(--dn-line); overflow: hidden; }
+.calendar-card { touch-action: pan-y; }
+.month-nav { padding: 9px 8px 6px 16px; }
+.month-label { position: relative; display: flex; gap: 5px; align-items: center; flex: 1; min-width: 0; min-height: 42px; font-size: clamp(17px, 4.7vw, 22px); letter-spacing: -.025em; }
+.month-label strong { font-weight: 850; }
+.month-label ion-icon { font-size: 14px; color: var(--dn-muted); }
+.month-label input { opacity: 0; position: absolute; inset: 0; width: 100%; height: 100%; cursor: pointer; }
+.month-label input::-webkit-calendar-picker-indicator { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; }
+.month-nav button { width: 40px; height: 40px; border-radius: 12px; }
+.month-nav .today { background: var(--dn-accent); color: var(--dn-accent-ink); width: 53px; font-size: 14px; margin-right: 4px; }
+.days { display: grid; grid-template-columns: repeat(7,minmax(0, 1fr)); }
+.weekday { color: var(--dn-muted); font-weight: 700; font-size: 12px; text-align: center; padding: 5px 0 9px; }
+.days > :nth-child(7n), .days > :nth-child(7n-1) { background: color-mix(in srgb, var(--dn-canvas) 42%, white); }
+.days .day { position: relative; flex-direction: column; min-width: 0; gap: 1px; min-height: clamp(46px, 6.1vh, 58px); font-size: 15px; border-top: 1px solid var(--dn-line); }
+.day:not(:nth-child(7n)) { border-right: 1px solid var(--dn-line); }
+.day .number { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; }
+.day.outside { color: var(--dn-muted); font-weight: 450; }
+.day[aria-current] .number { background: var(--dn-accent-deep); color: var(--dn-accent-ink); font-weight: 900; }
+.day[aria-pressed=true] { background: var(--dn-canvas); }
+.day[aria-pressed=true] .number { background: var(--dn-ink); color: white; }
+.marks { display: flex; align-items: center; gap: 3px; height: 8px; font-size: 11px; }
+.marks i { width: 6px; height: 6px; background: var(--tone); border-radius: 50%; }
+.marks i.done { background: transparent; border: 1px solid var(--dn-muted); }
+.previews { display: none; }
+.schedule { padding: 0 clamp(12px, 3.8vw, 20px); color: var(--dn-ink); font-size: 14px; font-variant-numeric: tabular-nums; }
+.day-header { justify-content: space-between; gap: 6px; min-height: 64px; }
+.day-header h2 { margin: 0; font-size: 18px; font-weight: 830; letter-spacing: -.025em; }
+.day-header button, .empty button { min-height: 40px; padding: 0 12px; border-radius: 13px; color: var(--dn-accent-ink); background: var(--dn-accent); gap: 3px; }
+.day-group + .day-group, .plan, .upcoming, .day-group .empty { border-top: 1px solid var(--dn-line); }
+.empty { display: flex; flex-direction: column; align-items: center; gap: 9px; padding: 24px 0; color: var(--dn-muted); font-weight: 650; }
+.day-group .empty { flex-direction: row; justify-content: center; flex-wrap: wrap; padding: 18px 0; }
+.plan { --clock: 56px; display: grid; grid-template-columns: var(--clock) minmax(0,1fr) 80px; padding: 11px 0; position: relative; min-height: 80px; }
+.plan .event-main { grid-area: 1/1/2/3; align-items: start; text-align: left; justify-content: start; gap: 0; min-width: 0; padding-block: 4px; }
+.plan .lesson { display: flex; grid-column: 1/-1; font-weight: 750; line-height: 1.3; }
+.planner .sync-warning { flex: none; min-height: 32px; color: var(--dn-accent-ink); font-size: 13px; }
+.time { width: var(--clock); flex: none; font-size: 15px; padding-top: 1px; }
+.time.all-day { font-size: 13px; padding-right: 10px; }
+.time small { display: block; color: var(--dn-muted); font-weight: 600; margin-top: 6px; }
+.summary { display: grid; gap: 6px; min-width: 0; overflow-wrap: anywhere; }
+.summary strong { font-size: 17px; font-weight: 800; }
+.metadata, .metadata span { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; }
+.metadata, .summary small { font-size: 12px; color: var(--dn-muted); }
+.metadata ion-icon { font-size: 14px; }
+.tag, .previews span { color: var(--dn-ink); background: color-mix(in srgb, var(--tone) 24%, white); border-radius: 6px; padding: 3px 7px; }
+.plan .note { grid-column: 2/-1; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; text-align: left; color: var(--dn-muted); font-weight: 500; line-height: 1.45; }
+.plan .place { grid-column: 2/-1; justify-content: start; font-size: 13px; font-weight: 650; min-height: 34px; overflow-wrap: anywhere; color: var(--dn-accent-ink); text-underline-offset: 3px; }
+.place ion-icon { font-size: 15px; }
+.plan .complete, .plan .more { position: absolute; right: -4px; width: 44px; height: 44px; border-radius: 50%; color: var(--dn-muted); }
+.plan .complete { top: 9px; right: 40px; }
+.plan .more { top: 9px; }
+.complete ion-icon { font-size: 24px; }
+.more ion-icon { font-size: 21px; }
+.completed .complete { color: var(--dn-accent-ink); }
+.completed strong, .previews .done { text-decoration: line-through; color: var(--dn-muted); }
+.schedule .upcoming { width: 100%; padding: 15px 0; gap: 12px; color: var(--dn-accent-ink); text-align: left; }
+.upcoming span { flex: 1; min-width: 0; }
+.upcoming strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dn-ink); margin-top: 3px; font-size: 15px; }
+.agenda-tools label { background: white; padding: 0 13px; border-radius: 15px; border: 1px solid var(--dn-line); gap: 8px; }
+.agenda-tools input { flex: 1; min-width: 0; background: transparent; border: 0; height: 46px; font-size: 16px; }
+.agenda-tools div { margin-top: 10px; }
+.agenda-tools button { font-size: 13px; padding-inline: 5px; }
+@media (max-width: 370px) {
+  .views ion-icon { display: none; }
+  .month-nav { padding-left: 9px; }
+  .month-label { font-size: 15px; gap: 2px; }
+  .month-nav button { width: 36px; }
+  .month-nav .today { width: 43px; margin-right: 0; }
+  .day-header h2 { font-size: 16px; }
+  .agenda-tools button { font-size: 12px; }
 }
-.view-mode-bar .dn-subtab {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 5px;
-  min-width: 0;
-  --dn-button-surface: var(--dn-button-state,transparent);
-  min-height: 44px;
-  padding: 4px 3px;
-  border-radius: 999px;
-  font-size: clamp(11px,3.4vw,13px);
+@media (min-width: 700px) {
+  .tools { max-width: 460px; }
+  .marks { display: none; }
+  .previews { display: grid; gap: 3px; width: 100%; font-size: 12px; text-align: left; }
+  .previews span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; overflow: hidden; }
+  .previews small { font-size: 11px; padding-left: 6px; }
+  .days .day { justify-content: start; min-height: 100px; padding: 5px; align-items: start; }
+  .weekday { text-align: left; padding-left: 13px; }
+  .month-nav { padding: 12px 14px 10px 18px; }
+  .list-mode { max-width: 760px; }
+  .list-mode .tools { max-width: none; }
 }
-.view-mode-bar .dn-subtab ion-icon { display: block; flex: none; }
-.view-mode-bar .dn-subtab.active { --dn-button-surface: var(--dn-bg); box-shadow: 0 1px 4px var(--dn-accent-press); }
-.view-mode-bar .dn-subtab.active::after { display: none; }
-
-.category-filters {
-  display: grid;
-  grid-template-columns: repeat(7, minmax(0, 1fr));
-  gap: 1px;
-  margin-bottom: 12px;
+@media (min-width: 980px) {
+  .workspace:has(.calendar-card) { grid-template-columns: minmax(0, 1fr) minmax(335px, 33%); gap: 18px; }
+  .calendar-card { position: sticky; top: 8px; }
 }
-.category-filter {
-  --filter-tone: var(--dn-icon-fill);
-  --dn-button-surface: var(--dn-button-state,transparent);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 4px;
-  min-width: 0;
-  min-height: 56px;
-  padding: 4px 0;
-  border-radius: 15px;
-  font-size: clamp(10px, 2.6vw, 12px);
-  font-weight: 650;
-  white-space: nowrap;
+.calendar-card:not(.week) .day {
+  --bar-height: 19px;
+  justify-content: flex-start; align-items: center; min-height: 106px; padding: 4px 0 0;
+  border-radius: 0; overflow: visible;
 }
-.category-filter:is([data-category="date"], [data-category="anniversary"]) { --filter-tone: var(--dn-icon-rose); }
-.category-filter[data-category="trip"] { --filter-tone: var(--dn-icon-sky); }
-.category-filter[data-category="home"] { --filter-tone: var(--dn-icon-mint); }
-.category-filter[data-category="work"] { --filter-tone: var(--dn-icon-honey); }
-.category-filter[data-category="other"] { --filter-tone: var(--dn-icon-lilac); }
-.category-filter-icon {
-  display: grid;
-  place-items: center;
-  width: 32px;
-  height: 32px;
-  border-radius: 50%;
-  background: color-mix(in srgb, var(--filter-tone) var(--dn-tint-share), var(--dn-bg));
-  color: color-mix(in srgb, var(--filter-tone) 58%, var(--dn-ink));
+.bar {
+  position: absolute; z-index: 1; pointer-events: none;
+  left: 1px; top: calc(35px + var(--row) * (var(--bar-height) + 2px));
+  width: calc(var(--span) * (100% + 1px) - 3px); height: var(--bar-height);
+  overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-align: left;
+  font-size: 12px; line-height: var(--bar-height); font-weight: 750; padding-inline: 4px;
+  background: color-mix(in srgb, var(--tone) 36%, var(--dn-bg)); color: var(--dn-ink); border-radius: 4px;
 }
-.calendar-card,.week-strip-card,.selected-day-card {
-  margin: 0 0 14px;
-  padding: clamp(9px, 3vw, 20px);
-  border: 1px solid var(--dn-line);
-  border-radius: 28px;
-  background: var(--dn-bg);
-  box-shadow: none;
+.bar.done { text-decoration: line-through; background: var(--dn-canvas); color: var(--dn-muted); }
+.overflow-count { position: absolute; top: 10px; right: 3px; font-size: 11px; color: var(--dn-accent-ink); }
+.calendar-card:not(.week) .day:nth-child(7n) { background: color-mix(in srgb, var(--dn-icon-rose) 6%, white); }
+.calendar-card:not(.week) .day:nth-child(7n-1) { background: color-mix(in srgb, var(--dn-icon-sky) 7%, white); }
+.calendar-card:not(.week) .day[aria-pressed=true] { box-shadow: inset 0 0 0 1.5px var(--dn-icon-fill); }
+.calendar-card:not(.week) .day[aria-current] .number { background: var(--dn-accent-ink); color: var(--dn-bg); }
+.calendar-card:not(.week) .day:not([aria-current]) .number { background: transparent; color: inherit; }
+.calendar-card:not(.week) .weekday { text-align: center; padding-inline: 0; }
+.pocket-header, .step-month, .month-actions { display: flex; align-items: center; }
+.pocket-header { padding-inline: 5px 12px; color: var(--dn-ink); }
+.pocket-header button, .pocket-header a, .step-month button {
+  display: grid; place-items: center; color: var(--dn-accent-ink); width: 42px; height: 42px;
+  font-size: 21px; background: transparent; border-radius: 12px;
 }
-.month-nav-bar,.week-strip-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
-.month-label-group { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px; min-width: 0; }
-.month-label,.week-strip-title { margin: 0; color: var(--dn-ink); font-size: 17px; font-weight: 750; text-align: center; }
-.today-chip-btn { padding: 5px 9px; border-radius: 999px; font-size: 11px; font-weight: 700; cursor: pointer; }
-.nav-arrow-btn {
-  --dn-button-surface: var(--dn-button-state,var(--dn-accent));
-  display: grid;
-  place-items: center;
-  width: 44px;
-  height: 44px;
-  flex: none;
-  border-radius: 50%;
-  font-size: 17px;
-  cursor: pointer;
+.pocket-header .today { font-size: 14px; font-weight: 800; background: var(--dn-bg); width: 54px; margin-left: 4px; }
+.pocket-header .filtered, .pocket-header [aria-expanded=true] { background: var(--dn-accent-deep); }
+.pocket-header h1 { margin: 0; font-weight: 850; }
+.compact-calendar .planner { padding: 3px 6px 0; max-width: none; }
+.compact-calendar .tools { margin: 0 5px 8px; gap: 6px; max-width: none; }
+.compact-calendar .tools, .compact-calendar .filters, .compact-calendar .clear-filter { flex: none; }
+.compact-calendar .clear-filter { align-self: flex-start; }
+.compact-calendar .views { border-radius: 14px; padding: 3px; }
+.compact-calendar .views button { font-size: 13px; min-height: 36px; gap: 4px; }
+.compact-calendar .step-month ion-icon { font-size: 20px; }
+.compact-calendar .week { padding-top: 6px; }
+.compact-calendar .agenda-add { width: 84px; height: 42px; border-radius: 14px; color: var(--dn-bg); background: var(--dn-accent-ink); }
+.section-page.section-page--calendar.pocket-month > ion-content.planner-bg { --padding-bottom: calc(80px + env(safe-area-inset-bottom, 0px)); }
+.pocket-month .planner { height: 100%; display: flex; flex-direction: column; }
+.pocket-month .workspace { grid-template-rows: 1fr auto; flex: 1; gap: 0; align-items: stretch; }
+.pocket-month .calendar-card { display: flex; flex-direction: column; border-radius: 16px; }
+.pocket-month .days { flex: 1; grid-template-rows: 30px repeat(var(--weeks), minmax(calc(27px + 17px * var(--lanes)), 1fr)); }
+.pocket-month .weekday { line-height: 30px; padding: 0; font-size: 11px; font-weight: 800; color: var(--dn-accent-ink); }
+.pocket-month .calendar-card .day { min-height: 0; padding-top: 3px; font-size: 13px; --bar-height: 15px; }
+.pocket-month .number { width: 22px; height: 22px; }
+.pocket-month .bar { top: calc(27px + var(--row) * 17px); font-size: clamp(10px, 2.7vw, 12px); padding-inline: 2px; border-radius: 3px; }
+.pocket-month .overflow-count { right: 1px; font-size: 10px; top: 8px; }
+.pocket-month .day:has(.overflow-count) .number { align-self: flex-start; }
+.month-actions { justify-content: space-between; gap: 10px; padding: 7px 10px 8px; }
+.month-actions .focus-day { flex-direction: column; gap: 2px; align-items: start; flex: 1; min-width: 0; min-height: 46px; }
+.focus-day small, .focus-day span { max-width: 100%; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+.focus-day small { font-size: 13px; color: var(--dn-accent-ink); font-weight: 600; }
+.month-actions .new-plan {
+  width: 50px; height: 50px; border-radius: 17px; color: var(--dn-bg); background: var(--dn-accent-ink);
+  box-shadow: 0 4px 10px rgba(var(--dn-accent-ink-rgb), .23);
 }
-.weekdays-grid,.days-grid { display: grid; grid-template-columns: repeat(7,minmax(0,1fr)); text-align: center; }
-.weekday-name { padding: 5px 0 7px; color: var(--dn-muted); font-size: 11px; font-weight: 750; }
-.day-cell {
-  --dn-button-surface: var(--dn-button-state,transparent);
-  position: relative;
-  display: grid;
-  place-items: start center;
-  min-height: 44px;
-  padding: 2px 0 9px;
-  border-radius: 14px;
+.month-actions .new-plan ion-icon { font-size: 27px; }
+@media (max-width: 400px) {
+  .compact-calendar .views ion-icon { display: none; }
+  .pocket-header .month-label { font-size: 16px; }
 }
-.day-cell[aria-pressed="true"] { --dn-button-surface: transparent; }
-.day-cell[aria-pressed="true"]:not(:focus-visible) { outline: 0; }
-.day-number,.w-num {
-  display: grid;
-  place-items: center;
-  width: min(100% - 4px, clamp(30px, 8.7vw, 42px));
-  aspect-ratio: 1;
-  border: 2px solid var(--calendar-ring);
-  border-radius: 50%;
-  color: var(--dn-ink);
-  font-size: clamp(13px, 3.7vw, 16px);
-  font-weight: 650;
-  font-variant-numeric: tabular-nums;
-  transition: background-color .16s ease, border-color .16s ease;
+@media (max-width: 350px) {
+  .pocket-header button, .pocket-header a, .step-month button { width: 36px; }
+  .pocket-header .today { width: 44px; }
+  .compact-calendar .views button { font-size: 12px; }
+  .compact-calendar .agenda-add { width: 72px; }
 }
-.day-cell.not-current-month .day-number { color: var(--dn-muted); border-color: var(--dn-line); }
-:is(.day-cell,.week-day-pill)[aria-current="date"] :is(.day-number,.w-num) { border-color: var(--dn-accent-ink); }
-:is(.day-cell,.week-day-pill)[aria-pressed="true"] :is(.day-number,.w-num) {
-  background: var(--dn-accent-deep);
-  border-color: var(--dn-accent-ink);
-  color: var(--dn-accent-ink);
-  font-weight: 800;
-}
-.day-dots-container,.w-dot-line { display: flex; align-items: center; justify-content: center; gap: 2px; min-height: 6px; }
-.day-dots-container { position: absolute; bottom: 0; height: 9px; }
-.category-dot { width: 5px; height: 5px; border-radius: 50%; }
-.category-dot.mini { width: 4px; height: 4px; }
-.more-dots-badge { color: var(--dn-muted); font-size: 8px; }
-.dot-date,.dot-anniversary { background: var(--dn-icon-rose); }
-.dot-trip { background: var(--dn-icon-sky); }
-.dot-home { background: var(--dn-icon-mint); }
-.dot-work { background: var(--dn-icon-honey); }
-.dot-other { background: var(--dn-icon-lilac); }
-
-.week-strip-grid { display: grid; grid-template-columns: repeat(7,minmax(0,1fr)); }
-.week-day-pill {
-  --dn-button-surface: var(--dn-button-state,transparent);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 5px;
-  min-width: 0;
-  padding: 6px 0;
-  border-radius: 14px;
-}
-.w-name { color: var(--dn-muted); font-size: 10px; font-weight: 700; }
-
-.featured-plan {
-  --dn-button-surface: var(--dn-button-state, var(--dn-bg));
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto auto;
-  align-items: center;
-  gap: clamp(6px, 2vw, 12px);
-  width: 100%;
-  margin-bottom: 14px;
-  padding: 12px;
-  border: 1px solid var(--dn-line);
-  border-radius: 22px;
-  text-align: start;
-}
-.featured-plan-text { display: grid; gap: 3px; min-width: 0; }
-.featured-plan-icon { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; background: var(--dn-accent); color: var(--dn-accent-ink); }
-.featured-plan-text > span { color: var(--dn-muted); font-size: 11px; }
-.featured-plan-text strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
-.featured-countdown { max-width: 13ch; padding: 5px 7px; border-radius: 999px; background: var(--dn-accent); color: var(--dn-accent-ink); font-size: 11px; line-height: 1.25; text-align: center; }
-.featured-plan > ion-icon { color: var(--dn-accent-ink); }
-
-.selected-day-card { padding: clamp(13px,4vw,19px); }
-.day-card-header { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 12px; }
-.day-section-tag { display: block; margin-bottom: 3px; color: var(--dn-muted); font-size: 12px; font-weight: 650; }
-.day-card-header h2 { margin: 0; color: var(--dn-ink); font-size: 17px; font-weight: 750; }
-.day-card-header h2::first-letter { text-transform: uppercase; }
-.day-quick-add-btn,.idea-pill-btn,.planner-chip,.cat-select-btn,.modal-sync-chip {
-  --dn-button-surface: var(--dn-button-state,var(--dn-bg));
-  border: 1px solid var(--dn-line);
-  background: var(--dn-bg);
-  border-radius: 999px;
-  color: var(--dn-ink);
-  cursor: pointer;
-}
-.day-quick-add-btn { --dn-button-surface: var(--dn-button-state,var(--dn-accent)); display: inline-flex; align-items: center; gap: 4px; min-height: 44px; padding: 5px 11px; font-size: 12px; font-weight: 700; }
-.day-events-cards-list,.agenda-cards-list { display: grid; gap: 8px; }
-.agenda-card {
-  --event-tone: var(--dn-icon-rose);
-  display: grid;
-  gap: 8px;
-  min-width: 0;
-  margin: 0;
-  padding: 13px;
-  border: 1px solid var(--dn-line);
-  border-left: 0;
-  border-radius: 19px;
-  background: var(--dn-bg);
-  box-shadow: none;
-  cursor: pointer;
-}
-.agenda-card.border-trip { --event-tone: var(--dn-icon-sky); }
-.agenda-card.border-home { --event-tone: var(--dn-icon-mint); }
-.agenda-card.border-work { --event-tone: var(--dn-icon-honey); }
-.agenda-card.border-other { --event-tone: var(--dn-icon-lilac); }
-.agenda-card::before { content:""; width:4px; position:absolute; inset:0 auto 0 0; background:color-mix(in srgb,var(--event-tone) 65%,var(--dn-bg)); }
-.agenda-card { position: relative; }
-.agenda-card.is-event-done { background: var(--dn-canvas); opacity: .76; }
-.agenda-card-top,.agenda-footer-row,.agenda-meta-row,.agenda-card-actions,.top-left-badges { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; min-width: 0; }
-.agenda-card-top,.agenda-footer-row { justify-content: space-between; }
-.agenda-title { margin: 0; color: var(--dn-ink); font-size: 15px; font-weight: 750; line-height: 1.35; overflow-wrap: anywhere; }
-.agenda-title.strike { color: var(--dn-muted); text-decoration: line-through; }
-.agenda-meta-row { color: var(--dn-muted); font-size: 12px; }
-.meta-loc { max-width: 100%; color: var(--dn-accent-ink); overflow-wrap: anywhere; }
-.agenda-desc,.event-desc-box { padding: 9px 10px; border: 1px solid var(--dn-line); border-radius: 13px; background: var(--dn-canvas); color: var(--dn-ink-soft); font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; }
-.planner-text,.creator-tag,.surprise-tag,.countdown-badge {
-  max-width: 100%;
-  padding: 4px 8px;
-  border-radius: 999px;
-  background: var(--dn-soft);
-  color: var(--dn-ink-soft);
-  font-size: 11px;
-  overflow-wrap: anywhere;
-}
-.agenda-card-actions { margin-inline-start: auto; }
-.icon-action-btn,.edit-btn,.delete-btn,.event-done-toggle,.goal-menu-btn {
-  --dn-button-surface: var(--dn-button-state,transparent);
-  --dn-button-ink: var(--dn-muted);
-  display: grid;
-  place-items: center;
-  width: 36px;
-  height: 38px;
-  border: 0;
-  border-radius: 12px;
-  font-size: 17px;
-  cursor: pointer;
-}
-.icon-action-btn.delete,.delete-btn { --dn-button-ink: var(--dn-danger); }
-.empty-agenda-card {
-  display: grid;
-  justify-items: center;
-  gap: 9px;
-  margin: 0;
-  padding: 21px 14px;
-  border: 1px solid var(--dn-line);
-  border-radius: 23px;
-  background: var(--dn-bg);
-  text-align: center;
-}
-.empty-agenda-card > .duo-icon { color: var(--dn-accent-ink); }
-.empty-day-state,.empty-agenda-card h3 { margin: 0; color: var(--dn-ink); font-size: 15px; font-weight: 750; }
-.empty-agenda-card p { margin: 0; color: var(--dn-muted); font-size: 13px; }
-.idea-pill-btn { display: inline-flex; align-items: center; gap: 5px; min-height: 36px; padding: 5px 10px; font-size: 12px; font-weight: 650; }
-
-.agenda-view-container { display: grid; gap: 14px; }
-.agenda-section { min-width: 0; }
-.agenda-section-title { display: flex; align-items: center; gap: 7px; margin: 0 0 9px 4px; color: var(--dn-ink-soft); font-size: 11px; font-weight: 750; letter-spacing: .04em; }
-.agenda-section-title ion-icon { color: var(--dn-icon-glyph); }
-.agenda-section-title.completed-title ion-icon { color: var(--dn-glyph-mint); }
-.completed-agenda-card { background: var(--dn-accent); }
-.upcoming-cat-badge,.category-tag-mini { display: inline-flex; align-items: center; gap: 5px; padding: 4px 8px; border-radius: 999px; background: color-mix(in srgb,var(--event-tone,var(--dn-icon-rose)) var(--dn-tint-share),var(--dn-bg)); color: var(--dn-ink-soft); font-size: 11px; font-weight: 700; }
-.completed-badge { background: var(--dn-accent); }
-.meta-date,.meta-time,.event-time-chip { color: var(--dn-muted); }
-.surprise-tag { display: inline-flex; align-items: center; gap: 4px; }
-.event-title-wrap,.event-extra-details { min-width: 0; width: 100%; }
-.item-event-title { margin: 0; color: var(--dn-ink); font-size: 15px; font-weight: 700; overflow-wrap: anywhere; }
-.event-desc-box { width: 100%; box-sizing: border-box; }
-
-.modal-content-box { --background: var(--dn-canvas); }
-.modal-form { display: grid; gap: 14px; padding-bottom: 20px; }
-.calendar-form-panel { margin: 0; }
-.calendar-form-panel:not(.nest-disclosure) { display: grid; gap: 10px; }
-.calendar-form-panel :is(.form-group,.form-label) { margin-block-end: 0; }
-.calendar-form-panel .form-label { margin-bottom: 6px; }
-.calendar-form-panel :deep(.nest-disclosure-panel) { margin: 0; }
-.calendar-form-panel :deep(.calendar-form-trigger) {
-  --dn-button-surface: var(--dn-button-state, var(--dn-accent));
-  --dn-button-ink: var(--dn-accent-ink);
-  min-height: 44px;
-  padding: 8px 10px;
-  border-radius: 14px;
-  font-size: 14px;
-  font-weight: 750;
-}
-.calendar-form-trigger > span { display: grid; gap: 2px; }
-.calendar-form-trigger small { font-size: 12px; font-weight: 600; }
-.calendar-form-panel-body { display: grid; gap: 12px; padding-top: 10px; }
-.calendar-end-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px; }
-.calendar-clear-time { min-height: 36px; padding: 3px 10px; border-radius: 999px; font-size: 12px; }
-.modal-sync-box,.surprise-toggle-card {
-  padding: 12px;
-  border: 1px solid var(--dn-line);
-  border-radius: 17px;
-  background: var(--dn-bg);
-}
-.modal-sync-label { display: block; margin-bottom: 8px; color: var(--dn-muted); font-size: 12px; font-weight: 700; }
-.modal-ideas-chips,.modal-sync-buttons-row,.planner-options-row { display: flex; flex-wrap: wrap; gap: 6px; }
-.modal-input {
-  --background: var(--dn-bg);
-  --padding-start: 12px;
-  --padding-end: 10px;
-  min-height: 48px;
-  border: 1px solid var(--dn-field-line);
-  border-radius: 15px;
-  overflow: hidden;
-  font-size: 16px;
-}
-.modal-input:focus-within { border-color: var(--dn-accent-ink); box-shadow: 0 0 0 2px var(--dn-accent); }
-.category-grid { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 7px; }
-.cat-select-btn { display: grid; justify-items: center; gap: 6px; min-height: 66px; padding: 8px 4px; border-radius: 15px; font-size: 12px; }
-.cat-select-btn[aria-pressed="true"],.planner-chip.active,.custom-date-btn.active,.day-select-btn.active,.cook-chip-btn.active { background: var(--dn-accent); border-color: var(--dn-accent-press); color: var(--dn-accent-ink); }
-.custom-datetime {
-  --background: var(--dn-bg);
-  width: 100%;
-  max-width: 100%;
-  border: 1px solid var(--dn-line);
-  border-radius: 18px;
-}
-.surprise-toggle-card { display: flex; align-items: center; justify-content: space-between; gap: 10px; cursor: pointer; }
-.surprise-left { display: flex; align-items: center; gap: 9px; }
-.gift-icon-box { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 13px; background: var(--dn-accent); color: var(--dn-accent-ink); }
-.surprise-title { display: block; color: var(--dn-ink); font-size: 14px; font-weight: 700; }
-.surprise-sub { color: var(--dn-muted); font-size: 12px; }
-.planner-chip,.modal-sync-chip { min-height: 38px; padding: 6px 11px; font-size: 12px; font-weight: 650; }
-.calendar-modal-footer {
-  padding: 8px clamp(12px, 4vw, 20px) max(10px, var(--ion-safe-area-bottom, 0px));
-  border-top: 1px solid var(--dn-line);
-  background: var(--dn-bg);
-}
-.calendar-modal-footer .submit-btn { width: 100%; min-height: 46px; margin: 0; border-radius: 999px; }
-.calendar-modal-footer ion-spinner { width: 18px; height: 18px; }
-
-@media (max-width: 360px) {
-  .featured-countdown { font-size: 10px; }
-  .w-name { font-size: 9px; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .day-number,.w-num { transition: none; }
+@media (hover: hover) {
+  .day:hover, .month-nav button:hover, .tools button:not([aria-pressed=true]):hover, .plan .more:hover, .plan .complete:hover { background: var(--dn-accent); }
+  button.event-main:hover strong, .upcoming:hover strong { text-decoration: underline; }
 }
 </style>

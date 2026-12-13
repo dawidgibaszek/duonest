@@ -23,8 +23,16 @@
         </div>
       </ion-toolbar>
 
-      <!-- TABS BAR: Subskrypcja na zywo | Eksport | Import -->
       <div class="sync-tabs-row" role="group" aria-label="Tryb synchronizacji">
+        <button
+          type="button"
+          class="sync-tab-btn"
+          :aria-pressed="activeTab === 'sources'"
+          @click="activeTab = 'sources'"
+        >
+          <ion-icon :icon="schoolOutline" aria-hidden="true" />
+          <span>Plan zajęć</span>
+        </button>
         <button
           type="button"
           class="sync-tab-btn"
@@ -32,7 +40,7 @@
           @click="activeTab = 'subscription'"
         >
           <ion-icon :icon="ioniconsRadioOutline" />
-          <span>Subskrypcja</span>
+          <span>Udostępnij</span>
         </button>
         <button
           type="button"
@@ -55,15 +63,13 @@
       </div>
     </ion-header>
 
-    <ion-content>
-      <!-- ============================================== -->
-      <!-- TAB 1: SUBSKRYPCJA NA ZYWO                     -->
-      <!-- ============================================== -->
-      <div v-if="activeTab === 'subscription'" class="sync-tab-pane">
+    <ion-content ref="content">
+      <DuoCalendarSources v-if="activeTab === 'sources'" :key="`${authUser?.id}-${partnershipId}`" />
+      <div v-else-if="activeTab === 'subscription'" class="sync-tab-pane">
         <div class="sync-intro-card">
           <h4>Automatyczna synchronizacja</h4>
           <p>
-            Twój kalendarz pobiera plany z DuoNest podczas odświeżania subskrypcji. Zmiany w zewnętrznym kalendarzu nie zmieniają planów w DuoNest.
+            Twój kalendarz pobiera wspólne plany z DuoNest podczas odświeżania subskrypcji. Połączone plany zajęć pozostają w DuoNest.
           </p>
         </div>
 
@@ -201,12 +207,12 @@
       </div>
 
       <!-- ============================================== -->
-      <!-- TAB 2: EKSPORT PLIKU .ICS                      -->
+      <!-- EKSPORT PLIKU .ICS                             -->
       <!-- ============================================== -->
       <div v-else-if="activeTab === 'export'" class="sync-tab-pane">
         <div class="sync-intro-card export-intro">
           <h4>Pobierz plik kalendarza (.ics)</h4>
-          <p>Plik zawiera wszystkie wspólne plany ({{ eventsList.length }}). Możesz otworzyć go w swojej aplikacji kalendarza.</p>
+          <p>Plik zawiera wspólne plany ({{ eventsList.length }}) bez zajęć z połączonych kalendarzy.</p>
 
           <button
             type="button"
@@ -259,7 +265,7 @@
       </div>
 
       <!-- ============================================== -->
-      <!-- TAB 3: IMPORT Z PLIKU .ICS                     -->
+      <!-- IMPORT Z PLIKU .ICS                            -->
       <!-- ============================================== -->
       <div v-else class="sync-tab-pane">
         <div class="sync-intro-card import-intro">
@@ -334,8 +340,10 @@
 
 <script setup lang="ts">
 import { ref, computed, watch } from 'vue'
+import { schoolOutline } from 'ionicons/icons'
 import { getFirebaseBridge } from '~/composables/useFirebaseBridge'
 import { useDuoState } from '~/composables/useDuoState'
+import DuoCalendarSources from '~/components/DuoCalendarSources.vue'
 import DuoNestDisclosure from '~/components/DuoNestDisclosure.vue'
 import DuoNestIcon from '~/components/DuoNestIcon.vue'
 import type { EventItem } from '~/types/duo'
@@ -368,7 +376,8 @@ const {
   triggerToast
 } = useDuoState()
 
-const activeTab = ref<'subscription' | 'export' | 'import'>('subscription')
+const activeTab = ref<'sources' | 'subscription' | 'export' | 'import'>('sources')
+const content = ref<{ $el: HTMLIonContentElement }>()
 const showInstructions = ref(false)
 const isCopied = ref(false)
 const fileInputRef = ref<HTMLInputElement | null>(null)
@@ -404,8 +413,13 @@ watch([() => props.isOpen, partnershipId, () => authUser.value?.id], ([open]) =>
   feedError.value = ''
   isLoadingFeed.value = false
   isCopied.value = false
-  if (open) void changeSubscription('status')
+  if (open) activeTab.value = 'sources'
 }, { immediate: true })
+
+watch(activeTab, tab => {
+  content.value?.$el.scrollToTop(0)
+  if (tab === 'subscription' && !feedToken.value && !isLoadingFeed.value) void changeSubscription('status')
+}, { flush: 'post' })
 
 const feedUrls = computed(() => feedToken.value ? getCalendarFeedUrls(feedToken.value) : null)
 const webcalFeedUrl = computed(() => feedUrls.value?.webcalUrl)
@@ -554,15 +568,16 @@ const handleImportParsedEvents = async () => {
 <style scoped>
 .sync-tabs-row {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: 1.15fr 1.2fr 1fr 1fr;
   gap: 3px;
-  margin: 0 clamp(12px, 4vw, 20px) 10px;
+  margin: 0 clamp(8px, 3vw, 20px) 10px;
   padding: 3px;
   border-radius: 16px;
   background: var(--dn-accent);
 }
 .sync-tab-btn {
   --dn-button-surface: var(--dn-button-state, transparent);
+  --dn-button-ink: var(--dn-accent-ink);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -571,7 +586,7 @@ const handleImportParsedEvents = async () => {
   min-height: 44px;
   padding: 3px;
   border-radius: 13px;
-  font-size: clamp(10px, 3vw, 13px);
+  font-size: clamp(11px, 3.2vw, 13px);
   font-weight: 700;
   line-height: 1.2;
 }
@@ -586,6 +601,10 @@ const handleImportParsedEvents = async () => {
   color: var(--dn-accent-ink);
 }
 .sync-tab-btn[aria-pressed="true"] { --dn-button-surface: var(--dn-bg); }
+@media (max-width: 520px) {
+  .sync-tab-btn { flex-direction: column; min-height: 48px; }
+  .sync-tab-btn > ion-icon { font-size: 17px; }
+}
 
 .sync-tab-pane {
   padding: 16px;
