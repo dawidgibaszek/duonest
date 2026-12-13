@@ -1,6 +1,23 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { calendarBars, calendarDays, localPlanDate, planRange, shiftDay, shiftMonth } from '../utils/calendarDates'
+import { calendarBars, calendarDays, dayTimeline, localPlanDate, planRange, shiftDay, shiftMonth } from '../utils/calendarDates'
+
+test('timeline splits overlaps, reuses available columns and clips overnight plans', () => {
+  const date = '2026-12-14'
+  const entry = (from: string, to: string) => ({
+    start: new Date(from), end: new Date(to), allDay: false
+  })
+  const slots = dayTimeline([
+    entry('2026-12-13T23:00', date + 'T09:00'),
+    entry(date + 'T08:00', date + 'T10:00'),
+    entry(date + 'T09:00', date + 'T10:00'),
+    entry(date + 'T10:00', '2026-12-15T01:00'),
+    { start: new Date(date + 'T00:00'), end: null, allDay: true }
+  ], date)
+  assert.deepEqual(slots.map(s => [s.from, s.until, s.column, s.columns]), [
+    [0, 540, 0, 2], [480, 600, 1, 2], [540, 600, 0, 2], [600, 1440, 0, 1]
+  ])
+})
 
 test('calendar bars wrap at Monday, avoid overlaps and count overflow on each affected day', () => {
   const days = calendarDays('2026-12-13', false)

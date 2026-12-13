@@ -61,7 +61,8 @@ export const requireDuoClient: RequestHandler = async (req, res, next) => {
   // The browser-only admin router validates its own password session and role.
   if (/^\/api\/admin(?:\/|$)/i.test(req.path)) return next()
   // Calendar feeds and widgets authenticate with their own scoped credentials.
-  if (req.method === 'GET' && ['/api/calendar/feed', '/api/widget/doodle', '/api/widget/location', '/api/widget/pet'].includes(req.path)) return next()
+  if (req.path === '/api/calendar/feed' && (req.method === 'GET' || req.method === 'HEAD')) return next()
+  if (req.method === 'GET' && ['/api/widget/doodle', '/api/widget/location', '/api/widget/pet'].includes(req.path)) return next()
   if (req.method === 'POST' && req.path === '/api/widget/location/subscription') return next()
   if (req.method === 'DELETE' && req.path === '/api/widget/session') return next()
   const enforce = process.env.DUO_APP_CHECK_ENFORCE === 'true'

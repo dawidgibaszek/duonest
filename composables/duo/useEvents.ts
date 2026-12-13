@@ -22,7 +22,7 @@ export function useEvents(options: {
 
   const addEvent = async (
     title: string, category: EventItem['category'], startTime: string,
-    description = '', location = '', endTime = '', isSurprise = false, plannerName = ''
+    description = '', location = '', endTime = '', isSurprise = false, plannerName = '', silent = false
   ) => {
     const pid = partnership.value?.id
     const start = toIso(startTime)
@@ -47,19 +47,19 @@ export function useEvents(options: {
     }
 
     const { error } = await getDb().from('events').insert(event)
-    if (error) { fail(); return null }
+    if (error) { if (!silent) fail(); return null }
     if (partnership.value?.id !== pid) return null
     eventsList.value = [event, ...eventsList.value.filter(item => item.id !== event.id)]
       .sort((a, b) => a.start_time.localeCompare(b.start_time))
     syncEventsToStorage()
     options.broadcastToPartner('EVENT_ADD', event)
     trackDuoEvent('duo_calendar_added')
-    options.triggerToast('Dodano plan')
+    if (!silent) options.triggerToast('Dodano plan')
     return event
   }
 
   const persistUpdate = async (event: EventItem, updates: Partial<EventItem>) => {
-    const patch = { category: event.category, start_time: event.start_time, ...updates }
+    const patch = { category: event.category, start_time: event.start_time, ...updates, updated_at: new Date().toISOString() }
     try {
       const { error } = await getDb().from('events').update(patch).eq('id', event.id)
       if (error) throw error

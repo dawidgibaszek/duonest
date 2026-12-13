@@ -25,15 +25,6 @@
           <div class="title-row">
             <input ref="titleInput" v-model="draft.title" aria-label="Tytuł planu" placeholder="Co planujecie?"
               maxlength="100" required enterkeyhint="done" autocomplete="off" />
-            <button v-if="!editing && !draft.title" type="button" class="ideas-toggle"
-              :aria-expanded="ideasOpen" @click="ideasOpen = !ideasOpen">
-              <ion-icon :icon="bulbOutline" />Pomysły
-            </button>
-          </div>
-          <div v-if="ideasOpen && !draft.title" class="ideas">
-            <button v-for="idea in ideas" :key="idea.title" type="button" @click="useIdea(idea)">
-              <DuoIcon :name="'cat-' + idea.category" :size="17" />{{ idea.title }}
-            </button>
           </div>
 
           <div class="schedule-row">
@@ -93,13 +84,13 @@
 
 <script setup lang="ts">
 import { computed, reactive, ref } from 'vue'
-import { addOutline, bulbOutline, calendarOutline, checkmarkOutline, closeOutline, giftOutline, locationOutline, peopleOutline, readerOutline } from 'ionicons/icons'
+import { addOutline, calendarOutline, checkmarkOutline, closeOutline, giftOutline, locationOutline, peopleOutline, readerOutline } from 'ionicons/icons'
 import type { EventItem } from '~/types/duo'
 import { calendarDay, calendarTime, localPlanDate, planCategories, planRange, shiftDay } from '~/utils/calendarDates'
 import { useDuoState } from '~/composables/useDuoState'
 
 const emit = defineEmits<{
-  saved: [day: string, category: EventItem['category']]
+  saved: [day: string, category: EventItem['category'], id: string]
   export: [event: EventItem]
 }>()
 const { currentUser, partnerUser, addEvent, updateEvent } = useDuoState()
@@ -110,7 +101,6 @@ const editing = ref<EventItem | null>(null)
 const withEnd = ref(false)
 const duration = ref<number | null>(null)
 const titleInput = ref<HTMLInputElement>()
-const ideasOpen = ref(false)
 const today = ref(calendarDay(new Date()))
 const draft = reactive({
   title: '', day: '', time: '', endDay: '', until: '',
@@ -120,19 +110,6 @@ const planners = computed(() => [...new Set(['Wspólnie', currentUser.value?.nam
 const quickDays = computed(() => [
   { day: today.value, label: 'Dziś' }, { day: shiftDay(today.value, 1), label: 'Jutro' }
 ])
-const ideas = [
-  { title: 'Romantyczna kolacja', category: 'date' },
-  { title: 'Wieczór filmowy', category: 'home' },
-  { title: 'Spacer i kawa', category: 'date' },
-  { title: 'Weekendowy wyjazd', category: 'trip' },
-  { title: 'Wspólne gotowanie', category: 'home' }
-] as const
-
-function useIdea(idea: typeof ideas[number]) {
-  draft.title = idea.title
-  draft.category = idea.category
-  ideasOpen.value = false
-}
 
 // Keep the original instant on unrelated edits, including the repeated hour in autumn.
 const original = computed(() => editing.value && planRange(editing.value))
@@ -170,7 +147,7 @@ function setEndTime() {
   if (start.value && draft.until && draft.until < draft.time && draft.endDay === draft.day) draft.endDay = shiftDay(draft.day, 1)
 }
 
-function open(day: string, category: EventItem['category'], event?: EventItem) {
+function open(day: string, category: EventItem['category'], event?: EventItem, time?: string) {
   const now = new Date()
   today.value = calendarDay(now)
   const range = event && planRange(event)
@@ -179,7 +156,7 @@ function open(day: string, category: EventItem['category'], event?: EventItem) {
   editing.value = event ?? null
   Object.assign(draft, {
     title: event?.title ?? '', category, day: range?.first ?? day,
-    time: range ? calendarTime(range.start) : defaultTime,
+    time: range ? calendarTime(range.start) : time ?? defaultTime,
     endDay: range?.end ? calendarDay(range.end) : day,
     until: range?.end ? calendarTime(range.end) : '',
     location: event?.location ?? '', note: event?.description ?? '',
@@ -187,7 +164,6 @@ function open(day: string, category: EventItem['category'], event?: EventItem) {
   })
   withEnd.value = !!range?.end
   duration.value = range?.end ? (range.end.getTime() - range.start.getTime()) / 60_000 : null
-  ideasOpen.value = false
   saveIssue.value = ''
   opened.value = true
 }
@@ -220,7 +196,7 @@ async function save() {
       saveIssue.value = 'Nie zapisano planu. Sprawdź połączenie i spróbuj ponownie.'
       return
     }
-    emit('saved', draft.day, draft.category)
+    emit('saved', draft.day, draft.category, typeof saved === 'boolean' ? editing.value!.id : saved.id)
     opened.value = false
   } catch {
     saveIssue.value = 'Nie zapisano planu. Spróbuj ponownie.'
@@ -251,9 +227,7 @@ ion-icon { flex: none; font-size: 19px; color: var(--dn-accent-ink); }
 .title-row input:focus-visible, .properties textarea:focus-visible, .properties input:not([type=checkbox]):focus-visible {
   outline: 0; border-radius: 0; box-shadow: inset 0 -2px var(--dn-accent-ink);
 }
-.ideas-toggle, .end-row button, .export { color: var(--dn-accent-ink); min-height: 42px; gap: 5px; }
-.ideas { margin-bottom: 12px; }
-.ideas button { justify-content: flex-start; min-height: 40px; width: 100%; }
+.end-row button, .export { color: var(--dn-accent-ink); min-height: 42px; gap: 5px; }
 .schedule-row { display: grid; grid-template-columns: minmax(0, 1.65fr) repeat(2, minmax(0, 1fr)); gap: 7px; align-items: end; }
 .schedule-row label, .end-row label { font-size: 13px; font-weight: 750; color: var(--dn-accent-ink); min-width: 0; }
 .schedule-row input, .end-row input, .add-end {

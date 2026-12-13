@@ -99,6 +99,7 @@ export type TaskEdit = Required<Pick<TaskItem,
 
 export interface EventItem {
   id: string
+  updated_at?: string
   partnership_id: string
   title: string
   description?: string | null

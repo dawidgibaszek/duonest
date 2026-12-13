@@ -69,7 +69,7 @@
         <div class="sync-intro-card">
           <h4>Automatyczna synchronizacja</h4>
           <p>
-            Twój kalendarz pobiera wspólne plany z DuoNest podczas odświeżania subskrypcji. Połączone plany zajęć pozostają w DuoNest.
+            Google, Apple lub Outlook pobierają wspólne plany z DuoNest we własnym tempie. Zmiany mogą pojawić się z opóźnieniem. Edytuj plany w DuoNest. Połączone zajęcia pozostają w aplikacji.
           </p>
         </div>
 
@@ -83,7 +83,12 @@
           </button>
         </div>
         <template v-else>
-        <!-- POPULAR CALENDARS ONE-CLICK CONNECT -->
+        <div v-if="localOnly" class="sync-intro-card">
+          <h4>Subskrypcja testowa</h4>
+          <p>Ten link działa tylko lokalnie. Google, Apple i Outlook nie mają dostępu do emulatora.</p>
+          <a :href="feedUrls?.url" download="duonest-test.ics" class="dn-button-secondary">Pobierz plik testowy</a>
+        </div>
+        <template v-else>
         <h4 class="sync-section-title">Aplikacje kalendarza</h4>
         <div class="quick-providers-grid">
           <!-- 1. APPLE CALENDAR (iOS / Mac) -->
@@ -118,7 +123,7 @@
             </div>
             <div class="provider-info">
               <span class="provider-name">Google Calendar</span>
-              <span class="provider-sub">Android, Gmail, Przeglądarka</span>
+              <span class="provider-sub">Dodaj na komputerze</span>
             </div>
             <div class="provider-action-pill">
               <span>Subskrybuj</span>
@@ -147,18 +152,18 @@
           </a>
         </div>
 
-        <!-- WEBCAL URL COPY BOX -->
+        </template>
         <div class="feed-copy-box">
           <h4 class="sync-section-title">Prywatny link subskrypcji</h4>
           <p class="feed-copy-help">
-            Możesz też wkleić poniższy adres bezpośrednio do dowolnej aplikacji kalendarza:
+            {{ localOnly ? 'Adres w lokalnej wersji aplikacji' : 'Wklej ten adres w kalendarzu jako subskrypcję z internetu.' }}
           </p>
           <div class="feed-input-group">
             <input
               type="text"
               aria-label="Link do subskrypcji"
               readonly
-              :value="webcalFeedUrl"
+              ref="feedInput" :value="feedUrls?.url"
               class="feed-url-input"
               @click="copyFeedUrl"
             />
@@ -180,7 +185,7 @@
           <p v-if="feedError" class="feed-copy-help" role="alert">{{ feedError }}</p>
         </div>
         <!-- INSTRUCTIONS ACCORDION -->
-        <DuoNestDisclosure v-model:expanded="showInstructions" class="sync-instructions-card"
+        <DuoNestDisclosure v-if="!localOnly" v-model:expanded="showInstructions" class="sync-instructions-card"
           label="Jak dodać subskrypcję" trigger-class="sync-instruction-trigger">
           <div class="instruction-steps-list">
             <div class="step-item">
@@ -192,13 +197,13 @@
             <div class="step-item">
               <span class="step-num">2</span>
               <div>
-                <strong>Google Calendar:</strong> Stuknij „Subskrybuj” lub na komputerze wybierz „Inne kalendarze”, a potem „Z adresu URL” i wklej skopiowany link.
+                <strong>Google Calendar:</strong> Na komputerze w sekcji „Inne kalendarze” wybierz „+”, potem „Z adresu URL” i wklej link.
               </div>
             </div>
             <div class="step-item">
               <span class="step-num">3</span>
               <div>
-                <strong>Outlook:</strong> W Outlooku wybierz Kalendarz -> „Dodaj kalendarz” -> „Z Internetu” i wklej powyższy adres.
+                <strong>Outlook:</strong> Wybierz „Dodaj kalendarz”, potem „Subskrybuj z sieci Web” i wklej link.
               </div>
             </div>
           </div>
@@ -270,13 +275,13 @@
       <div v-else class="sync-tab-pane">
         <div class="sync-intro-card import-intro">
           <h4>Importuj plik .ics</h4>
-          <p>Wybierz plik z kalendarza. Przed zapisaniem zobaczysz listę znalezionych planów.</p>
+          <p>Import zapisuje jednorazową kopię we wspólnym terminarzu. Dla serii pobieramy terminy od 7 dni wstecz do 120 dni naprzód. Limit wynosi 600 terminów.</p>
         </div>
 
         <input ref="fileInputRef" type="file" accept=".ics,text/calendar" class="hidden-file-input" @change="handleFileSelect" />
         <button
           type="button"
-          class="file-drop-zone"
+          class="file-drop-zone" :disabled="isImporting"
           :class="{ 'is-dragging': isDraggingFile, 'has-file': !!uploadedFileName }"
           @dragover.prevent="isDraggingFile = true"
           @dragleave.prevent="isDraggingFile = false"
@@ -291,7 +296,7 @@
               {{ uploadedFileName || 'Wybierz lub przeciągnij plik .ics' }}
             </span>
             <span class="drop-zone-sub">
-              {{ uploadedFileName ? `${parsedEvents.length} znalezionych wydarzeń` : 'Format iCalendar z Kalendarza Google, Apple lub Outlook' }}
+              {{ uploadedFileName ? `Do importu · ${planCount(parsedEvents.length)}` : 'Format iCalendar z Kalendarza Google, Apple lub Outlook' }}
             </span>
           </span>
         </button>
@@ -300,7 +305,7 @@
         <div v-if="parsedEvents.length > 0" class="parsed-preview-box">
           <div class="parsed-header-row">
             <span class="parsed-heading">ZNALEZIONE WYDARZENIA ({{ parsedEvents.length }})</span>
-            <button type="button" class="clear-file-btn" @click="clearParsedEvents">
+            <button type="button" class="clear-file-btn" :disabled="isImporting" @click="clearParsedEvents">
               Wyczyść
             </button>
           </div>
@@ -330,7 +335,7 @@
             @click="handleImportParsedEvents"
           >
             <ion-icon :icon="ioniconsCheckmarkOutline" />
-            <span>{{ isImporting ? 'Importowanie...' : `Zaimportuj ${parsedEvents.length} planów do Terminarza` }}</span>
+            <span>{{ isImporting ? 'Importowanie…' : `Zaimportuj ${planCount(parsedEvents.length)}` }}</span>
           </button>
         </div>
       </div>
@@ -355,7 +360,7 @@ import {
   generateGoogleCalendarSubscribeUrl,
   generateOutlookCalendarSubscribeUrl,
   getCalendarFeedUrls,
-  parseIcsContent,
+  newCalendarEvents,
   getCategoryLabelPl,
   type ParsedIcsEvent
 } from '~/utils/calendarSync'
@@ -385,6 +390,14 @@ const isDraggingFile = ref(false)
 const uploadedFileName = ref('')
 const parsedEvents = ref<ParsedIcsEvent[]>([])
 const isImporting = ref(false)
+const plural = new Intl.PluralRules('pl-PL')
+function planCount(count: number) {
+  const form = plural.select(count)
+  return count + (form === 'one' ? ' plan' : form === 'few' ? ' plany' : ' planów')
+}
+let fileRequest = 0
+const feedInput = ref<HTMLInputElement | null>(null)
+const localOnly = import.meta.dev && useAppConfig().firebaseUseEmulators
 
 const partnershipId = computed(() => partnership.value?.id || null)
 const feedToken = ref<string | null>(null)
@@ -397,6 +410,7 @@ const changeSubscription = async (action: 'status' | 'create' | 'rotate' | 'revo
   const request = ++feedRequest
   isLoadingFeed.value = true
   feedError.value = ''
+  isCopied.value = false
   try {
     const { token } = await getFirebaseBridge().callApi<{ token: string | null }>('/api/calendar/subscription', { action })
     if (request === feedRequest) feedToken.value = token
@@ -408,6 +422,7 @@ const changeSubscription = async (action: 'status' | 'create' | 'rotate' | 'revo
 }
 
 watch([() => props.isOpen, partnershipId, () => authUser.value?.id], ([open]) => {
+  clearParsedEvents()
   feedRequest++
   feedToken.value = null
   feedError.value = ''
@@ -421,13 +436,16 @@ watch(activeTab, tab => {
   if (tab === 'subscription' && !feedToken.value && !isLoadingFeed.value) void changeSubscription('status')
 }, { flush: 'post' })
 
-const feedUrls = computed(() => feedToken.value ? getCalendarFeedUrls(feedToken.value) : null)
+const feedUrls = computed(() => feedToken.value ? getCalendarFeedUrls(feedToken.value, localOnly ? window.location.origin : undefined) : null)
 const webcalFeedUrl = computed(() => feedUrls.value?.webcalUrl)
-const googleCalendarSubscribeUrl = computed(() => feedUrls.value ? generateGoogleCalendarSubscribeUrl(feedUrls.value.webcalUrl) : undefined)
-const outlookCalendarSubscribeUrl = computed(() => feedUrls.value ? generateOutlookCalendarSubscribeUrl(feedUrls.value.httpsUrl) : undefined)
+const googleCalendarSubscribeUrl = computed(() => webcalFeedUrl.value ? generateGoogleCalendarSubscribeUrl(webcalFeedUrl.value) : undefined)
+const outlookCalendarSubscribeUrl = computed(() => feedUrls.value?.webcalUrl ? generateOutlookCalendarSubscribeUrl(feedUrls.value.url) : undefined)
 
 const upcomingEvents = computed(() => {
-  return eventsList.value.filter(e => !e.is_completed)
+  if (!props.isOpen || activeTab.value !== 'export') return []
+  const now = Date.now()
+  return eventsList.value.filter(e => !e.is_completed && Date.parse(e.end_time || e.start_time) >= now)
+    .sort((a, b) => Date.parse(a.start_time) - Date.parse(b.start_time))
 })
 
 const handleClose = () => {
@@ -435,40 +453,40 @@ const handleClose = () => {
 }
 
 const copyFeedUrl = async () => {
+  const url = feedUrls.value?.url
+  if (!url) return
   try {
-    if (typeof navigator !== 'undefined' && navigator.clipboard && webcalFeedUrl.value) {
-      await navigator.clipboard.writeText(webcalFeedUrl.value)
-      isCopied.value = true
-      triggerToast('Skopiowano link')
-      setTimeout(() => {
-        isCopied.value = false
-      }, 2500)
-    }
-  } catch (_) {
-    triggerToast('Skopiuj link ręcznie')
+    await navigator.clipboard.writeText(url)
+    if (url !== feedUrls.value?.url) return
+    isCopied.value = true
+    triggerToast('Skopiowano link')
+    setTimeout(() => { isCopied.value = false }, 2500)
+  } catch {
+    feedInput.value?.select()
+    triggerToast('Skopiuj zaznaczony link ręcznie')
   }
 }
 
-const handleExportAllEvents = () => {
+const handleExportAllEvents = async () => {
   try {
     const calendarName = partnership.value?.nest_name
       ? `DuoNest - ${partnership.value.nest_name}`
       : 'DuoNest - Wspólny Terminarz'
     const icsContent = generateIcsCalendar(eventsList.value, calendarName)
-    downloadIcsFile('duonest-terminarz.ics', icsContent)
-    triggerToast('Pobrano plik terminarza')
+    await downloadIcsFile('duonest-terminarz.ics', icsContent)
   } catch (err) {
+    if ((err as Error).name === 'AbortError') return
     triggerToast('Błąd pobierania pliku')
   }
 }
 
-const handleDownloadSingleEvent = (event: EventItem) => {
+const handleDownloadSingleEvent = async (event: EventItem) => {
   try {
     const icsContent = generateSingleEventIcs(event)
     const filename = `${event.title.replace(/[^a-zA-Z0-9żźćńółęąśŻŹĆŃÓŁĘĄŚ_-]/g, '_')}.ics`
-    downloadIcsFile(filename, icsContent)
-    triggerToast('Pobrano plan (.ics)')
+    await downloadIcsFile(filename, icsContent)
   } catch (err) {
+    if ((err as Error).name === 'AbortError') return
     triggerToast('Błąd pobierania planu')
   }
 }
@@ -511,26 +529,34 @@ const handleFileDrop = (event: DragEvent) => {
 }
 
 const processIcsFile = async (file: File) => {
+  if (isImporting.value) return
+  clearParsedEvents()
+  const request = fileRequest
   if (file.size > 2 * 1024 * 1024) {
     triggerToast('Limit pliku to 2 MB.', { type: 'warning' })
     return
   }
   uploadedFileName.value = file.name
   try {
-    const text = await file.text()
-    const parsed = parseIcsContent(text)
+    const [text, { parseIcsContent }] = await Promise.all([file.text(), import('~/utils/calendarImport')])
+    if (request !== fileRequest) return
+    const events = parseIcsContent(text)
+    const parsed = newCalendarEvents(events, eventsList.value)
     if (parsed.length === 0) {
-      triggerToast('Brak wydarzeń w pliku')
+      triggerToast(events.length ? 'Te plany są już w terminarzu' : 'Brak wydarzeń w pliku')
     } else {
       parsedEvents.value = parsed
-      triggerToast(`Znaleziono ${parsed.length} planów`)
+      if (events.length !== parsed.length) triggerToast(`Pominięto powtarzające się plany (${events.length - parsed.length}).`)
     }
   } catch (err) {
-    triggerToast('Błąd odczytu pliku .ics')
+    if (request !== fileRequest) return
+    clearParsedEvents()
+    triggerToast('Sprawdź format pliku .ics, daty i liczbę terminów.', { type: 'warning' })
   }
 }
 
-const clearParsedEvents = () => {
+function clearParsedEvents() {
+  fileRequest++
   parsedEvents.value = []
   uploadedFileName.value = ''
   if (fileInputRef.value) fileInputRef.value.value = ''
@@ -539,9 +565,12 @@ const clearParsedEvents = () => {
 const handleImportParsedEvents = async () => {
   if (parsedEvents.value.length === 0 || isImporting.value) return
   isImporting.value = true
+  const request = fileRequest
   let count = 0
   try {
+    parsedEvents.value = newCalendarEvents(parsedEvents.value, eventsList.value)
     for (const evt of parsedEvents.value) {
+      if (request !== fileRequest) return
       const saved = await addEvent(
         evt.title,
         evt.category,
@@ -550,15 +579,20 @@ const handleImportParsedEvents = async () => {
         evt.location || '',
         evt.endTime || '',
         false,
-        'Import z kalendarza'
+        'Import z kalendarza',
+        true
       )
-      if (saved) count++
+      if (request !== fileRequest) return
+      if (!saved) throw new Error()
+      count++
     }
-    triggerToast(`Zaimportowano ${count} planów`)
+    triggerToast(`Zaimportowano ${planCount(count)}`)
     clearParsedEvents()
     emit('close')
   } catch (err) {
-    triggerToast('Import nie powiódł się')
+    if (request !== fileRequest) return
+    parsedEvents.value = parsedEvents.value.slice(count)
+    triggerToast(`Zapisano ${count}. Spróbuj ponownie zaimportować pozostałe plany.`, { type: 'warning' })
   } finally {
     isImporting.value = false
   }

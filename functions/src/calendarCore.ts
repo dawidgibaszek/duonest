@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto'
 import type { Firestore } from 'firebase-admin/firestore'
+import { serializeCalendar, type CalendarExportEvent } from './calendarExport'
 import { DuoDataError, requirePartnership } from './partnershipAccess'
 import { normalizeEventRecord } from './eventRecord'
 
@@ -36,18 +37,6 @@ export function updateCalendarSubscription(db: Firestore, uid: string, action: u
   })
 }
 
-function escapeIcs(value: unknown) {
-  return typeof value === 'string'
-    ? value.replace(/\\/g, '\\\\').replace(/\r\n|\r|\n/g, '\\n').replace(/;/g, '\\;').replace(/,/g, '\\,')
-    : ''
-}
-
-function formatDate(value: unknown) {
-  if (typeof value !== 'string') return null
-  const date = new Date(value)
-  return Number.isFinite(date.getTime()) ? date.toISOString().replace(/[-:]/g, '').split('.')[0] + 'Z' : null
-}
-
 export async function getCalendarFeed(db: Firestore, token: unknown): Promise<string> {
   if (typeof token !== 'string' || !tokenPattern.test(token)) {
     throw new DuoDataError(404, 'Subskrypcja kalendarza niedostępna.')
@@ -68,33 +57,24 @@ export async function getCalendarFeed(db: Firestore, token: unknown): Promise<st
       throw new DuoDataError(404, 'Subskrypcja kalendarza niedostępna.')
     }
 
-    const events = await tx.get(db.collection('events').where('partnership_id', '==', access.partnershipId).limit(500))
+    const events = await tx.get(db.collection('events').where('partnership_id', '==', access.partnershipId))
     return { events, title: access.partnership.nest_name }
   }, { readOnly: true })
 
-  const now = formatDate(new Date().toISOString())
-  const lines = [
-    'BEGIN:VCALENDAR',
-    'VERSION:2.0',
-    'PRODID:-//DuoNest//Wspólny Terminarz//PL',
-    'CALSCALE:GREGORIAN',
-    `X-WR-CALNAME:${escapeIcs(title) || 'DuoNest'}`
-  ]
-  for (const event of events.docs) {
+  const plans = events.docs.flatMap((event): CalendarExportEvent[] => {
     const data = normalizeEventRecord(event.data())
-    const start = formatDate(data.start_time)
-    if (!start) continue
-    lines.push(
-      'BEGIN:VEVENT',
-      `UID:${escapeIcs(event.id)}@duonestapp.pl`,
-      `DTSTAMP:${formatDate(data.updated_at) || formatDate(data.created_at) || now}`,
-      `DTSTART:${start}`,
-      `DTEND:${formatDate(data.end_time) || start}`,
-      `SUMMARY:${escapeIcs(data.title) || 'Wydarzenie'}`,
-      `DESCRIPTION:${escapeIcs(data.description)}`,
-      `LOCATION:${escapeIcs(data.location)}`,
-      'END:VEVENT'
-    )
-  }
-  return [...lines, 'END:VCALENDAR', ''].join('\r\n')
+    if (typeof data.start_time !== 'string') return []
+    return [{
+      id: event.id,
+      start_time: data.start_time,
+      end_time: typeof data.end_time === 'string' ? data.end_time : undefined,
+      title: typeof data.title === 'string' ? data.title : undefined,
+      description: typeof data.description === 'string' ? data.description : undefined,
+      location: typeof data.location === 'string' ? data.location : undefined,
+      created_at: typeof data.created_at === 'string' ? data.created_at : undefined,
+      // Edits from current and older clients do not always set an updated_at field.
+      updated_at: event.updateTime.toDate().toISOString()
+    }]
+  })
+  return serializeCalendar(plans, typeof title === 'string' ? title : 'DuoNest')
 }

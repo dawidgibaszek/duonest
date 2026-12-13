@@ -116,7 +116,11 @@ export function provideCalendarSources() {
     document.addEventListener('visibilitychange', resume)
     window.addEventListener('online', resume)
     timer = setInterval(() => {
-      if (active.value && !document.hidden && Date.now() - lastRead >= 120_000) void send({ action: 'list' })
+      if (active.value && !document.hidden && Date.now() - lastRead >= 120_000) {
+        // The server checks its per-source cooldown and lease before fetching.
+        // Keep a visible tab fresh even when the scheduler is unavailable.
+        void send({ action: sources.value.length ? 'open' : 'list' })
+      }
     }, 60_000)
   })
   onUnmounted(() => {

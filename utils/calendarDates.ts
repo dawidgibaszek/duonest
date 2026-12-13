@@ -13,6 +13,34 @@ const pad = (value: number) => String(value).padStart(2, '0')
 export const calendarDay = (date: Date) =>
   `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
 export const calendarTime = (date: Date) => `${pad(date.getHours())}:${pad(date.getMinutes())}`
+export const clockMinutes = (date: Date) => date.getHours() * 60 + date.getMinutes()
+
+// Lay out one civil day. Adjacent events can share a column, overlapping
+// events split the available width until the whole overlapping group ends.
+export function dayTimeline<T extends { start: Date; end: Date | null; allDay: boolean }>(items: T[], day: string) {
+  const slots = items.filter(item => !item.allDay).map(item => {
+    const from = calendarDay(item.start) < day ? 0 : clockMinutes(item.start)
+    const until = !item.end ? from + 60 : calendarDay(item.end) > day ? 1440 : clockMinutes(item.end)
+    return { item, from, until: Math.min(1440, Math.max(until, from + 30)), column: 0, columns: 1 }
+  }).sort((a, b) => a.from - b.from || b.until - a.until)
+  let first = 0
+  let groupEnd = 0
+  const ends: number[] = []
+  function finish(index: number) {
+    for (let i = first; i < index; i++) slots[i].columns = ends.length
+    first = index
+    ends.length = 0
+  }
+  slots.forEach((slot, index) => {
+    if (slot.from >= groupEnd) finish(index)
+    const free = ends.findIndex(end => end <= slot.from)
+    slot.column = free < 0 ? ends.length : free
+    ends[slot.column] = slot.until
+    groupEnd = Math.max(groupEnd, slot.until)
+  })
+  finish(slots.length)
+  return slots
+}
 
 // Anchor navigation at local noon. Calendar days need not be exactly 24 hours.
 export const dayAtNoon = (day: string) => new Date(`${day}T12:00:00`)

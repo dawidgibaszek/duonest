@@ -1,0 +1,102 @@
+const { test } = require('node:test')
+const assert = require('node:assert/strict')
+const { randomUUID } = require('node:crypto')
+const { setTimeout: delay } = require('node:timers/promises')
+const { initializeApp, deleteApp } = require('firebase-admin/app')
+const { getFirestore } = require('firebase-admin/firestore')
+const ICAL = require('ical.js')
+const { getCalendarFeed, updateCalendarSubscription } = require('../lib/calendarCore')
+
+const local = /^(127\.0\.0\.1|localhost):\d+$/.test(process.env.FIRESTORE_EMULATOR_HOST || '')
+const readEvents = feed => new ICAL.Component(ICAL.parse(feed)).getAllSubcomponents('vevent')
+const iso = (event, name) => event.getFirstPropertyValue(name).toJSDate().toISOString()
+
+test('calendar subscription includes all plans, reflects edits and deletes, and invalidates old links', {
+  skip: !local && 'Requires the local DuoNest Firestore emulator'
+}, async () => {
+  const uid = randomUUID()
+  const pid = randomUUID()
+  const app = initializeApp({ projectId: 'demo-duonest-calendars' }, uid)
+  const db = getFirestore(app)
+  const subscription = db.doc(`calendar_subscriptions/${uid}`)
+  const member = db.doc(`members/${uid}`)
+  const calendar = db.doc(`partnerships/${pid}`)
+  const profile = db.doc(`profiles/${uid}`)
+  const plan = db.doc(`events/${pid}-plan`)
+  const unrelated = db.doc(`events/${pid}-unrelated`)
+  const extras = Array.from({ length: 500 }, (_, i) => db.doc(`events/${pid}-extra-${i}`))
+  const created = '2026-03-20T08:00:00.000Z'
+  const start = '2026-03-20T13:15:00.000Z'
+  const description = 'Zażółć gęślą jaźń 𠮷, średnik; ukośnik\\. '.repeat(5) + '\rDrugi wiersz'
+  const change = action => updateCalendarSubscription(db, uid, action)
+  try {
+    await assert.rejects(change('create'), { status: 403 })
+    const setup = db.batch()
+    setup.set(calendar, { partner1_id: uid, nest_name: 'Próba terminarza' })
+    setup.set(member, { profile_id: uid, partnership_id: pid })
+    setup.set(profile, { auth_user_id: uid, partnership_id: pid })
+    // Cover a plan saved by an older client with category and start_time swapped.
+    setup.set(plan, { partnership_id: pid, title: 'Pierwszy plan', description, start_time: 'date', category: start, created_at: created })
+    setup.set(unrelated, { partnership_id: 'other', start_time: start, title: 'Inny terminarz' })
+    await setup.commit()
+    assert.deepEqual(await change('status'), { token: null })
+    const { token } = await change('create')
+    assert.match(token, /^[A-Za-z0-9_-]{43}$/)
+    assert.deepEqual(await change('create'), { token })
+    assert.deepEqual(await change('status'), { token })
+    await assert.rejects(getCalendarFeed(db, 'x'.repeat(43)), { status: 404 })
+
+    const bulk = db.batch()
+    for (const ref of extras) bulk.set(ref, { partnership_id: pid, start_time: start, end_time: start })
+    await bulk.commit()
+    const feed = await getCalendarFeed(db, token)
+    assert.equal(await getCalendarFeed(db, token), feed)
+    assert.ok(feed.endsWith('END:VCALENDAR\r\n'))
+    assert.ok(feed.split('\r\n').every(line => Buffer.byteLength(line) <= 75))
+    assert.match(feed, /\r\n /)
+    const entries = readEvents(feed)
+    assert.equal(entries.length, 501)
+    assert.doesNotMatch(feed, /Inny terminarz/)
+    const uidValue = `${plan.id}@duonestapp.pl`
+    const initial = entries.find(event => event.getFirstPropertyValue('uid') === uidValue)
+    assert.equal(initial.getFirstPropertyValue('description'), description.replace('\r', '\n'))
+    assert.equal(iso(initial, 'dtstart'), start)
+    assert.equal(iso(initial, 'dtend'), '2026-03-20T14:15:00.000Z')
+    const initialRevision = iso(initial, 'last-modified')
+    assert.equal(iso(initial, 'dtstamp'), initialRevision)
+    assert.ok(Date.parse(initialRevision) > Date.parse(created))
+    const extra = entries.find(event => event.getFirstPropertyValue('uid') === `${extras[0].id}@duonestapp.pl`)
+    assert.equal(iso(extra, 'dtend'), '2026-03-20T14:15:00.000Z')
+
+    // iCalendar date-time properties have second precision.
+    await delay(Math.max(0, Date.parse(initialRevision) + 1000 - Date.now()))
+    const newStart = '2026-03-20T16:00:00.000Z'
+    const newEnd = '2026-03-20T16:45:00.000Z'
+    await plan.update({ title: 'Zmieniony plan', start_time: newStart, end_time: newEnd })
+    const edited = readEvents(await getCalendarFeed(db, token)).find(event => event.getFirstPropertyValue('uid') === uidValue)
+    assert.equal(edited.getFirstPropertyValue('summary'), 'Zmieniony plan')
+    assert.equal(iso(edited, 'dtstart'), newStart)
+    assert.equal(iso(edited, 'dtend'), newEnd)
+    assert.ok(iso(edited, 'last-modified') > initialRevision)
+
+    await plan.delete()
+    const afterDelete = readEvents(await getCalendarFeed(db, token))
+    assert.equal(afterDelete.length, 500)
+    assert.ok(afterDelete.every(event => event.getFirstPropertyValue('uid') !== uidValue))
+    const rotated = await change('rotate')
+    assert.notEqual(rotated.token, token)
+    await assert.rejects(getCalendarFeed(db, token), { status: 404 })
+    assert.equal(readEvents(await getCalendarFeed(db, rotated.token)).length, 500)
+    assert.deepEqual(await change('revoke'), { token: null })
+    await assert.rejects(getCalendarFeed(db, rotated.token), { status: 404 })
+    const detached = await change('create')
+    await member.delete()
+    await assert.rejects(getCalendarFeed(db, detached.token), { status: 404 })
+  } finally {
+    const removeExtras = db.batch()
+    for (const ref of extras) removeExtras.delete(ref)
+    await removeExtras.commit()
+    await Promise.all([subscription, member, calendar, profile, plan, unrelated].map(ref => ref.delete()))
+    await deleteApp(app)
+  }
+})
