@@ -7,7 +7,7 @@
  *
  */
 
-import { createHash, randomInt, randomUUID } from 'node:crypto'
+import { randomInt, randomUUID } from 'node:crypto'
 import type { Firestore } from 'firebase-admin/firestore'
 import { createPetCareState } from './petCare'
 import { readPetWallet } from './petWallet'
@@ -18,6 +18,7 @@ import { isCurrentPairingCode, normalizePairingCode, PAIRING_CODE_ALPHABET, PAIR
 import { DuoDataError } from './partnershipAccess'
 import { projectPartnerProfile } from './partnerProfile'
 import { checkCommunityText, userBlockRef } from './communityTerms'
+import { sha256Hex } from './sha256'
 
 export interface DecodedUser {
   uid: string
@@ -36,7 +37,7 @@ type Rtdb = any
 
 const nowIso = () => new Date().toISOString()
 export const accountDeletionRef = (db: Firestore, uid: string) =>
-  db.collection('account_deletions').doc(createHash('sha256').update(uid).digest('hex'))
+  db.collection('account_deletions').doc(sha256Hex(uid))
 async function allocatePairingCode(db: Db, tx: any, exclude: ReadonlySet<string> = new Set()) {
   for (let attempt = 0; attempt < 12; attempt++) {
     const code = Array.from({ length: PAIRING_CODE_LENGTH }, () =>
@@ -476,15 +477,4 @@ export async function resolveCallerProfile(db: Db, user: DecodedUser) {
     grammatical_gender: me.grammatical_gender || null,
     partnership_id: await validPartnershipFor(db, me)
   }
-}
-
-/** Returns the partner's profile id if the caller is a member of a valid partnership. */
-export async function resolvePartnerId(db: Db, myProfileId: string, partnershipId: string | null): Promise<string | null> {
-  if (!partnershipId) return null
-  const snap = await db.collection('partnerships').doc(partnershipId).get()
-  if (!snap.exists) return null
-  const d = snap.data() || {}
-  if (d.partner1_id === myProfileId) return d.partner2_id || null
-  if (d.partner2_id === myProfileId) return d.partner1_id || null
-  return null
 }

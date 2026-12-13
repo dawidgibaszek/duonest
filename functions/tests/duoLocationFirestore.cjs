@@ -18,7 +18,8 @@ const authEmulator = loopback.exec(process.env.FIREBASE_AUTH_EMULATOR_HOST || ''
 test('Firestore map and widget share the same expiry and reject access from outside the pair', {
   skip: !firestore || !authEmulator ? 'Requires local Auth and Firestore emulators' : undefined
 }, async () => {
-  const projectId = 'demo-duonest-location-audit'
+  const projectId = process.env.GCLOUD_PROJECT || 'demo-duonest-location-audit'
+  assert.match(projectId, /^demo-/)
   const suffix = randomUUID()
   const app = initializeApp({ projectId }, suffix)
   const auth = getAuth(app)

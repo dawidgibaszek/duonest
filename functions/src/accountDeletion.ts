@@ -1,10 +1,11 @@
-import { createHash, randomBytes } from 'node:crypto'
+import { randomBytes } from 'node:crypto'
 import type { Auth } from 'firebase-admin/auth'
 import type { Database } from 'firebase-admin/database'
 import { FieldPath, FieldValue, type BulkWriter, type DocumentSnapshot, type Firestore, type Query, type Timestamp } from 'firebase-admin/firestore'
 import { accountDeletionRef, disconnectPartnership, mirrorMembership } from './duoAccount'
 import { DuoDataError } from './partnershipAccess'
 import { avatarBucket } from './profileAvatar'
+import { sha256Hex } from './sha256'
 
 const sharedOwners = {
   daily_doodles: 'author_id',
@@ -24,7 +25,7 @@ const sharedOwners = {
 
 const day = 86_400_000
 const receiptRef = (db: Firestore, receipt: string) => db.collection('account_deletions')
-  .doc(`receipt-${createHash('sha256').update(receipt).digest('hex')}`)
+  .doc(`receipt-${sha256Hex(receipt)}`)
 
 type RequestedDeletion = { deleted: false; pending: true; receipt: string; expectedBy: string } | { deleted: true; pending: false }
 

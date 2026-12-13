@@ -1,10 +1,12 @@
-import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
+import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 import { FieldValue, type DocumentData, type DocumentReference, type Firestore, type Transaction } from 'firebase-admin/firestore'
 import type { Auth } from 'firebase-admin/auth'
 import type { Messaging } from 'firebase-admin/messaging'
 import { DuoDataError } from './partnershipAccess'
 import { sendLocationPush } from './pushCore'
 import { isNativeVersionAllowed } from './clientAccess'
+import { sha256Hex } from './sha256'
+import { findAuthUser } from './authUser'
 
 const sessionLifetimeMs = 60 * 60_000
 const continuousSessionEnd = 253402300799000
@@ -20,7 +22,6 @@ const widgetFixMaxAgeMs = 2 * 60_000
 const captureClockToleranceMs = 30_000
 const initialFixLifetimeMs = 5 * 60_000
 const initialFixRetryDelayMs = 40_000
-const hash = (token: string) => createHash('sha256').update(token).digest('hex')
 const grantRef = (db: Firestore, uid: string) => db.collection('location_grants').doc(uid)
 const locationRef = (db: Firestore, pid: string, profileId: string) =>
   db.collection('partnership_locations').doc(pid).collection('location_fixes').doc(profileId)
@@ -41,7 +42,7 @@ function deviceSecretMatches(grant: DocumentData, secret: unknown) {
   const expected = grant.deviceSecretHash
   return typeof secret === 'string' && /^[\w-]{43}$/.test(secret) &&
     typeof expected === 'string' && /^[a-f0-9]{64}$/.test(expected) &&
-    timingSafeEqual(Buffer.from(expected, 'hex'), Buffer.from(hash(secret), 'hex'))
+    timingSafeEqual(Buffer.from(expected, 'hex'), Buffer.from(sha256Hex(secret), 'hex'))
 }
 
 interface LocationRequest {
@@ -205,7 +206,7 @@ export async function locationSession(
       pid: member.pid, profileId: member.profileId,
       ...(grantId && deviceBound ? { deviceBound: true } : {}),
       sharingMode: mode,
-      ...(deviceSecret ? { deviceSecretHash: hash(deviceSecret) } : resumed?.deviceSecretHash ? { deviceSecretHash: resumed.deviceSecretHash } : {}),
+      ...(deviceSecret ? { deviceSecretHash: sha256Hex(deviceSecret) } : resumed?.deviceSecretHash ? { deviceSecretHash: resumed.deviceSecretHash } : {}),
       sessionVersion,
       sessionExpiresAt,
       authenticatedAt,
@@ -217,7 +218,7 @@ export async function locationSession(
       ...(requestHistory?.requestBudget ? { requestBudget: requestHistory.requestBudget } : {}),
       ...(requestHistory?.widgetRequestAttemptedAt ? { widgetRequestAttemptedAt: requestHistory.widgetRequestAttemptedAt } : {}),
       ...pendingInitialFix,
-      ...(initialFixExpiresAt ? { tokenHash: hash(token), initialFixExpiresAt, initialFixIssuedAt: now } : {}),
+      ...(initialFixExpiresAt ? { tokenHash: sha256Hex(token), initialFixExpiresAt, initialFixIssuedAt: now } : {}),
       expires_at: resumed?.expires_at ?? new Date(expiresAt)
     })
     return { enabled: true, sharingMode: mode, token, grantId, initialFixExpiresAt, sessionVersion, sessionExpiresAt, deviceSecret }
@@ -373,10 +374,7 @@ async function locationIdentity(auth: Auth, uid: string, grant: DocumentData) {
     !['ios', 'android'].includes(client?.platform) ||
     !await isNativeVersionAllowed(client.platform, client.version, client.build)
   )) throw invalidLocationSession()
-  const user = await auth.getUser(uid).catch(error => {
-    if (error?.code === 'auth/user-not-found') return null
-    throw error
-  })
+  const user = await findAuthUser(auth, uid)
   const tokensValidAfter = Date.parse(user?.tokensValidAfterTime ?? '') || 0
   if (!user || user.disabled || !Number.isFinite(grant.authenticatedAt) || tokensValidAfter > grant.authenticatedAt) {
     throw invalidLocationSession()
@@ -411,7 +409,7 @@ export async function claimDuoLocation(db: Firestore, auth: Auth, header: string
       finishRequest(tx, db, ref, grant, 'timeout')
       return null
     }
-    if (!request.tokenHash) tx.update(ref, { 'request.tokenHash': hash(credential) })
+    if (!request.tokenHash) tx.update(ref, { 'request.tokenHash': sha256Hex(credential) })
     return {
       credential,
       expiresAt: request.expiresAt,
@@ -447,7 +445,7 @@ function position(body: Record<string, unknown>, now: number, earliest: number) 
 export async function publishDuoLocation(db: Firestore, auth: Auth, header: string, body: Record<string, unknown>) {
   const { uid, token } = locationAuthorization(header)
   const ref = grantRef(db, uid)
-  const expectedHash = hash(token)
+  const expectedHash = sha256Hex(token)
   const currentGrant = (await ref.get()).data()
   const uploadType = (grant: DocumentData | undefined, now: number) => {
     if (!grant || grantExpiresAt(grant) <= now) return

@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto'
 import type { Auth } from 'firebase-admin/auth'
 import { FieldValue, type DocumentData, type DocumentReference, type Firestore } from 'firebase-admin/firestore'
 import type { Messaging } from 'firebase-admin/messaging'
@@ -7,13 +6,15 @@ import { isWidgetVersionAllowed } from './clientAccess'
 import { grantExpiresAt, locationFixExpiresAt, requestDuoLocation } from './duoLocation'
 import { DuoDataError, requirePartnership } from './partnershipAccess'
 import { readPetWidget } from './petWidget'
+import { sha256Hex } from './sha256'
+import { findAuthUser } from './authUser'
 
 const LIFETIME_MS = 14 * 24 * 60 * 60_000
 const LOCATION_INTERVAL_MS = 15 * 60_000
 const LOCATION_LEASE_MS = 24 * 60 * 60_000
 const LOCATION_CACHE_MS = 60 * 60_000
 const credentialRef = (db: Firestore, token: string) =>
-  db.collection('widget_read_sessions').doc(createHash('sha256').update(token).digest('hex'))
+  db.collection('widget_read_sessions').doc(sha256Hex(token))
 
 function validCredential(token: unknown): token is string {
   return typeof token === 'string' && /^[a-f0-9]{64}$/.test(token)
@@ -88,10 +89,7 @@ function widgetToken(req: Parameters<RequestHandler>[0]) {
 
 async function widgetAccountIsValid(auth: Auth, session: DocumentData) {
   if (widgetExpired(session)) return false
-  const user = await auth.getUser(session.uid).catch(error => {
-    if (error.code === 'auth/user-not-found') return null
-    throw error
-  })
+  const user = await findAuthUser(auth, session.uid)
   return user && !user.disabled &&
     !(Date.parse(user.tokensValidAfterTime ?? '') > session.authenticatedAt)
 }

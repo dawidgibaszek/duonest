@@ -8,7 +8,7 @@ const { getDatabase: clientDatabase, connectDatabaseEmulator, ref, get, set, ser
 
 const local = /^(127\.0\.0\.1|localhost):(\d+)$/
 const database = local.exec(process.env.FIREBASE_DATABASE_EMULATOR_HOST || '')
-const projectId = process.env.DUONEST_PET_LIVE_TEST_PROJECT || 'demo-duonest'
+const projectId = process.env.DUONEST_PET_LIVE_TEST_PROJECT || process.env.GCLOUD_PROJECT || 'demo-duonest'
 
 test('live pet items allow takeover inside the pair and lock the portion while serving', {
   skip: !database || !projectId.startsWith('demo-') ? 'Requires a local RTDB demo project' : undefined,
@@ -16,7 +16,8 @@ test('live pet items allow takeover inside the pair and lock the portion while s
 }, async () => {
   const suffix = randomUUID()
   const pid = 'pet-live-' + suffix
-  const databaseURL = `https://${projectId}.firebaseio.com`
+  const namespace = process.env.DUONEST_PET_LIVE_TEST_PROJECT || `${projectId}-default-rtdb`
+  const databaseURL = `https://${namespace}.firebaseio.com`
   const admin = initializeApp({ projectId, databaseURL }, suffix)
   const db = getDatabase(admin)
   const clients = []

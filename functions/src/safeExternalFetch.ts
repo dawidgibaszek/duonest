@@ -70,6 +70,15 @@ const isBlockedAddress = (address: string, family: number) => {
   return !globalIpv6Addresses.check(address, 'ipv6') || blockedAddresses.check(address, 'ipv6')
 }
 
+// Callers already parse the URL, so the hostname has normalized IP literals.
+export function isBlockedExternalHost(hostname: string) {
+  const host = hostname.replace(/^\[|\]$/g, '').toLowerCase()
+  if (!host || host === 'localhost' || host === 'instance-data' ||
+      /\.(?:localhost|local|internal|localdomain|lan|corp|home)\.?$/.test(host)) return true
+  const family = isIP(host)
+  return family !== 0 && isBlockedAddress(host, family)
+}
+
 const resolvePublicAddress = async (hostname: string) => {
   const normalizedHost = hostname.replace(/^\[|\]$/g, '').toLowerCase()
   if (!normalizedHost || normalizedHost.includes('%')) {

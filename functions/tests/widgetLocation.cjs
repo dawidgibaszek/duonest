@@ -118,6 +118,18 @@ test('rejects disabled user and foreign partner profile', async () => {
   assert.equal((await f.request()).body.location, null)
 })
 
+test('distinguishes a deleted widget account from an Auth service failure', async () => {
+  const f = fixture()
+  f.auth.getUser = async () => {
+    throw Object.assign(new Error('Missing account'), { code: 'auth/user-not-found' })
+  }
+  assert.equal((await f.request()).status, 401)
+  f.auth.getUser = async () => {
+    throw new Error('Auth unavailable')
+  }
+  assert.equal((await f.request()).status, 503)
+})
+
 test('exposes distance only between fresh authorized positions and expires it before the location cache', async () => {
   const f = fixture()
   f.records.own_grant = { ...f.records.location_grants, profileId: 'mine' }

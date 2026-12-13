@@ -74,3 +74,18 @@ test('leaves unavailable fields empty and does not return the store logo as a pr
   assert.equal(result.data.image_url, null)
   assert.ok(result.notice)
 })
+
+test('rejects local hosts before making a request or returning an image', async t => {
+  assert.equal(parseProductPage(
+    '<meta property="og:image" content="http://localhost/photo.jpg">',
+    page
+  ).imageUrl, null)
+  const fetch = t.mock.method(fetcher, 'fetchPublicUrl', async () => {
+    throw new Error('A local host must never be fetched')
+  })
+  for (const url of ['http://localhost/item', 'http://store.internal/item', 'http://192.168.1.1/item']) {
+    const result = await processScrape(url)
+    assert.equal(result.success, false)
+  }
+  assert.equal(fetch.mock.callCount(), 0)
+})

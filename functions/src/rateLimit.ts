@@ -1,7 +1,7 @@
-import { createHash } from 'node:crypto'
 import { isIP } from 'node:net'
 import type { Request, RequestHandler } from 'express'
 import type { Firestore } from 'firebase-admin/firestore'
+import { sha256Hex } from './sha256'
 
 const WINDOW_MS = 60_000
 const fallback = new Map<string, { count: number; resetAt: number }>()
@@ -35,7 +35,7 @@ export function rateLimit(db: Firestore, scope: string, limit: number, message: 
   return async (req, res, next) => {
     const uid = (req as Request & { user?: { uid: string } }).user?.uid
     const subject = uid ? `uid:${uid}` : `ip:${clientIp(req)}`
-    const key = createHash('sha256').update(`${scope}:${subject}`).digest('hex')
+    const key = sha256Hex(`${scope}:${subject}`)
     const now = Date.now()
     let retryAt: number
     try {

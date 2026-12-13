@@ -1,17 +1,18 @@
-import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
+import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { FieldPath, FieldValue, Timestamp, type DocumentData, type DocumentReference, type Firestore, type Transaction } from 'firebase-admin/firestore'
 import type { Auth } from 'firebase-admin/auth'
 import { defineBoolean } from 'firebase-functions/params'
 import { DuoDataError, documentId, requirePartnership, type PartnershipAccess } from './partnershipAccess'
 import { isNativeVersionAllowed } from './clientAccess'
+import { sha256Hex } from './sha256'
+import { futureClockToleranceMs, isLocationPoint, maxRecordedAccuracyMeters, tripIdPattern } from './locationPoint'
+import { findAuthUser } from './authUser'
 
+const maxTimestamp = 8_640_000_000_000_000
 const day = 86_400_000
 const leaseDuration = 7 * day
 const pageSize = 25
 const locationHistoryEnabled = defineBoolean('DUO_LOCATION_HISTORY_ENABLED')
-const tripIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
-const activities = new Set(['walking', 'running', 'cycling', 'vehicle', 'stationary', 'unknown'])
-const digest = (token: string) => createHash('sha256').update(token).digest('hex')
 // Keep a separate namespace so either server version can only interpret its own leases and trips.
 const consentRef = (db: Firestore, uid: string) => db.collection('location_history_v3_consents').doc(uid)
 const legacyConsentRef = (db: Firestore, uid: string) => db.collection('location_history_consents').doc(uid)
@@ -37,12 +38,8 @@ function tripId(value: unknown): string {
 }
 
 function time(value: unknown): number {
-  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0 || value > 8_640_000_000_000_000) throw invalidRequest()
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0 || value > maxTimestamp) throw invalidRequest()
   return value
-}
-
-function inRange(value: unknown, min: number, max: number): value is number {
-  return typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max
 }
 
 export function parseLocationTrip(body: unknown, now = Date.now(), leaseExpiresAt = now) {
@@ -53,18 +50,14 @@ export function parseLocationTrip(body: unknown, now = Date.now(), leaseExpiresA
   if (body.payload.tripId !== id || !Array.isArray(points) || points.length < 3 || points.length > 1200) throw invalidRequest()
   let previous = 0
   for (const point of points) {
-    if (!Array.isArray(point) || point.length !== 6) throw invalidRequest()
-    const [capturedAt, latitude, longitude, accuracy, activity, confidence] = point
-    const timestamp = time(capturedAt)
-    if (timestamp <= previous ||
-        !inRange(latitude, -90, 90) || !inRange(longitude, -180, 180) ||
-        !inRange(accuracy, 0, 70) || !activities.has(activity) ||
-        !inRange(confidence, 0, 1)) throw invalidRequest()
-    previous = timestamp
+    if (!isLocationPoint(point, maxTimestamp, maxRecordedAccuracyMeters) || point[0] <= previous) {
+      throw invalidRequest()
+    }
+    previous = point[0]
   }
-  if (previous > now + 30_000) {
+  if (previous > now + futureClockToleranceMs) {
     // Both native queues retry a temporary failure. A phone clock slightly ahead must not discard the trip.
-    if (previous - 30_000 < leaseExpiresAt) throw new DuoDataError(503, 'location_history_clock_ahead')
+    if (previous - futureClockToleranceMs < leaseExpiresAt) throw new DuoDataError(503, 'location_history_clock_ahead')
     throw invalidRequest()
   }
   return { tripId: id, payload: { version: 1, tripId: id, points } }
@@ -122,7 +115,7 @@ function authHeader(header: string) {
   const match = /^Bearer ([^:\s/\\]{1,128}):([\w-]{43})$/.exec(header)
   if (!match) throw invalidSession()
   try {
-    return { uid: documentId(match[1]), tokenHash: digest(match[2]) }
+    return { uid: documentId(match[1]), tokenHash: sha256Hex(match[2]) }
   } catch {
     throw invalidSession()
   }
@@ -134,10 +127,7 @@ function matches(data: DocumentData | undefined, hash: string): data is Document
 }
 
 async function activeAccount(auth: Auth, uid: string) {
-  const user = await auth.getUser(uid).catch(error => {
-    if (error?.code === 'auth/user-not-found') return null
-    throw error
-  })
+  const user = await findAuthUser(auth, uid)
   return user && !user.disabled ? user : null
 }
 
@@ -350,7 +340,7 @@ export async function manageLocationHistory(
         const token = randomBytes(32).toString('base64url')
         const next = {
           partnershipId: pair.partnershipId, authenticatedAt, initialized: true,
-          expiresAt: now + leaseDuration, tokenHash: digest(token), client: client ?? null,
+          expiresAt: now + leaseDuration, tokenHash: sha256Hex(token), client: client ?? null,
           retentionDays: data?.retentionDays ?? 30
         }
         tx.set(ref, next, { merge: true })

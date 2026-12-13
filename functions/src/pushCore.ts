@@ -2,26 +2,28 @@
  * Push notifications – device registration and delivery.
  *
  * Two kinds of devices live in `push_subscriptions/{id}` (server-only collection):
- *   - type 'web' – browser / PWA Web Push subscription (VAPID), id = sha256(endpoint)
- *   - type 'fcm' – iOS app, Firebase Cloud Messaging token,   id = sha256('fcm:' + token)
+ *   - type 'web' – browser / PWA Web Push subscription (VAPID), id = sha256Hex(endpoint)
+ *   - type 'fcm' – iOS app, Firebase Cloud Messaging token,   id = sha256Hex('fcm:' + token)
  *
  * The PWA filters categories in its service worker; the iOS app cannot run code
  * before a notification is shown, so FCM devices store their category switches
  * (`settings`) and are filtered here.
  *
  * The iOS doodle widget (iOS 26+) has its own APNs token in `widget_push_tokens/{id}`
- * (server-only, id = sha256('widget:' + token)). FCM cannot address it, so it is pushed
+ * (server-only, id = sha256Hex('widget:' + token)). FCM cannot address it, so it is pushed
  * straight to APNs.
  *
  * Env: VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT (web only – FCM uses the
  * Admin SDK credentials); APNS_KEY_PRODUCTION, APNS_KEY_SANDBOX (.p8 keys for widget pushes).
  */
-import { createHash, sign } from 'crypto'
+import { sign } from 'node:crypto'
 import { connect } from 'http2'
 import type { Messaging } from 'firebase-admin/messaging'
 import webpush from 'web-push'
 import { formatPartnerAction } from './pushFormatter'
 import { isMinigameRoomId, MINIGAME_INVITE_MAX_AGE_MS, minigameInviteCollection, minigameInviteUrl, type MinigameName } from './minigameInvite'
+import { sha256Hex } from './sha256'
+import { findPartnerProfileId } from './partnershipAccess'
 
 type Db = any
 
@@ -44,10 +46,9 @@ const WIDGET_COLLECTION = 'widget_push_tokens'
 const TTL_SECONDS = 60 * 60 * 24
 const SETTING_KEYS = ['nudges', 'mood', 'calendar', 'shopping', 'tasks', 'meals', 'partnerOnline', 'wishlist', 'savings', 'minigames', 'sound', 'vibrate']
 
-const sha256 = (value: string) => createHash('sha256').update(value).digest('hex')
-const webDocId = (endpoint: string) => sha256(endpoint)
-const fcmDocId = (token: string) => sha256('fcm:' + token)
-const widgetDocId = (token: string) => sha256('widget:' + token.toLowerCase())
+const webDocId = (endpoint: string) => sha256Hex(endpoint)
+const fcmDocId = (token: string) => sha256Hex('fcm:' + token)
+const widgetDocId = (token: string) => sha256Hex('widget:' + token.toLowerCase())
 
 const ALLOWED_PUSH_HOSTS = new Set([
   'fcm.googleapis.com',
@@ -323,15 +324,6 @@ async function deliverToProfile(db: Db, messaging: Messaging, profileId: string,
   return { sentCount, totalDevices: subs.size, message: failed?.error }
 }
 
-async function resolvePartner(db: Db, caller: Pick<PushCaller, 'profileId' | 'partnershipId'>): Promise<string | null> {
-  if (!caller.partnershipId) return null
-  const d = (await db.collection('partnerships').doc(caller.partnershipId).get()).data()
-  if (!d) return null
-  if (d.partner1_id === caller.profileId) return d.partner2_id || null
-  if (d.partner2_id === caller.profileId) return d.partner1_id || null
-  return null
-}
-
 export async function notifyMinigameInvite(db: Db, messaging: Messaging, pid: string, game: MinigameName, roomId: unknown) {
   if (!isMinigameRoomId(roomId)) return
   const ref = db.collection(minigameInviteCollection(pid)).doc(game)
@@ -364,7 +356,7 @@ async function send(db: Db, messaging: Messaging, caller: PushCaller, body: any)
   const action = body?.action
   if (typeof action !== 'string' || !action || action.length > 64) return fail(400, 'Missing action')
   if (!caller.partnershipId) return fail(403, 'An active partnership is required')
-  const partnerId = await resolvePartner(db, caller)
+  const partnerId = await findPartnerProfileId(db, caller.profileId, caller.partnershipId)
   if (!partnerId) return fail(403, 'Authenticated profile is not a partnership member')
 
   const widgets = WIDGET_ACTIONS.has(action)
@@ -463,7 +455,7 @@ export async function notifyDailyDoodleWidgets(
   hasStrokes: boolean,
   shared = false
 ) {
-  const partnerId = await resolvePartner(db, { profileId: authorId, partnershipId })
+  const partnerId = await findPartnerProfileId(db, authorId, partnershipId)
   if (typeof partnerId !== 'string' || !partnerId || partnerId === authorId) return
   await Promise.all([
     pushWidgetReloads(db, partnerId),

@@ -18,7 +18,8 @@ const authEmulator = loopback.exec(process.env.FIREBASE_AUTH_EMULATOR_HOST || ''
 test('session inventory is account scoped, preserves activity and revokes devices without reviving ended IDs', {
   skip: !firestore || !authEmulator ? 'Requires local Auth and Firestore emulators' : undefined
 }, async () => {
-  const projectId = 'demo-duonest'
+  const projectId = process.env.GCLOUD_PROJECT || 'demo-duonest'
+  assert.match(projectId, /^demo-/)
   const suffix = randomUUID()
   const app = initializeApp({ projectId }, suffix)
   const auth = getAuth(app)

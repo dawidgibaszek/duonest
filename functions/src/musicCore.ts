@@ -8,6 +8,7 @@
  * Env: LASTFM_API_KEY, LASTFM_SHARED_SECRET (the latter only for the OAuth flow).
  */
 import { createHash } from 'crypto'
+import { findPartnerProfileId } from './partnershipAccess'
 
 type Db = any
 
@@ -218,16 +219,6 @@ async function saveConnection(db: Db, me: MusicCaller, username: string, session
   }, { merge: true })
 }
 
-async function resolvePartnerProfileId(db: Db, me: MusicCaller): Promise<string | null> {
-  if (!me.partnership_id) return null
-  const snap = await db.collection('partnerships').doc(me.partnership_id).get()
-  const d = snap.data()
-  if (!d) return null
-  if (d.partner1_id === me.id) return d.partner2_id || null
-  if (d.partner2_id === me.id) return d.partner1_id || null
-  return null
-}
-
 async function fetchUserMusic(db: Db, profileId: string, partnershipId: string | null) {
   const [connSnap, presenceSnap] = await Promise.all([connRef(db, profileId).get(), presenceRef(db, profileId).get()])
   const connection = connSnap.data()
@@ -346,7 +337,7 @@ async function fetchUserMusic(db: Db, profileId: string, partnershipId: string |
 // Actions
 // -----------------------------------------------------------------------------
 async function status(db: Db, me: MusicCaller): Promise<MusicResult> {
-  const partnerId = await resolvePartnerProfileId(db, me)
+  const partnerId = await findPartnerProfileId(db, me.id, me.partnership_id)
   const [mine, partner] = await Promise.all([
     fetchUserMusic(db, me.id, me.partnership_id),
     partnerId ? fetchUserMusic(db, partnerId, me.partnership_id) : Promise.resolve(null)

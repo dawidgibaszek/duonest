@@ -42,6 +42,7 @@ import { manageAccountSessions } from './accountSessions'
 import { beginAccountDeletion, completeAccountDeletion, getAccountDeletionStatus } from './accountDeletion'
 import { manageCommunity } from './communityModeration'
 import { checkCommunityText, requireCommunityTerms } from './communityTerms'
+import { findAuthUser } from './authUser'
 
 // Inicjalizacja Firebase Admin
 if (getApps().length === 0) {
@@ -78,10 +79,7 @@ const decodedUser = (req: any) => ({
 export const provisionDuoProfile = region('europe-west1').runWith({ failurePolicy: true })
   .auth.user().onCreate(async (eventUser, context) => {
     if (Date.now() - Date.parse(context.timestamp) > 24 * 60 * 60_000) return
-    const user = await auth.getUser(eventUser.uid).catch(error => {
-      if (error.code === 'auth/user-not-found') return null
-      throw error
-    })
+    const user = await findAuthUser(auth, eventUser.uid)
     if (!user) return
     if (user.disabled || (!user.email && !user.providerData.length)) return
     try {

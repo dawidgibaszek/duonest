@@ -1,5 +1,5 @@
-import { createHash } from 'node:crypto'
 import type { DocumentData, Firestore } from 'firebase-admin/firestore'
+import { sha256Hex } from './sha256'
 
 export function projectPartnerProfile(profile: DocumentData, id: string, partnershipId: string) {
   const hasAvatar = typeof profile.avatar_url === 'string' && !!profile.avatar_url
@@ -9,7 +9,7 @@ export function projectPartnerProfile(profile: DocumentData, id: string, partner
     name: profile.name ?? '',
     has_avatar: hasAvatar,
     avatar_updated_at: hasAvatar
-      ? profile.avatar_updated_at ?? createHash('sha256').update(profile.avatar_url).digest('hex')
+      ? profile.avatar_updated_at ?? sha256Hex(profile.avatar_url)
       : null,
     avatar_color: profile.avatar_color ?? null,
     current_mood: profile.current_mood ?? null,

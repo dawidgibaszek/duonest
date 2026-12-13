@@ -1,9 +1,10 @@
-import { createHash } from 'node:crypto'
 import type { Auth } from 'firebase-admin/auth'
 import { FieldValue, type Firestore } from 'firebase-admin/firestore'
 import { accountDeletionRef, disconnectPartnership } from './duoAccount'
 import { COMMUNITY_TERMS_VERSION, communityTermsRef, userBlockRef } from './communityTerms'
 import { documentId, DuoDataError, requirePartnership } from './partnershipAccess'
+import { sha256Hex } from './sha256'
+import { findAuthUser } from './authUser'
 
 const reportAreas = ['profile', 'drawing', 'note', 'lists', 'other']
 const reportReasons = ['harassment', 'sexual', 'violence', 'privacy', 'other']
@@ -54,7 +55,7 @@ export async function manageCommunity(db: Firestore, rtdb: Rtdb, uid: string, in
           details.length > 1000 || (kind === 'content' && !details)) {
         throw new DuoDataError(400, 'Wybierz powód i uzupełnij opis zgłoszenia.')
       }
-      const id = createHash('sha256').update(uid + ':' + requestId).digest('hex')
+      const id = sha256Hex(uid + ':' + requestId)
       return db.runTransaction(async tx => {
         const ref = reportRef(db, id)
         if ((await tx.get(ref)).exists) return { accepted: true }
@@ -106,10 +107,7 @@ export async function reviewCommunityReport(
   if (action !== 'dismiss' && action !== 'disable') throw new DuoDataError(400, 'Nieznana decyzja.')
   if (action === 'disable') {
     const target = documentId(report.targetUid)
-    const account = await auth.getUser(target).catch(error => {
-      if (error.code === 'auth/user-not-found') return null
-      throw error
-    })
+    const account = await findAuthUser(auth, target)
     if (account) {
       if (target === adminUid || account.customClaims?.duoAdmin || account.customClaims?.duoAdminViewer) {
         throw new DuoDataError(409, 'Tego konta nie można wstrzymać z panelu zgłoszeń.')

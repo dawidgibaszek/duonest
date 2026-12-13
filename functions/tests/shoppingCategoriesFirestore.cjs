@@ -34,6 +34,7 @@ test('both partners can remember a category atomically and access ends when the 
     await Promise.all([
       pair.set({ partner1_id: first, partner2_id: second }),
       ...[first, second].flatMap(uid => [
+        database.doc(`community_terms/${uid}`).set({ version: 1 }),
         database.doc(`members/${uid}`).set({ profile_id: uid, partnership_id: pid }),
         database.doc(`profiles/${uid}`).set({ auth_user_id: uid, partnership_id: pid })
       ])
@@ -71,7 +72,7 @@ test('both partners can remember a category atomically and access ends when the 
     await assert.rejects(setDoc(ref(ownerDb), { category: 'Inne' }), denied)
   } finally {
     await Promise.all([database.recursiveDelete(pair), database.doc(`shopping_items/${product.id}`).delete(), ...[first, second].flatMap(uid => [
-      database.doc(`members/${uid}`).delete(), database.doc(`profiles/${uid}`).delete()
+      database.doc(`community_terms/${uid}`).delete(), database.doc(`members/${uid}`).delete(), database.doc(`profiles/${uid}`).delete()
     ])])
     await Promise.all([...clients.map(deleteClient), deleteApp(admin)])
   }

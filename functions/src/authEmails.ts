@@ -1,9 +1,9 @@
-import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import type { Auth } from 'firebase-admin/auth'
 import type { Firestore } from 'firebase-admin/firestore'
 import type { Request, Response } from 'express'
+import { sha256Hex } from './sha256'
 
 const ACTION_URL = 'https://duonestapp.pl/auth/action'
 const FROM = 'DuoNest <noreply@duonestapp.pl>'
@@ -40,7 +40,7 @@ export function actionUrl(firebaseLink: string, expectedMode: 'verifyEmail' | 'r
 }
 
 async function allowRequest(db: Firestore, kind: string, identity: string) {
-  const id = createHash('sha256').update(`${kind}:${identity}`).digest('hex')
+  const id = sha256Hex(`${kind}:${identity}`)
   const ref = db.collection('auth_email_cooldowns').doc(id)
   const now = Date.now()
   return db.runTransaction(async tx => {

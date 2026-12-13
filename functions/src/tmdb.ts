@@ -1,5 +1,5 @@
 // TMDB (The Movie Database) Utility for DuoNest
-export const TMDB_GENRES: Record<number, string> = {
+const TMDB_GENRES: Record<number, string> = {
   28: 'Akcja',
   12: 'Przygodowy',
   16: 'Animacja',
@@ -48,7 +48,7 @@ export interface TmdbRawItem {
   origin_country?: string[]
 }
 
-export interface TmdbNormalizedItem {
+interface TmdbNormalizedItem {
   tmdb_id: number
   title: string
   original_title: string
@@ -61,7 +61,7 @@ export interface TmdbNormalizedItem {
   genres: string[]
 }
 
-export function detectMediaType(item: TmdbRawItem, forcedType?: string): 'movie' | 'tv' | 'anime' {
+function detectMediaType(item: TmdbRawItem, forcedType?: string): 'movie' | 'tv' | 'anime' {
   if (forcedType === 'anime') return 'anime'
   if (forcedType === 'movie') return 'movie'
   if (forcedType === 'tv') return 'tv'
@@ -77,7 +77,7 @@ export function detectMediaType(item: TmdbRawItem, forcedType?: string): 'movie'
   return rawType === 'tv' ? 'tv' : 'movie'
 }
 
-export function mapGenreIds(genreIds?: number[], rawGenres?: Array<{ id: number; name: string }>): string[] {
+function mapGenreIds(genreIds?: number[], rawGenres?: Array<{ id: number; name: string }>): string[] {
   if (rawGenres && rawGenres.length > 0) {
     return rawGenres.map(g => g.name).filter(Boolean)
   }

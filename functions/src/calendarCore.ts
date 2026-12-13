@@ -1,11 +1,11 @@
-import { createHash, randomBytes } from 'node:crypto'
+import { randomBytes } from 'node:crypto'
 import type { Firestore } from 'firebase-admin/firestore'
 import { serializeCalendar, type CalendarExportEvent } from './calendarExport'
 import { DuoDataError, requirePartnership } from './partnershipAccess'
 import { normalizeEventRecord } from './eventRecord'
+import { sha256Hex } from './sha256'
 
 const SUBSCRIPTIONS = 'calendar_subscriptions'
-const tokenHash = (token: string) => createHash('sha256').update(token).digest('hex')
 const tokenPattern = /^[A-Za-z0-9_-]{43}$/
 
 export function updateCalendarSubscription(db: Firestore, uid: string, action: unknown) {
@@ -29,7 +29,7 @@ export function updateCalendarSubscription(db: Firestore, uid: string, action: u
     const fresh = randomBytes(32).toString('base64url')
     tx.set(ref, {
       token: fresh,
-      token_hash: tokenHash(fresh),
+      token_hash: sha256Hex(fresh),
       partnership_id: access.partnershipId,
       profile_id: access.profileId
     })
@@ -41,7 +41,7 @@ export async function getCalendarFeed(db: Firestore, token: unknown): Promise<st
   if (typeof token !== 'string' || !tokenPattern.test(token)) {
     throw new DuoDataError(404, 'Subskrypcja kalendarza niedostępna.')
   }
-  const hash = tokenHash(token)
+  const hash = sha256Hex(token)
   const snapshots = await db.collection(SUBSCRIPTIONS).where('token_hash', '==', hash).limit(1).get()
   const subscription = snapshots.docs[0]
   if (!subscription) throw new DuoDataError(404, 'Subskrypcja kalendarza niedostępna.')

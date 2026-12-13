@@ -18,6 +18,8 @@ test('validates the wire version, route bounds and point shape without echoing p
   const body = { version: 1, tripId, points: [point(0, 0), point(10, 15), point(20, 30)] }
   assert.deepEqual(parseTripUpload(body, start + 30000), { tripId, points: body.points })
   assert.deepEqual(parseTripUpload(body, start + 100 * 86_400_000).points, body.points)
+  const olderTrip = { ...body, points: [...body.points, point(25, 45, 'walking', 80)] }
+  assert.deepEqual(parseTripUpload(olderTrip, start + 30000).points, olderTrip.points)
   for (const invalid of [
     { ...body, version: 2 },
     { ...body, tripId: '../private' },

@@ -34,3 +34,12 @@ export async function requirePartnership(tx: Transaction, db: Firestore, uid: st
 }
 
 export type PartnershipAccess = Awaited<ReturnType<typeof requirePartnership>>
+
+export async function findPartnerProfileId(db: Firestore, profileId: string, partnershipId: string | null): Promise<string | null> {
+  if (!partnershipId) return null
+  const pair = (await db.collection('partnerships').doc(partnershipId).get()).data()
+  if (!pair) return null
+  if (pair.partner1_id === profileId) return pair.partner2_id || null
+  if (pair.partner2_id === profileId) return pair.partner1_id || null
+  return null
+}

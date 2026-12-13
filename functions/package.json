@@ -1,7 +1,6 @@
 {
   "name": "duonest-functions",
   "scripts": {
-    "lint": "eslint --ext .js,.ts .",
     "build": "tsc && node scripts/copy-email-templates.mjs",
     "serve": "npm run build && firebase emulators:start --only functions",
     "shell": "npm run build && firebase functions:shell",

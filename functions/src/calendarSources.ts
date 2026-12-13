@@ -1,10 +1,11 @@
-import { createHash, randomUUID } from 'node:crypto'
+import { randomUUID } from 'node:crypto'
 import { gzipSync, gunzipSync } from 'node:zlib'
 import type { Firestore, Transaction } from 'firebase-admin/firestore'
 import { checkCommunityText } from './communityTerms'
 import { DuoDataError, requirePartnership, type PartnershipAccess } from './partnershipAccess'
 import { downloadCalendar, normalizeCalendarUrl } from './calendarDownload'
 import { parseCalendarFeed, type CalendarOccurrence } from './calendarIcs'
+import { sha256Hex } from './sha256'
 
 const HOUR = 3600_000
 const RETRY = 15 * 60_000
@@ -150,7 +151,7 @@ function project(sources: Source[], mine: boolean) {
   return sources.flatMap(source => {
     const busy = !mine && source.visibility === 'busy'
     return unpack(source).map(item => ({
-      id: createHash('sha256').update(source.id + ':' + item.id).digest('hex').slice(0, 32),
+      id: sha256Hex(source.id + ':' + item.id).slice(0, 32),
       mine, start: item.start, end: item.end, dates: item.dates, title: busy ? 'Zajęcia' : item.title,
       location: busy ? '' : item.location, sourceId: mine ? source.id : null
     }))

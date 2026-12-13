@@ -43,6 +43,7 @@ test('daily doodle rules and widget reads keep each partner’s drawing independ
   const asWidget = ({ id, updated_at, author_name, strokes }) => ({ id, updated_at, author_name, strokes })
   const ref = (firestore, row) => doc(firestore, 'daily_doodles', row.id)
   const memberRows = [first, second].flatMap(({ uid, id, token }) => [
+    [db.collection('community_terms').doc(uid), { version: 1 }],
     [db.collection('members').doc(uid), { profile_id: id, partnership_id: pid }],
     [db.collection('profiles').doc(id), { auth_user_id: uid, partnership_id: pid }],
     [db.collection('widget_read_sessions').doc(createHash('sha256').update(token).digest('hex')), {

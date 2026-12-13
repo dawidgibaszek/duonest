@@ -1,9 +1,7 @@
-const activities = ['stationary', 'walking', 'running', 'cycling', 'vehicle', 'unknown'] as const
-export type LocationActivity = typeof activities[number]
-export type LocationPoint = [
-  capturedAtMs: number, lat: number, lng: number, accuracyMeters: number,
-  activity: LocationActivity, confidence: number
-]
+import {
+  activities, futureClockToleranceMs, isLocationPoint, maxRecordedAccuracyMeters, tripIdPattern,
+  type LocationActivity, type LocationPoint
+} from '../functions/src/locationPoint.ts'
 
 interface TimeRange {
   startedAt: number
@@ -22,29 +20,15 @@ interface Stop extends TimeRange {
   lng: number
 }
 
-const futureClockToleranceMs = 30_000
 const maxGapSeconds = 75
 const maxPlausibleSpeedMps = 120
-const maxRecordedAccuracyMeters = 70
-
-function isNumberBetween(value: unknown, min: number, max: number): value is number {
-  return typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max
-}
-
-function isLocationPoint(value: unknown, now: number): value is LocationPoint {
-  return Array.isArray(value) && value.length === 6 && Number.isSafeInteger(value[0]) &&
-    isNumberBetween(value[0], 1, now + futureClockToleranceMs) &&
-    isNumberBetween(value[1], -90, 90) && isNumberBetween(value[2], -180, 180) &&
-    isNumberBetween(value[3], 0, 100_000) && activities.includes(value[4]) &&
-    isNumberBetween(value[5], 0, 1)
-}
-
 export function parseTripUpload(body: unknown, now: number) {
   const upload = body as { version?: unknown; tripId?: unknown; points?: unknown } | null
   if (upload?.version !== 1 || typeof upload.tripId !== 'string' ||
-      !/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(upload.tripId) ||
+      !tripIdPattern.test(upload.tripId) ||
       !Array.isArray(upload.points) || upload.points.length < 3 || upload.points.length > 1200 ||
-      !upload.points.every(point => isLocationPoint(point, now))) {
+      // Legacy trips may contain less precise points, filtered by orderedObservations.
+      !upload.points.every(point => isLocationPoint(point, now + futureClockToleranceMs, 100_000))) {
     throw new Error('Invalid location trip')
   }
   return { tripId: upload.tripId, points: upload.points as LocationPoint[] }

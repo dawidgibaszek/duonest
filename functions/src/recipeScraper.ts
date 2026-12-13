@@ -1,20 +1,6 @@
-export function decodeHtmlEntities(str: string): string {
-  if (!str) return ''
-  return str
-    .replace(/&amp;/g, '&')
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
-    .replace(/&#x27;/g, "'")
-    .replace(/&#x2F;/g, '/')
-    .replace(/&nbsp;/g, ' ')
-    .replace(/&#(\d+);/g, (_, code) => String.fromCharCode(parseInt(code, 10)))
-    .trim()
-}
-
+import { decodeHtmlEntities } from './htmlEntities'
 import { formatRecipeWithGroq } from './groqRecipeFormatter'
-import { fetchPublicUrl } from './safeExternalFetch'
+import { fetchPublicUrl, isBlockedExternalHost } from './safeExternalFetch'
 import { recipeImportFailure, type RecipeImportErrorCode } from './recipeImportMessages'
 
 class RecipeImportError extends Error {
@@ -38,84 +24,8 @@ export interface ScrapedRecipeData {
   aiFormatted?: boolean
 }
 
-export function isPrivateHost(host: string): boolean {
-  if (!host) return true
-  host = host.toLowerCase().trim()
-
-  if (
-    host === 'localhost' ||
-    host === '127.0.0.1' ||
-    host === '0.0.0.0' ||
-    host === '::1' ||
-    host === '::'
-  ) {
-    return true
-  }
-
-  if (
-    host.endsWith('.local') ||
-    host.endsWith('.internal') ||
-    host.endsWith('.localhost') ||
-    host.endsWith('.localdomain') ||
-    host.endsWith('.corp') ||
-    host.endsWith('.home') ||
-    host.endsWith('.lan')
-  ) {
-    return true
-  }
-
-  if (
-    host === '169.254.169.254' ||
-    host === 'metadata.google.internal' ||
-    host === 'instance-data' ||
-    host.includes('metadata')
-  ) {
-    return true
-  }
-
-  // Integer representation of IP
-  if (/^\d+$/.test(host)) {
-    const num = parseInt(host, 10)
-    if (!isNaN(num) && num >= 0 && num <= 4294967295) {
-      const b1 = (num >>> 24) & 255
-      const b2 = (num >>> 16) & 255
-      if (b1 === 127 || b1 === 10 || b1 === 0) return true
-      if (b1 === 169 && b2 === 254) return true
-      if (b1 === 172 && b2 >= 16 && b2 <= 31) return true
-      if (b1 === 192 && b2 === 168) return true
-    }
-  }
-
-  // IPv4 dotted notation
-  const ipv4Parts = host.split('.')
-  if (ipv4Parts.length === 4) {
-    const parsedOctets = ipv4Parts.map(part => {
-      if (part.startsWith('0x') || part.startsWith('0X')) return parseInt(part, 16)
-      if (part.startsWith('0') && part.length > 1) return parseInt(part, 8)
-      return parseInt(part, 10)
-    })
-
-    if (parsedOctets.every(o => !isNaN(o) && o >= 0 && o <= 255)) {
-      const [oct1, oct2] = parsedOctets
-      if (oct1 === 10) return true // 10.0.0.0/8
-      if (oct1 === 127) return true // 127.0.0.0/8
-      if (oct1 === 169 && oct2 === 254) return true // 169.254.0.0/16 Link-local
-      if (oct1 === 172 && oct2 >= 16 && oct2 <= 31) return true // 172.16.0.0/12
-      if (oct1 === 192 && oct2 === 168) return true // 192.168.0.0/16
-      if (oct1 === 0) return true // 0.0.0.0/8
-    }
-  }
-
-  // IPv6
-  if (host.includes(':')) {
-    if (host === '::1' || host === '::') return true
-    if (host.startsWith('fe80:') || host.startsWith('fc00:') || host.startsWith('fd')) return true
-    if (host.startsWith('::ffff:')) {
-      return isPrivateHost(host.replace('::ffff:', ''))
-    }
-  }
-
-  return false
+function isBlockedRecipeHost(hostname: string) {
+  return isBlockedExternalHost(hostname) || hostname.includes('metadata')
 }
 
 function detectRecipeCategory(title: string, rawCategory?: string): string {
@@ -437,7 +347,7 @@ async function scrapeRecipeWebsite(targetUrl: string): Promise<ScrapedRecipeData
       const location = res.headers.get('location')
       if (!location) break
       const nextUrl = new URL(location, currentUrl)
-      if (!['http:', 'https:'].includes(nextUrl.protocol) || isPrivateHost(nextUrl.hostname)) {
+      if (!['http:', 'https:'].includes(nextUrl.protocol) || isBlockedRecipeHost(nextUrl.hostname)) {
         throw new RecipeImportError('invalid_link', 'Redirect destination is unavailable for import')
       }
       currentUrl = nextUrl.href
@@ -740,7 +650,7 @@ export async function processRecipeImport(rawUrl: string, allowGroq = false): Pr
     return recipeImportFailure('invalid_link')
   }
 
-  if (!['http:', 'https:'].includes(parsedUrl.protocol) || parsedUrl.username || parsedUrl.password || isPrivateHost(parsedUrl.hostname)) {
+  if (!['http:', 'https:'].includes(parsedUrl.protocol) || parsedUrl.username || parsedUrl.password || isBlockedRecipeHost(parsedUrl.hostname)) {
     return recipeImportFailure('invalid_link')
   }
 
