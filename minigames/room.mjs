@@ -31,11 +31,11 @@ export const MinigameState = schema({
   settlement: t.string().default('')
 }, 'MinigameState')
 
-export function gameRoomKey(mode, matchKey) {
+function gameRoomKey(mode, matchKey) {
   return `${mode}:${matchKey}`
 }
 
-export function getDuoLobby(room, viewer) {
+function getDuoLobby(room, viewer) {
   if (!room || room.state.phase === 'finished' || room.state.phase === 'abandoned') return { state: 'idle' }
   const [host] = room.clients
   if (room.state.phase === 'waiting' && !room.locked && room.state.players.size === 1 &&
@@ -60,6 +60,10 @@ export class MinigameRoom extends Room {
 
   static onAuth(token, options) {
     return MinigameRoom.authenticatePlayer(token, options)
+  }
+
+  static authenticatePartner(token, options) {
+    return MinigameRoom.authenticatePlayer(token, options, true)
   }
 
   static async authenticatePlayer(token, options, requiresPartnership = false) {
@@ -227,7 +231,31 @@ export class MinigameRoom extends Room {
     this.state.phase = 'playing'
   }
 
-  async startWithGameEntry(entry, startRound, closeRoom) {
+  // Each game owns its own map so the same pair can play different games.
+  static lobby(matchKey, viewer) {
+    return getDuoLobby(this.activeRooms.get(gameRoomKey('duo', matchKey)), viewer)
+  }
+
+  registerRoom(conflictMessage) {
+    const rooms = this.constructor.activeRooms
+    const key = gameRoomKey(this.#mode, this.#matchKey)
+    if (rooms.has(key)) throw new ServerError(409, conflictMessage)
+    rooms.set(key, this)
+  }
+
+  releaseRoom() {
+    const rooms = this.constructor.activeRooms
+    const key = gameRoomKey(this.#mode, this.#matchKey)
+    if (rooms.get(key) === this) rooms.delete(key)
+  }
+
+  #closeWaitingRoom(code) {
+    this.state.phase = 'abandoned'
+    this.releaseRoom()
+    void this.disconnect(code)
+  }
+
+  async startWithGameEntry(entry, startRound) {
     let closeCode = CloseCode.CONSENTED
     let retried = false
     try {
@@ -245,7 +273,7 @@ export class MinigameRoom extends Room {
     } catch (error) {
       if (error?.code === MEMORY_INSUFFICIENT_ENERGY) {
         if (!retried) {
-          closeRoom(MEMORY_INSUFFICIENT_ENERGY)
+          this.#closeWaitingRoom(MEMORY_INSUFFICIENT_ENERGY)
           return
         }
         closeCode = MEMORY_INSUFFICIENT_ENERGY
@@ -254,7 +282,7 @@ export class MinigameRoom extends Room {
         closeCode = CloseCode.WITH_ERROR
       }
     }
-    await this.settleRound(() => cancelGameEntry(entry), () => closeRoom(closeCode))
+    await this.settleRound(() => cancelGameEntry(entry), () => this.#closeWaitingRoom(closeCode))
   }
 
   onDrop(client, code) {

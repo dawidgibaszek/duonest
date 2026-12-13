@@ -24,7 +24,7 @@
           <dd>{{ rewardCount(outcome.diamonds) }}</dd>
         </div>
       </dl>
-      <button ref="closeResult" type="button" class="dn-button-primary" @click="closeGameResult">Zamknij</button>
+      <button ref="closeResult" type="button" class="dn-button-primary" @click="emit('exit')">Zamknij</button>
     </section>
 
     <DuoMinigameSettlement v-else-if="recoveringResult || (state?.settlement && !boardVisible)" :status="state?.settlement || 'pending'"
@@ -89,7 +89,7 @@
         <p v-if="error || !endpoint || (state && mode === 'duo')">{{ error || (endpoint ? 'Oboje możecie wpisywać cyfry na wspólnej planszy.' : 'Spróbuj później.') }}</p>
         <p v-else-if="!state && !joining && !inviteActive">Uzupełnij planszę cyframi od 1 do 9.</p>
       </div>
-      <DuoMinigameMode v-if="!state && !inviteActive" :disabled="joining || !endpoint" @select="joinSudoku" />
+      <DuoMinigameMode v-if="!state && !inviteActive" :disabled="joining || !endpoint" @select="join" />
       <DuoMinigamePlayers v-if="state" :self="self" :partner="partner" :solo="mode === 'solo'" preparing-label="Przygotowanie planszy" />
       <DuoMinigameDifficulty v-if="state?.difficulty" :difficulty="difficulty" :editable="canChangeDifficulty"
         :mode="mode" reward-unit="za kwadrat" every-second-unit="za 2 kwadraty" @change="send('difficulty', $event)" />
@@ -99,7 +99,7 @@
         </button>
       </div>
       <div v-if="error && (inviteActive || state)" class="pet-game-actions">
-        <button type="button" class="dn-button-primary" :disabled="joining" @click="joinSudoku()">Spróbuj ponownie</button>
+        <button type="button" class="dn-button-primary" :disabled="joining" @click="join()">Spróbuj ponownie</button>
       </div>
     </section>
   </div>
@@ -107,8 +107,7 @@
 
 <script setup lang="ts">
 import { closeCircleOutline, gridOutline, timeOutline, trophyOutline } from 'ionicons/icons'
-import { interruptedGameDetail, type MinigameMode, type MinigameState } from '~/composables/useMinigame'
-import { MEMORY_INSUFFICIENT_ENERGY } from '~/minigames/memoryRules'
+import { interruptedGameDetail, type MinigameState } from '~/composables/useMinigame'
 
 type SudokuState = MinigameState & {
   cells: number[]
@@ -133,15 +132,17 @@ const resultCopy = {
 
 const props = defineProps<{ inviteRoomId?: string; inviteOnly?: boolean }>()
 const emit = defineEmits<{ finished: []; exit: []; inGame: [active: boolean]; insufficientEnergy: [] }>()
-const { endpoint, room, state, joining, reconnecting, roundStarted, error, self, connectedPlayers, isHost, lobbyReady,
+const { endpoint, room, state, mode, joining, reconnecting, roundStarted, error, self, partner, partnerId, connectedPlayers, isHost, lobbyReady,
   canChangeDifficulty, canStartGame, startGame, join, send, recoveringResult, recoveredResult, recoverPreviousResult, acknowledgeResult,
   partnerLeftLobby, inviteActive } =
-  useMinigame<SudokuState>('sudoku', (code, consented) => {
-    if (code === MEMORY_INSUFFICIENT_ENERGY) emit('insufficientEnergy')
-    else if (consented && !outcome.value) emit('exit')
-    else return false
-    return true
-  }, props)
+  useMinigame<SudokuState>('sudoku', props, {
+    onInsufficientEnergy: () => emit('insufficientEnergy'),
+    onRoomClosed: consented => {
+      if (!consented || outcome.value) return false
+      emit('exit')
+      return true
+    }
+  })
 
 const rows = Array.from({ length: 9 }, (_, row) => Array.from({ length: 9 }, (_, column) => row * 9 + column))
 const board = ref<HTMLElement>()
@@ -157,21 +158,11 @@ const difficulty = computed(() => state.value?.difficulty ?? 'hard')
 const boardReady = computed(() => state.value?.cells?.length === 81 && state.value.givens?.length === 81)
 const boardVisible = computed(() => roundStarted.value && boardReady.value &&
   (state.value?.phase === 'playing' || state.value?.phase === 'finishing'))
-const partnerId = computed(() => Object.keys(state.value?.players ?? {}).find(id => id !== room.value?.sessionId))
-const partner = computed(() => partnerId.value ? state.value?.players[partnerId.value] : undefined)
 const partnerSelection = computed(() => {
   const id = partnerId.value
   return id && partner.value?.connected ? state.value?.selections?.[id] : undefined
 })
 const pendingCells = computed(() => new Set(pending.value.map(move => move.index)))
-
-const selectedMode = ref<MinigameMode>('duo')
-const mode = computed(() => state.value ? (state.value.seats === 1 ? 'solo' : 'duo') : selectedMode.value)
-
-async function joinSudoku(nextMode = selectedMode.value) {
-  selectedMode.value = nextMode
-  if (await join(nextMode) === MEMORY_INSUFFICIENT_ENERGY) emit('insufficientEnergy')
-}
 
 function removePending(requestId: number) {
   clearTimeout(pendingTimers.get(requestId))
@@ -185,7 +176,7 @@ function clearPending() {
   pending.value = []
 }
 
-onMounted(() => inviteActive.value ? joinSudoku('duo') : recoverPreviousResult())
+onMounted(() => inviteActive.value ? join('duo') : recoverPreviousResult())
 watch(() => Boolean(state.value?.starting || state.value?.phase === 'playing' || state.value?.phase === 'finishing'),
   active => emit('inGame', active), { immediate: true })
 
@@ -257,11 +248,6 @@ function presentOutcome(result: NonNullable<typeof outcome.value>) {
   if (outcome.value) return
   outcome.value = result
   emit('finished')
-}
-
-function closeGameResult() {
-  acknowledgeResult()
-  emit('exit')
 }
 
 defineExpose({ acknowledgeResult })

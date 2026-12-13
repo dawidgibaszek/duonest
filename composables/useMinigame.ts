@@ -46,8 +46,13 @@ export function rememberedMinigameRoom(game: string, uid?: string, pair?: string
 }
 
 export function useMinigame<State extends MinigameState>(
-  roomName: string, onRoomClosed?: (code: number, consented: boolean) => boolean,
-  invitation: Readonly<{ inviteRoomId?: string; inviteOnly?: boolean }> = {}
+  roomName: string,
+  invitation: Readonly<{ inviteRoomId?: string; inviteOnly?: boolean }>,
+  options: {
+    initialMode?: MinigameMode
+    onInsufficientEnergy: () => void
+    onRoomClosed?: (consented: boolean) => boolean
+  }
 ) {
   type Snapshot = { toJSON(): State }
   const endpoint = useRuntimeConfig().public.minigameServerUrl
@@ -55,6 +60,8 @@ export function useMinigame<State extends MinigameState>(
   const { authUser, partnership } = useDuoState()
   const room = shallowRef<Room<unknown, Snapshot>>()
   const state = shallowRef<State>()
+  const selectedMode = ref<MinigameMode>(options.initialMode ?? 'duo')
+  const mode = computed(() => state.value ? (state.value.seats === 1 ? 'solo' : 'duo') : selectedMode.value)
   const joining = ref(false)
   const reconnecting = ref(false)
   const roundStarted = ref(false)
@@ -127,7 +134,8 @@ export function useMinigame<State extends MinigameState>(
     if (previousRoom) return recoverResult(previousRoom, attempt)
   }
 
-  async function join(mode: MinigameMode) {
+  async function join(mode = selectedMode.value) {
+    selectedMode.value = mode
     if (disposed || !endpoint || joining.value || recoveringResult.value || room.value) return
     const roomId = mode === 'duo' ? invitedRoomId : undefined
     const inviteOnly = inviteActive.value
@@ -149,14 +157,14 @@ export function useMinigame<State extends MinigameState>(
       if (attempt !== currentAttempt) return
       const client = new Client(endpoint)
       client.auth.token = token
-      const options = { mode, matchKey, manualStart: true,
+      const joinOptions = { mode, matchKey, manualStart: true,
         ...(roomName === 'petting' ? {
           pettingLobby: true, pettingRulesVersion: PETTING_RULES_VERSION, pettingInteractiveHiding: true, pettingPickups: true
         } : {}),
         ...(inviteOnly ? { inviteGame: roomName } : {}) }
-      const joinCurrent = () => client.joinOrCreate<Snapshot>(roomName, options)
+      const joinCurrent = () => client.joinOrCreate<Snapshot>(roomName, joinOptions)
       const joined = roomId
-        ? await client.joinById<Snapshot>(roomId, options).catch(error => {
+        ? await client.joinById<Snapshot>(roomId, joinOptions).catch(error => {
           if (inviteOnly || attempt !== currentAttempt ||
               (error?.code !== ErrorCode.MATCHMAKE_INVALID_ROOM_ID && error?.code !== ErrorCode.MATCHMAKE_EXPIRED)) throw error
           return joinCurrent()
@@ -192,22 +200,28 @@ export function useMinigame<State extends MinigameState>(
           error.value = ''
           return
         }
-        if (code === MEMORY_INSUFFICIENT_ENERGY && tracked) acknowledgeResult()
-        if (tracked && code !== MEMORY_INSUFFICIENT_ENERGY) {
+        if (code === MEMORY_INSUFFICIENT_ENERGY) {
+          if (tracked) acknowledgeResult()
+          options.onInsufficientEnergy()
+          return
+        }
+        if (tracked) {
           const generation = attempt
           void recoverResult(joined.roomId, generation, 2).then(found => {
             if (!found && generation === attempt) error.value = 'Połączenie z pokojem zostało zakończone.'
           })
           return
         }
-        if (onRoomClosed?.(code, code === CloseCode.CONSENTED)) return
+        if (options.onRoomClosed?.(code === CloseCode.CONSENTED)) return
         error.value = 'Połączenie z pokojem zostało zakończone.'
       })
     } catch (cause) {
       if (attempt === currentAttempt) {
         error.value = inviteOnly ? 'Nie udało się dołączyć z zaproszenia. Poczekalnia może być już zamknięta.'
           : 'Nie udało się dołączyć do pokoju. Spróbuj ponownie.'
-        if (typeof cause === 'object' && cause && 'code' in cause && typeof cause.code === 'number') return cause.code
+        if (typeof cause === 'object' && cause && 'code' in cause && cause.code === MEMORY_INSUFFICIENT_ENERGY) {
+          options.onInsufficientEnergy()
+        }
       }
     } finally {
       if (attempt === currentAttempt) joining.value = false
@@ -253,6 +267,8 @@ export function useMinigame<State extends MinigameState>(
     const sessionId = room.value?.sessionId
     return sessionId ? state.value?.players[sessionId] as State['players'][string] | undefined : undefined
   })
+  const partnerId = computed(() => Object.keys(state.value?.players ?? {}).find(id => id !== room.value?.sessionId))
+  const partner = computed(() => partnerId.value ? state.value?.players[partnerId.value] : undefined)
   const connectedPlayers = computed(() => Object.values(state.value?.players ?? {}).filter(player => player.connected).length)
   const isHost = computed(() => !!room.value && state.value?.hostSession === room.value.sessionId)
   const lobbyReady = computed(() => {
@@ -270,7 +286,8 @@ export function useMinigame<State extends MinigameState>(
     if (canStartGame.value) send('start-game', state.value?.boardVersion)
   }
   return {
-    endpoint, partnership, room, state, joining, reconnecting, roundStarted, error, self, connectedPlayers, isHost, lobbyReady,
+    endpoint, partnership, room, state, selectedMode, mode, joining, reconnecting, roundStarted, error,
+    self, partner, partnerId, connectedPlayers, isHost, lobbyReady,
     canChangeDifficulty, canStartGame, startGame, join, send, leave,
     recoveringResult, recoveredResult, recoverPreviousResult, acknowledgeResult, partnerLeftLobby, inviteActive
   }

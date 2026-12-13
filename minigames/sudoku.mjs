@@ -6,9 +6,8 @@ import { gameDifficultyRewards, gameRewardForMode } from './difficulty.ts'
 import { currentPetCare, requireEntryEnergy, retryGameTransaction } from './gameEntry.mjs'
 import { finishGameResult, rollHappinessReward, saveGameProgress } from './gameResults.mjs'
 import { GAME_PARTNER_LEFT_LOBBY } from './memoryRules.ts'
-import { gameRoomKey, getDuoLobby, MinigameRoom, MinigameState } from './room.mjs'
+import { MinigameRoom, MinigameState } from './room.mjs'
 
-const activeRooms = new Map()
 const mistakePenaltySeconds = 5
 const fastestRewardSeconds = 180
 const slowestRewardSeconds = 1200
@@ -86,7 +85,6 @@ const SudokuState = MinigameState.extend({
 
 export class SudokuRoom extends MinigameRoom {
   state = new SudokuState()
-  #roomKey
   #partnershipId
   #solution
   #turnOrder
@@ -97,19 +95,13 @@ export class SudokuRoom extends MinigameRoom {
   #completedBlocks = 0
   #progress = Promise.resolve()
 
-  static lobby(matchKey, viewer) {
-    return getDuoLobby(activeRooms.get(gameRoomKey('duo', matchKey)), viewer)
-  }
+  static activeRooms = new Map()
 
-  static onAuth(token, options) {
-    return MinigameRoom.authenticatePlayer(token, options, true)
-  }
+  static onAuth = MinigameRoom.authenticatePartner
 
   async onCreate(options) {
     super.onCreate(options)
-    this.#roomKey = gameRoomKey(options.mode, options.matchKey)
-    if (activeRooms.has(this.#roomKey)) throw new ServerError(409, 'A sudoku room already exists for this match')
-    activeRooms.set(this.#roomKey, this)
+    this.registerRoom('A sudoku room already exists for this match')
     try {
       this.#partnershipId = await this.bindGamePartnership()
       const pair = await getFirestore().collection('partnerships').doc(this.#partnershipId).get()
@@ -118,7 +110,7 @@ export class SudokuRoom extends MinigameRoom {
       }
       requireEntryEnergy(currentPetCare(pair.get('pet_care'), Date.now()))
     } catch (error) {
-      this.#releaseRoom()
+      this.releaseRoom()
       throw error
     }
 
@@ -148,17 +140,11 @@ export class SudokuRoom extends MinigameRoom {
     const host = this.clients.getById(this.state.hostSession)
     if (!host || this.#starting || !this.canStart()) return
     const entry = { ...this.#entry, uid: host.auth.uid }
-    this.#starting = this.startWithGameEntry(entry, () => this.startGame(), code => this.#closeWaitingRoom(code)).finally(() => {
+    this.#starting = this.startWithGameEntry(entry, () => this.startGame()).finally(() => {
       this.#starting = undefined
       if (!this.state.manualStart && this.canStart()) this.start()
     })
     return this.#starting
-  }
-
-  #closeWaitingRoom(code) {
-    this.state.phase = 'abandoned'
-    this.#releaseRoom()
-    void this.disconnect(code)
   }
 
   startGame() {
@@ -242,7 +228,7 @@ export class SudokuRoom extends MinigameRoom {
       this.state.endedReason = saved.reason
     }, () => {
       this.state.phase = this.state.endedReason ? 'abandoned' : 'finished'
-      this.#releaseRoom()
+      this.releaseRoom()
     })
   }
 
@@ -268,7 +254,7 @@ export class SudokuRoom extends MinigameRoom {
       this.#finish('abandoned', code === CloseCode.SERVER_SHUTDOWN ? 'server' : code === CloseCode.CONSENTED ? 'left' : 'connection')
     }
     const leaving = super.onLeave(client)
-    if (this.state.phase === 'abandoned') this.#releaseRoom()
+    if (this.state.phase === 'abandoned') this.releaseRoom()
     if (closeWaitingRoom && this.gameMode === 'duo') void this.disconnect(GAME_PARTNER_LEFT_LOBBY)
     await leaving
     await this.#starting
@@ -280,10 +266,6 @@ export class SudokuRoom extends MinigameRoom {
     await this.#starting
     await this.#progress
     await this.waitForSettlement()
-    this.#releaseRoom()
-  }
-
-  #releaseRoom() {
-    if (activeRooms.get(this.#roomKey) === this) activeRooms.delete(this.#roomKey)
+    this.releaseRoom()
   }
 }

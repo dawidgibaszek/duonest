@@ -25,7 +25,7 @@
           <dd>{{ rewardCount(outcome.diamonds) }}</dd>
         </div>
       </dl>
-      <button ref="closeResult" type="button" class="dn-button-primary" @click="closeGameResult">Zamknij</button>
+      <button ref="closeResult" type="button" class="dn-button-primary" @click="emit('exit')">Zamknij</button>
     </section>
     <DuoMinigameSettlement v-else-if="recoveringResult || (state?.settlement && !boardVisible)" :status="state?.settlement || 'pending'"
       :connected="!!self?.connected && !reconnecting" @retry="send('retry-settlement')" />
@@ -68,7 +68,7 @@
         <p v-if="lobbyDetail">{{ lobbyDetail }}</p>
         <p v-else-if="!state && !joining && !inviteActive">Odkrywaj karty i znajdź wszystkie pary.</p>
       </div>
-      <DuoMinigameMode v-if="!state && !inviteActive" :disabled="joining || !endpoint" @select="joinMemory" />
+      <DuoMinigameMode v-if="!state && !inviteActive" :disabled="joining || !endpoint" @select="join" />
       <DuoMinigamePlayers v-if="state" :self="self" :partner="partner" :solo="mode === 'solo'" preparing-label="Przygotowanie kart" />
       <DuoMinigameDifficulty v-if="state?.difficulty" :difficulty="difficulty" :editable="canChangeDifficulty && !state.refreshingBoard"
         :mode="mode" :diamond-range="diamondRange" reward-unit="za parę" every-second-unit="za 2 pary" @change="send('difficulty', $event)">
@@ -89,7 +89,7 @@
         </button>
       </div>
       <div v-if="error || wardrobeMissing || state?.boardUnavailable || portraitError || boardRefreshFailed" class="pet-game-actions">
-        <button v-if="error && (inviteActive || state)" type="button" class="dn-button-primary" :disabled="joining" @click="joinMemory()">
+        <button v-if="error && (inviteActive || state)" type="button" class="dn-button-primary" :disabled="joining" @click="join()">
           Połącz ponownie
         </button>
         <button v-else-if="!error" type="button" class="dn-button-secondary" :disabled="state?.refreshingBoard || reconnecting" @click="retry">
@@ -114,7 +114,7 @@ import { capturePetWidgetMotion } from '~/utils/petWidgetMotion'
 import { formatPetCurrency } from '~/utils/petCurrencyFormat'
 import { preparePetWardrobeTexture, usePetWardrobeAssetUrl } from '~/utils/petWardrobeArt'
 import { gameDifficultyRewards, gameRewardForMode } from '~/minigames/difficulty'
-import { DEFAULT_MEMORY_CARD_COUNT, MEMORY_CARD_COUNTS, MEMORY_INSUFFICIENT_ENERGY, memoryDiamondRange } from '~/minigames/memoryRules'
+import { DEFAULT_MEMORY_CARD_COUNT, MEMORY_CARD_COUNTS, memoryDiamondRange } from '~/minigames/memoryRules'
 
 type Card = { portrait: number; matched: boolean; matchNumber: number }
 type MemoryState = MinigameState & {
@@ -145,25 +145,20 @@ const props = defineProps<{
   inviteOnly?: boolean
 }>()
 const emit = defineEmits<{ refreshWardrobe: []; exit: []; finished: []; inGame: [active: boolean]; insufficientEnergy: [] }>()
-const { endpoint, room, state, joining, reconnecting, roundStarted, error, self, connectedPlayers, isHost, lobbyReady,
+const { endpoint, room, state, mode, joining, reconnecting, roundStarted, error, self, partner, connectedPlayers, isHost, lobbyReady,
   canChangeDifficulty, canStartGame, startGame, join, send, recoveringResult, recoveredResult, recoverPreviousResult, acknowledgeResult,
   partnerLeftLobby, inviteActive } =
-  useMinigame<MemoryState>('memory', (code, consented) => {
-    if (code === MEMORY_INSUFFICIENT_ENERGY) emit('insufficientEnergy')
-    else if (consented) emit('exit')
-    else return false
-    return true
-  }, props)
+  useMinigame<MemoryState>('memory', props, {
+    onInsufficientEnergy: () => emit('insufficientEnergy'),
+    onRoomClosed: consented => {
+      if (!consented) return false
+      emit('exit')
+      return true
+    }
+  })
 const { partnerDisplayName } = useDuoGrammar()
 const assetUrl = usePetWardrobeAssetUrl()
-const selectedMode = ref<MinigameMode>('duo')
-const mode = computed(() => state.value ? (state.value.seats === 1 ? 'solo' : 'duo') : selectedMode.value)
-
-async function joinMemory(nextMode = selectedMode.value) {
-  selectedMode.value = nextMode
-  if (await join(nextMode) === MEMORY_INSUFFICIENT_ENERGY) emit('insufficientEnergy')
-}
-onMounted(() => inviteActive.value ? joinMemory('duo') : recoverPreviousResult())
+onMounted(() => inviteActive.value ? join('duo') : recoverPreviousResult())
 const plan = shallowRef<{ species: PetSpecies; items: readonly PetWardrobeItem[]; looks: Look[] }>()
 const portraits = ref<string[]>([])
 const surface = ref<HTMLElement>()
@@ -343,11 +338,6 @@ function presentOutcome(result: NonNullable<typeof outcome.value>) {
   void nextTick(() => closeResult.value?.focus())
 }
 
-function closeGameResult() {
-  acknowledgeResult()
-  emit('exit')
-}
-
 defineExpose({ acknowledgeResult })
 
 watch(recoveredResult, result => {
@@ -389,8 +379,6 @@ function rewardCount(count: number) {
   return count ? `+${formatPetCurrency(count)}` : '0'
 }
 
-const partner = computed(() => Object.entries(state.value?.players ?? {})
-  .find(([sessionId]) => sessionId !== room.value?.sessionId)?.[1])
 const lobbyTitle = computed(() => {
   if (error.value) return 'Nie udało się połączyć'
   if (reconnecting.value) return 'Przywracamy połączenie'

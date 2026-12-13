@@ -6,14 +6,13 @@ import { DuoDataError, requirePartnership } from '../functions/src/partnershipAc
 import { readPetWallet } from '../functions/src/petWallet.ts'
 import { rewardPetHappiness, rollHappinessReward } from './gameResults.mjs'
 import { GAME_PARTNER_LEFT_LOBBY } from './memoryRules.ts'
-import { gameRoomKey, getDuoLobby, MinigameRoom, MinigameState } from './room.mjs'
+import { MinigameRoom, MinigameState } from './room.mjs'
 import {
   PETTING_BOMB_LIMIT, PETTING_HIDE_MS, PETTING_HOLES, PETTING_RULES_VERSION, PETTING_START_SECONDS,
   PETTING_MAX_SECONDS, PETTING_PICKUP_MS, pettingPlayerColor, createPettingPickupSchedule,
   pettingAnimationScale, pettingTargetDurationMs, pettingTimeEffects
 } from './pettingRules.ts'
 
-const activeRooms = new Map()
 const TICK_MS = 50
 const HOLE_REUSE_DELAY_MS = 220
 const HIT_ANIMATION_MS = 450
@@ -77,7 +76,6 @@ export class PettingRoom extends MinigameRoom {
   state = new PettingState()
   #owner
   #starting
-  #roomKey
   #timer
   #deadline = 0
   #startedAt = 0
@@ -95,9 +93,7 @@ export class PettingRoom extends MinigameRoom {
   #interactiveHiding = false
   #timeEffects
 
-  static lobby(matchKey, viewer) {
-    return getDuoLobby(activeRooms.get(gameRoomKey('duo', matchKey)), viewer)
-  }
+  static activeRooms = new Map()
 
   static async onAuth(token, options) {
     const user = await super.onAuth(token, options)
@@ -114,11 +110,8 @@ export class PettingRoom extends MinigameRoom {
   }
 
   onCreate(options) {
-    const key = gameRoomKey(options.mode, options.matchKey)
-    if (activeRooms.has(key)) throw new ServerError(409, 'This petting lobby already exists')
     super.onCreate(options)
-    this.#roomKey = key
-    activeRooms.set(key, this)
+    this.registerRoom('This petting lobby already exists')
     this.configureGameLobby('petting')
     this.onMessage('petting-hit', (client, id) => this.#hit(client, id))
   }
@@ -149,10 +142,6 @@ export class PettingRoom extends MinigameRoom {
     this.#starting = this.startWithGameEntry(entry, () => {
       this.#owner = owner
       this.#startRound()
-    }, code => {
-      this.state.phase = 'abandoned'
-      this.#release()
-      void this.disconnect(code)
     }).finally(() => {
       this.#starting = undefined
       this.state.starting = false
@@ -355,7 +344,7 @@ export class PettingRoom extends MinigameRoom {
       }
     }, () => {
       this.state.phase = 'finished'
-      this.#release()
+      this.releaseRoom()
     })
   }
 
@@ -399,7 +388,7 @@ export class PettingRoom extends MinigameRoom {
     this.#pickupPlayers.delete(client.sessionId)
     if (this.state.phase === 'waiting') this.#updateRulesVersion()
     if (closeWaitingRoom) {
-      this.#release()
+      this.releaseRoom()
       void this.disconnect(GAME_PARTNER_LEFT_LOBBY)
     }
     await leaving
@@ -409,10 +398,6 @@ export class PettingRoom extends MinigameRoom {
 
   onDispose() {
     this.#timer?.clear()
-    this.#release()
-  }
-
-  #release() {
-    if (activeRooms.get(this.#roomKey) === this) activeRooms.delete(this.#roomKey)
+    this.releaseRoom()
   }
 }

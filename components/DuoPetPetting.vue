@@ -3,7 +3,7 @@ import { flashOutline, heart, imageOutline, informationCircleOutline, leafOutlin
 import bombImage from '~/assets/pet-petting-bomb.svg'
 import poopImage from '~/assets/pet-petting-poop.svg'
 import { usePetRive } from '~/utils/petRive'
-import type { MinigameMode, MinigameState } from '~/composables/useMinigame'
+import type { MinigameState } from '~/composables/useMinigame'
 import type { PetSpecies } from '~/functions/src/petSpecies'
 import type { PetFurColors, PetWardrobeItem, PetWardrobeOutfit } from '~/functions/src/petWardrobe'
 import {
@@ -12,7 +12,7 @@ import {
   type PettingColor, type PettingTargetKind
 } from '~/minigames/pettingRules'
 import { capturePettingHead } from '~/utils/petPettingHead'
-import { MEMORY_ENTRY_ENERGY, MEMORY_INSUFFICIENT_ENERGY } from '~/minigames/memoryRules'
+import { MEMORY_ENTRY_ENERGY } from '~/minigames/memoryRules'
 
 type Target = { id: number; hole: number; kind: PettingTargetKind; color?: PettingColor | ''; hiding?: boolean }
 type PortraitVariant = 'original' | PettingColor
@@ -46,12 +46,11 @@ const props = defineProps<{
   inviteOnly?: boolean
 }>()
 const emit = defineEmits<{ exit: []; finished: []; inGame: [active: boolean]; insufficientEnergy: []; refreshWardrobe: [] }>()
-const { endpoint, room, state, self, joining, error, reconnecting, send, join, connectedPlayers, isHost,
-  canStartGame, startGame, partnerLeftLobby, inviteActive } = useMinigame<PettingState>('petting', code => {
-  if (code !== MEMORY_INSUFFICIENT_ENERGY) return false
-  emit('insufficientEnergy')
-  return true
-}, props)
+const { endpoint, room, state, selectedMode, mode, self, partner, joining, error, reconnecting, send, join, connectedPlayers, isHost,
+  canStartGame, startGame, partnerLeftLobby, inviteActive } = useMinigame<PettingState>('petting', props, {
+  initialMode: props.inviteOnly ? 'duo' : 'solo',
+  onInsufficientEnergy: () => emit('insufficientEnergy')
+})
 const holes = Array.from({ length: PETTING_HOLES }, (_, hole) => hole)
 const hidingTargets = ref(0)
 const strokes = reactive(new Map<number, Target>())
@@ -62,10 +61,7 @@ const result = computed(() => finishedBoardRendered.value && !hidingTargets.valu
 const active = computed(() => state.value?.phase === 'playing' || state.value?.phase === 'finishing' ||
   (state.value?.phase === 'finished' && !result.value))
 const paused = computed(() => reconnecting.value || connectedPlayers.value !== state.value?.seats)
-const selectedMode = ref<MinigameMode>(props.inviteOnly ? 'duo' : 'solo')
 watch(partnerLeftLobby, left => { if (left) selectedMode.value = 'solo' })
-const mode = computed(() => state.value ? (state.value.seats === 1 ? 'solo' : 'duo') : selectedMode.value)
-const partner = computed(() => Object.entries(state.value?.players ?? {}).find(([id]) => id !== room.value?.sessionId)?.[1])
 const colors = {
   mint: { label: 'Miętowy', icon: leafOutline, fur: ['#26604E', '#509582', '#7BC9A9', '#C1F1D8'] },
   lilac: { label: 'Fioletowy', icon: starOutline, fur: ['#5C3C83', '#8961B5', '#B288E0', '#E6D0FC'] }
@@ -189,12 +185,7 @@ function retryPortrait() {
 }
 const closeResult = ref<HTMLButtonElement>()
 
-async function joinPetting(nextMode = selectedMode.value) {
-  selectedMode.value = nextMode
-  if (await join(nextMode) === MEMORY_INSUFFICIENT_ENERGY) emit('insufficientEnergy')
-}
-
-onMounted(() => { if (inviteActive.value) void joinPetting('duo') })
+onMounted(() => { if (inviteActive.value) void join('duo') })
 watch(() => Boolean(state.value?.starting || active.value), value => emit('inGame', value), { immediate: true })
 const readyToSend = computed(() => portraitsReady.value && state.value?.phase === 'waiting' &&
   self.value?.connected && !self.value.ready && !reconnecting.value)
@@ -362,7 +353,7 @@ function startHiding(element: Element) {
         <h2 id="pet-petting-lobby-title">Pogłaszcz, zanim się schowa</h2>
         <p>Na start masz {{ PETTING_START_SECONDS }} s. {{ scoringRule }}</p>
       </div>
-      <DuoMinigameMode v-if="!state && !inviteActive" :disabled="joining || !endpoint" @select="joinPetting" />
+      <DuoMinigameMode v-if="!state && !inviteActive" :disabled="joining || !endpoint" @select="join" />
       <div v-if="playerColor" class="petting-color-guide" :data-color="playerColor">
         <span class="petting-color-mark" aria-hidden="true"><ion-icon :icon="colors[playerColor].icon" /></span>
         <p><strong>Twój kolor to {{ colors[playerColor].label.toLowerCase() }}</strong>
@@ -400,7 +391,7 @@ function startHiding(element: Element) {
         <p class="pet-game-status" role="status">Nie udało się wczytać wyglądu zwierzaka.</p>
         <button type="button" class="dn-button-secondary" @click="retryPortrait">Spróbuj ponownie</button>
       </template>
-      <button v-if="error && inviteActive" type="button" class="dn-button-primary" :disabled="joining" @click="joinPetting()">Połącz ponownie</button>
+      <button v-if="error && inviteActive" type="button" class="dn-button-primary" :disabled="joining" @click="join()">Połącz ponownie</button>
       <button v-else-if="state?.manualStart && isHost" type="button" class="dn-button-primary petting-start" :disabled="!canStartGame || !portraitsReady" @click="startGame">
         <ion-icon :icon="playOutline" aria-hidden="true" />
         {{ state.starting ? 'Uruchamiamy grę…' : 'Rozpocznij grę' }}

@@ -8,12 +8,11 @@ import { gameDifficultyRewards, gameRewardForMode } from './difficulty.ts'
 import { currentPetCare, requireEntryEnergy, retryGameTransaction } from './gameEntry.mjs'
 import { finishGameResult, rollHappinessReward, saveGameProgress } from './gameResults.mjs'
 import { DEFAULT_MEMORY_CARD_COUNT, GAME_PARTNER_LEFT_LOBBY, MEMORY_CARD_COUNTS, memoryDiamondRange } from './memoryRules.ts'
-import { gameRoomKey, getDuoLobby, MinigameRoom, MinigameState } from './room.mjs'
+import { MinigameRoom, MinigameState } from './room.mjs'
 
 const roundSeconds = 120
 const mismatchDelayMs = 900
 const hidden = -1
-const activeRooms = new Map()
 
 const MemoryCard = schema({
   portrait: t.int8().default(hidden),
@@ -137,7 +136,6 @@ export class MemoryRoom extends MinigameRoom {
   #reveal
   #hidePair
   #partnershipId
-  #roomKey
   #turnOrder = []
   #playerUids = new Map()
   #starting
@@ -146,26 +144,20 @@ export class MemoryRoom extends MinigameRoom {
   #board
   #nextRefreshAt = 0
 
-  static lobby(matchKey, viewer) {
-    return getDuoLobby(activeRooms.get(gameRoomKey('duo', matchKey)), viewer)
-  }
+  static activeRooms = new Map()
 
-  static onAuth(token, options) {
-    return MinigameRoom.authenticatePlayer(token, options, true)
-  }
+  static onAuth = MinigameRoom.authenticatePartner
 
   async onCreate(options) {
     super.onCreate(options)
-    this.#roomKey = gameRoomKey(options.mode, options.matchKey)
-    if (activeRooms.has(this.#roomKey)) throw new ServerError(409, 'A memory room already exists for this match')
-    activeRooms.set(this.#roomKey, this)
+    this.registerRoom('A memory room already exists for this match')
 
     try {
       this.#partnershipId = await this.bindGamePartnership()
       this.#board = await this.#loadBoard(true)
       this.#board(this.state.difficulty)
     } catch (error) {
-      this.#releaseRoom()
+      this.releaseRoom()
       throw error
     }
     this.configureGameLobby('memory', difficulty => this.#board(difficulty))
@@ -265,17 +257,11 @@ export class MemoryRoom extends MinigameRoom {
     this.#starting = this.startWithGameEntry(entry, () => {
       this.#charged = true
       this.startRound()
-    }, code => this.#closeWaitingRoom(code)).finally(() => {
+    }).finally(() => {
       this.#starting = undefined
       if (!this.state.manualStart && this.canStart()) this.start()
     })
     return this.#starting
-  }
-
-  #closeWaitingRoom(code) {
-    this.state.phase = 'abandoned'
-    this.#releaseRoom()
-    void this.disconnect(code)
   }
 
   startRound() {
@@ -297,7 +283,7 @@ export class MemoryRoom extends MinigameRoom {
       this.#finish('', code === CloseCode.SERVER_SHUTDOWN ? 'server' : code === CloseCode.CONSENTED ? 'left' : 'connection')
     }
     await super.onLeave(client)
-    if (this.state.phase === 'abandoned') this.#releaseRoom()
+    if (this.state.phase === 'abandoned') this.releaseRoom()
     // Disposal waits for active leave handlers to finish.
     if (closeWaitingRoom && this.gameMode === 'duo') void this.disconnect(GAME_PARTNER_LEFT_LOBBY)
     await this.#starting
@@ -326,11 +312,7 @@ export class MemoryRoom extends MinigameRoom {
 
   async onDispose() {
     await this.waitForSettlement()
-    this.#releaseRoom()
-  }
-
-  #releaseRoom() {
-    if (activeRooms.get(this.#roomKey) === this) activeRooms.delete(this.#roomKey)
+    this.releaseRoom()
   }
 
   #updateTime() {
@@ -411,7 +393,7 @@ export class MemoryRoom extends MinigameRoom {
 
   #showResult(phase) {
     this.state.phase = phase
-    this.#releaseRoom()
+    this.releaseRoom()
   }
 
   #hideUnmatched() {
