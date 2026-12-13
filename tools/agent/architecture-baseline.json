@@ -21,20 +21,20 @@
       "MODULES",
       "SECURITY"
     ],
-    "sha256": "97fa1f8d20692c3483b0854be58d8463cee2e72ab7abf12f842e630134b058e6"
+    "sha256": "792a4631f912d3361e3e2dd410964eba7b4e60403985c8b659170de3fe03454a"
   },
   "firestore.rules": {
     "notes": [
       "DATABASE",
       "SECURITY"
     ],
-    "sha256": "93c49be9042192254b794b3e63d85de7016081f2066c4192f186399a6b0b8240"
+    "sha256": "082d30c5e0c0444eafd9faff3362f1dce0628d7a18f84f7771020ce07cff478c"
   },
   "firestore.indexes.json": {
     "notes": [
       "DATABASE"
     ],
-    "sha256": "7341f73ed3bf3d3fc1c086681c3325f16d042b7e0dd6214ac69a7d2dd0056dfa"
+    "sha256": "a4c72a62175f298b5a40031459cf7aa1a51e20b9985b10056232f114758a8f0c"
   },
   "database.rules.json": {
     "notes": [
