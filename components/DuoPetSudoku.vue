@@ -33,7 +33,7 @@
       <div class="pet-game-stats pet-sudoku-stats">
         <div role="timer" :aria-label="`Czas rozwiązania: ${formatTime(state.elapsedSeconds)}. Doliczone sekundy: ${state.penaltySeconds}.`">
           <ion-icon :icon="timeOutline" aria-hidden="true" /> {{ formatTime(state.elapsedSeconds) }}
-          <span v-if="state.penaltySeconds" class="pet-sudoku-penalty" aria-hidden="true">+{{ state.penaltySeconds }} s</span>
+          <span v-if="state.penaltySeconds" class="pet-sudoku-penalty" role="status">+{{ state.penaltySeconds }} s</span>
         </div>
         <div :aria-label="`Wolne pola: ${state.remaining}`">
           <ion-icon :icon="gridOutline" aria-hidden="true" /> {{ state.remaining }}
@@ -45,7 +45,7 @@
       <DuoMinigameSettlement v-if="state.settlement === 'failed' || state.settlement === 'retrying'"
         class="is-inline" :status="state.settlement" :connected="!!self?.connected && !reconnecting"
         @retry="send('retry-settlement')" />
-      <p v-else class="pet-game-status pet-sudoku-status" role="status">{{ difficulty === 'easy' ? 'Łatwy' : 'Trudny' }} · {{ status }}</p>
+      <p v-else-if="status" class="pet-game-status pet-sudoku-status" role="status">{{ status }}</p>
       <div ref="board" class="pet-sudoku-board dn-local-button-colors"
         role="grid" aria-label="Plansza sudoku" @keydown="handleBoardKey">
         <div v-for="row in 9" :key="row" class="pet-sudoku-row" role="row">
@@ -65,6 +65,7 @@
                 'is-invalid': invalidIndex === index
               }"
               :data-bonus="bonusOwner(index)"
+              :aria-invalid="invalidIndex === index || undefined"
               :tabindex="(selected ?? 0) === index ? 0 : -1"
               :aria-label="cellLabel(index, state)"
               @focus="selectCell(index)"
@@ -116,7 +117,7 @@
 <script setup lang="ts">
 import { closeCircleOutline, gridOutline, timeOutline, trophyOutline } from 'ionicons/icons'
 import { interruptedGameDetail, type MinigameState } from '~/composables/useMinigame'
-import { sudokuBonusCellsPerPlayer, sudokuBonusCoins, sudokuDigitHints, type SudokuColor } from '~/minigames/sudokuRules'
+import { sudokuBonusCellsPerPlayer, sudokuDigitHints, type SudokuColor } from '~/minigames/sudokuRules'
 import DuoSudokuColorPicker from '~/components/DuoSudokuColorPicker.vue'
 
 type SudokuState = MinigameState & {
@@ -267,14 +268,12 @@ watch(paused, isPaused => {
   moveFeedback.value = ''
 })
 
-watch(() => state.value?.cells, (cells, previous) => {
+watch(() => state.value?.cells, cells => {
   if (!cells) return
   for (const move of [...pending.value]) {
     if (cells[move.index] !== 0) removePending(move.requestId)
   }
-  // Snapshots also arrive for the timer and the other player's selection.
-  // Advance only when a previously empty selection has just been filled.
-  if (selected.value !== undefined && (selectedCellOpen.value || previous?.[selected.value])) return
+  if (selected.value !== undefined) return
   const empty = cells.indexOf(0)
   if (empty >= 0) selected.value = empty
 })
@@ -322,13 +321,7 @@ const status = computed(() => {
   if (state.value?.phase === 'finishing') return state.value.remaining === 0 ? 'Plansza uzupełniona' : 'Runda zakończona'
   if (reconnecting.value) return 'Przywracamy połączenie…'
   if (paused.value) return mode.value === 'solo' ? 'Przywracamy połączenie…' : 'Czekamy na powrót drugiej osoby'
-  if (pending.value.length) return 'Sprawdzamy wpisy. Możesz rozwiązywać dalej.'
-  if (moveFeedback.value) return moveFeedback.value
-  if (invalidIndex.value >= 0) return 'Błędna cyfra. Doliczono 5 sekund.'
-  const bonus = selected.value === undefined ? undefined : bonusOwner(selected.value)
-  if (bonus === 'self') return `Twój kolor · +${sudokuBonusCoins} moneta za wpis`
-  if (bonus === 'partner') return 'Kolor drugiej osoby · wpis bez premii'
-  return selectedCellOpen.value ? 'Wpisz cyfrę' : 'Wybierz puste pole'
+  return moveFeedback.value
 })
 
 function rewardCount(count: number) {
@@ -358,6 +351,10 @@ function selectCell(index: number) {
   selected.value = index
 }
 
+function focusCell(index: number) {
+  board.value?.querySelector<HTMLButtonElement>(`[data-index="${index}"]`)?.focus()
+}
+
 function place(value: number) {
   const index = selected.value
   if (index === undefined || !canPlace.value || digits.value.counts[value] === 9 || !state.value || !room.value?.connection.isOpen) return
@@ -371,6 +368,7 @@ function place(value: number) {
     moveFeedback.value = 'Ruch nie został zapisany. Spróbuj ponownie.'
   }, 2000))
   send('place', { ...move, value })
+  focusCell(index)
 }
 
 function handleBoardKey(event: KeyboardEvent) {
@@ -392,7 +390,7 @@ function handleBoardKey(event: KeyboardEvent) {
     default: return
   }
   event.preventDefault()
-  board.value?.querySelector<HTMLButtonElement>(`[data-index="${index}"]`)?.focus()
+  focusCell(index)
 }
 </script>
 
@@ -405,6 +403,7 @@ function handleBoardKey(event: KeyboardEvent) {
   --sudoku-peer-tone: var(--dn-icon-mint);
   --sudoku-self: color-mix(in srgb, var(--sudoku-self-tone) 40%, var(--dn-ink));
   --sudoku-peer: color-mix(in srgb, var(--sudoku-peer-tone) 40%, var(--dn-ink));
+  --sudoku-line-tone: color-mix(in srgb, var(--sudoku-self-tone) 72%, var(--dn-ink));
   --sudoku-self-fill: color-mix(in srgb, var(--sudoku-self-tone) 32%, var(--dn-bg));
   --sudoku-peer-fill: color-mix(in srgb, var(--sudoku-peer-tone) 32%, var(--dn-bg));
 }
@@ -452,13 +451,13 @@ function handleBoardKey(event: KeyboardEvent) {
   width: 56%;
   aspect-ratio: 1;
   border-radius: 50%;
-  background: color-mix(in srgb, var(--sudoku-self-tone) 80%, var(--dn-ink));
+  background: color-mix(in srgb, var(--sudoku-bonus-tone) 80%, var(--dn-ink));
   opacity: .3;
 }
+.pet-sudoku-cell:is(.is-shaded, .is-selected) .pet-sudoku-mark { opacity: .72; }
 [data-bonus='partner'] .pet-sudoku-mark {
   width: 44%;
   border-radius: 14%;
-  background: color-mix(in srgb, var(--sudoku-peer-tone) 80%, var(--dn-ink));
   transform: rotate(45deg);
 }
 .pet-sudoku-cell, .pet-sudoku-digit {
@@ -488,11 +487,19 @@ function handleBoardKey(event: KeyboardEvent) {
   background: #d3f5e4;
 }
 .pet-sudoku-cell.is-partner-selected { background: var(--sudoku-peer-fill); }
-.pet-sudoku-cell[data-bonus='self'] { background: color-mix(in srgb, var(--sudoku-self-tone) 24%, var(--dn-bg)); }
-.pet-sudoku-cell[data-bonus='partner'] { background: color-mix(in srgb, var(--sudoku-peer-tone) 24%, var(--dn-bg)); }
-.pet-sudoku-cell.is-shaded { background: color-mix(in srgb, var(--dn-ink) 12%, var(--dn-cream)); }
+.pet-sudoku-cell[data-bonus='self'] { --sudoku-bonus-tone: var(--sudoku-self-tone); }
+.pet-sudoku-cell[data-bonus='partner'] { --sudoku-bonus-tone: var(--sudoku-peer-tone); }
+.pet-sudoku-cell[data-bonus] {
+  --sudoku-bonus-bg: color-mix(in srgb, var(--sudoku-bonus-tone) 24%, var(--dn-bg));
+  background: var(--sudoku-bonus-bg);
+}
+.pet-sudoku-cell.is-shaded {
+  background: color-mix(in srgb, var(--sudoku-line-tone) 24%, var(--dn-bg));
+}
 .pet-sudoku-cell.is-match { background: color-mix(in srgb, var(--sudoku-self-tone) 54%, var(--dn-bg)); }
-.pet-sudoku-cell.is-selected { background: var(--sudoku-self-fill); }
+.pet-sudoku-cell.is-selected {
+  background: color-mix(in srgb, var(--sudoku-self-tone) 32%, var(--sudoku-bonus-bg, var(--dn-bg)));
+}
 .pet-sudoku-cell.is-invalid { background: #ffc9c1; }
 .pet-sudoku-cell.is-selected::before, .pet-sudoku-cell.is-partner-selected::after {
   content: '';
@@ -542,6 +549,7 @@ function handleBoardKey(event: KeyboardEvent) {
     column-gap: 16px;
   }
   .pet-sudoku-board { grid-area: 1 / 1 / 4 / 2; align-self: center; }
+  .pet-sudoku-stats + .pet-sudoku-board { grid-row-end: 3; }
   .pet-sudoku-cell { font-size: clamp(14px, 4.5vh, 20px); }
   .pet-sudoku-stats { align-self: end; font-size: .85rem; padding: 7px 10px; }
   .pet-sudoku-keypad { grid-template-columns: repeat(3, 1fr); align-self: start; }
