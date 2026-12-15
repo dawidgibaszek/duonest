@@ -25,7 +25,7 @@ function playerStatus(slot: 'self' | 'partner', player?: MinigamePlayer) {
 
 <template>
   <ul class="pet-game-players" :class="{ 'is-solo': solo }" aria-label="Gotowość graczy">
-    <li v-for="{ slot, label, player, image, name } in players" :key="slot"
+    <li v-for="{ slot, label, player, image, name } in players" :key="slot" :data-player="player?.connected ? slot : undefined"
       :class="{ 'is-ready': player?.ready && player.connected, 'is-open': slot === 'partner' && !player }">
       <span class="pet-game-player-avatar" aria-hidden="true">
         <img v-if="player && image && !failedImages[slot]" :src="image" alt="" @error="failedImages[slot] = true" />

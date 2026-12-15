@@ -9,7 +9,7 @@ RUN npm ci --omit=dev
 
 COPY --chown=node:node minigames/*.mjs ./
 COPY --chown=node:node minigames/difficulty.ts minigames/memoryRules.ts ./
-COPY --chown=node:node minigames/pettingRules.ts ./
+COPY --chown=node:node minigames/pettingRules.ts minigames/sudokuRules.ts ./
 COPY --chown=node:node functions/src/partnershipAccess.ts functions/src/petCare.ts functions/src/petSpecies.ts functions/src/petWallet.ts functions/src/petWardrobe.ts /app/functions/src/
 COPY --chown=node:node functions/src/minigameInvite.ts /app/functions/src/
 
