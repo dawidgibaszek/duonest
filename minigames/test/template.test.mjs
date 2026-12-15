@@ -20,6 +20,7 @@ import {
 } from '../pettingRules.ts'
 import { MinigameRoom } from '../room.mjs'
 import { createSudokuPuzzle, sudokuDiamondReward, SudokuRoom } from '../sudoku.mjs'
+import { sudokuDigitHints } from '../sudokuRules.ts'
 
 async function until(predicate, timeoutMs = 6000) {
   const deadline = performance.now() + timeoutMs
@@ -670,7 +671,7 @@ test('Firebase-authenticated template, sudoku, memory and petting rooms', { time
     await assert.rejects(client(first).joinOrCreate('sudoku', duo), { code: MEMORY_INSUFFICIENT_ENERGY })
     assert.deepEqual(await sudokuLobby(first), { state: 'idle' })
     await pairRef.update({ 'pet_care.stats.energy': 20 })
-    const host = await join(first, 'sudoku', duo)
+    const host = await join(first, 'sudoku', { ...duo, sudokuBonuses: true })
     await assert.rejects(client(first).joinOrCreate('sudoku', duo))
     const invitation = await sudokuLobby(second)
     assert.deepEqual(invitation, { state: 'join', roomId: host.roomId })
@@ -683,6 +684,8 @@ test('Firebase-authenticated template, sudoku, memory and petting rooms', { time
     host.send('ready')
     guest.send('ready')
     await until(() => host.state.phase === 'playing' && guest.state.phase === 'playing')
+    assert.equal(host.state.bonusCells.size, 0)
+    assert.equal(guest.state.bonusCells.size, 0)
     assert(host.state.elapsedSeconds <= 1)
     assert.equal(host.state.penaltySeconds, 0)
     const charged = (await pairRef.get()).get('pet_care')
@@ -792,15 +795,31 @@ test('Firebase-authenticated template, sudoku, memory and petting rooms', { time
     assert.equal((await pairRef.get()).get('pet_care.stats.energy'), MEMORY_ENTRY_ENERGY - 1)
   })
 
-  await t.test('Easy Sudoku shares its board and awards one coin per block', async () => {
+  await t.test('Easy Sudoku shares colors and rewards matching moves alongside blocks', async () => {
     await pairRef.update({ 'pet_care.stats.energy': 20, pet_wallet: { coins: 0, diamonds: 0 } })
-    const host = await join(first, 'sudoku', manualDuo)
-    await until(() => host.state.givens?.length === 81)
-    const guest = await join(second, 'sudoku', manualDuo)
-    await until(() => host.state.players.size === 2)
+    const bonusDuo = { ...manualDuo, sudokuBonuses: true }
+    const host = await join(first, 'sudoku', bonusDuo)
+    await until(() => host.state.givens?.length === 81 && host.state.playerColors?.size === 1)
+    assert.equal(host.state.playerColors.get(host.sessionId), 'rose')
+    assert.equal(host.state.bonusCells.size, 0)
+    const guest = await join(second, 'sudoku', bonusDuo)
+    await until(() => [host, guest].every(room => room.state.playerColors?.size === 2))
+    assert.equal(host.state.playerColors.get(guest.sessionId), 'sky')
+    assert.deepEqual(guest.state.toJSON().playerColors, host.state.toJSON().playerColors)
+    host.send('color', 'honey')
+    guest.send('color', 'honey')
     host.send('ready', 0)
     guest.send('ready', 0)
     await until(() => [...host.state.players.values()].every(player => player.ready))
+    assert.equal([...host.state.playerColors.values()].filter(color => color === 'honey').length, 1)
+    assert.equal(new Set(host.state.playerColors.values()).size, 2)
+    host.send('color', 'mint')
+    guest.send('color', 'lilac')
+    await until(() => [host, guest].every(room => room.state.playerColors.get(host.sessionId) === 'mint' &&
+      room.state.playerColors.get(guest.sessionId) === 'lilac'))
+    guest.send('color', 'mint')
+    guest.send('color', { color: 'rose' })
+    host.send('color', 'unknown')
     guest.send('start-game', 0)
     guest.send('difficulty', 'easy')
     await sleep(120)
@@ -813,6 +832,9 @@ test('Firebase-authenticated template, sudoku, memory and petting rooms', { time
     assert.equal(host.state.remaining, 27)
     assert([...host.state.players.values()].every(player => !player.ready))
     assert.equal(guest.state.givens, host.state.givens)
+    const colors = { [host.sessionId]: 'mint', [guest.sessionId]: 'lilac' }
+    assert.deepEqual(host.state.toJSON().playerColors, colors)
+    assert.equal(host.state.bonusCells.size, 0)
     host.send('ready', 1)
     guest.send('ready', 1)
     await until(() => [...host.state.players.values()].every(player => player.ready))
@@ -822,17 +844,62 @@ test('Firebase-authenticated template, sudoku, memory and petting rooms', { time
     host.send('start-game', 1)
     await until(() => host.state.phase === 'playing' && guest.state.phase === 'playing')
     assert.equal(host.state.difficulty, 'easy')
-    const solution = [...host.state.cells]
+    const board = [...host.state.cells]
+    const solution = [...board]
     assert(solveSudoku(solution))
-    for (const index of [...host.state.cells].flatMap((value, index) => value ? [] : [index])) {
+    const bonusCells = host.state.toJSON().bonusCells
+    assert.deepEqual(guest.state.toJSON().bonusCells, bonusCells)
+    const indicesFor = color => Object.keys(bonusCells).filter(index => bonusCells[index] === color).map(Number)
+    const hostIndices = indicesFor('mint')
+    const guestIndices = indicesFor('lilac')
+    assert.equal(Object.keys(bonusCells).length, 6)
+    assert.equal(hostIndices.length, 3)
+    assert.equal(guestIndices.length, 3)
+    assert(Object.keys(bonusCells).every(index => board[index] === 0))
+    const [ownBonus] = hostIndices
+    const [partnerBonus, guestBonus, lastBonus] = guestIndices
+
+    host.send('color', 'rose')
+    host.send('place', { index: ownBonus, value: solution[ownBonus] % 9 + 1, turn: 0 })
+    await until(() => guest.state.penaltySeconds === 5)
+    assert.equal(host.state.coinsEarned, 0)
+    assert.equal(host.state.cells[ownBonus], 0)
+    assert.deepEqual(host.state.toJSON().playerColors, colors)
+
+    async function place(player, index) {
       const turn = host.state.turn
-      host.send('place', { index, value: solution[index], turn })
-      await until(() => host.state.turn === turn + 1)
+      player.send('place', { index, value: solution[index], turn })
+      await until(() => host.state.turn === turn + 1 && guest.state.turn === turn + 1)
     }
+    await place(host, ownBonus)
+    await until(() => host.state.coinsEarned === 1 && guest.state.coinsEarned === 1)
+    assert.deepEqual((await pairRef.get()).get('pet_wallet'), { coins: 1, diamonds: 0 })
+    const duplicate = new Promise(resolve => guest.onMessage('place-rejected', resolve))
+    guest.send('place', { index: ownBonus, value: solution[ownBonus], turn: 1, requestId: 1 })
+    assert.deepEqual(await Promise.race([duplicate, sleep(3000)]), { index: ownBonus, turn: 1, requestId: 1 })
+    await place(host, partnerBonus)
+
+    guest.reconnection.minUptime = 0
+    guest.reconnection.delay = 500
+    const resumed = new Promise(resolve => guest.onReconnect.once(resolve))
+    void guest.leave(false)
+    await resumed
+    await until(() => host.state.players.get(guest.sessionId)?.connected &&
+      guest.state.players.get(guest.sessionId)?.connected)
+    assert.deepEqual(guest.state.toJSON().playerColors, colors)
+    assert.deepEqual(guest.state.toJSON().bonusCells, bonusCells)
+
+    for (const index of board.keys()) {
+      if (board[index] || [ownBonus, partnerBonus, lastBonus].includes(index)) continue
+      await place(index === guestBonus ? guest : host, index)
+    }
+    await place(guest, lastBonus)
     await until(() => host.state.phase === 'finished')
-    assert.equal(host.state.coinsEarned, 9)
+    assert.equal(host.state.coinsEarned, 14)
     assert.equal(host.state.diamondsReward, 5)
-    assert.deepEqual((await pairRef.get()).get('pet_wallet'), { coins: 9, diamonds: 5 })
+    assert.deepEqual((await pairRef.get()).get('pet_wallet'), { coins: 14, diamonds: 5 })
+    const result = await resultFor('sudoku', host.roomId, second)
+    assert.equal(result.coins, 14)
     await Promise.all([host.leave(), guest.leave()])
   })
 
@@ -1216,7 +1283,7 @@ test('Firebase-authenticated template, sudoku, memory and petting rooms', { time
       const care = createPetCareState(Date.now())
       care.stats.happiness = 50
       await pairRef.update({ pet_care: care, pet_wallet: { coins: 0, diamonds: 0 } })
-      const room = await join(first, game, manualSolo)
+      const room = await join(first, game, game === 'sudoku' ? { ...manualSolo, sudokuBonuses: true } : manualSolo)
       await until(() => room.state.players?.size === 1)
       assert.equal(room.state.seats, 1)
       assert.equal(room.state.hostSession, room.sessionId)
@@ -1244,6 +1311,8 @@ test('Firebase-authenticated template, sudoku, memory and petting rooms', { time
       if (game === 'memory') {
         await solveMemory([room])
       } else {
+        assert.equal(room.state.playerColors.size, 0)
+        assert.equal(room.state.bonusCells.size, 0)
         const solution = [...room.state.cells]
         assert(solveSudoku(solution))
         for (const index of [...room.state.cells].flatMap((value, index) => value ? [] : [index])) {
@@ -1464,6 +1533,28 @@ test('Memory diamond ranges scale with the number of cards', () => {
     assert.deepEqual(Object.values(memoryDiamondRange('easy', cards)), easy)
     assert.deepEqual(Object.values(memoryDiamondRange('hard', cards)), hard)
   }
+})
+
+test('Sudoku highlights matching digits but shades only the selected row and column', () => {
+  const cells = Array(81).fill(0)
+  cells[10] = cells[43] = 5
+  const indices = [...cells.keys()]
+  const hints = sudokuDigitHints(cells, 10)
+  assert.deepEqual(indices.filter(hints.isMatch), [43])
+  assert.deepEqual(indices.filter(hints.isShaded), [1, 9, 11, 12, 13, 14, 15, 16, 17, 19, 28, 37, 46, 55, 64, 73])
+  const empty = sudokuDigitHints(cells, 0)
+  assert.equal(indices.some(empty.isMatch), false)
+  assert.equal(indices.filter(empty.isShaded).length, 16)
+  assert.equal(indices.some(sudokuDigitHints(cells).isShaded), false)
+})
+
+test('Sudoku counts a digit through its last placement', () => {
+  const cells = Array(81).fill(0)
+  for (const index of [3, 10, 25, 29, 42, 49, 59, 71]) cells[index] = 4
+  const hints = sudokuDigitHints(cells)
+  assert.equal(hints.counts[4], 8)
+  cells[72] = 4
+  assert.equal(sudokuDigitHints(cells).counts[4], 9)
 })
 
 test('Sudoku difficulty controls the number of blanks and scales diamond rewards', () => {

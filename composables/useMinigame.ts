@@ -158,6 +158,7 @@ export function useMinigame<State extends MinigameState>(
       const client = new Client(endpoint)
       client.auth.token = token
       const joinOptions = { mode, matchKey, manualStart: true,
+        ...(roomName === 'sudoku' && mode === 'duo' ? { sudokuBonuses: true } : {}),
         ...(roomName === 'petting' ? {
           pettingLobby: true, pettingRulesVersion: PETTING_RULES_VERSION, pettingInteractiveHiding: true, pettingPickups: true
         } : {}),

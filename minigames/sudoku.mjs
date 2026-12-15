@@ -7,6 +7,7 @@ import { currentPetCare, requireEntryEnergy, retryGameTransaction } from './game
 import { finishGameResult, rollHappinessReward, saveGameProgress } from './gameResults.mjs'
 import { GAME_PARTNER_LEFT_LOBBY } from './memoryRules.ts'
 import { MinigameRoom, MinigameState } from './room.mjs'
+import { sudokuBonusCellsPerPlayer, sudokuBonusCoins, sudokuColors } from './sudokuRules.ts'
 
 const mistakePenaltySeconds = 5
 const fastestRewardSeconds = 180
@@ -33,6 +34,17 @@ function completedBlock(cells, index) {
   return true
 }
 
+function emptyCellsByBox(cells) {
+  const boxes = Array.from({ length: 9 }, () => [])
+  for (let index = 0; index < cells.length; index++) {
+    if (cells[index] === 0) {
+      const box = Math.floor(index / 27) * 3 + Math.floor((index % 9) / 3)
+      boxes[box].push(index)
+    }
+  }
+  return boxes
+}
+
 export function createSudokuPuzzle(difficulty = 'hard') {
   const puzzle = puzzleFixtures[randomInt(puzzleFixtures.length)]
   const digits = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
@@ -51,11 +63,7 @@ export function createSudokuPuzzle(difficulty = 'hard') {
   const cells = transform(puzzle)
   const solution = transform(fixtureSolution)
   if (difficulty === 'easy') {
-    const emptyByBox = Array.from({ length: 9 }, (_, box) => {
-      const start = Math.floor(box / 3) * 27 + (box % 3) * 3
-      return Array.from({ length: 9 }, (_, i) => start + Math.floor(i / 3) * 9 + i % 3)
-        .filter(index => cells[index] === 0)
-    })
+    const emptyByBox = emptyCellsByBox(cells)
     let remaining = cells.filter(cell => cell === 0).length
     // Fill the emptiest boxes first so every box still has a reward to earn.
     while (remaining > 27) {
@@ -80,7 +88,9 @@ const SudokuState = MinigameState.extend({
   penaltySeconds: t.uint32().default(0),
   coinsEarned: t.uint8().default(0),
   diamondsReward: t.uint8().default(0),
-  endedReason: t.string().default('')
+  endedReason: t.string().default(''),
+  playerColors: t.map('string'),
+  bonusCells: t.map('string')
 }, 'SudokuState')
 
 export class SudokuRoom extends MinigameRoom {
@@ -93,6 +103,7 @@ export class SudokuRoom extends MinigameRoom {
   #stopwatch
   #starting
   #completedBlocks = 0
+  #earnedBonuses = 0
   #progress = Promise.resolve()
 
   static activeRooms = new Map()
@@ -116,6 +127,13 @@ export class SudokuRoom extends MinigameRoom {
 
     this.#prepareBoard(this.state.difficulty)
     this.configureGameLobby('sudoku', difficulty => this.#prepareBoard(difficulty))
+    this.onMessage('color', (client, color) => {
+      const { players, playerColors, phase, starting } = this.state
+      if (phase !== 'waiting' || starting || this.#starting || !players.get(client.sessionId)?.connected ||
+          !playerColors.has(client.sessionId) || !sudokuColors.includes(color) ||
+          [...playerColors.values()].includes(color)) return
+      playerColors.set(client.sessionId, color)
+    })
     this.onMessage('select', (client, index) => {
       if (this.state.phase !== 'playing' || !this.state.players.get(client.sessionId)?.connected ||
           !Number.isInteger(index) || index < 0 || index >= this.state.cells.length) return
@@ -124,12 +142,33 @@ export class SudokuRoom extends MinigameRoom {
     this.onMessage('place', (client, move) => this.#place(client, move))
   }
 
+  onJoin(client, options) {
+    super.onJoin(client, options)
+    if (this.gameMode !== 'duo' || options?.sudokuBonuses !== true) return
+    const assigned = new Set(this.state.playerColors.values())
+    const color = sudokuColors.find(color => !assigned.has(color))
+    this.state.playerColors.set(client.sessionId, color)
+  }
+
   #prepareBoard(difficulty) {
     const { cells, solution } = createSudokuPuzzle(difficulty)
     this.#solution = solution
     this.state.cells = cells
     this.state.givens = cells.join('')
     this.state.remaining = cells.filter(cell => cell === 0).length
+  }
+
+  #prepareBonusCells() {
+    const { seats, playerColors, cells, bonusCells } = this.state
+    if (this.gameMode !== 'duo' || playerColors.size !== seats) return
+
+    const availableBoxes = emptyCellsByBox(cells).filter(box => box.length)
+    for (let bonus = 0; bonus < sudokuBonusCellsPerPlayer; bonus++) {
+      for (const color of playerColors.values()) {
+        const [box] = availableBoxes.splice(randomInt(availableBoxes.length), 1)
+        bonusCells.set(String(box[randomInt(box.length)]), color)
+      }
+    }
   }
 
   get #entry() {
@@ -148,6 +187,7 @@ export class SudokuRoom extends MinigameRoom {
   }
 
   startGame() {
+    this.#prepareBonusCells()
     this.#turnOrder = [...this.state.players.keys()]
     this.state.activeSession = this.#turnOrder[0]
     this.#startedAt = performance.now()
@@ -165,9 +205,9 @@ export class SudokuRoom extends MinigameRoom {
     const { index, value, turn, requestId } = move ?? {}
     if (!Number.isInteger(index) || !Number.isInteger(turn)) return
     const response = { index, turn, requestId }
-    if (state.phase !== 'playing' ||
-      state.players.size !== state.seats || [...state.players.values()].some(player => !player.connected) ||
-      index < 0 || index >= state.cells.length ||
+    if (state.phase !== 'playing' || !state.players.get(client.sessionId)?.connected ||
+        state.players.size !== state.seats || [...state.players.values()].some(player => !player.connected) ||
+        index < 0 || index >= state.cells.length ||
         state.cells[index] !== 0 || !Number.isInteger(value) || value < 1 || value > 9) {
       if (Number.isSafeInteger(requestId)) client.send('place-rejected', response)
       return
@@ -187,18 +227,22 @@ export class SudokuRoom extends MinigameRoom {
     // Blocks can only become full once, on a move that fills their last empty cell.
     const earnedCoin = completedBlock(state.cells, index)
     if (earnedCoin) this.#completedBlocks++
+    const bonusColor = state.bonusCells.get(String(index))
+    const earnedBonus = bonusColor !== undefined && state.playerColors.get(client.sessionId) === bonusColor
+    if (earnedBonus) this.#earnedBonuses++
     if (state.remaining === 0) {
       this.#finish('finished')
     } else {
       state.activeSession = this.#turnOrder[state.turn % this.#turnOrder.length]
-      if (earnedCoin) this.#recordProgress()
+      if (earnedCoin || earnedBonus) this.#recordProgress()
     }
   }
 
   #roundProgress() {
     const mode = this.gameMode
     const coinsPerUnit = gameDifficultyRewards[this.state.difficulty].coins
-    return { mode, coinsPerUnit, coins: gameRewardForMode(this.#completedBlocks * coinsPerUnit, mode),
+    const coins = gameRewardForMode(this.#completedBlocks * coinsPerUnit, mode) + this.#earnedBonuses * sudokuBonusCoins
+    return { mode, coinsPerUnit, coins,
       seconds: this.state.elapsedSeconds, penalty: this.state.penaltySeconds }
   }
 
@@ -248,6 +292,7 @@ export class SudokuRoom extends MinigameRoom {
   async onLeave(client, code) {
     const hasSeat = this.state.players.has(client.sessionId)
     this.state.selections.delete(client.sessionId)
+    this.state.playerColors.delete(client.sessionId)
     const closeWaitingRoom = hasSeat && code === CloseCode.CONSENTED && this.state.phase === 'waiting'
     if (closeWaitingRoom) this.state.phase = 'abandoned'
     if (hasSeat && this.state.phase === 'playing') {
