@@ -82,6 +82,8 @@ export interface TaskItem {
   description?: string | null
   assigned_to?: string | null
   due_date?: string | null
+  deadline_at?: string | null
+  reminder_at?: string | null
   is_recurring: boolean
   recurrence_interval?: string | null
   is_completed: boolean
@@ -94,7 +96,7 @@ export interface TaskItem {
 }
 
 export type TaskEdit = Required<Pick<TaskItem,
-  'title' | 'description' | 'assigned_to' | 'is_recurring' | 'recurrence_interval' | 'points'
+  'title' | 'description' | 'assigned_to' | 'is_recurring' | 'recurrence_interval' | 'points' | 'deadline_at' | 'reminder_at'
 >>
 
 export interface EventItem {

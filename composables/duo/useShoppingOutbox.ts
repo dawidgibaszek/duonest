@@ -1,5 +1,6 @@
 import { computed, shallowRef, ref } from 'vue'
-import { applyShoppingChanges, shoppingCategoryCollection, type ShoppingCategoryRecord, type ShoppingChange } from '~/utils/shoppingList'
+import { shoppingOutboxStorageKey as storageKey } from '~/utils/shoppingOutboxStorage'
+import { applyShoppingChanges, remainingCategoryChanges, shoppingCategoryCollection, type ShoppingCategoryRecord, type ShoppingChange } from '~/utils/shoppingList'
 import { getFirebaseBridge } from '../useFirebaseBridge'
 import { authUser, currentUser, isLoggingOut, partnership, shoppingCategoryState, shoppingItems } from './state'
 
@@ -20,7 +21,6 @@ interface ShoppingOperation {
   categoryChange?: CategoryChange
 }
 
-const storageKey = (key: string) => `duonest_shopping_outbox:${encodeURIComponent(key)}`
 const scope = computed(() => {
   const uid = authUser.value?.id
   const profile = currentUser.value
@@ -88,11 +88,25 @@ export function useShoppingOutbox(options: {
         const categoryChange = operation.categoryChange
         let accepted: boolean
         try {
-          const changes = categoryChange ? [...operation.changes, {
+          const commit = () => bridge.commitSharedBatch('shopping_items', categoryChange ? [...operation.changes, {
             id: categoryChange.id, collection: shoppingCategoryCollection(pid), insert: categoryChange.record,
             merge: categoryChange.id.startsWith('c_')
-          }] : operation.changes
-          await bridge.commitSharedBatch('shopping_items', changes)
+          }] : operation.changes)
+          try {
+            await commit()
+          } catch (error) {
+            const record = categoryChange?.record
+            if (!record || !('category' in record) || !record.deleted || !operation.changes.length ||
+                !terminalFailure(error) || !stillCurrent()) throw error
+            // A missing product rejects the entire atomic batch. Retry only when the set changed.
+            const snapshot = await bridge.from('shopping_items', true).eq('partnership_id', pid).executeFetch()
+            if (snapshot.error) throw snapshot.error
+            if (!stillCurrent()) return
+            const remaining = remainingCategoryChanges(operation.changes, snapshot.data, record.category)
+            if (remaining.length === operation.changes.length) throw error
+            operation.changes = remaining
+            await commit()
+          }
           accepted = true
         } catch (error) {
           if (!terminalFailure(error)) {

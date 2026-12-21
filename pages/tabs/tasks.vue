@@ -103,6 +103,17 @@
                     </span>
                   </div>
 
+                  <div v-if="task.deadline_at || (task.reminder_at && !section.waiting)" class="task-meta">
+                    <span v-if="task.deadline_at" class="task-assignee">
+                      <ion-icon :icon="ioniconsCalendarOutline" aria-hidden="true" />
+                      <span>Termin: <time :datetime="task.deadline_at">{{ formatTaskDate(task.deadline_at, true) }}</time></span>
+                    </span>
+                    <span v-if="task.reminder_at && !section.waiting" class="task-assignee">
+                      <ion-icon :icon="ioniconsNotificationsOutline" aria-hidden="true" />
+                      <span>Przypomnienie: <time :datetime="task.reminder_at">{{ formatTaskDate(task.reminder_at) }}</time></span>
+                    </span>
+                  </div>
+
                   <template v-if="section.waiting">
                     <div v-if="countdowns.has(task.id)" class="task-countdown" role="timer" aria-label="Czas do powtórzenia">
                       <span class="task-countdown-label">Powtórka za</span>
@@ -277,6 +288,50 @@
               </div>
             </div>
 
+            <fieldset class="task-form-card task-schedule">
+              <legend class="form-label">Termin wykonania</legend>
+              <div class="task-schedule-fields">
+                <label>
+                  <span class="sub-label">Data</span>
+                  <input v-model="taskForm.deadlineDate" type="date" :min="minimumTaskDate" class="modal-input task-date-input" />
+                </label>
+                <label>
+                  <span class="sub-label">Godzina (opcjonalna)</span>
+                  <input v-model="taskForm.deadlineTime" type="time" class="modal-input task-date-input" />
+                </label>
+              </div>
+              <button v-if="taskForm.deadlineDate || taskForm.deadlineTime" type="button" class="dn-button-link task-schedule-clear"
+                @click="taskForm.deadlineDate = ''; taskForm.deadlineTime = ''">
+                Wyczyść termin
+              </button>
+            </fieldset>
+
+            <fieldset class="task-form-card task-schedule">
+              <legend class="form-label">Przypomnienie</legend>
+              <div class="task-schedule-fields">
+                <label>
+                  <span class="sub-label">Data</span>
+                  <input v-model="taskForm.reminderDate" type="date" :min="minimumTaskDate" class="modal-input task-date-input" />
+                </label>
+                <label>
+                  <span class="sub-label">Godzina</span>
+                  <input v-model="taskForm.reminderTime" type="time" class="modal-input task-date-input" />
+                </label>
+              </div>
+              <span class="sub-label">Jedno powiadomienie dla przypisanej osoby lub dla Was obojga przy wspólnym zadaniu.</span>
+              <div v-if="showTaskPushControls && !taskPushReady" class="task-push-status">
+                <span class="sub-label" role="status">{{ taskPushMessage }}</span>
+                <button v-if="isPushSupported && pushPermission !== 'denied'" type="button" class="dn-button-secondary"
+                  :disabled="isEnablingTaskPush || isPushSubscribing || isSubmitting" @click="enableTaskPush">
+                  {{ isEnablingTaskPush ? 'Włączanie…' : 'Włącz powiadomienia o przypomnieniach' }}
+                </button>
+              </div>
+              <button v-if="taskForm.reminderDate || taskForm.reminderTime" type="button" class="dn-button-link task-schedule-clear"
+                @click="taskForm.reminderDate = ''; taskForm.reminderTime = ''">
+                Wyczyść przypomnienie
+              </button>
+            </fieldset>
+
             <div class="form-group task-form-card">
               <div class="toggle-row">
                 <div>
@@ -353,6 +408,7 @@ import { ref, computed, onMounted, reactive, useId, watch } from 'vue'
 import { useDuoState } from '~/composables/useDuoState'
 import { ionRefresh } from '~/utils/ionRefresh'
 import { usePendingTasks } from '~/composables/duo/usePendingTasks'
+import { usePushNotifications } from '~/composables/usePushNotifications'
 import { MAX_TASK_POINTS, taskRewardPoints } from '~/functions/src/taskPoints'
 import { customTaskMinutes, nextTaskOccurrence } from '~/functions/src/taskSchedule'
 import type { TaskEdit, TaskItem } from '~/types/duo'
@@ -369,6 +425,11 @@ const {
   partnerTitle,
   partnerDopelniacz
 } = useDuoState()
+const {
+  isNativeApp: isNativePush, isSupported: isPushSupported, permission: pushPermission,
+  isPushEnabled, isSubscribing: isPushSubscribing, nativeRegistered, webRegistered, pushSettings,
+  requestPermission: requestPushPermission, toggleCategory: togglePushCategory
+} = usePushNotifications()
 
 const completingTaskIds = ref<Set<string>>(new Set())
 const busyTaskIds = ref<Set<string>>(new Set())
@@ -394,12 +455,48 @@ const editingTaskId = ref<string | null>(null)
 const editingTask = computed(() => tasksList.value.find(task => task.id === editingTaskId.value))
 const taskFormTitleId = useId()
 const taskForm = reactive({
-  title: '', description: '', assignedTo: null as string | null, isRecurring: false, interval: 'weekly', points: 15
+  title: '', description: '', assignedTo: null as string | null, isRecurring: false, interval: 'weekly', points: 15,
+  deadlineDate: '', deadlineTime: '', reminderDate: '', reminderTime: ''
 })
 const customIntervalDays = ref(0)
 const customIntervalHours = ref(0)
 const customIntervalMinutes = ref(0)
 const isSubmitting = ref(false)
+const isEnablingTaskPush = ref(false)
+const attemptedTaskPush = ref(false)
+const receivesTaskReminder = computed(() => taskForm.assignedTo === null || taskForm.assignedTo === currentUser.value.id)
+const showTaskPushControls = computed(() =>
+  receivesTaskReminder.value && Date.parse(`${taskForm.reminderDate}T${taskForm.reminderTime}`) > Date.now()
+)
+const taskPushRegistered = computed(() => isNativePush.value ? nativeRegistered.value : webRegistered.value)
+const taskPushReady = computed(() => isPushEnabled.value && pushPermission.value === 'granted' &&
+  taskPushRegistered.value && pushSettings.taskReminders)
+const taskPushMessage = computed(() => {
+  if (!isPushSupported.value) return 'To urządzenie nie obsługuje powiadomień DuoNest.'
+  if (pushPermission.value === 'denied') {
+    return isNativePush.value
+      ? 'Zezwól DuoNest na powiadomienia w ustawieniach urządzenia.'
+      : 'Zezwól na powiadomienia w ustawieniach tej witryny w przeglądarce.'
+  }
+  if (!pushSettings.taskReminders) return 'Powiadomienia o przypomnieniach są wyłączone.'
+  if (pushPermission.value === 'default') return 'Zezwól na powiadomienia, aby otrzymać przypomnienie na tym urządzeniu.'
+  if (!isPushEnabled.value) return 'Powiadomienia na tym urządzeniu są wyłączone.'
+  return 'Włącz powiadomienia, aby połączyć urządzenie z DuoNest.'
+})
+
+const enableTaskPush = async () => {
+  if (isEnablingTaskPush.value || !isPushSupported.value || pushPermission.value === 'denied') return
+  attemptedTaskPush.value = true
+  isEnablingTaskPush.value = true
+  try {
+    const registered = pushPermission.value === 'granted' && isPushEnabled.value && taskPushRegistered.value
+    if (registered || await requestPushPermission()) togglePushCategory('taskReminders', true)
+  } catch {
+    triggerToast('Nie udało się włączyć powiadomień.', { type: 'warning' })
+  } finally {
+    isEnablingTaskPush.value = false
+  }
+}
 const canDismissTaskForm = async () => !isSubmitting.value
 const pointOptions = computed(() => {
   const options = [10, 15, 25, 40, MAX_TASK_POINTS]
@@ -561,8 +658,40 @@ const handleToggleTask = async (task: TaskItem, completed: boolean, event?: Cust
   }
 }
 
+const isEndOfDay = (date: Date) => date.getHours() === 23 && date.getMinutes() === 59 &&
+  date.getSeconds() === 59 && date.getMilliseconds() === 999
+const formatTaskDate = (value: string, deadline = false) => {
+  const date = new Date(value)
+  return date.toLocaleString('pl-PL', {
+    dateStyle: 'medium',
+    timeStyle: deadline && isEndOfDay(date) ? undefined : 'short'
+  })
+}
+
+const taskDateFields = (value?: string | null, deadline = false) => {
+  const date = new Date(value ?? '')
+  if (!Number.isFinite(date.getTime())) return { date: '', time: '' }
+  const pad = (part: number) => String(part).padStart(2, '0')
+  return {
+    date: `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`,
+    time: deadline && isEndOfDay(date) ? '' : `${pad(date.getHours())}:${pad(date.getMinutes())}`
+  }
+}
+
+const taskDateIso = (date: string, time: string, previous?: string | null, deadline = false) => {
+  if (!date) return null
+  const original = taskDateFields(previous, deadline)
+  if (previous && original.date === date && original.time === time) return previous
+  const parsed = new Date(`${date}T${time || '23:59:59.999'}`)
+  if (!Number.isFinite(parsed.getTime())) return null
+  const parsedFields = taskDateFields(parsed.toISOString(), deadline)
+  return parsedFields.date === date && parsedFields.time === time ? parsed.toISOString() : null
+}
+
+const minimumTaskDate = ref('')
 const openTaskForm = (task?: TaskItem) => {
   if (showTaskModal.value || isSubmitting.value) return
+  minimumTaskDate.value = taskDateFields(new Date().toISOString()).date
   const customMinutes = customTaskMinutes(task?.recurrence_interval)
   const preset = recurrenceOptions.find(option => option.value === task?.recurrence_interval && option.value !== 'custom')
   editingTaskId.value = task?.id ?? null
@@ -572,6 +701,13 @@ const openTaskForm = (task?: TaskItem) => {
   taskForm.isRecurring = task?.is_recurring ?? false
   taskForm.interval = customMinutes !== undefined ? 'custom' : preset?.value ?? 'weekly'
   taskForm.points = task ? taskRewardPoints(task.points) : 15
+  const deadline = taskDateFields(task?.deadline_at, true)
+  const reminder = taskDateFields(task?.reminder_at)
+  taskForm.deadlineDate = deadline.date
+  taskForm.deadlineTime = deadline.time
+  taskForm.reminderDate = reminder.date
+  taskForm.reminderTime = reminder.time
+  attemptedTaskPush.value = false
   const minutes = Math.floor(customMinutes ?? 0)
   customIntervalDays.value = Math.floor(minutes / 1440)
   customIntervalHours.value = Math.floor((minutes % 1440) / 60)
@@ -600,6 +736,30 @@ const handleSaveTask = async () => {
   }
 
   const id = editingTaskId.value
+  const previous = editingTask.value
+  const deadline = taskDateIso(taskForm.deadlineDate, taskForm.deadlineTime, previous?.deadline_at, true)
+  if ((taskForm.deadlineDate || taskForm.deadlineTime) && !deadline) {
+    triggerToast('Podaj poprawną datę i godzinę terminu', { type: 'warning' })
+    return
+  }
+  const reminder = taskDateIso(taskForm.reminderDate, taskForm.reminderTime, previous?.reminder_at)
+  if ((taskForm.reminderDate || taskForm.reminderTime) && !reminder) {
+    triggerToast('Podaj datę i godzinę przypomnienia', { type: 'warning' })
+    return
+  }
+  const now = Date.now()
+  if (deadline && Date.parse(deadline) <= now) {
+    triggerToast('Termin wykonania musi być w przyszłości', { type: 'warning' })
+    return
+  }
+  if (reminder && Date.parse(reminder) <= now) {
+    triggerToast('Ustaw przypomnienie na przyszłość', { type: 'warning' })
+    return
+  }
+  if (reminder && deadline && Date.parse(reminder) > Date.parse(deadline)) {
+    triggerToast('Ustaw przypomnienie przed terminem wykonania lub na tę samą godzinę', { type: 'warning' })
+    return
+  }
   const recurrenceInterval = taskForm.interval === 'custom'
     ? `custom:${customIntervalTotalMinutes.value}`
     : taskForm.interval
@@ -607,21 +767,28 @@ const handleSaveTask = async () => {
     title: cleanTitle,
     description: taskForm.description.trim().slice(0, 500) || null,
     assigned_to: taskForm.assignedTo,
+    deadline_at: deadline,
+    reminder_at: reminder,
     is_recurring: taskForm.isRecurring,
     recurrence_interval: taskForm.isRecurring ? recurrenceInterval : 'none',
     points: taskForm.points
   }
   isSubmitting.value = true
   let saved: boolean | TaskItem | null = false
+  const needsTaskPush = reminder && Date.parse(reminder) > Date.now() && receivesTaskReminder.value &&
+    (reminder !== previous?.reminder_at || taskForm.assignedTo !== previous?.assigned_to)
   try {
-    saved = id ? await editTask(id, details) : await addTask(
-      details.title, details.description ?? '', details.assigned_to,
-      details.is_recurring, recurrenceInterval, details.points
-    )
+    if (needsTaskPush && !attemptedTaskPush.value && pushPermission.value === 'default' && pushSettings.taskReminders) {
+      await enableTaskPush()
+    }
+    saved = id ? await editTask(id, details) : await addTask(details)
   } finally {
     isSubmitting.value = false
   }
   if (!saved) return
+  if (needsTaskPush && !taskPushReady.value) {
+    triggerToast('Zapisano zadanie. To urządzenie nie odbierze przypomnienia bez włączonych powiadomień.', { type: 'warning' })
+  }
   if (id && !details.is_recurring && editingTask.value?.is_completed) showCompleted.value = true
   showTaskModal.value = false
 }
@@ -945,7 +1112,7 @@ const handleRefresh = ionRefresh(() => initFirebaseSync().catch(() => undefined)
 .empty-state p { margin: 0; color: var(--dn-muted); font-size: 13px; }
 
 .tasks-sheet-icon { font-size: 21px; }
-.modal-form { display: grid; gap: 14px; }
+.modal-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
 .modal-input {
   --background: var(--dn-bg);
   --padding-start: 12px;
@@ -964,6 +1131,23 @@ const handleRefresh = ionRefresh(() => initFirebaseSync().catch(() => undefined)
 }
 
 .modal-textarea { --padding-top: 10px; }
+.task-schedule { display: grid; gap: 8px; min-width: 0; margin: 0; }
+.task-schedule-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  gap: 8px;
+}
+.task-schedule-fields label { display: grid; gap: 4px; min-width: 0; }
+.task-date-input {
+  box-sizing: border-box;
+  width: 100%;
+  padding-inline: 8px;
+  background: var(--dn-bg);
+  color: var(--dn-ink);
+  font-family: inherit;
+}
+.task-schedule-clear { justify-self: start; min-height: 44px; }
+.task-push-status { display: grid; justify-items: start; gap: 8px; }
 .assignee-select-row,
 .points-selector-row,
 .custom-interval-fields {

@@ -14,6 +14,7 @@ export interface PushCategorySettings {
   calendar: boolean      // Wspólny terminarz i randki
   shopping: boolean      // Nowe pozycje na liście zakupów
   tasks: boolean         // Zadania domowe i punkty
+  taskReminders: boolean
   meals: boolean         // Planer obiadów i posiłków
   partnerOnline: boolean // Wejście partnera do aplikacji
   wishlist: boolean      // Wishlista i marzenia partnera
@@ -29,6 +30,7 @@ const DEFAULT_PUSH_SETTINGS: PushCategorySettings = {
   calendar: true,
   shopping: true,
   tasks: true,
+  taskReminders: true,
   meals: true,
   partnerOnline: false, // domyślnie wyłączone, aby nie rozpraszać
   wishlist: true,       // Nowe marzenia i prezenty
@@ -60,6 +62,7 @@ const STORAGE_KEY_SETTINGS = 'duonest_push_settings'
 const STORAGE_KEY_NATIVE_DEVICE = 'duonest_push_native_device'
 
 const nativeRegistered = ref(false)
+const webRegistered = ref(false)
 const isTestingPush = ref(false)
 let nativeSyncTimer: ReturnType<typeof setTimeout> | undefined
 let registerInFlight: Promise<boolean> | undefined
@@ -284,6 +287,7 @@ export const usePushNotifications = () => {
       if (storedSettings) {
         const parsed = JSON.parse(storedSettings)
         Object.assign(pushSettings, parsed)
+        if (typeof parsed.taskReminders !== 'boolean') pushSettings.taskReminders = pushSettings.tasks
       }
     } catch (_) {}
 
@@ -293,6 +297,7 @@ export const usePushNotifications = () => {
     }
 
     watch([isAuthLoading, () => currentUser.value?.id, needsPairingOnboarding], ([loading, id, onboarding]) => {
+      webRegistered.value = false
       if (!loading && id && !onboarding && isPushEnabled.value && permission.value === 'granted') {
         void registerServiceWorkerSubscription()
       }
@@ -336,11 +341,10 @@ export const usePushNotifications = () => {
       if (res === 'granted') {
         isPushEnabled.value = true
         persistSettings()
-        triggerToast('Włączono powiadomienia', { type: 'love' })
-        
-        // Attempt background push registration
-        await registerServiceWorkerSubscription()
-        return true
+        const registered = await registerServiceWorkerSubscription()
+        triggerToast(registered ? 'Włączono powiadomienia' : 'Nie zarejestrowano przeglądarki.',
+          { type: registered ? 'success' : 'warning' })
+        return Boolean(registered)
       } else if (res === 'denied') {
         isPushEnabled.value = false
         persistSettings()
@@ -383,10 +387,14 @@ export const usePushNotifications = () => {
           const response = await $fetch<{ success: boolean }>('/api/push/subscribe', {
             method: 'POST',
             headers: await getFreshAuthHeaders(),
-            body: { subscription: sub.toJSON(), userAgent: navigator.userAgent, settings: { minigames: pushSettings.minigames } },
+            body: { subscription: sub.toJSON(), userAgent: navigator.userAgent,
+              settings: { minigames: pushSettings.minigames, taskReminders: pushSettings.taskReminders } },
             timeout: 8000
           })
-          if (response?.success) return sub
+          if (response?.success && isPushEnabled.value) {
+            webRegistered.value = true
+            return sub
+          }
         }
       }
     } catch {
@@ -685,6 +693,7 @@ export const usePushNotifications = () => {
       persistSettings()
       triggerToast('Wyłączono powiadomienia', { type: 'info' })
 
+      webRegistered.value = false
       // Unsubscribe from browser PushManager & delete subscription from server
       try {
         if ('serviceWorker' in navigator) {
@@ -713,7 +722,7 @@ export const usePushNotifications = () => {
     if (pushSettings[key] === nextVal) return
     pushSettings[key] = nextVal
     persistSettings()
-    if (key === 'minigames' && !isNativeApp() && isPushEnabled.value) void registerServiceWorkerSubscription()
+    if ((key === 'minigames' || key === 'taskReminders') && !isNativeApp() && isPushEnabled.value) void registerServiceWorkerSubscription()
 
     if (key === 'sound') {
       if (pushSettings.sound) {
@@ -781,6 +790,7 @@ export const usePushNotifications = () => {
     pushSettings,
     isSubscribing,
     nativeRegistered,
+    webRegistered,
     isTestingPush,
     initPushNotifications,
     requestPermission,

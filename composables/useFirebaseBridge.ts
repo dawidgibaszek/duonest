@@ -429,7 +429,7 @@ export class FirebaseBridge {
     const user = this.auth.currentUser
     if (!user) throw Object.assign(new Error('Brak autoryzacji'), { status: 401 })
     const token = await user.getIdToken()
-    if (typeof timeout !== 'number' && (timeout.aborted || this.auth.currentUser !== user)) {
+    if (this.auth.currentUser !== user || (typeof timeout !== 'number' && timeout.aborted)) {
       throw new DOMException('Request cancelled', 'AbortError')
     }
     const res = await fetch(path, {
@@ -910,9 +910,9 @@ export class FirebaseBridge {
     }
   }
 
-  public async disconnectPartnership(blockPartnershipId?: string) {
-    if (blockPartnershipId) await this.callApi('/api/community', { action: 'block', partnershipId: blockPartnershipId })
-    else await this.callApi('/api/pairing/disconnect')
+  public async disconnectPartnership(partnershipId: string, block: boolean) {
+    if (block) await this.callApi('/api/community', { action: 'block', partnershipId })
+    else await this.callApi('/api/pairing/disconnect', { partnershipId })
     this.accountSyncCache = null
   }
 

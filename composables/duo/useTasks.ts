@@ -1,7 +1,6 @@
 import type { DuoActions } from './useRealtimeSync'
 import { translateAppError } from '~/utils/errorTranslator'
 import { trackDuoEvent } from '~/composables/useDuoAnalytics'
-import { taskRewardPoints } from '~/functions/src/taskPoints'
 import { isTaskPending } from '~/functions/src/taskSchedule'
 import { getFirebaseBridge as getDb } from '../useFirebaseBridge'
 import { tasksList, currentUser, partnership } from './state'
@@ -13,33 +12,14 @@ export function useTasks(options: DuoActions) {
     saveToStorage('duonest_tasks', tasksList.value)
   }
 
-  const addTask = async (
-    title: string, description = '', assignedTo: string | null = null,
-    isRecurring = false, recurrenceInterval = 'weekly', points = 15
-  ) => {
+  const addTask = async (details: TaskEdit) => {
     const pid = partnership.value?.id
-    if (!title.trim() || !pid) return null
+    if (!details.title.trim() || !pid) return null
 
-    const newTask: TaskItem = {
-      id: newDocumentId('task_'),
-      partnership_id: pid,
-      title: title.trim(),
-      description: description.trim() || null,
-      assigned_to: assignedTo,
-      due_date: new Date(Date.now() + 86_400_000).toISOString(),
-      is_recurring: isRecurring,
-      recurrence_interval: isRecurring ? recurrenceInterval : 'none',
-      is_completed: false,
-      completed_at: null,
-      points: taskRewardPoints(Math.round(Number(points) || 15)),
-      points_awarded: 0,
-      created_by: currentUser.value.id,
-      completed_by: null,
-      created_at: new Date().toISOString()
-    }
     try {
-      const { error } = await getDb().from('tasks').insert(newTask)
-      if (error) throw error
+      const { task: newTask } = await getDb().callApi<{ task: TaskItem }>('/api/duo/mutate', {
+        ...details, action: 'tasks/create', id: newDocumentId('task_'), partnership_id: pid
+      })
       if (partnership.value?.id !== pid) return null
       if (!tasksList.value.some(task => task.id === newTask.id)) tasksList.value.unshift(newTask)
       syncTasksToStorage()
@@ -47,8 +27,8 @@ export function useTasks(options: DuoActions) {
       options.triggerToast('Dodano zadanie')
       trackDuoEvent('duo_task_added')
       return newTask
-    } catch {
-      options.triggerToast('Nie dodano zadania.', { type: 'warning' })
+    } catch (error) {
+      options.triggerToast(translateAppError(error, 'Nie dodano zadania.'), { type: 'warning' })
       return null
     }
   }

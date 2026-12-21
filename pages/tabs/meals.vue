@@ -84,7 +84,7 @@
               <button type="button" class="ml-meal" @click="openMealDetailsModal(day.meal)">
                 <span
                   class="ml-thumb"
-                  :style="getRecipeImage(day.meal) ? { backgroundImage: `url(${getRecipeImage(day.meal)})` } : {}"
+                  :style="getRecipeImageStyle(day.meal)"
                 >
                   <DuoNestIcon v-if="!getRecipeImage(day.meal)" name="meals" />
                 </span>
@@ -390,7 +390,7 @@
                 <div class="recipe-badges-overlay">
                   <span class="recipe-badge-source" :class="recipe.source">
                     <ion-icon :icon="recipe.source === 'import' ? ioniconsLinkOutline : (recipe.source === 'custom' ? ioniconsPersonOutline : ioniconsSparklesOutline)" />
-                    <span>{{ recipe.source === 'import' ? (recipe.recipe_url?.includes('tiktok.com') ? 'TikTok' : (recipe.recipe_url?.includes('/shorts/') || recipe.sourceName?.includes('Shorts') ? 'YT Shorts' : (recipe.recipe_url?.includes('youtu') ? 'YouTube' : 'Z linku'))) : (recipe.source === 'custom' ? 'Własny przepis' : 'Z inspiracji') }}</span>
+                    <span>{{ recipeSourceLabel(recipe) }}</span>
                   </span>
                   <span class="recipe-badge-cooked" v-if="recipe.cookCount > 1">
                     <ion-icon :icon="ioniconsFlameOutline" />
@@ -492,7 +492,7 @@
               <div class="saved-list-info">
                 <div class="saved-list-top-row">
                   <span class="saved-list-source-pill" :class="recipe.source">
-                    {{ recipe.source === 'import' ? (recipe.recipe_url?.includes('tiktok.com') ? 'TikTok' : (recipe.recipe_url?.includes('/shorts/') || recipe.sourceName?.includes('Shorts') ? 'Shorts' : (recipe.recipe_url?.includes('youtu') ? 'YouTube' : 'Link'))) : (recipe.source === 'custom' ? 'Własny' : 'Inspiracja') }}
+                    {{ recipeSourceLabel(recipe, true) }}
                   </span>
                   <span v-if="recipe.category" class="saved-list-cat-pill">
                     {{ recipe.category }}
@@ -891,17 +891,17 @@
 
           <!-- Source -->
           <a
-            v-if="activeSelectedMeal.youtube_url || activeSelectedMeal.youtubeUrl || activeSelectedMeal.recipe_url"
-            :href="activeSelectedMeal.youtube_url || activeSelectedMeal.youtubeUrl || activeSelectedMeal.recipe_url"
+            v-if="activeRecipeLink"
+            :href="activeRecipeLink.url"
             target="_blank"
             rel="noopener noreferrer"
             class="rp-source"
           >
             <span class="rp-source-icon">
-              <ion-icon :icon="(activeSelectedMeal.youtube_url || activeSelectedMeal.recipe_url?.includes('tiktok.com') || activeSelectedMeal.recipe_url?.includes('youtu')) ? ioniconsPlayCircleOutline : ioniconsOpenOutline" />
+              <ion-icon :icon="activeRecipeLink.video ? ioniconsPlayCircleOutline : ioniconsOpenOutline" />
             </span>
             <span class="rp-source-text">
-              <span class="rp-source-title">{{ activeSelectedMeal.recipe_url?.includes('/shorts/') ? 'Wideo na YouTube Shorts' : (activeSelectedMeal.recipe_url?.includes('tiktok.com') ? 'Wideo na TikToku' : (activeSelectedMeal.recipe_url?.includes('youtu') ? 'Wideo na YouTube' : (activeSelectedMeal.youtube_url ? 'Wideo z przygotowania' : 'Oryginalny przepis'))) }}</span>
+              <span class="rp-source-title">{{ activeRecipeLink.label }}</span>
               <span class="rp-source-sub">Otwórz źródło</span>
             </span>
             <ion-icon :icon="ioniconsChevronForwardOutline" class="rp-source-arrow" />
@@ -954,7 +954,7 @@
           <div class="assign-meal-preview dn-card">
             <div
               class="assign-thumb"
-              :style="{ backgroundImage: `url(${assignTargetMeal.thumbnail || assignTargetMeal.image_url})` }"
+              :style="getRecipeImageStyle(assignTargetMeal)"
             />
             <div class="assign-meal-info">
               <h4 class="assign-meal-name">{{ formatMealTitlePl(assignTargetMeal.titlePl || assignTargetMeal.title) }}</h4>
@@ -1475,7 +1475,7 @@
             >
               <div
                 class="pick-item-thumb"
-                :style="getRecipeImage(rec) ? { backgroundImage: `url(${getRecipeImage(rec)})` } : {}"
+                :style="getRecipeImageStyle(rec)"
               >
                 <ion-icon v-if="!getRecipeImage(rec)" :icon="ioniconsRestaurantOutline" />
               </div>
@@ -1625,7 +1625,7 @@
           <div
             v-if="importedRecipePreview.imageUrl"
             class="imported-hero-banner"
-            :style="{ backgroundImage: `url(${importedRecipePreview.imageUrl})` }"
+            :style="getRecipeImageStyle({ image_url: importedRecipePreview.imageUrl })"
           >
             <div class="imported-hero-overlay"></div>
             <div class="imported-source-badge">
@@ -1778,6 +1778,7 @@
 
 <script setup lang="ts">
 import { recipeImportErrorMessage } from '~/functions/src/recipeImportMessages'
+import { httpUrl } from '~/functions/src/httpUrl'
 import { translateAppError } from '~/utils/errorTranslator'
 import { getFirebaseBridge } from '~/composables/useFirebaseBridge'
 import { ref, computed, onMounted, reactive } from 'vue'
@@ -1832,7 +1833,36 @@ type RecipePreviewImageSource = Pick<MealItem, 'id' | 'title' | 'image_url'> & {
 
 const getRecipePreviewKey = (meal: RecipePreviewImageSource) => meal.id || meal.api_id || meal.title
 
-const getRecipeImage = (meal: { image_url?: string; thumbnail?: string }) => meal.image_url || meal.thumbnail || ''
+type RecipeImages = { image_url?: string; thumbnail?: string }
+type RecipeLinks = { youtubeUrl?: string; youtube_url?: string; sourceUrl?: string; recipe_url?: string }
+const getRecipeImage = (meal: RecipeImages) => httpUrl(meal.image_url) || httpUrl(meal.thumbnail) || ''
+const getRecipeImageStyle = (meal: RecipeImages) => {
+  const image = getRecipeImage(meal)
+  return image ? { backgroundImage: `url(${JSON.stringify(image)})` } : {}
+}
+const recipeLinks = (meal: RecipeLinks) => ({
+  youtube_url: httpUrl(meal.youtubeUrl) || httpUrl(meal.youtube_url) || '',
+  recipe_url: httpUrl(meal.sourceUrl) || httpUrl(meal.recipe_url) || ''
+})
+const recipeVideoService = (url: string) => {
+  const { hostname, pathname } = new URL(url)
+  if (hostname === 'tiktok.com' || hostname.endsWith('.tiktok.com')) return 'tiktok'
+  if (hostname === 'youtu.be' || hostname === 'youtube.com' || hostname.endsWith('.youtube.com')) {
+    return pathname.startsWith('/shorts/') ? 'shorts' : 'youtube'
+  }
+}
+const recipeSourceLabel = (recipe: RecipeLinks & { source?: string; sourceName?: string }, short = false) => {
+  if (recipe.source === 'custom') return short ? 'Własny' : 'Własny przepis'
+  if (recipe.source !== 'import') return short ? 'Inspiracja' : 'Z inspiracji'
+  const url = recipeLinks(recipe).recipe_url
+  const service = url && recipeVideoService(url)
+  if (service === 'tiktok') return 'TikTok'
+  if (service === 'shorts' || (typeof recipe.sourceName === 'string' && recipe.sourceName.includes('Shorts'))) {
+    return short ? 'Shorts' : 'YT Shorts'
+  }
+  if (service === 'youtube') return 'YouTube'
+  return short ? 'Link' : 'Z linku'
+}
 
 const getRecipePreviewImage = (meal: RecipePreviewImageSource) => {
   const key = getRecipePreviewKey(meal)
@@ -2381,6 +2411,20 @@ const handleSurpriseMe = async () => {
 const showDetailsModal = ref(false)
 const detailsTransition = useSheetTransition(showDetailsModal)
 const activeSelectedMeal = ref<any>(null)
+const activeRecipeLink = computed(() => {
+  if (!activeSelectedMeal.value) return null
+  const { youtube_url, recipe_url } = recipeLinks(activeSelectedMeal.value)
+  const url = youtube_url || recipe_url
+  if (!url) return null
+  const service = recipeVideoService(url)
+  if (service === 'tiktok') {
+    return { url, video: true, label: 'Wideo na TikToku' }
+  }
+  if (service === 'shorts' || service === 'youtube') {
+    return { url, video: true, label: service === 'shorts' ? 'Wideo na YouTube Shorts' : 'Wideo na YouTube' }
+  }
+  return { url, video: Boolean(youtube_url), label: youtube_url ? 'Wideo z przygotowania' : 'Oryginalny przepis' }
+})
 
 const openMealDetailsModal = async (meal: any) => {
   activeSelectedMeal.value = await lookupCatalogRecipe(meal)
@@ -2446,13 +2490,12 @@ const confirmAssignMeal = async () => {
       category: m.categoryPl || m.category || '',
       area: m.areaPl || m.area || '',
       cook_id: assignCook.value,
-      image_url: m.thumbnail || m.image_url || '',
+      image_url: getRecipeImage(m),
       source: m.source || (recipeApiId(m) ? 'api' : 'custom'),
       api_id: recipeApiId(m),
       ingredients: m.ingredients || [],
       instructions: m.instructions || '',
-      youtube_url: m.youtubeUrl || m.youtube_url || '',
-      recipe_url: m.sourceUrl || m.recipe_url || ''
+      ...recipeLinks(m)
     })
 
     if (!saved) return
@@ -2518,13 +2561,12 @@ const selectSavedRecipeForDay = async (recipe: SavedRecipe) => {
       category: fullRecipe.categoryPl || fullRecipe.category || '',
       area: fullRecipe.areaPl || fullRecipe.area || '',
       cook_id: pickModalCook.value,
-      image_url: fullRecipe.image_url || '',
+      image_url: getRecipeImage(fullRecipe),
       source: recipe.source,
       api_id: recipe.api_id,
       ingredients: fullRecipe.ingredients || [],
       instructions: fullRecipe.instructions || '',
-      youtube_url: fullRecipe.youtubeUrl || fullRecipe.youtube_url || '',
-      recipe_url: fullRecipe.sourceUrl || fullRecipe.recipe_url || ''
+      ...recipeLinks(fullRecipe)
     })
 
     if (!saved) return
@@ -2605,13 +2647,12 @@ const handleToggleSaveRecipe = async (meal: any) => {
     category: fullMeal.categoryPl || fullMeal.category || '',
     area: fullMeal.areaPl || fullMeal.area || '',
     cook_id: 'me',
-    image_url: fullMeal.thumbnail || fullMeal.image_url || '',
+    image_url: getRecipeImage(fullMeal),
     source: fullMeal.source || (mealId ? 'api' : 'custom'),
     api_id: mealId ? String(mealId) : undefined,
     ingredients: fullMeal.ingredients || [],
     instructions: fullMeal.instructions || '',
-    youtube_url: fullMeal.youtubeUrl || fullMeal.youtube_url || '',
-    recipe_url: fullMeal.sourceUrl || fullMeal.recipe_url || ''
+    ...recipeLinks(fullMeal)
   })
 }
 
@@ -2698,6 +2739,13 @@ const handleCreateCustomMeal = async () => {
     return
   }
 
+  const imageInput = customImageUrl.value.trim()
+  const imageUrl = httpUrl(imageInput)
+  if (imageInput && !imageUrl) {
+    triggerToast('Podaj poprawny adres HTTP lub HTTPS zdjęcia.', { type: 'warning' })
+    return
+  }
+
   isSubmittingCustomMeal.value = true
   try {
     const ingredients: MealIngredient[] = []
@@ -2717,7 +2765,7 @@ const handleCreateCustomMeal = async () => {
       day_name: targetDay?.dayName || '',
       title: cleanTitle,
       category: customCategory.value || 'Obiad domowy',
-      image_url: customImageUrl.value.trim() || undefined,
+      image_url: imageUrl,
       cook_id: customCook.value,
       source: 'custom',
       ingredients,
@@ -2772,12 +2820,18 @@ const handleFetchRecipeFromUrl = async () => {
     importErrorMessage.value = 'Wklej link do przepisu lub TikToka.'
     return
   }
+  const url = httpUrl(cleanUrl) ||
+    (/^(?:[\p{L}\d-]+\.)+[\p{L}\d-]+(?=[:/?#]|$)/u.test(cleanUrl) ? httpUrl(`https://${cleanUrl}`) : undefined)
+  if (!url) {
+    importErrorMessage.value = 'Podaj poprawny adres HTTP lub HTTPS.'
+    return
+  }
 
   isFetchingImport.value = true
   importErrorMessage.value = ''
   try {
     const res = await getFirebaseBridge().callApi<{ success: boolean; recipe?: any; error?: string; errorCode?: string }>(
-      '/api/meals/import', { url: cleanUrl, allowGroq: importAiConsent.value }, 25_000
+      '/api/meals/import', { url, allowGroq: importAiConsent.value }, 25_000
     )
 
     if (res && res.success && res.recipe) {
@@ -2785,11 +2839,11 @@ const handleFetchRecipeFromUrl = async () => {
         title: res.recipe.title || '',
         category: res.recipe.category || 'Obiad domowy',
         area: res.recipe.area || '',
-        imageUrl: res.recipe.imageUrl || '',
+        imageUrl: httpUrl(res.recipe.imageUrl) || '',
         ingredients: res.recipe.ingredients || [],
         instructions: res.recipe.instructions || '',
         instructionsSteps: res.recipe.instructionsSteps || [],
-        recipeUrl: res.recipe.recipeUrl || cleanUrl,
+        recipeUrl: httpUrl(res.recipe.recipeUrl) || url,
         sourceName: res.recipe.sourceName || 'Zaimportowano z sieci',
         source: 'import',
         aiFormatted: !!res.recipe.aiFormatted
@@ -2827,7 +2881,7 @@ const handleSaveImportedRecipe = async () => {
       source: 'import',
       ingredients: importedRecipePreview.value.ingredients || [],
       instructions: importedRecipePreview.value.instructions || '',
-      recipe_url: importedRecipePreview.value.recipeUrl || importUrlInput.value
+      recipe_url: httpUrl(importedRecipePreview.value.recipeUrl) || httpUrl(importUrlInput.value)
     })
 
     if (!saved) return

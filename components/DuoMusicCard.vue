@@ -39,8 +39,8 @@
         <!-- Album Cover -->
         <div class="music-cover-wrap">
           <img
-            v-if="playback.album_image_url && !hasCoverError"
-            :src="playback.album_image_url"
+            v-if="coverUrl && !hasCoverError"
+            :src="coverUrl"
             :alt="playback.track_name || 'Okładka albumu'"
             class="music-cover-img"
             @error="hasCoverError = true"
@@ -129,6 +129,7 @@ import type { MusicPlayback } from '~/composables/useMusic'
 import DuoMusicLogo from '~/components/DuoMusicLogo.vue'
 import { useDuoState } from '~/composables/useDuoState'
 import { conjugateVerbPast3rd } from '~/composables/duo/useGrammar'
+import { httpUrl } from '~/functions/src/httpUrl'
 
 const { partnerDopelniacz, partnerDisplayName, partnerGrammar, userGrammar, formatUserVerb } = useDuoState()
 
@@ -184,10 +185,10 @@ const serviceMeta = computed(() => {
   }
 })
 
+const coverUrl = computed(() => httpUrl(props.playback?.album_image_url))
 const targetTrackUrl = computed(() => {
-  if (props.playback?.track_url) {
-    return props.playback.track_url
-  }
+  const url = httpUrl(props.playback?.track_url)
+  if (url) return url
   const track = props.playback?.track_name || ''
   const artist = props.playback?.artist_name || ''
   const query = encodeURIComponent(`${track} ${artist}`)

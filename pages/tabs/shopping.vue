@@ -113,6 +113,11 @@
                     @click="startCategoryRename(section.name, section.label)">
                     <ion-icon :icon="ioniconsPencilOutline" aria-hidden="true" />
                   </button>
+                  <button v-if="section.name !== uncategorizedShopping" type="button"
+                    class="shopping-category-action shopping-remove-category dn-local-button-colors" data-no-swipe
+                    :aria-label="`Usuń kategorię: ${section.label}`" @click="removeCategory(section.name)">
+                    <ion-icon :icon="ioniconsTrashOutline" aria-hidden="true" />
+                  </button>
                   <DuoShoppingGrip :label="section.label" data-shopping-category-grip
                     @pointerdown="startDrag($event, { kind: 'category', id: section.name, label: section.label })"
                     @pointermove="moveDrag" @pointerup="endDrag" @pointercancel="cancelDrag" @lostpointercapture="cancelDrag"
@@ -238,7 +243,7 @@
             </div>
           </div>
 
-          <button type="submit" class="dn-button-primary add-btn" :disabled="isUpdatingItem">
+          <button type="submit" class="dn-button-primary shopping-save dn-local-button-colors" :disabled="isUpdatingItem">
             <ion-spinner v-if="isUpdatingItem" name="crescent" style="width: 18px; height: 18px;" />
             <ion-icon v-else :icon="ioniconsCheckmarkOutline" />
             <span>Zapisz zmiany</span>
@@ -253,7 +258,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, nextTick, onMounted, onUnmounted } from 'vue'
+import { ref, computed, nextTick, onMounted, onUnmounted, watch } from 'vue'
 import { useDuoState } from '~/composables/useDuoState'
 import { ionRefresh } from '~/utils/ionRefresh'
 import type { ShoppingItem } from '~/types/duo'
@@ -266,7 +271,7 @@ const {
   shoppingItems, pendingShoppingCount, pendingShoppingIds, shoppingOffline, addShoppingItem, updateShoppingItem,
   toggleShoppingItem, deleteShoppingItem, clearCompletedShopping, initFirebaseSync, triggerToast, suggestedShoppingCategory,
   shoppingCategories, definedShoppingCategories, shoppingCategoryLabel, addShoppingCategory, renameShoppingCategory,
-  moveShoppingCategory, moveShoppingItem
+  deleteShoppingCategory, moveShoppingCategory, moveShoppingItem
 } = useDuoState()
 
 const { confirm } = useConfirm()
@@ -348,6 +353,23 @@ const saveNewCategory = () => {
   categoryDraft.value = ''
   showNewCategory.value = false
   clearFilters()
+}
+
+watch(shoppingCategories, names => {
+  if (!names.includes(activeFilter.value)) activeFilter.value = 'Wszystkie'
+  if (!names.includes(editItemCategory.value)) {
+    editItemCategory.value = uncategorizedShopping
+    editCategoryChosen.value = false
+  }
+})
+
+const removeCategory = async (category: string) => {
+  if (!await confirm({
+    title: 'Usunąć kategorię?', itemHighlight: shoppingCategoryLabel(category),
+    message: `Wszystkie produkty, również kupione, trafią do „${shoppingCategoryLabel(uncategorizedShopping)}”.`,
+    type: 'danger', confirmText: 'Usuń'
+  })) return
+  if (deleteShoppingCategory(category)) triggerToast('Usunięto kategorię', { type: 'shopping' })
 }
 
 const startCategoryRename = async (category: string, label: string) => {
@@ -782,6 +804,7 @@ ion-app[data-dn-keyboard] .shopping-quick:not(:focus-within) {
   cursor: pointer;
 }
 .shopping-category-action[type='submit'] { background: var(--dn-accent); }
+.shopping-remove-category { color: var(--dn-danger); }
 .shopping-category-action:disabled { opacity: 0.5; cursor: default; }
 .items-section-header {
   display: flex;
@@ -888,7 +911,10 @@ ion-app[data-dn-keyboard] .shopping-quick:not(:focus-within) {
 
 .shopping-sheet-icon { font-size: 21px; }
 .shopping-edit-content { --background: var(--dn-canvas); }
-.shopping-edit-form { display: grid; gap: 14px; }
+.shopping-edit-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+.shopping-edit-form .form-group { min-width: 0; }
+.shopping-edit-form .category-select-scroll { box-sizing: border-box; }
+.shopping-save { background: var(--dn-ink); color: var(--dn-bg); }
 .custom-ion-input {
   --background: var(--dn-bg);
   --padding-start: 12px;

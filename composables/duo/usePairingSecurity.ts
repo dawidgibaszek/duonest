@@ -4,6 +4,7 @@ import { requestProfileAvatar } from '~/utils/avatarStorage'
 import { stopPartnershipRealtime } from './useRealtimeSync'
 import { pairingInput } from '~/utils/pairing'
 import { withDeadline } from '~/utils/asyncDeadline'
+import { purgeShoppingOutboxes } from '~/utils/shoppingOutboxStorage'
 import {
   currentUser,
   partnerUser,
@@ -220,19 +221,27 @@ export function usePairingSecurity(options: {
 
   const disconnectPartnership = async (blockPartnershipId?: string): Promise<boolean> => {
     const bridge = getDb()
-    if (!bridge) {
+    const account = bridge.auth.currentUser
+    const profileId = currentUser.value.id
+    const pid = blockPartnershipId ?? currentUser.value.partnership_id
+    if (!account || !pid || isLoggingOut.value || currentUser.value.auth_user_id !== account.uid ||
+        currentUser.value.partnership_id !== pid) {
       options.triggerToast('Brak połączenia. Spróbuj ponownie.', { type: 'warning' })
       return false
     }
 
     try {
-      await bridge.disconnectPartnership(blockPartnershipId)
+      await bridge.disconnectPartnership(pid, Boolean(blockPartnershipId))
     } catch (err) {
       // Do not pretend it worked – after a reload the nest would come back.
       console.warn('Błąd podczas rozłączania związku:', err)
       options.triggerToast(blockPartnershipId ? 'Nie udało się zablokować kontaktu.' : 'Nie udało się rozłączyć kont.', { type: 'warning' })
       return false
     }
+
+    purgeShoppingOutboxes(account.uid, { onlyPartnershipId: pid })
+    if (bridge.auth.currentUser !== account || isLoggingOut.value || currentUser.value.id !== profileId ||
+        currentUser.value.partnership_id !== pid) return true
 
     clearPartnershipData()
     options.triggerToast(blockPartnershipId ? 'Kontakt został zablokowany.' : 'Konta zostały rozłączone.', { type: 'warning' })
@@ -301,7 +310,7 @@ export function usePairingSecurity(options: {
   }
 
   const verifyUserAndPartnershipAccess = async (force: boolean = false): Promise<boolean> => {
-    if (typeof window === 'undefined' || !authUser.value?.id) return true
+    if (typeof window === 'undefined' || !authUser.value?.id || isLoggingOut.value) return false
     if (typeof navigator !== 'undefined' && !navigator.onLine) return true
 
     const now = Date.now()
@@ -311,11 +320,14 @@ export function usePairingSecurity(options: {
     if (!bridge || isSecurityVerifying) return true
     isSecurityVerifying = true
 
+    const uid = authUser.value.id
+    const profileId = currentUser.value.id
+    const pid = currentUser.value.partnership_id
+    const stillCurrent = () => !isLoggingOut.value && authUser.value?.id === uid &&
+      currentUser.value.id === profileId && currentUser.value.partnership_id === pid
     try {
-      const uid = authUser.value.id
-      const profileId = currentUser.value.id
       const member = await bridge.syncAccount(true)
-      if (!member || authUser.value?.id !== uid || currentUser.value.id !== profileId) return true
+      if (!member || !stillCurrent()) return false
       if (member.profile_id !== profileId || member.partnership_id !== currentUser.value.partnership_id) {
         window.location.replace('/')
         return false
@@ -324,7 +336,7 @@ export function usePairingSecurity(options: {
       const { data: dbProfile } = await bridge.from('profiles', true)
         .eq('id', profileId).maybeSingle()
       if (dbProfile?.auth_user_id === uid && dbProfile.partnership_id === member.partnership_id &&
-          authUser.value?.id === uid && currentUser.value.id === profileId) {
+          stillCurrent()) {
         currentUser.value = {
           ...currentUser.value,
           ...dbProfile,
@@ -337,9 +349,9 @@ export function usePairingSecurity(options: {
         return true
       }
 
-      return true
+      return false
     } catch (_) {
-      return true
+      return stillCurrent()
     } finally {
       isSecurityVerifying = false
     }

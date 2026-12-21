@@ -2,6 +2,7 @@ import { stopDuoLocation } from '~/composables/useDuoLocation'
 import { isNativeHistory, nativeHistoryStatus, stopLocationHistory } from '~/composables/useDuoLocationHistory'
 import { trackDuoEmailVerified, trackDuoSignup } from '~/composables/useDuoAnalytics'
 import { withDeadline } from '~/utils/asyncDeadline'
+import { purgeShoppingOutboxes } from '~/utils/shoppingOutboxStorage'
 import { closeLocalAccountSession, connectAccountSession, disconnectAccountSession } from '~/composables/useAccountSessions'
 import { ACCOUNT_DELETION_RECEIPT_KEY, type AccountDeletionResult } from '~/utils/accountDeletion'
 import { getFirebaseBridge as getDb } from '../useFirebaseBridge'
@@ -71,6 +72,7 @@ export function useAuthSession(options: {
   const initializeClientState = () => {
     if (typeof window === 'undefined' || isStateInitialized.value) return
     isStateInitialized.value = true
+    for (const key of ['auth_user', 'auth_session', 'user_pwd_hash']) saveToStorage('duonest_' + key, null)
     const bridge = getDb()
     if (!hasAttachedAuthListener) {
       hasAttachedAuthListener = true
@@ -84,6 +86,15 @@ export function useAuthSession(options: {
       bridge.auth.onAuthStateChange((event: string, session: any) => {
         if (isLoggingOut.value) return
         if (event === 'SESSION_ERROR') {
+          if (authUser.value?.id && bridge.auth.currentUser?.uid !== authUser.value.id) {
+            disconnectAccountSession()
+            authUser.value = null
+            authSession.value = null
+            restorableSessionConfirmed = false
+            isAuthLoading.value = true
+            profileSyncInFlight = null
+            clearAllDuoState()
+          }
           if (isAuthLoading.value) scheduleRestoreRetry(retrySessionRestore)
           return
         }
@@ -122,8 +133,6 @@ export function useAuthSession(options: {
     restorableSessionConfirmed = true
     authUser.value = user
     authSession.value = session
-    saveToStorage('duonest_auth_user', user)
-    saveToStorage('duonest_auth_session', session)
 
     if (requiresVerifiedEmail(user)) {
       clearTimeout(restoreTimer)
@@ -208,7 +217,12 @@ export function useAuthSession(options: {
       if (error || profile?.auth_user_id !== user.id || !profile.pairing_code ||
           (profile.partnership_id || null) !== member.partnership_id) throw new Error('Profile membership is not ready')
 
-      if (partnership.value && partnership.value.id !== member.partnership_id) clearAllDuoState()
+      purgeShoppingOutboxes(user.id, member.partnership_id
+        ? { keepPartnershipId: member.partnership_id, keepProfileId: profile.id }
+        : undefined)
+      if (partnership.value && (partnership.value.id !== member.partnership_id || currentUser.value.id !== profile.id)) {
+        clearAllDuoState()
+      }
       hydrateCurrentUserFromProfile(profile, user)
       if (member.partnership_id) {
         const loaded = await options.loadPartnership(member.partnership_id, profile.id, true)
@@ -376,9 +390,16 @@ export function useAuthSession(options: {
 
   const deleteUserAccount = async (password: string) => {
     if (isLoggingOut.value || deletionInFlight) throw new Error('auth/requires-recent-login')
+    const bridge = getDb()
+    const account = bridge.auth.currentUser
+    if (!account) throw new Error('auth/requires-recent-login')
     deletionInFlight = true
     try {
-      await endSession(await getDb().deleteAccount(password))
+      const deletionStatus = await bridge.deleteAccount(password)
+      purgeShoppingOutboxes(account.uid)
+      if (!bridge.auth.currentUser || bridge.auth.currentUser.uid === account.uid) {
+        await endSession(deletionStatus)
+      }
     } finally {
       deletionInFlight = false
     }
@@ -439,24 +460,19 @@ export function useAuthSession(options: {
     return completePasswordReset(newPassword)
   }
 
-  const applyAuthUser = (user: any) => {
-    if (!user) return
-    authUser.value = user
-    saveToStorage('duonest_auth_user', user)
-    if (authSession.value) {
-      authSession.value = { ...authSession.value, user }
-      saveToStorage('duonest_auth_session', authSession.value)
-    }
-  }
-
   /** Re-reads the Firebase user; returns true once the e-mail address is verified. */
   const refreshEmailVerification = async (): Promise<boolean> => {
     const bridge = getDb()
-    if (!bridge?.auth?.reloadUser) return false
+    const account = bridge.auth.currentUser
+    if (!account || !bridge.auth.reloadUser) return false
     const { data, error } = await bridge.auth.reloadUser()
-    if (error || !data?.user) return false
+    if (error || data?.user?.id !== account.uid || bridge.auth.currentUser !== account ||
+        authUser.value?.id !== account.uid || isLoggingOut.value) return false
     if (data.user.email_confirmed_at) trackDuoEmailVerified(data.user.id)
-    applyAuthUser(data.user)
+    authUser.value = data.user
+    if (authSession.value?.user?.id === account.uid) {
+      authSession.value = { ...authSession.value, user: data.user }
+    }
     if (data.user.email_confirmed_at && currentUser.value.auth_user_id !== data.user.id) {
       void syncUserProfileWithAuth(data.user)
     }

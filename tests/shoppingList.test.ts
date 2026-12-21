@@ -2,8 +2,15 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   applyShoppingChanges, compareShoppingPosition, normalizeShoppingText, parseShoppingEntry, positionShoppingItem,
-  shoppingCategoryFor, shoppingCategoryOrder, shoppingProductKey
+  remainingCategoryChanges, shoppingCategoryFor, shoppingCategoryOrder, shoppingProductKey
 } from '../utils/shoppingList'
+
+test('retry removing a category skips missing products and preserves a partner’s move', () => {
+  const changes = ['deleted', 'moved', 'kept'].map(id => ({ id, updates: { category: 'Bez kategorii' } }))
+  const fresh = [{ id: 'moved', category: 'Dom' }, { id: 'kept', category: 'Targ' }]
+  assert.deepEqual(remainingCategoryChanges(changes, fresh, 'Targ'), [changes[2]])
+  assert.deepEqual(remainingCategoryChanges(changes, [], 'Targ'), [])
+})
 
 test('quick entry separates the quantity while preserving numbers in product names', () => {
   assert.deepEqual(parseShoppingEntry('  mleko 2 l '), { title: 'mleko', quantity: '2 l' })

@@ -40,15 +40,21 @@ export function useShopping(options: DuoActions) {
     notify: options.broadcastToPartner
   })
 
-  const pairItems = computed(() => outbox.items.value.filter(item => item.partnership_id === outbox.scope.value?.pid))
+  const deletedCategories = computed(() => new Set([...outbox.categoryRecords.value].flatMap(([id, record]) =>
+    id.startsWith('c_') && 'category' in record && record.deleted && record.category !== uncategorizedShopping
+      ? [record.category] : [])))
+  // A partner can still submit an offline edit referencing a removed category.
+  const pairItems = computed(() => outbox.items.value.filter(item => item.partnership_id === outbox.scope.value?.pid)
+    .map(item => deletedCategories.value.has(item.category) ? { ...item, category: uncategorizedShopping, sort_position: null } : item))
   const rememberedCategories = computed(() => new Map([...outbox.categoryRecords.value].flatMap(([id, record]) =>
-    id.startsWith('p_') && 'category' in record ? [[id, record.category] as const] : [])))
+    id.startsWith('p_') && 'category' in record && !deletedCategories.value.has(record.category) ? [[id, record.category] as const] : [])))
   const definedShoppingCategories = computed(() => [...outbox.categoryRecords.value].flatMap(([id, record]) =>
-    id.startsWith('c_') && 'category' in record ? [record.category] : []).sort((a, b) => a.localeCompare(b, 'pl')))
+    id.startsWith('c_') && 'category' in record && !record.deleted ? [record.category] : []).sort((a, b) => a.localeCompare(b, 'pl')))
   const shoppingCategories = computed(() => {
     const layout = outbox.categoryRecords.value.get(shoppingCategoryOrderId)
     return shoppingCategoryOrder([
-      ...shoppingDepartments.map(category => category.name), ...definedShoppingCategories.value,
+      ...shoppingDepartments.map(category => category.name).filter(name => !deletedCategories.value.has(name)),
+      ...definedShoppingCategories.value,
       ...pairItems.value.map(item => item.category).filter(Boolean)
     ], layout && 'order' in layout ? layout.order : undefined)
   })
@@ -139,8 +145,21 @@ export function useShopping(options: DuoActions) {
       options.triggerToast('Taka kategoria już istnieje.', { type: 'warning' })
       return false
     }
+    const previous = outbox.categoryRecords.value.get(id)
+    if (previous && 'category' in previous && previous.deleted) {
+      return outbox.enqueue([], undefined, { id, record: { category: previous.category, display_name: name, deleted: false } })
+    }
     const category = existing ?? name
     return outbox.enqueue([], undefined, { id: shoppingDefinitionKey(category), record: { category } })
+  }
+
+  const deleteShoppingCategory = (category: string) => {
+    if (category === uncategorizedShopping || !shoppingCategories.value.includes(category)) return false
+    const updated_at = new Date().toISOString()
+    const changes = pairItems.value.filter(item => item.category === category).map(item => ({
+      id: item.id, updates: { category: uncategorizedShopping, sort_position: null, updated_at }
+    }))
+    return outbox.enqueue(changes, undefined, { id: shoppingDefinitionKey(category), record: { category, deleted: true } })
   }
 
   const renameShoppingCategory = (category: string, value: string) => {
@@ -184,7 +203,7 @@ export function useShopping(options: DuoActions) {
   }
 
   return {
-    items: outbox.items,
+    items: pairItems,
     pendingIds: outbox.pendingIds,
     pendingCount: outbox.pendingCount,
     isOffline: outbox.isOffline,
@@ -194,6 +213,7 @@ export function useShopping(options: DuoActions) {
     definedShoppingCategories,
     shoppingCategoryLabel,
     addShoppingCategory,
+    deleteShoppingCategory,
     renameShoppingCategory,
     moveShoppingCategory,
     moveShoppingItem,

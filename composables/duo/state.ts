@@ -99,6 +99,8 @@ export function resetPartnershipState() {
   ownDoodleLoaded.value = false
   partnerDoodleLoaded.value = false
   partnerLastSeenAt.value = null
+  activeGestureAnimations.value = []
+  activeToastItem.value = null
 
   for (const key of [
     'partner_user', 'partnership', 'shopping', 'tasks', 'events', 'calendar_sources', 'nudges',

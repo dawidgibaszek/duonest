@@ -412,6 +412,7 @@ export function useRealtimeSync(options?: {
         if (row.id === shoppingCategoryOrderId && Array.isArray(row.order)) records.set(row.id, { order: row.order })
         else if (typeof row.category === 'string') records.set(row.id, {
           category: row.category,
+          deleted: row.deleted === true,
           display_name: typeof row.display_name === 'string' ? row.display_name : undefined
         })
       }

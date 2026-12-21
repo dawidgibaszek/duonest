@@ -39,7 +39,7 @@ export function shoppingCategoryCollection(pid: string) {
 }
 
 export const shoppingCategoryOrderId = 'layout'
-export type ShoppingCategoryRecord = { category: string; display_name?: string } | { order: string[] }
+export type ShoppingCategoryRecord = { category: string; display_name?: string; deleted?: boolean } | { order: string[] }
 
 export function shoppingCategoryOrder(names: string[], saved: unknown) {
   const remaining = new Set(names)
@@ -101,6 +101,12 @@ export function parseShoppingEntry(value: string) {
 }
 
 export type ShoppingChange = { id: string; insert?: ShoppingItem; updates?: Partial<ShoppingItem> }
+
+// A queued removal may outlive products deleted or moved by the other person.
+export function remainingCategoryChanges(changes: ShoppingChange[], rows: Pick<ShoppingItem, 'id' | 'category'>[], category: string) {
+  const remaining = new Set(rows.filter(row => row.category === category).map(row => row.id))
+  return changes.filter(change => remaining.has(change.id))
+}
 
 export function applyShoppingChanges(items: ShoppingItem[], changes: ShoppingChange[]) {
   const rows = new Map(items.map(item => [item.id, item]))

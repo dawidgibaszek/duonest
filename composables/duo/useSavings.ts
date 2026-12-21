@@ -17,10 +17,15 @@ export function useSavings(options: VerifiedDuoActions) {
   const mutate = async (action: string, id: string, data: object = {}) => {
     const pid = partnership.value?.id
     const profileId = currentUser.value.id
-    if (!pid || (options.verifyAccess && !(await options.verifyAccess()))) return null
+    if (!pid || !profileId) return null
     try {
-      const result = await getFirebaseBridge().callApi<SavingsResponse>('/api/duo/mutate', { ...data, action, id })
-      if (partnership.value?.id !== pid || currentUser.value.id !== profileId) return null
+      const bridge = getFirebaseBridge()
+      const user = bridge.auth.currentUser
+      const sameScope = () => user && bridge.auth.currentUser === user &&
+        currentUser.value.auth_user_id === user.uid && currentUser.value.id === profileId && partnership.value?.id === pid
+      if (!sameScope() || (options.verifyAccess && !(await options.verifyAccess())) || !sameScope()) return null
+      const result = await bridge.callApi<SavingsResponse>('/api/duo/mutate', { ...data, action, id, partnership_id: pid })
+      if (!sameScope()) return null
       if (result.goal) {
         const goal = savingsGoals.value.find(item => item.id === result.goal!.id)
         if (!goal) savingsGoals.value.unshift(result.goal)

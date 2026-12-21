@@ -179,6 +179,7 @@
                     { key: 'calendar', icon: 'calendar', title: 'Terminarz', desc: 'Nowe plany i przypomnienia' },
                     { key: 'shopping', icon: 'shopping', title: 'Zakupy', desc: 'Nowe produkty na liście' },
                     { key: 'tasks', icon: 'tasks', title: 'Zadania', desc: 'Ukończone obowiązki i punkty' },
+                    { key: 'taskReminders', icon: 'tasks', title: 'Przypomnienia o zadaniach', desc: 'Powiadomienia o wybranej godzinie' },
                     { key: 'meals', icon: 'meals', title: 'Obiady', desc: 'Menu i nowe propozycje dań' },
                     { key: 'wishlist', icon: 'wishlist', title: 'Lista życzeń', desc: 'Nowe marzenia (niespodzianki zostają tajne)' },
                     { key: 'savings', icon: 'savings', title: 'Skarbonki', desc: 'Wpłaty, wypłaty i nowe cele' },
@@ -1041,7 +1042,7 @@ async function handleEndAccountSession(session: AccountSession) {
   const current = session.id === currentAccountSessionId.value
   const confirmed = await confirm({
     title: 'Zakończyć sesję?',
-    message: current ? 'Nastąpi wylogowanie z aplikacji na tym urządzeniu.' : 'Na tym urządzeniu trzeba będzie zalogować się ponownie.',
+    message: current ? 'Nastąpi wylogowanie z aplikacji na tym urządzeniu.' : 'DuoNest wyloguje konto na wybranym urządzeniu, gdy aplikacja połączy się z serwerem i sprawdzi sesję.',
     itemHighlight: session.name,
     confirmText: 'Zakończ sesję',
     type: 'danger',
