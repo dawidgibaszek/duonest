@@ -21,14 +21,14 @@
       "MODULES",
       "SECURITY"
     ],
-    "sha256": "82a4da43ea9f34904d9ff552aa44a23971d1e2e09b746f0497bf9ebf5950c6e2"
+    "sha256": "cf1249657d5f8c1124646cb8051588df46a18d3332f91c022c7206a8bcc91f04"
   },
   "firestore.rules": {
     "notes": [
       "DATABASE",
       "SECURITY"
     ],
-    "sha256": "082d30c5e0c0444eafd9faff3362f1dce0628d7a18f84f7771020ce07cff478c"
+    "sha256": "793c01b5d343007d688386ba6dc82c7e0802bf505b5bd8fbc32d3bd6ad12e560"
   },
   "firestore.indexes.json": {
     "notes": [
@@ -62,7 +62,7 @@
     "notes": [
       "DESIGN"
     ],
-    "sha256": "b6f29c0611655ba3fb90fcf23be2e5b7f70969a5a3ce4513d1335712328ca73d"
+    "sha256": "ab492837476bd7b3bcf7fad5a11182b78b81a22435984cc5698b497244f5e25f"
   },
   "assets/css/auth.css": {
     "notes": [

@@ -43,6 +43,8 @@ sequenceDiagram
 
 Zadanie cykliczne czeka na kolejne wystąpienie wyliczone z `completed_at` i interwału. Widok zadań odlicza pozostały czas w sekcji „Czekają na powtórzenie”, gdy ekran jest widoczny. Po upływie terminu zadanie wraca do sekcji „Do zrobienia”. Serwer sprawdza termin i poprzednie `completed_at` w transakcji, zanim przyzna kolejne punkty. Edycja używa `tasks/edit` z istniejącą autoryzacją pary. Zapisany stan wykonania i przyznane punkty są zachowane po zmianie ustawień lub wyłączeniu cyklu. [Terminy powtórzeń](../../functions/src/taskSchedule.ts).
 
+Tworzenie i edycja zadania przez `/api/duo/mutate` wymagają przyszłych dat, jeśli je wybrano. Termin bez godziny oznacza koniec lokalnego dnia. Przypomnienie jest jednorazowe i może wypadać najpóźniej w terminie wykonania. Co minutę [obsługa przypomnień](../../functions/src/taskReminders.ts) sprawdza ostatnią godzinę, pomija usunięte i wykonane zadania oraz weryfikuje członkostwo. Przed wysyłką zapisuje znacznik w transakcji, aby uniknąć powtórzeń. Push trafia do przypisanej osoby albo obu osób przy wspólnym zadaniu. Urządzenie musi mieć zgodę na powiadomienia i włączoną kategorię `taskReminders`, która początkowo dziedziczy ustawienie `tasks`.
+
 ## Odbiór nagrody
 
 `milestones/complete` obciąża saldo i oznacza cel jako ukończony w jednej transakcji. Koszt osobistego celu pokrywa przypisana osoba. Wspólny cel wykorzystuje najpierw dostępne punkty osoby odbierającej nagrodę, a potem punkty drugiej osoby. Powtórzenie żądania dla ukończonego celu jest bezskuteczne. Akcja „Ustaw ponownie” otwiera cel do kolejnego odbioru i zachowuje poprzednie obciążenie.

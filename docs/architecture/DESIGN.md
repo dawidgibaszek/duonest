@@ -11,6 +11,8 @@ tags:
 
 ## Źródło prawdy
 
+- [Obsługa klawiatury](../../plugins/modal-keyboard.client.ts) ustawia `data-dn-keyboard` na aktywnej warstwie. Arkusz `main.css` dopasowuje wysokość aplikacji lub modalu do widocznego obszaru, w trybie kompaktowym zmniejsza nagłówek i pozwala przewijać długie pola tekstowe. Przy formularzach sprawdź też szerokość kolumny z przewijanymi listami oraz dostępność przycisku zapisu po otwarciu klawiatury.
+
 - `assets/css/main.css` definiuje tokeny `--dn-*` i ich mapowanie na właściwości Ionic. Bazowe powierzchnie używają `--dn-bg` i `--dn-canvas`, tekst `--dn-ink`, obramowania `--dn-line`, a akcenty `--dn-accent*`. Istnieją aliasy `--dn-cream*` i warianty `.section-page--*` dla modułów. Kolory zakotwicz w aktualnej sekcji, korzystając z istniejących tokenów. [Tokeny](../../assets/css/main.css), [kolory profilu](../../utils/duoColors.ts).
 - Typografia aplikacji jest oparta o lokalnie dostarczany Nunito, z zapasowymi krojami systemowymi. Style ekranów wejścia i konta korzystają z tokenów `--dn-auth-*`; style minigier są w osobnym arkuszu. [Style główne](../../assets/css/main.css), [style konta](../../assets/css/auth.css), [minigry](../../assets/css/pet-minigame.css).
 - Tło odsłaniane podczas odświeżania gestem przejmuje tło bieżącego `ion-content`. Wskaźnik odświeżania używa tokenów sekcji dla tła, obramowania i ikony. [Style główne](../../assets/css/main.css).

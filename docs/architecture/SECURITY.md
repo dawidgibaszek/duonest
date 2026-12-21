@@ -25,6 +25,10 @@ tags:
 
 ## Granice dostępu
 
+- [Synchronizacja konta](../../functions/src/duoAccount.ts) wybiera profil w transakcji zapisującej członkostwo. Żądania rozłączenia z bieżącego klienta zawierają identyfikator oczekiwanej pary. Blokada kontaktu jest trwała przed unieważnieniem kanału RTDB. Ponawialna operacja usuwa stare kanały obecności, muzyki, zwierzaka i komunikatów.
+- Klient nie utrwala własnej kopii tokenu Firebase w `localStorage`. Kolejka zakupów jest przypisana do konta, pary i profilu. Wylogowanie zachowuje oczekujące zmiany. Potwierdzone rozłączenie usuwa dane starej pary, a przyjęte usunięcie konta usuwa wszystkie jego kolejki. Android wyklucza dane aplikacji z kopii i transferu urządzenia.
+- [Reguły Firestore](../../firestore.rules) sprawdzają autora nowego produktu, wydarzenia, posiłku, wpisu nastroju i starszego rysunku względem profilu w dokumencie członkostwa. Edycja nie może zmieniać autora. Zapisy awatarów i diagnostyki używają limitu przypisanego do UID i rodzaju operacji.
+
 - Utworzenie i edycja filmu lub serialu wymagają aktywnego członkostwa oraz zaakceptowania zasad w `community_terms/{uid}` w wersji 1. Przy utworzeniu autor musi odpowiadać zalogowanej osobie, a recenzje muszą być puste. Przy zmianie recenzji wolno modyfikować tylko wpis własnego profilu. Walidacja tekstów filmowych korzysta z tego samego wzorca moderacji co pozostałe krótkie pola. [Reguły](../../firestore.rules) i [testy uprawnień](../../functions/tests/moviesRules.cjs).
 
 - Usuwanie konta wymaga sprawdzonego Firebase ID tokenu i niedawnego uwierzytelnienia. Żądanie w `account_deletions/{requestId}` zabezpiecza przed odtworzeniem profilu i ponownym sparowaniem w trakcie usuwania. Ponawialny trigger usuwa konto, gdy serwer przyjmie żądanie. Konto usługi Functions potrzebuje dostępu do usuwania użytkowników Auth, dokumentów Firestore oraz plików awatarów w Storage. [Żądanie usunięcia](../../functions/src/accountDeletion.ts), [reguły konta i parowania](../../functions/src/duoAccount.ts).
