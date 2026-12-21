@@ -2,8 +2,9 @@
 import { translateAppError } from '~/utils/errorTranslator'
 import { addOutline, checkmarkCircle, checkmarkOutline, chevronDownOutline, chevronForwardOutline, optionsOutline, removeOutline, restaurantOutline } from 'ionicons/icons'
 import { getFirebaseBridge } from '~/composables/useFirebaseBridge'
+import { applyPartnershipChange, authUser } from '~/composables/duo/state'
 import { newDocumentId } from '~/composables/duo/utils'
-import { PET_FOOD_MAX_PURCHASE, PET_FOOD_STATS, petFoodQuantity, type PetFoodStock, type PetFridge } from '~/functions/src/petFood'
+import { PET_FOOD_MAX_PURCHASE, PET_FOOD_STATS, petFoodQuantity, readPetInventory, type PetFoodStock, type PetFridge, type PetInventory } from '~/functions/src/petFood'
 import { petStatOptions } from '~/utils/petStatOptions'
 import type { PetSpecies } from '~/functions/src/petSpecies'
 import { formatPetCurrency, formatPetCurrencyFull } from '~/utils/petCurrencyFormat'
@@ -70,7 +71,7 @@ watch(stockOnly, () => {
   purchased.value = undefined
   selectionError.value = ''
 })
-watch(() => props.partnershipId, () => pendingRequests.clear())
+watch([() => props.partnershipId, () => authUser.value?.id], () => pendingRequests.clear())
 
 function resetFilters() {
   amounts.clear()
@@ -95,6 +96,7 @@ function enterAmount(foodId: string, event: Event) {
 
 async function select(item: Food, count: number) {
   const id = props.partnershipId
+  const uid = authUser.value?.id
   const shown = catalog.value
   if (!id || !open.value || !shown || processing.value || props.busy) return
   const taking = stockOnly.value
@@ -110,9 +112,20 @@ async function select(item: Food, count: number) {
   processing.value = item.id
   selectionError.value = ''
   try {
-    await getFirebaseBridge().callApi('/api/duo/mutate', {
+    const bridge = getFirebaseBridge()
+    const result = await bridge.callApi<{ inventory?: PetInventory }>('/api/duo/mutate', {
       action, id, foodId: item.id, priceCoins, requestId, ...(!taking && { quantity })
     })
+    if (uid !== authUser.value?.id || props.partnershipId !== id) return
+    let inventory = result.inventory
+    // Older Functions acknowledge a purchase with an empty object.
+    if (!taking && !inventory) {
+      const { data } = await bridge.from('partnerships', true).eq('id', id).maybeSingle()
+      if (!data) throw new Error('Nie udało się potwierdzić zapasów.')
+      if (uid !== authUser.value?.id || props.partnershipId !== id) return
+      inventory = readPetInventory(data)
+    }
+    if (inventory) applyPartnershipChange(id, inventory)
     pendingRequests.delete(key)
     if (open.value && props.partnershipId === id && catalog.value === shown) {
       if (taking) emit('select', item)
@@ -135,7 +148,7 @@ async function select(item: Food, count: number) {
   }
 }
 
-watch([open, () => props.partnershipId, () => props.species, attempt], async ([shown, id], _, onCleanup) => {
+watch([open, () => props.partnershipId, () => props.species, attempt, () => authUser.value?.id], async ([shown, id], _, onCleanup) => {
   resetFilters()
   catalog.value = undefined
   error.value = false
@@ -147,6 +160,7 @@ watch([open, () => props.partnershipId, () => props.species, attempt], async ([s
   try {
     const result = await getFirebaseBridge().callApi<PetFridge>('/api/duo/mutate', { action: 'pet/fridge', id })
     if (!current) return
+    if (result.inventory) applyPartnershipChange(id, result.inventory)
     if (result.species === props.species) catalog.value = result
     else error.value = true
   } catch {

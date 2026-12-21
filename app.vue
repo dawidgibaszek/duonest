@@ -10,6 +10,7 @@
       <DuoConfirmModal />
       <template v-if="!onboardingActive">
         <DuoToast />
+        <div v-if="savingChanges && !offline && !isLoggingOut" class="dn-saving" role="status" aria-label="Zapisywanie zmian" />
         <DuoGestureOverlay />
         <DuoPetWidgetRenderer v-if="native && foreground && !offline" />
       </template>
@@ -29,6 +30,7 @@ import { useAppConnection } from '~/composables/useAppConnection'
 import { useDuoDiagnosticsUpload } from '~/composables/useDuoDiagnostics'
 import { useConfirm } from '~/composables/useConfirm'
 import { useDuoState } from '~/composables/useDuoState'
+import { resetWriteFeedback, savingChanges } from '~/utils/writeFeedback'
 import { watchDuoAvatars } from '~/composables/useDuoAvatars'
 import { needsPairingOnboarding, useDuoPersonalization } from '~/composables/useDuoPersonalization'
 import { stopPartnershipRealtime } from '~/composables/duo/useRealtimeSync'
@@ -44,6 +46,7 @@ const {
   setNativeRealtimeActive, syncUserProfileWithAuth, setShoppingConnection
 } = useDuoState()
 watchDuoAvatars()
+watch([() => authUser.value?.id, () => currentUser.value.partnership_id, isLoggingOut], resetWriteFeedback, { flush: 'sync' })
 const appRuntime = import.meta.dev || Capacitor.isNativePlatform()
 const native = Capacitor.isNativePlatform()
 const { confirmState, handleCancel } = useConfirm()
@@ -135,7 +138,6 @@ onMounted(() => {
     }).catch(error => { if (import.meta.dev) console.warn('Nie udało się obserwować stanu aplikacji', error) })
   }
   initPushNotifications()
-  if (!offline.value) void initFirebaseSync()
   clearAppBadge()
 })
 
@@ -146,6 +148,31 @@ onBeforeUnmount(() => {
 </script>
 
 <style>
+.dn-saving {
+  position: fixed;
+  z-index: 1999999;
+  inset: var(--ion-safe-area-top, env(safe-area-inset-top, 0px)) 0 auto;
+  height: 3px;
+  pointer-events: none;
+  overflow: hidden;
+  background: var(--dn-bg);
+}
+.dn-saving::after {
+  content: '';
+  display: block;
+  height: 100%;
+  width: 40%;
+  border-radius: 2px;
+  background: var(--dn-ink);
+  animation: dn-saving-slide 1.25s ease-in-out infinite alternate;
+}
+@keyframes dn-saving-slide {
+  to { transform: translateX(150%); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dn-saving::after { animation: none; margin: auto; }
+}
+
 .dn-app-offline {
   visibility: hidden;
 }

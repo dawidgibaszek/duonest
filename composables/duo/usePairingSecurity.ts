@@ -23,9 +23,9 @@ import {
 } from './utils'
 import { translateAppError } from '~/utils/errorTranslator'
 import type { Profile, Partnership } from '~/types/duo'
+import { mergePartnership } from '~/utils/partnershipSync'
 
-let isSecurityVerifying = false
-let lastSecurityVerifiedAt = 0
+let verification: { scope: string; account: object; result: Promise<boolean>; verifiedAt?: number } | undefined
 
 export function usePairingSecurity(options: {
   triggerToast: (msg: string, opts?: any) => void
@@ -62,7 +62,7 @@ export function usePairingSecurity(options: {
       avatar_color: getCleanAccentColor(partner.avatar_color, '#0d9488'),
       points: Number(partner.points) || 0
     }
-    partnership.value = { ...nest, nest_level: nestLevel.value }
+    partnership.value = mergePartnership(partnership.value, { ...nest, nest_level: nestLevel.value })
     saveToStorage('duonest_partner_user', partnerUser.value)
     saveToStorage('duonest_partnership', partnership.value)
     trackDuoPairing(uid)
@@ -74,11 +74,15 @@ export function usePairingSecurity(options: {
     const isCurrent = () => account && bridge.auth.currentUser === account && !isLoggingOut.value &&
       currentUser.value.id === currentUserId && currentUser.value.partnership_id === partnershipId
     if (!isCurrent()) return false
+    const previousNest = partnership.value
+    const previousPartner = partnerUser.value
     const result = serverOnly
       ? await withDeadline(12000, () => readPartnership(partnershipId, currentUserId, true))
       : await readPartnership(partnershipId, currentUserId, false)
     if (!result || !isCurrent()) return false
-    storePartnership(result.nest, result.partner, account.uid)
+    const nest = previousNest !== partnership.value && partnership.value?.id === partnershipId ? partnership.value : result.nest
+    const partner = previousPartner !== partnerUser.value && partnerUser.value?.id === result.partner.id ? partnerUser.value : result.partner
+    storePartnership(nest, partner, account.uid)
     return true
   }
 
@@ -313,30 +317,33 @@ export function usePairingSecurity(options: {
     if (typeof window === 'undefined' || !authUser.value?.id || isLoggingOut.value) return false
     if (typeof navigator !== 'undefined' && !navigator.onLine) return true
 
-    const now = Date.now()
-    if (!force && now - lastSecurityVerifiedAt < 5000) return true
-
     const bridge = getDb()
-    if (!bridge || isSecurityVerifying) return true
-    isSecurityVerifying = true
-
+    const account = bridge.auth.currentUser
     const uid = authUser.value.id
     const profileId = currentUser.value.id
     const pid = currentUser.value.partnership_id
-    const stillCurrent = () => !isLoggingOut.value && authUser.value?.id === uid &&
+    if (!account || account.uid !== uid || !profileId || !pid) return false
+    const scope = JSON.stringify([uid, profileId, pid])
+    if (verification?.account === account && verification.scope === scope &&
+        (!verification.verifiedAt || (!force && Date.now() - verification.verifiedAt < 5000))) {
+      return verification.result
+    }
+
+    const stillCurrent = () => !isLoggingOut.value && authUser.value?.id === uid && bridge.auth.currentUser === account &&
       currentUser.value.id === profileId && currentUser.value.partnership_id === pid
-    try {
-      const member = await bridge.syncAccount(true)
+    const check = async () => {
+      const previous = currentUser.value
+      const [member, { data: dbProfile }] = await Promise.all([
+        bridge.syncAccount(true),
+        withDeadline(12000, () => bridge.from('profiles', true).eq('id', profileId).maybeSingle().executeFetch())
+      ])
       if (!member || !stillCurrent()) return false
-      if (member.profile_id !== profileId || member.partnership_id !== currentUser.value.partnership_id) {
+      if (member.profile_id !== profileId || member.partnership_id !== pid) {
         window.location.replace('/')
         return false
       }
-
-      const { data: dbProfile } = await bridge.from('profiles', true)
-        .eq('id', profileId).maybeSingle()
-      if (dbProfile?.auth_user_id === uid && dbProfile.partnership_id === member.partnership_id &&
-          stillCurrent()) {
+      if (dbProfile?.auth_user_id !== uid || dbProfile.partnership_id !== pid) return false
+      if (currentUser.value === previous) {
         currentUser.value = {
           ...currentUser.value,
           ...dbProfile,
@@ -345,20 +352,24 @@ export function usePairingSecurity(options: {
           partnership_id: dbProfile.partnership_id || null,
           points: Number(dbProfile.points) || 0
         }
-        lastSecurityVerifiedAt = Date.now()
-        return true
       }
-
-      return false
-    } catch (_) {
-      return stillCurrent()
-    } finally {
-      isSecurityVerifying = false
+      return true
     }
+    const result = check().catch(() => false)
+    verification = { account, scope, result }
+    const valid = await result
+    if (verification?.result === result) {
+      if (valid) verification.verifiedAt = Date.now()
+      else verification = undefined
+    }
+    if (!valid && stillCurrent()) options.triggerToast('Nie udało się potwierdzić dostępu. Spróbuj ponownie.', { type: 'warning' })
+    return valid
   }
 
   return {
     clearPartnershipData,
+    readPartnership,
+    storePartnership,
     loadPartnershipAndPartner,
     subscribeToPairingChannel,
     pairWithCode,

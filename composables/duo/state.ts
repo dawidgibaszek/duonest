@@ -1,4 +1,4 @@
-import { ref, computed } from 'vue'
+import { ref, computed, watch } from 'vue'
 import type {
   Profile,
   Partnership,
@@ -17,6 +17,8 @@ import type {
 } from '~/types/duo'
 import type { MinigameName } from '~/functions/src/minigameInvite'
 import { createInitialProfile, getCleanAccentColor, saveToStorage } from './utils'
+import { mergePartnership } from '~/utils/partnershipSync'
+import { createListPreview } from '~/utils/listPreview'
 
 // Podstawowe profile i stan związku
 export const currentUser = ref<Profile>(createInitialProfile())
@@ -30,6 +32,13 @@ export const isAuthLoading = ref(true)
 export const authRestoreFailed = ref(false)
 export const isStateInitialized = ref(false)
 export const isLoggingOut = ref(false)
+
+export function applyPartnershipChange(id: string, changes: Partial<Partnership>) {
+  const current = partnership.value
+  if (!current || current.id !== id || currentUser.value.partnership_id !== id || isLoggingOut.value) return
+  partnership.value = mergePartnership(current, { ...current, ...changes, id })
+  saveToStorage('duonest_partnership', partnership.value)
+}
 
 export const isAuthenticated = computed(() => {
   return Boolean(authUser.value || authSession.value)
@@ -51,6 +60,16 @@ export const moviesList = ref<MovieItem[]>([])
 export const mealsList = ref<MealItem[]>([])
 export const savingsGoals = ref<SavingsGoal[]>([])
 export const savingsContributions = ref<SavingsContribution[]>([])
+
+const activePair = () => isLoggingOut.value ? undefined : partnership.value?.id
+export const moviePreview = createListPreview(moviesList, activePair)
+export const mealPreview = createListPreview(mealsList, activePair)
+export const eventPreview = createListPreview(eventsList, activePair)
+export const wishPreview = createListPreview(wishlistItems, activePair)
+
+watch([activePair, () => authUser.value?.id, () => currentUser.value.id], () => {
+  for (const preview of [moviePreview, mealPreview, eventPreview, wishPreview]) preview.clear()
+}, { flush: 'sync' })
 
 export const ownDoodle = ref<DuoDailyDoodle | null>(null)
 export const partnerDoodle = ref<DuoDailyDoodle | null>(null)

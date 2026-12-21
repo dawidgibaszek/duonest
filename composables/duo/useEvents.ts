@@ -1,7 +1,7 @@
 import type { DuoActions } from './useRealtimeSync'
 import { trackDuoEvent } from '~/composables/useDuoAnalytics'
 import { getFirebaseBridge as getDb } from '../useFirebaseBridge'
-import { eventsList, currentUser, partnership } from './state'
+import { eventsList, eventPreview, currentUser, partnership } from './state'
 import { newDocumentId, saveToStorage } from './utils'
 import type { EventItem } from '~/types/duo'
 
@@ -57,12 +57,10 @@ export function useEvents(options: DuoActions) {
   const persistUpdate = async (event: EventItem, updates: Partial<EventItem>) => {
     const patch = { category: event.category, start_time: event.start_time, ...updates, updated_at: new Date().toISOString() }
     try {
-      await getDb().updateById('events', event.id, patch)
-      if (partnership.value?.id !== event.partnership_id) return false
-      eventsList.value = eventsList.value.map(item => item.id === event.id ? { ...item, ...patch } : item)
-        .sort((a, b) => a.start_time.localeCompare(b.start_time))
-      syncEventsToStorage()
-      return true
+      return await eventPreview.save(event, patch, () => getDb().updateById('events', event.id, patch), () => {
+        eventsList.value.sort((a, b) => a.start_time.localeCompare(b.start_time))
+        syncEventsToStorage()
+      })
     } catch {
       fail()
       return false

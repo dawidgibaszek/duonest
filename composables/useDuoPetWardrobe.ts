@@ -1,7 +1,8 @@
 import { onVisibleOrOnline } from '~/utils/onVisibleOrOnline'
 import { translateAppError } from '~/utils/errorTranslator'
 import { computed, onScopeDispose, ref, shallowRef, watch, type Ref } from 'vue'
-import { authUser, partnership } from '~/composables/duo/state'
+import { applyPartnershipChange, authUser, partnership } from '~/composables/duo/state'
+import type { PetInventory } from '~/functions/src/petFood'
 import { getFirebaseBridge } from '~/composables/useFirebaseBridge'
 import { petWardrobePrice, type PetWardrobeItem, type PetWardrobeOutfit, type PetWardrobeSlot, type PetWardrobeSnapshot } from '~/functions/src/petWardrobe'
 
@@ -111,10 +112,11 @@ export function useDuoPetWardrobe(active: Readonly<Ref<boolean>>, open: Readonly
     buying.value = true
     purchaseError.value = ''
     try {
-      const { ownedIds: purchased } = await getFirebaseBridge().callApi<Pick<PetWardrobeSnapshot, 'ownedIds'>>('/api/duo/mutate', {
+      const { ownedIds: purchased, inventory } = await getFirebaseBridge().callApi<{ ownedIds: string[]; inventory?: PetInventory }>('/api/duo/mutate', {
         action: 'pet/buy-accessory', id, ...(items.length === 1 ? items[0] : { items })
       })
       if (session !== sessionVersion || !wardrobe.value) return false
+      if (inventory) applyPartnershipChange(id, inventory)
       wardrobe.value = { ...wardrobe.value, ownedIds: purchased }
       return true
     } catch (error) {

@@ -1,4 +1,5 @@
 import { withDeadline } from '~/utils/asyncDeadline'
+import { trackWrite } from '~/utils/writeFeedback'
 import {
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
@@ -426,17 +427,28 @@ export class FirebaseBridge {
   private accountSyncInFlight: { uid: string; promise: Promise<any> } | null = null
 
   public async callApi<T = any>(path: string, body: object = {}, timeout: number | AbortSignal = 10_000): Promise<T> {
+    const request = typeof timeout === 'number'
+      ? withDeadline(timeout, signal => this.requestApi<T>(path, body, signal))
+      : this.requestApi<T>(path, body, timeout)
+    if (path === '/api/duo/mutate' && 'action' in body &&
+        !['pet/read', 'pet/fridge', 'pet/wardrobe', 'pet/take-food'].includes(String(body.action))) {
+      return trackWrite(request)
+    }
+    return request
+  }
+
+  private async requestApi<T>(path: string, body: object, signal: AbortSignal): Promise<T> {
     const user = this.auth.currentUser
     if (!user) throw Object.assign(new Error('Brak autoryzacji'), { status: 401 })
     const token = await user.getIdToken()
-    if (this.auth.currentUser !== user || (typeof timeout !== 'number' && timeout.aborted)) {
+    if (this.auth.currentUser !== user || signal.aborted) {
       throw new DOMException('Request cancelled', 'AbortError')
     }
     const res = await fetch(path, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
       body: JSON.stringify(body),
-      signal: typeof timeout === 'number' ? AbortSignal.timeout(timeout) : timeout
+      signal
     })
     const json = await res.json().catch(() => null)
     if (!res.ok) {
@@ -479,11 +491,12 @@ export class FirebaseBridge {
   }
 
   public updateById(table: string, id: string, updates: object) {
-    return updateDoc(doc(this.db, table, id), firestoreValue(updates))
+    const request = updateDoc(doc(this.db, table, id), firestoreValue(updates))
+    return table === 'profiles' && 'last_seen_at' in updates ? request : trackWrite(request)
   }
 
   public deleteById(table: string, id: string) {
-    return deleteDoc(doc(this.db, table, id))
+    return trackWrite(deleteDoc(doc(this.db, table, id)))
   }
 
   public from(tableName: string, serverOnly = false) {
@@ -534,7 +547,7 @@ export class FirebaseBridge {
             const id = String(item.id || item.profile_id || `${Date.now()}_${Math.random().toString(36).substring(2, 7)}`)
             const docData = firestoreValue({ ...item, id })
             const docRef = doc(self.db, tableName, id)
-            await setDoc(docRef, docData, { merge: true })
+            await trackWrite(setDoc(docRef, docData, { merge: true }))
           }
           return { data: payload, error: null }
         } catch (err) {
@@ -628,11 +641,11 @@ export class FirebaseBridge {
       else if (change.updates) batch.update(target, firestoreValue(change.updates))
       else batch.delete(target)
     }
-    await batch.commit()
+    await trackWrite(batch.commit())
   }
 
   public async saveMovieReview(id: string, profileId: string, review: object, updatedAt: string) {
-    await updateDoc(doc(this.db, 'movies', id), new FieldPath('reviews', profileId), firestoreValue(review), 'updated_at', updatedAt)
+    await trackWrite(updateDoc(doc(this.db, 'movies', id), new FieldPath('reviews', profileId), firestoreValue(review), 'updated_at', updatedAt))
   }
 
   public setRealtimeConnectionActive(active: boolean) {

@@ -68,7 +68,8 @@
         </div>
 
         <!-- 7 days -->
-        <ul class="ml-days">
+        <DuoListLoading v-if="!mealsList.length && !listReady('meals')" section="meals" />
+        <ul v-else class="ml-days">
           <li
             v-for="day in weekDays"
             :key="day.dateStr"
@@ -98,6 +99,8 @@
               <button
                 type="button"
                 class="ml-check"
+                :disabled="savingMeal(day.meal.id)"
+                :aria-busy="savingMeal(day.meal.id)"
                 :class="{ done: day.meal.is_completed }"
                 :aria-label="day.meal.is_completed ? 'Oznacz jako niezjedzone' : 'Oznacz jako zjedzone'"
                 :aria-pressed="Boolean(day.meal.is_completed)"
@@ -308,7 +311,8 @@
         </div>
 
         <!-- Empty state: when no saved recipes at all -->
-        <div v-if="savedRecipes.length === 0" class="recipes-empty-state dn-card">
+        <DuoListLoading v-if="!savedRecipes.length && !listReady('meals')" section="meals" />
+        <div v-else-if="savedRecipes.length === 0" class="recipes-empty-state dn-card">
           <DuoNestIcon name="meals" tile class="meals-empty-icon" />
           <h3>Wasza książka kucharska jest pusta</h3>
           <p>Dodaj własny przepis, wklej link lub wybierz danie z inspiracji.</p>
@@ -692,12 +696,14 @@
                   <button
                     type="button"
                     class="recipe-action-bookmark-btn"
+                    :disabled="savingRecipes.has(recipeKey(meal))"
                     :class="{ 'is-saved': isRecipeInSaved(meal) }"
                     @click.stop="handleToggleSaveRecipe(meal)"
                     :title="isRecipeInSaved(meal) ? 'Zapisano w Twoich przepisach' : 'Zapisz w Twoich przepisach'"
                     :aria-label="isRecipeInSaved(meal) ? 'Usuń z Twoich przepisów' : 'Zapisz w Twoich przepisach'"
                   >
-                    <ion-icon :icon="isRecipeInSaved(meal) ? ioniconsBookmark : ioniconsBookmarkOutline" />
+                    <ion-spinner v-if="savingRecipes.has(recipeKey(meal))" name="crescent" aria-label="Zapisywanie przepisu" />
+                    <ion-icon v-else :icon="isRecipeInSaved(meal) ? ioniconsBookmark : ioniconsBookmarkOutline" />
                   </button>
                   <button
                     type="button"
@@ -802,9 +808,11 @@
               type="button"
               class="rp-icon-btn"
               @click="handleToggleSaveRecipe(activeSelectedMeal)"
+              :disabled="savingRecipes.has(recipeKey(activeSelectedMeal))"
               aria-label="Zapisz w Twoich przepisach"
             >
-              <ion-icon :icon="ioniconsBookmarkOutline" />
+              <ion-spinner v-if="savingRecipes.has(recipeKey(activeSelectedMeal))" name="crescent" aria-label="Zapisywanie przepisu" />
+              <ion-icon v-else :icon="ioniconsBookmarkOutline" />
             </button>
             <button type="button" class="rp-icon-btn" @click="showDetailsModal = false" aria-label="Zamknij">
               <ion-icon :icon="ioniconsCloseOutline" />
@@ -857,9 +865,9 @@
           <section v-if="activeSelectedMeal.ingredients?.length" class="rp-section">
             <div class="rp-section-head">
               <h3 class="rp-section-title">Składniki</h3>
-              <button type="button" class="rp-link-btn" @click="handleAddIngredientsFromDetails">
+              <button type="button" class="rp-link-btn" :disabled="addingIngredients" @click="handleAddIngredientsFromDetails">
                 <ion-icon :icon="ioniconsCartOutline" />
-                <span>Do zakupów</span>
+                <span>{{ addingIngredients ? 'Dodawanie…' : 'Do zakupów' }}</span>
               </button>
             </div>
             <ul class="rp-ingredients">
@@ -1422,7 +1430,8 @@
           </div>
 
           <!-- Empty state if couple has 0 saved recipes yet -->
-          <div v-if="savedRecipes.length === 0" class="recipes-empty-state dn-card" style="margin-top: 14px;">
+          <DuoListLoading v-if="!savedRecipes.length && !listReady('meals')" section="meals" />
+          <div v-else-if="savedRecipes.length === 0" class="recipes-empty-state dn-card" style="margin-top: 14px;">
             <div class="empty-icon-circle">
               <ion-icon :icon="ioniconsBookOutline" />
             </div>
@@ -1803,6 +1812,7 @@ import { useConfirm } from '~/composables/useConfirm'
 
 const {
   mealsList,
+  savingMeal,
   currentUser,
   partnerDisplayName,
   addMeal,
@@ -1810,7 +1820,7 @@ const {
   deleteSavedRecipe,
   toggleMealCompleted,
   addIngredientsToShopping,
-  refreshMeals,
+  initFirebaseSync, listReady,
   triggerToast
 } = useDuoState()
 
@@ -2260,13 +2270,11 @@ const handleDeleteMeal = async (id: string, mealTitle?: string) => {
       navigator.vibrate([10, 30, 10])
     }
     deletingMealIds.value.add(id)
-    setTimeout(async () => {
-      try {
-        await deleteMeal(id)
-      } finally {
-        deletingMealIds.value.delete(id)
-      }
-    }, 240)
+    try {
+      await deleteMeal(id)
+    } finally {
+      deletingMealIds.value.delete(id)
+    }
   }
 }
 
@@ -2391,12 +2399,9 @@ const goToPage = (page: number | string) => {
 const handleSurpriseMe = async () => {
   if (isLoadingRandom.value) return
   isLoadingRandom.value = true
-  const minSuspenseDelay = new Promise(resolve => setTimeout(resolve, 650))
   try {
-    const [res] = await Promise.all([
-      loadMealCatalog().then(({ searchMealsCatalog }) => searchMealsCatalog({ isRandom: true })),
-      minSuspenseDelay
-    ])
+    const { searchMealsCatalog } = await loadMealCatalog()
+    const res = await searchMealsCatalog({ isRandom: true })
     if (res && res.meals && res.meals.length > 0) {
       openApiMealPreview(res.meals[0])
     }
@@ -2440,13 +2445,16 @@ const openAssignFromDetails = (meal: any) => {
   detailsTransition.closeThen(() => { void openAssignModal(meal) })
 }
 
+const addingIngredients = ref(false)
 async function addRecipeIngredientsToShopping(recipe: { id?: string; api_id?: string; source?: string; ingredients?: MealIngredient[] }) {
-  if (!recipe.ingredients) return
+  if (!recipe.ingredients || addingIngredients.value) return
   const translated = recipeApiId(recipe) ? recipe.ingredients : recipe.ingredients.map(ing => ({
     name: translateIngredientName(ing.name),
     measure: ing.measure ? formatMeasurePl(ing.measure) : ''
   }))
-  await addIngredientsToShopping(translated)
+  addingIngredients.value = true
+  try { await addIngredientsToShopping(translated) }
+  finally { addingIngredients.value = false }
 }
 
 const handleAddIngredientsFromDetails = async () => {
@@ -2594,6 +2602,12 @@ const recipeApiId = (meal: any): string | undefined => {
   return id ? String(id) : undefined
 }
 
+const savingRecipes = reactive(new Set<string>())
+function recipeKey(recipe: any): string {
+  const apiId = recipeApiId(recipe)
+  return recipe.key || (apiId ? `api_${apiId}` : `custom_${(recipe.title || recipe.name || '').trim().toLowerCase()}`)
+}
+
 const confirmDeleteSavedRecipe = async (recipe: SavedRecipe | any) => {
   if (!recipe) return
   const title = formatMealTitlePl(recipe.titlePl || recipe.title || recipe.name)
@@ -2608,35 +2622,41 @@ const confirmDeleteSavedRecipe = async (recipe: SavedRecipe | any) => {
   })
   if (confirmed) {
     const apiId = recipeApiId(recipe)
-    const key = recipe.key || (apiId ? `api_${apiId}` : `custom_${(recipe.title || '').trim().toLowerCase()}`)
+    const key = recipeKey(recipe)
     if (deletingRecipeKeys.value.has(key)) return
     if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
       navigator.vibrate([10, 30, 10])
     }
     deletingRecipeKeys.value.add(key)
-    setTimeout(async () => {
-      try {
-        if (!(await deleteSavedRecipe({ ...recipe, api_id: recipeApiId(recipe) }))) return
-        if (activeSelectedMeal.value) {
-          const activeKey = activeSelectedMeal.value.key || (activeSelectedMeal.value.api_id ? `api_${activeSelectedMeal.value.api_id}` : `custom_${(activeSelectedMeal.value.title || '').trim().toLowerCase()}`)
-          if (activeKey === key || (recipe.api_id && String(activeSelectedMeal.value.api_id) === String(recipe.api_id))) {
-            showDetailsModal.value = false
-          }
+    try {
+      if (!(await deleteSavedRecipe({ ...recipe, api_id: apiId }))) return
+      if (activeSelectedMeal.value) {
+        const activeKey = recipeKey(activeSelectedMeal.value)
+        if (activeKey === key || (recipe.api_id && String(activeSelectedMeal.value.api_id) === String(recipe.api_id))) {
+          showDetailsModal.value = false
         }
-      } finally {
-        deletingRecipeKeys.value.delete(key)
       }
-    }, 240)
+    } finally {
+      deletingRecipeKeys.value.delete(key)
+    }
   }
 }
 
 const handleToggleSaveRecipe = async (meal: any) => {
   if (!meal) return
+  const key = recipeKey(meal)
+  if (savingRecipes.has(key)) return
   if (isRecipeInSaved(meal)) {
     await confirmDeleteSavedRecipe(meal)
     return
   }
 
+  savingRecipes.add(key)
+  try { await saveRecipe(meal) }
+  finally { savingRecipes.delete(key) }
+}
+
+async function saveRecipe(meal: any) {
   const fullMeal = await lookupCatalogRecipe(meal)
   const mealId = recipeApiId(meal)
 
@@ -2893,14 +2913,10 @@ const handleSaveImportedRecipe = async () => {
 }
 
 const handleRefresh = ionRefresh(async () => {
-  await refreshMeals()
-  if (activeSubView.value === 'explore') {
-    await loadCatalogPage()
-  }
+  await Promise.all([initFirebaseSync('meals'), activeSubView.value === 'explore' && loadCatalogPage()])
 })
 
 onMounted(() => {
-  refreshMeals()
   void loadCatalogPage()
 })
 </script>

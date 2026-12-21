@@ -1,11 +1,9 @@
 import type { DuoActions } from './useRealtimeSync'
 import { trackDuoEvent } from '~/composables/useDuoAnalytics'
 import { getFirebaseBridge as getDb } from '../useFirebaseBridge'
-import { moviesList, currentUser, partnership } from './state'
+import { moviesList, moviePreview, currentUser, partnership } from './state'
 import { saveToStorage, deduplicateMoviesList } from './utils'
 import type { MovieItem, MovieReview } from '~/types/duo'
-
-let refreshMoviesInFlight = false
 
 export function useMovies(options: DuoActions) {
   const syncMoviesToStorage = () => {
@@ -93,11 +91,7 @@ export function useMovies(options: DuoActions) {
   const persistMovieUpdate = async (movie: MovieItem, changes: Partial<MovieItem>) => {
     const patch = { ...changes, updated_at: new Date().toISOString() }
     try {
-      await getDb().updateById('movies', movie.id, patch)
-      if (partnership.value?.id !== movie.partnership_id) return false
-      moviesList.value = moviesList.value.map(row => row.id === movie.id ? { ...row, ...patch } : row)
-      syncMoviesToStorage()
-      return true
+      return await moviePreview.save(movie, patch, () => getDb().updateById('movies', movie.id, patch), syncMoviesToStorage)
     } catch {
       options.triggerToast('Nie udało się zapisać zmiany filmu.', { type: 'warning' })
       return false
@@ -179,36 +173,12 @@ export function useMovies(options: DuoActions) {
     }
   }
 
-  const refreshMovies = async () => {
-    if (refreshMoviesInFlight) return
-    const pId = partnership.value?.id
-    const bridge = getDb()
-    if (!bridge || !pId) return
-
-    refreshMoviesInFlight = true
-    try {
-      const { data, error } = await bridge
-        .from('movies')
-        .eq('partnership_id', pId)
-        .order('created_at', { ascending: false })
-
-      if (!error && data && partnership.value?.id === pId) {
-        moviesList.value = deduplicateMoviesList(data)
-        syncMoviesToStorage()
-      }
-    } catch (_) {
-    } finally {
-      refreshMoviesInFlight = false
-    }
-  }
-
   return {
     addMovie,
     updateMovie,
     updateMovieProgress,
     toggleMovieWatched,
     saveMovieReview,
-    deleteMovie,
-    refreshMovies
+    deleteMovie
   }
 }

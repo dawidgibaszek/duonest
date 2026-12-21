@@ -1,11 +1,9 @@
 import type { DuoActions } from './useRealtimeSync'
 import { trackDuoEvent } from '~/composables/useDuoAnalytics'
 import { getFirebaseBridge as getDb } from '../useFirebaseBridge'
-import { wishlistItems, currentUser, authUser, partnership } from './state'
+import { wishlistItems, wishPreview, currentUser, partnership } from './state'
 import { newDocumentId, saveToStorage } from './utils'
 import type { WishlistItem } from '~/types/duo'
-
-let refreshWishlistInFlight = false
 
 export function wishlistFilters(profileId: string, uid?: string): Record<string, string | boolean>[] {
   const owners = new Set([profileId, uid].filter((id): id is string => Boolean(id)))
@@ -80,12 +78,9 @@ export function useWishlist(options: DuoActions) {
 
   const persistUpdate = async (item: WishlistItem, changes: Partial<WishlistItem>) => {
     try {
-      await getDb().updateById('wishlist_items', item.id, changes)
-      if (partnership.value?.id !== item.partnership_id) return null
-      const updated = { ...item, ...changes }
-      wishlistItems.value = wishlistItems.value.map(wish => wish.id === item.id ? updated : wish)
-      syncWishlistToStorage()
-      return updated
+      const saved = await wishPreview.save(item, changes,
+        () => getDb().updateById('wishlist_items', item.id, changes), syncWishlistToStorage)
+      return saved ? wishlistItems.value.find(wish => wish.id === item.id) : null
     } catch {
       failedWrite()
       return null
@@ -130,30 +125,10 @@ export function useWishlist(options: DuoActions) {
     return true
   }
 
-  const refreshWishlist = async () => {
-    if (refreshWishlistInFlight) return
-    const pid = partnership.value?.id
-    const profileId = currentUser.value?.id
-    if (!pid || !profileId) return
-
-    refreshWishlistInFlight = true
-    try {
-      const items = await readWishlist(pid, profileId, authUser.value?.id)
-      if (partnership.value?.id !== pid || currentUser.value.id !== profileId) return
-      wishlistItems.value = items
-      syncWishlistToStorage()
-    } catch (error) {
-      if (process.dev) console.warn('Błąd odczytu listy życzeń', error)
-    } finally {
-      refreshWishlistInFlight = false
-    }
-  }
-
   return {
     addWishlistItem,
     updateWishlistItem,
     deleteWishlistItem,
-    toggleWishlistCompleted,
-    refreshWishlist
+    toggleWishlistCompleted
   }
 }

@@ -3,12 +3,12 @@ import { translateAppError } from '~/utils/errorTranslator'
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch, type Ref } from 'vue'
 import { App } from '@capacitor/app'
 import { Capacitor, type PluginListenerHandle } from '@capacitor/core'
-import { authUser, partnership } from '~/composables/duo/state'
+import { applyPartnershipChange, authUser, partnership } from '~/composables/duo/state'
 import { newDocumentId } from '~/composables/duo/utils'
 import { getFirebaseBridge } from '~/composables/useFirebaseBridge'
 import { calculatePetCare, PET_ACTIONS, PET_LIMITS, type PetActionType, type PetBathProgress, type PetCareResult, type PetCareState, type PetCareView, type PetSettingsUpdate } from '~/functions/src/petCare'
 import { resolvePetSpecies } from '~/functions/src/petSpecies'
-import { PET_FOOD_STAT_KEYS, petFoodStatValue, type PetFoodEffects } from '~/functions/src/petFood'
+import { PET_FOOD_STAT_KEYS, petFoodStatValue, type PetFoodEffects, type PetInventory } from '~/functions/src/petFood'
 
 type CareOptions = { foodId?: string; bath?: PetBathProgress; strokes?: number }
 type CareRequest = CareOptions & { kind: PetActionType; requestId: string }
@@ -77,11 +77,15 @@ export function useDuoPetCare(active: Ref<boolean>) {
     }
   }
 
-  function accept(view: PetCareView) {
+  function accept(id: string, view: PetCareView & { inventory?: PetInventory; pet_name?: string | null }) {
     const at = performance.now()
     now.value = Math.max(view.serverNow, serverTime(at))
     clock = { serverNow: now.value, at }
     useSnapshot(view.state)
+    applyPartnershipChange(id, {
+      ...view.inventory, pet_care: view.state,
+      ...('pet_name' in view && { pet_name: view.pet_name })
+    })
     useSnapshot(partnership.value?.pet_care)
   }
 
@@ -93,7 +97,7 @@ export function useDuoPetCare(active: Ref<boolean>) {
     syncError.value = false
     try {
       const view = await getFirebaseBridge().callApi<PetCareView>('/api/duo/mutate', { action: 'pet/read', id })
-      if (session === generation) accept(view)
+      if (session === generation) accept(id, view)
     } catch {
       if (session === generation) syncError.value = true
     } finally {
@@ -107,7 +111,7 @@ export function useDuoPetCare(active: Ref<boolean>) {
     const session = generation
     const view = await getFirebaseBridge().callApi<PetCareView>('/api/duo/mutate', { action: 'pet/update', id, ...updates })
     if (session !== generation) return false
-    accept(view)
+    accept(id, view)
     return true
   }
 
@@ -130,7 +134,7 @@ export function useDuoPetCare(active: Ref<boolean>) {
     try {
       const result = await getFirebaseBridge().callApi<PetCareResult>('/api/duo/mutate', { action: 'pet/care', id, ...request })
       if (session !== generation) return
-      accept(result)
+      accept(id, result)
       syncError.value = false
       return result
     } catch (error) {

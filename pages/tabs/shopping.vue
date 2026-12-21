@@ -149,7 +149,8 @@
             :style="{ top: `${drag.y}px`, right: `max(8px, calc(100vw - ${drag.x}px + 24px))` }">{{ drag.label }}</div>
         </Teleport>
 
-        <div v-if="!activeSections.length && !filteredCompletedItems.length" class="empty-state">
+        <DuoListLoading v-if="!shoppingOffline && !shoppingItems.length && !listReady('shopping')" section="shopping" />
+        <div v-else-if="!activeSections.length && !filteredCompletedItems.length" class="empty-state">
           <DuoNestIcon name="shopping" tile class="shopping-hero-icon" />
           <h2>{{ hasFilters ? 'Brak pasujących produktów' : 'Lista zakupów jest pusta' }}</h2>
           <p>{{ hasFilters ? 'Zmień kategorię lub wpisz inną nazwę.' : 'Dodaj pierwszy produkt w polu powyżej.' }}</p>
@@ -258,7 +259,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, nextTick, onMounted, onUnmounted, watch } from 'vue'
+import { ref, computed, nextTick, onUnmounted, watch } from 'vue'
 import { useDuoState } from '~/composables/useDuoState'
 import { ionRefresh } from '~/utils/ionRefresh'
 import type { ShoppingItem } from '~/types/duo'
@@ -269,7 +270,7 @@ import DuoIcon from '~/components/DuoIcon.vue'
 
 const {
   shoppingItems, pendingShoppingCount, pendingShoppingIds, shoppingOffline, addShoppingItem, updateShoppingItem,
-  toggleShoppingItem, deleteShoppingItem, clearCompletedShopping, initFirebaseSync, triggerToast, suggestedShoppingCategory,
+  toggleShoppingItem, deleteShoppingItem, clearCompletedShopping, initFirebaseSync, listReady, triggerToast, suggestedShoppingCategory,
   shoppingCategories, definedShoppingCategories, shoppingCategoryLabel, addShoppingCategory, renameShoppingCategory,
   deleteShoppingCategory, moveShoppingCategory, moveShoppingItem
 } = useDuoState()
@@ -300,9 +301,6 @@ const isUpdatingItem = ref(false)
 const undo = ref<{ id: string; title: string; update?: string }>()
 let undoTimer: ReturnType<typeof setTimeout> | undefined
 
-onMounted(() => {
-  if (!shoppingOffline.value) void initFirebaseSync().catch(() => {})
-})
 onUnmounted(() => clearTimeout(undoTimer))
 
 const departmentFor = (item: ShoppingItem) => item.category || uncategorizedShopping
@@ -556,7 +554,7 @@ const handleClearCompleted = async () => {
   }
 }
 const handleRefresh = ionRefresh(async () => {
-  if (!shoppingOffline.value) await initFirebaseSync()
+  if (!shoppingOffline.value) await initFirebaseSync('shopping')
 })
 </script>
 

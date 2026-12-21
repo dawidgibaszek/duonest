@@ -163,12 +163,12 @@
                   type="button"
                   class="mv-ep-btn"
                   aria-label="Poprzedni odcinek"
-                  :disabled="(movie.last_watched_episode || 1) <= 1"
+                  :disabled="savingMovie(movie.id) || (movie.last_watched_episode || 1) <= 1"
                   @click.stop="decrementEpisode(movie)"
                 >
                   <ion-icon :icon="ioniconsRemove" />
                 </button>
-                <button type="button" class="mv-ep-btn is-plus" aria-label="Następny odcinek" @click.stop="incrementEpisode(movie)">
+                <button type="button" class="mv-ep-btn is-plus" aria-label="Następny odcinek" :disabled="savingMovie(movie.id)" @click.stop="incrementEpisode(movie)">
                   <ion-icon :icon="ioniconsAdd" />
                 </button>
               </div>
@@ -201,6 +201,8 @@
               <button
                 type="button"
                 class="mv-check"
+                :disabled="savingMovie(movie.id)"
+                :aria-busy="savingMovie(movie.id)"
                 :class="{ done: movie.status === 'watched' }"
                 :aria-label="movie.status === 'watched' ? 'Przywróć do planowanych' : 'Oznacz jako obejrzane'"
                 @click="toggleMovieStatus(movie, movie.status === 'watched' ? 'planned' : 'watched')"
@@ -215,6 +217,7 @@
         </TransitionGroup>
 
         <!-- EMPTY STATE (WHEN NO MOVIES IN CURRENT FILTER) -->
+        <DuoListLoading v-else-if="!listReady('movies')" section="movies" />
         <div v-else class="empty-movies-box dn-card">
           <div class="empty-icon-wrap">
             <ion-icon :icon="ioniconsVideocamOutline" />
@@ -1294,6 +1297,7 @@
                         type="button"
                         class="status-toggle-pill"
                         :class="{ active: savedMovieInList.status === 'planned' }"
+                        :disabled="savingMovie(savedMovieInList.id)"
                         @click="toggleMovieStatus(savedMovieInList, 'planned')"
                       >
                         Do obejrzenia
@@ -1302,6 +1306,7 @@
                         type="button"
                         class="status-toggle-pill"
                         :class="{ active: savedMovieInList.status === 'watching' }"
+                        :disabled="savingMovie(savedMovieInList.id)"
                         @click="toggleMovieStatus(savedMovieInList, 'watching')"
                       >
                         W trakcie
@@ -1310,6 +1315,7 @@
                         type="button"
                         class="status-toggle-pill"
                         :class="{ active: savedMovieInList.status === 'watched' }"
+                        :disabled="savingMovie(savedMovieInList.id)"
                         @click="toggleMovieStatus(savedMovieInList, 'watched')"
                       >
                         Obejrzane
@@ -1363,7 +1369,7 @@
                           <button
                             type="button"
                             class="step-circle-btn"
-                            :disabled="(savedMovieInList.last_watched_episode || 1) <= 1"
+                            :disabled="savingMovie(savedMovieInList.id) || (savedMovieInList.last_watched_episode || 1) <= 1"
                             @click="decrementEpisode(savedMovieInList)"
                           >
                             <ion-icon :icon="ioniconsRemove" />
@@ -1373,6 +1379,7 @@
                             type="button"
                             class="step-circle-btn step-circle-plus"
                             @click="incrementEpisode(savedMovieInList)"
+                            :disabled="savingMovie(savedMovieInList.id)"
                           >
                             <ion-icon :icon="ioniconsAdd" />
                           </button>
@@ -1562,6 +1569,7 @@
             <button
               type="button"
               class="details-btn-primary ep-save-btn"
+              :disabled="!selectedMovieForEpisode || savingMovie(selectedMovieForEpisode.id)"
               @click="submitEpisodeProgress"
             >
               <ion-icon :icon="ioniconsCheckmarkCircleOutline" />
@@ -1625,12 +1633,13 @@ const {
   partnerDisplayName,
   partnership,
   moviesList,
+  savingMovie,
   addMovie,
   updateMovieProgress,
   deleteMovie,
   toggleMovieWatched,
   saveMovieReview,
-  refreshMovies,
+  initFirebaseSync, listReady,
   addEvent,
   partnerDopelniacz,
   currentUserAccentColor,
@@ -2422,8 +2431,8 @@ const submitEpisodeProgress = async () => {
   if (!selectedMovieForEpisode.value) return
   const s = Math.max(1, Math.floor(episodeForm.value.season || 1))
   const ep = Math.max(1, Math.floor(episodeForm.value.episode || 1))
-  await updateMovieProgress(selectedMovieForEpisode.value.id, s, ep)
-  closeEpisodeModal()
+  const id = selectedMovieForEpisode.value.id
+  if (await updateMovieProgress(id, s, ep) && selectedMovieForEpisode.value?.id === id) closeEpisodeModal()
 }
 
 const incrementEpisode = async (movie: MovieItem) => {
@@ -2474,13 +2483,11 @@ const confirmDeleteMovie = async (movie: MovieItem) => {
       navigator.vibrate([10, 30, 10])
     }
     deletingMovieIds.value.add(movie.id)
-    setTimeout(async () => {
-      try {
-        await deleteMovie(movie.id)
-      } finally {
-        deletingMovieIds.value.delete(movie.id)
-      }
-    }, 240)
+    try {
+      await deleteMovie(movie.id)
+    } finally {
+      deletingMovieIds.value.delete(movie.id)
+    }
   }
 }
 
@@ -2589,11 +2596,10 @@ const getEmptyStateDesc = () => {
   return 'Wyszukajcie film, anime lub serial i stwórzcie Waszą prywatną filmotekę!'
 }
 
-const handleRefresh = ionRefresh(refreshMovies)
+const handleRefresh = ionRefresh(() => initFirebaseSync('movies'))
 
 onMounted(() => {
   try { localStorage.removeItem('duonest_tmdb_api_key') } catch {}
-  refreshMovies()
 })
 </script>
 

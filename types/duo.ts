@@ -1,7 +1,6 @@
 import type { NestCard, OnboardingStage, ProfileFeature } from '~/utils/duoPersonalization'
 import type { PetCareState } from '~/functions/src/petCare'
-import type { PetWallet } from '~/functions/src/petWallet'
-import type { PetFoodStock } from '~/functions/src/petFood'
+import type { PetInventory } from '~/functions/src/petFood'
 
 export interface Profile {
   id: string
@@ -33,7 +32,7 @@ export interface Profile {
   is_email_verified?: boolean
 }
 
-export interface Partnership {
+export interface Partnership extends Partial<PetInventory> {
   id: string
   partner1_id: string
   partner2_id: string
@@ -56,8 +55,6 @@ export interface Partnership {
   pet_wardrobe_owned_ids?: string[]
   pet_wardrobe_revision?: number
   pet_care?: PetCareState
-  pet_wallet?: PetWallet
-  pet_food_stock?: PetFoodStock
   created_at: string
 }
 

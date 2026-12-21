@@ -781,7 +781,7 @@ onIonViewDidEnter(() => schedulePreviewRender())
 
 let activityTimer: ReturnType<typeof setInterval> | undefined
 
-onMounted(async () => {
+onMounted(() => {
   if (typeof window !== 'undefined') {
     document.addEventListener('visibilitychange', onPreviewVisibility)
     window.addEventListener('pageshow', schedulePreviewRender)
@@ -791,10 +791,6 @@ onMounted(async () => {
   }
 
   startMusicPolling()
-
-  try {
-    await initFirebaseSync()
-  } catch (_) {}
 
   nextTick(() => {
     renderPreviewCanvas()

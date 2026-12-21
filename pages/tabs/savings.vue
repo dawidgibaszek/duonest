@@ -76,7 +76,8 @@
         </div>
 
         <!-- EMPTY STATE -->
-        <div v-if="filteredGoals.length === 0" class="dn-card empty-state-card">
+        <DuoListLoading v-if="!filteredGoals.length && !listReady('savings_goals')" section="savings" />
+        <div v-else-if="filteredGoals.length === 0" class="dn-card empty-state-card">
           <DuoNestIcon name="savings" tile class="empty-icon-wrap" />
           <h2 class="empty-title">
             {{ selectedCategoryFilter !== 'all' ? 'Brak skarbonek w tej kategorii' : statusFilter === 'completed' ? 'Brak zrealizowanych celów' : 'Brak skarbonek' }}
@@ -523,7 +524,8 @@
           <span class="history-goal-badge">{{ activeGoalForAction.title }}</span>
         </div>
 
-        <div v-if="activeGoalContributions.length === 0" class="empty-history">
+        <DuoListLoading v-if="!activeGoalContributions.length && !listReady('savings_contributions')" section="savings" />
+        <div v-else-if="activeGoalContributions.length === 0" class="empty-history">
           <p>Brak wpisów w historii tej skarbonki.</p>
         </div>
         <div v-else class="history-list">
@@ -627,7 +629,7 @@ const {
   addSavingsContribution,
   deleteSavingsContribution,
   getUserAccentColor,
-  initFirebaseSync,
+  initFirebaseSync, listReady,
   triggerToast
 } = useDuoState()
 
@@ -1035,13 +1037,11 @@ const goalActionButtons = computed(() => [
           navigator.vibrate([10, 30, 10])
         }
         deletingGoalIds.value.add(target.id)
-        setTimeout(async () => {
-          try {
-            await deleteSavingsGoal(target.id)
-          } finally {
-            deletingGoalIds.value.delete(target.id)
-          }
-        }, 240)
+        try {
+          await deleteSavingsGoal(target.id)
+        } finally {
+          deletingGoalIds.value.delete(target.id)
+        }
       }
     }
   },
@@ -1052,7 +1052,7 @@ const goalActionButtons = computed(() => [
   }
 ])
 
-const handleRefresh = ionRefresh(() => initFirebaseSync(true).catch(() => undefined))
+const handleRefresh = ionRefresh(() => initFirebaseSync('savings'))
 </script>
 
 <style scoped>

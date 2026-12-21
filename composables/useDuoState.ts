@@ -82,11 +82,11 @@ import {
   partnerUser,
   partnership,
   tasksList,
-  eventsList,
+  eventPreview,
   nudgesList,
-  wishlistItems,
-  moviesList,
-  mealsList,
+  wishPreview,
+  moviePreview,
+  mealPreview,
   ownDoodle,
   partnerDoodle,
   ownDoodleLoaded,
@@ -159,7 +159,9 @@ export const useDuoState = () => {
   // 2. Podsystem sesji i autoryzacji
   const auth = useAuthSession({
     triggerToast: realtime.triggerToast,
-    loadPartnership: (pid, profileId, serverOnly) => pairingSecurity.loadPartnershipAndPartner(pid, profileId, serverOnly)
+    startRealtime: realtime.subscribeToPartnershipRealtime,
+    readPartnership: (pid, profileId, serverOnly) => pairingSecurity.readPartnership(pid, profileId, serverOnly),
+    storePartnership: (nest, partner, uid) => pairingSecurity.storePartnership(nest, partner, uid)
   })
 
   // 3. Podsystem parowania kont i bezpieczeństwa
@@ -238,7 +240,7 @@ export const useDuoState = () => {
     ...useTasks(actions),
 
     // Kalendarz
-    eventsList,
+    eventsList: eventPreview.rows,
     ...useEvents(actions),
 
     // Gesty i nastrój
@@ -250,15 +252,18 @@ export const useDuoState = () => {
     ...useNudges(actions),
 
     // Lista marzeń
-    wishlistItems,
+    wishlistItems: wishPreview.rows,
+    savingWish: wishPreview.busy,
     ...useWishlist(actions),
 
     // Filmy
-    moviesList,
+    moviesList: moviePreview.rows,
+    savingMovie: moviePreview.busy,
     ...useMovies(actions),
 
     // Posiłki
-    mealsList,
+    mealsList: mealPreview.rows,
+    savingMeal: mealPreview.busy,
     ...useMeals(actions),
 
     // Kamienie milowe

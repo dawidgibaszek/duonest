@@ -117,7 +117,8 @@
                 </button>
               </article>
             </div>
-            <div v-if="!groups.length" class="empty">
+            <DuoListLoading v-if="!groups.length && !listReady('events')" section="events" />
+            <div v-else-if="!groups.length" class="empty">
               <DuoIcon name="calendar-heart" :size="32" />
               <span>{{ filter || query ? 'Brak pasujących planów' : emptyLabel }}</span>
               <button v-if="filter || query" @click="query = ''; setFilter(null)">Wyczyść filtry</button>
@@ -162,7 +163,7 @@ import { ionRefresh } from '~/utils/ionRefresh'
 import { calendarDay, calendarDays, calendarTime, dayAtNoon, planCategories, planRange, shiftDay, shiftMonth } from '~/utils/calendarDates'
 import { downloadIcsFile, generateGoogleCalendarUrl, generateOutlookCalendarUrl, generateSingleEventIcs } from '~/utils/calendarSync'
 
-const { eventsList, partnerUser, partnerTitle, deleteEvent, toggleEventCompleted, triggerToast, initFirebaseSync } = useDuoState()
+const { eventsList, partnerUser, partnerTitle, deleteEvent, toggleEventCompleted, triggerToast, initFirebaseSync, listReady } = useDuoState()
 const { confirm } = useConfirm()
 const editor = ref<InstanceType<typeof DuoCalendarPlanModal>>()
 const details = ref<InstanceType<typeof DuoCalendarDaySheet>>()
@@ -411,7 +412,7 @@ const exportButtons = computed(() => {
   ] : []
 })
 async function refresh() {
-  try { await Promise.all([initFirebaseSync(), reload()]) }
+  try { await Promise.all([initFirebaseSync('events'), reload()]) }
   catch { triggerToast('Nie udało się odświeżyć terminarza.', { type: 'warning' }) }
 }
 const handleRefresh = ionRefresh(refresh)
@@ -422,7 +423,6 @@ function tick() {
 }
 let timer: ReturnType<typeof setInterval>
 onMounted(() => {
-  void refresh()
   timer = setInterval(tick, 60_000)
   document.addEventListener('visibilitychange', tick)
 })

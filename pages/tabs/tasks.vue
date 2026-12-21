@@ -139,7 +139,8 @@
           </TransitionGroup>
         </div>
 
-        <div class="empty-state" v-if="taskSections.length === 0 && filteredCompletedTasks.length === 0">
+        <DuoListLoading v-if="!tasksList.length && !listReady('tasks')" section="tasks" />
+        <div class="empty-state" v-else-if="taskSections.length === 0 && filteredCompletedTasks.length === 0">
           <DuoNestIcon name="tasks" tile class="tasks-hero-icon" />
           <h2>{{ selectedSegment === 'all' ? 'Lista zadań jest pusta' : 'Brak zadań w tym widoku' }}</h2>
           <p>{{ selectedSegment === 'all' ? 'Dodaj pierwsze zadanie.' : 'Wybierz inny filtr lub dodaj zadanie.' }}</p>
@@ -420,7 +421,7 @@ const {
   toggleTask,
   editTask,
   deleteTask,
-  initFirebaseSync,
+  initFirebaseSync, listReady,
   triggerToast,
   partnerTitle,
   partnerDopelniacz
@@ -436,12 +437,6 @@ const busyTaskIds = ref<Set<string>>(new Set())
 const pendingTasks = usePendingTasks()
 const pendingTaskCount = computed(() => pendingTasks.value.length)
 const showCompleted = ref(false)
-
-onMounted(async () => {
-  try {
-    await initFirebaseSync()
-  } catch (_) {}
-})
 
 const selectedSegment = ref('all')
 const taskSegments = computed(() => [
@@ -647,10 +642,7 @@ const handleToggleTask = async (task: TaskItem, completed: boolean, event?: Cust
   const checkbox = event?.target as HTMLIonCheckboxElement | undefined
   try {
     if ('vibrate' in navigator) navigator.vibrate(completed ? 25 : 10)
-    if (completed) {
-      completingTaskIds.value.add(task.id)
-      await new Promise(resolve => setTimeout(resolve, 240))
-    }
+    if (completed) completingTaskIds.value.add(task.id)
     if (!await toggleTask(task.id, completed) && checkbox) checkbox.checked = !completed
   } finally {
     completingTaskIds.value.delete(task.id)
@@ -800,7 +792,7 @@ const handleSwipeDeleteTask = async (id: string) => {
   await deleteTask(id)
 }
 
-const handleRefresh = ionRefresh(() => initFirebaseSync().catch(() => undefined))
+const handleRefresh = ionRefresh(() => initFirebaseSync('tasks'))
 </script>
 
 <style scoped>

@@ -1,7 +1,7 @@
 import type { VerifiedDuoActions } from './useRealtimeSync'
 import { translateAppError } from '~/utils/errorTranslator'
 import { getFirebaseBridge as getDb } from '../useFirebaseBridge'
-import { milestonesList, currentUser, partnership } from './state'
+import { applyPartnershipChange, milestonesList, currentUser, partnership } from './state'
 import { newDocumentId, saveToStorage } from './utils'
 import type { NestMilestone } from '~/types/duo'
 
@@ -36,7 +36,7 @@ export function useMilestones(options: VerifiedDuoActions) {
       const { error } = await getDb().from('milestones').insert(newMilestone)
       if (error) throw error
       if (partnership.value?.id !== pid) return null
-      if (!milestonesList.value.some(goal => goal.id === newMilestone.id)) milestonesList.value.push(newMilestone)
+      if (!milestonesList.value.some(goal => goal.id === newMilestone.id)) milestonesList.value = [newMilestone, ...milestonesList.value]
       syncMilestonesToStorage()
       options.broadcastToPartner('MILESTONE_ADD', newMilestone)
       options.triggerToast('Dodano cel')
@@ -54,8 +54,7 @@ export function useMilestones(options: VerifiedDuoActions) {
     try {
       await getDb().updateById('milestones', id, updates)
       if (partnership.value?.id !== pid) return false
-      const goal = milestonesList.value.find(item => item.id === id)
-      if (goal) Object.assign(goal, updates)
+      milestonesList.value = milestonesList.value.map(item => item.id === id ? { ...item, ...updates } : item)
       syncMilestonesToStorage()
       options.broadcastToPartner('MILESTONE_UPDATE', { id, updates })
       options.triggerToast('Zaktualizowano cel')
@@ -86,13 +85,14 @@ export function useMilestones(options: VerifiedDuoActions) {
   const setMilestoneCompleted = async (id: string, completed: boolean) => {
     if (options.verifyAccess && !(await options.verifyAccess())) return false
     const partnershipId = partnership.value?.id
+    if (!partnershipId) return false
     try {
-      const { milestone } = await getDb().callApi<{ milestone: NestMilestone }>('/api/duo/mutate', {
+      const { milestone, spent } = await getDb().callApi<{ milestone: NestMilestone; spent?: Record<string, number> }>('/api/duo/mutate', {
         action: 'milestones/complete', id, completed
       })
       if (partnership.value?.id !== partnershipId) return false
-      const goal = milestonesList.value.find(item => item.id === id)
-      if (goal) Object.assign(goal, milestone)
+      if (spent) applyPartnershipChange(partnershipId, { reward_points_spent: spent })
+      milestonesList.value = milestonesList.value.map(item => item.id === id ? { ...item, ...milestone } : item)
       syncMilestonesToStorage()
       if (completed) options.broadcastToPartner('MILESTONE_CLAIM', milestone)
       options.triggerToast(completed ? 'Odebrano nagrodę' : 'Wznowiono cel')

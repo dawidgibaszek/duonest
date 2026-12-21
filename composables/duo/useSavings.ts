@@ -27,12 +27,15 @@ export function useSavings(options: VerifiedDuoActions) {
       const result = await bridge.callApi<SavingsResponse>('/api/duo/mutate', { ...data, action, id, partnership_id: pid })
       if (!sameScope()) return null
       if (result.goal) {
-        const goal = savingsGoals.value.find(item => item.id === result.goal!.id)
-        if (!goal) savingsGoals.value.unshift(result.goal)
-        else if ((goal.updated_at || '') <= (result.goal.updated_at || '')) Object.assign(goal, result.goal)
+        const next = result.goal
+        const goal = savingsGoals.value.find(item => item.id === next.id)
+        if (!goal) savingsGoals.value = [next, ...savingsGoals.value]
+        else if ((goal.updated_at || '') <= (next.updated_at || '')) {
+          savingsGoals.value = savingsGoals.value.map(item => item.id === next.id ? { ...item, ...next } : item)
+        }
       }
       if (result.contribution && !savingsContributions.value.some(item => item.id === result.contribution!.id)) {
-        savingsContributions.value.unshift(result.contribution)
+        savingsContributions.value = [result.contribution, ...savingsContributions.value]
       }
       syncSavingsToStorage()
       return result

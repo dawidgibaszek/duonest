@@ -9,6 +9,14 @@ tags:
 
 # Przepływy danych i kontrakty
 
+## Odświeżanie wspólnych danych
+
+Po potwierdzeniu sesji i członkostwa [klient](../../composables/duo/useAuthSession.ts) równolegle pobiera profil i dane pary. Udostępnia je po sprawdzeniu zgodności konta i Gniazdka. [Synchronizacja pary](../../composables/duo/useRealtimeSync.ts) uruchamia nasłuchy na podstawie tego potwierdzenia. Po wznowieniu połączenia ponownie sprawdza członkostwo.
+
+Pierwsze dane listy pochodzą z nasłuchu Firestore. Do tego czasu [widok wczytywania](../../components/DuoListLoading.vue) zastępuje komunikat o pustej liście i po pięciu sekundach pozwala ponowić odczyt. Ręczne odświeżenie zakładki pobiera tylko jej dane. Gniazdko i powrót po utracie sieci odświeżają wszystkie listy równolegle. Każda lista trafia do widoku i pamięci lokalnej po zakończeniu własnego odczytu. Wyjątkiem są wpłaty, które wymagają listy aktywnych celów oszczędnościowych. [Klient](../../utils/partnershipSync.ts) pomija wynik odczytu, jeśli w trakcie zmieniło się konto lub Gniazdko albo nowszy zapis lub nasłuch zastąpił listę.
+
+[Podgląd zmiany](../../utils/listPreview.ts) łączy oczekującą edycję filmu, posiłku, planu lub marzenia z najnowszym odczytem. Do czasu potwierdzenia blokuje drugi zapis tego samego wiersza i pozostaje poza pamięcią trwałą. Po błędzie znika, odsłaniając ostatnie potwierdzone dane, w tym równoczesne zmiany drugiej osoby. Zmiana konta lub pary czyści podglądy. [Wskaźnik zapisu](../../utils/writeFeedback.ts) pojawia się po 400 ms i znika po zakończeniu ostatniego śledzonego zapisu. Punkty, stan skarbonek i zakupy zwierzaka wymagają potwierdzenia serwera.
+
 ## Usuwanie konta
 
 Edycja profilu i ekrany konfiguracji konta otwierają ten sam formularz potwierdzenia. Firebase ponownie uwierzytelnia wybrane konto. Dla konta powiązanego z Apple klient odwołuje poświadczenie Apple przed wysłaniem `POST /api/account/delete`. Functions zapisuje żądanie przed rozpoczęciem usuwania. Usunięcie konta usuwa również wspólne Gniazdko i jego dane. Drugie konto oraz jego prywatna historia pozostają dostępne. Klient kończy sesję po potwierdzeniu ukończenia lub przyjęcia żądania przez serwer. [Formularz](../../components/DuoAccountDeletion.vue), [bridge](../../composables/useFirebaseBridge.ts), [handler](../../functions/src/accountDeletion.ts).
@@ -47,7 +55,7 @@ Tworzenie i edycja zadania przez `/api/duo/mutate` wymagają przyszłych dat, je
 
 ## Odbiór nagrody
 
-`milestones/complete` obciąża saldo i oznacza cel jako ukończony w jednej transakcji. Koszt osobistego celu pokrywa przypisana osoba. Wspólny cel wykorzystuje najpierw dostępne punkty osoby odbierającej nagrodę, a potem punkty drugiej osoby. Powtórzenie żądania dla ukończonego celu jest bezskuteczne. Akcja „Ustaw ponownie” otwiera cel do kolejnego odbioru i zachowuje poprzednie obciążenie.
+`milestones/complete` obciąża saldo i oznacza cel jako ukończony w jednej transakcji. Koszt osobistego celu pokrywa przypisana osoba. Wspólny cel wykorzystuje najpierw dostępne punkty osoby odbierającej nagrodę, a potem punkty drugiej osoby. Powtórzenie żądania dla ukończonego celu jest bezskuteczne. Akcja „Ustaw ponownie” otwiera cel do kolejnego odbioru i zachowuje poprzednie obciążenie. Odpowiedź zawiera cel oraz sumy wydanych punktów (`spent`), dzięki czemu [klient](../../composables/duo/useMilestones.ts) aktualizuje saldo wraz z celem.
 
 Saldo do wydania to zdobyte punkty profilu pomniejszone o jego wpis w `partnerships/{pid}.reward_points_spent`, z dolną granicą zera. Brak wpisu oznacza zero wydanych punktów. Poziom i jego postęp używają wyłącznie zdobytych punktów. Zmiana wydatków dociera do obojga partnerów istniejącym nasłuchem Gniazdka. Reguły Firestore pozwalają modyfikować wydatki wyłącznie z serwera. [Transakcja](../../functions/src/duoMutations.ts), [saldo](../../functions/src/rewardPoints.ts), [widok](../../pages/tabs/nest.vue), [reguły](../../firestore.rules).
 
@@ -117,6 +125,8 @@ JSON błędów zależy od endpointu. `callApi` rozpoznaje kilka dotychczasowych 
 ### Jedzenie w lodówce
 
 W [Lodówce](../../components/DuoPetFridge.vue) zakładka **Sklep** wysyła `pet/buy-food` przez `POST /api/duo/mutate`. Pole `priceCoins` oznacza cenę jednostkową, a `quantity` liczbę sztuk jednego produktu od 1 do 99. [Serwer](../../functions/src/petCareMutations.ts) sprawdza członkostwo w parze, dostępność produktu dla gatunku, cenę i saldo. W jednej transakcji odejmuje łączną cenę z `pet_wallet` i zwiększa `pet_food_stock` pary o kupioną liczbę sztuk. Ponowienie z tym samym `requestId` wymaga zgodności produktu, ceny i liczby sztuk z potwierdzeniem w `pet_care_requests`. Brak `quantity` w starszych żądaniach i potwierdzeniach oznacza jedną sztukę.
+
+Odczyt zwierzaka i lodówki, zakup jedzenia lub dodatków, wyjęcie porcji i karmienie zwracają w `inventory` stan portfela, zapasy oraz ich wspólną wersję. Lodówka stosuje te dane przed wyświetleniem potwierdzenia. Przy ponowieniu zakupu serwer zwraca bieżący stan. [Klient](../../utils/partnershipSync.ts) porównuje `pet_inventory_revision` dla tej samej pary niezależnie od `pet_care.revision`. Po zakończeniu gry widok zwierzaka pobiera stan przez `pet/read`.
 
 W zakładce **Zapasy** akcja `pet/take-food` sprawdza, czy porcja jest dostępna. [Jadalnia](../../components/DuoPetTab.vue) pokazuje ją obok zwierzaka i synchronizuje jej położenie przez [RTDB](../../composables/useDuoPetLive.ts). Odłożenie porcji kończy tę interakcję. Dopiero `pet/care` z `kind: food` zużywa jedną sztukę i aktualizuje statystyki we wspólnej transakcji. Dzięki temu przerwane karmienie zachowuje zapasy.
 

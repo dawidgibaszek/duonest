@@ -1,4 +1,4 @@
-import { ref, watch } from 'vue'
+import { ref, shallowReactive, watch } from 'vue'
 import { needsPairingOnboarding } from '~/composables/useDuoPersonalization'
 import { getFirebaseBridge as getDb } from '../useFirebaseBridge'
 import {
@@ -34,13 +34,14 @@ import {
   inferToastMetadata,
   createInitialProfile
 } from './utils'
-import type { DuoDailyDoodle, DuoDoodle, DuoDoodleStroke, SavingsContribution, SavingsGoal, WishlistItem, ToastType } from '~/types/duo'
+import type { DuoDailyDoodle, DuoDoodle, DuoDoodleStroke, SavingsContribution, WishlistItem, ToastType } from '~/types/duo'
 import { normalizeEventRecord } from '~/functions/src/eventRecord'
 import { isMinigameRoomId, MINIGAME_INVITE_MAX_AGE_MS, MINIGAME_LABELS, minigameInviteCollection, type MinigameName } from '~/functions/src/minigameInvite'
 import { combineWishlist, readWishlist, wishlistFilters } from './useWishlist'
 import { getPartnerNoun, conjugateVerbPast3rd, resolveGrammaticalGender } from './useGrammar'
 import { doodleDayKey } from '~/utils/duoDoodle'
 import { readPartnerPresence } from '~/utils/duoPresence'
+import { mergePartnership, refreshList } from '~/utils/partnershipSync'
 import { shoppingCategoryCollection, shoppingCategoryOrderId, type ShoppingCategoryRecord } from '~/utils/shoppingList'
 
 let activePartnershipChannel: any = null
@@ -49,7 +50,14 @@ let activePartnershipUid: string | null = null
 let nativeRealtimeSuspended = false
 const nativeAppForeground = ref(true)
 let partnershipDisposers: Array<() => void> = []
-let activeInitSyncPromise: Promise<void> | null = null
+export type RefreshSection = 'all' | 'tasks' | 'shopping' | 'events' | 'savings' | 'wishlist' | 'meals' | 'movies'
+const activeRefresh = new Map<string, Promise<void>>()
+const receivedLists = shallowReactive(new Set<string>())
+const listReady = (key: string) => receivedLists.has(key)
+watch([() => authUser.value?.id, () => currentUser.value.id, () => partnership.value?.id, isLoggingOut], () => {
+  receivedLists.clear()
+  activeRefresh.clear()
+}, { flush: 'sync' })
 let heartbeatTimer: any = null
 let lastHeartbeatSentAt = 0
 let minigameToastScope = ''
@@ -120,21 +128,6 @@ export function useRealtimeSync(options?: {
       type,
       duration
     }
-  }
-
-  const syncAllToStorage = () => {
-    saveToStorage('duonest_shopping', shoppingItems.value)
-    saveToStorage('duonest_tasks', tasksList.value)
-    saveToStorage('duonest_events', eventsList.value)
-    saveToStorage('duonest_nudges', nudgesList.value)
-    saveToStorage('duonest_wishlist', wishlistItems.value)
-    saveToStorage('duonest_movies', moviesList.value)
-    saveToStorage('duonest_meals', mealsList.value)
-    saveToStorage('duonest_milestones', milestonesList.value)
-    saveToStorage('duonest_savings_goals', savingsGoals.value)
-    saveToStorage('duonest_savings_contributions', savingsContributions.value)
-    if (partnership.value) saveToStorage('duonest_partnership', partnership.value)
-    if (partnerUser.value) saveToStorage('duonest_partner_user', partnerUser.value)
   }
 
   const broadcastToPartner = async (action: string, payload: any): Promise<void> => {
@@ -243,7 +236,7 @@ export function useRealtimeSync(options?: {
     return data ? normalizeDoodle<DuoDailyDoodle>(data) : null
   }
 
-  const subscribeToPartnershipRealtime = (pid: string) => {
+  const subscribeToPartnershipRealtime = (pid: string, verified?: { profile_id: string; partnership_id: string }) => {
     if (typeof window === 'undefined' || !pid || nativeRealtimeSuspended || needsPairingOnboarding.value) return
     const bridge = getDb()
     const uid = bridge.auth.currentUser?.uid
@@ -278,7 +271,12 @@ export function useRealtimeSync(options?: {
       }
       startPartnershipListeners(pid, uid, profileId, isCurrent)
     }
-    void connect()
+    // Session restoration has just checked the server membership and both
+    // profiles. A later reconnect still does its own fresh account check.
+    if (verified?.profile_id === profileId && verified.partnership_id === pid &&
+        currentUser.value.auth_user_id === uid && currentUser.value.partnership_id === pid) {
+      startPartnershipListeners(pid, uid, profileId, isCurrent)
+    } else void connect()
   }
 
   const startPartnershipListeners = (pid: string, uid: string, profileId: string, isCurrent: () => boolean) => {
@@ -364,7 +362,7 @@ export function useRealtimeSync(options?: {
     })
     partnershipDisposers.push(bridge.observeDocument('partnerships', pid, row => {
       if (!isCurrent() || !row) return
-      partnership.value = { ...partnership.value, ...row }
+      partnership.value = mergePartnership(partnership.value, row)
       saveToStorage('duonest_partnership', partnership.value)
 
       const partnerId = (row.partner1_id === profileId ? row.partner2_id : row.partner1_id) || null
@@ -403,6 +401,7 @@ export function useRealtimeSync(options?: {
 
     observe('shopping_items', rows => {
       shoppingItems.value = rows.sort(byNewest)
+      receivedLists.add('shopping')
       saveToStorage('duonest_shopping', shoppingItems.value)
     })
     partnershipDisposers.push(bridge.observeCollection(shoppingCategoryCollection(pid), {}, rows => {
@@ -420,10 +419,12 @@ export function useRealtimeSync(options?: {
     }))
     observe('tasks', rows => {
       tasksList.value = rows.filter(row => !row.deleted_at).sort(byNewest)
+      receivedLists.add('tasks')
       saveToStorage('duonest_tasks', tasksList.value)
     })
     observe('events', rows => {
       eventsList.value = rows.map(normalizeEventRecord).sort((a, b) => String(a.start_time).localeCompare(String(b.start_time)))
+      receivedLists.add('events')
       saveToStorage('duonest_events', eventsList.value)
     })
     observe('nudges', rows => {
@@ -436,10 +437,12 @@ export function useRealtimeSync(options?: {
     })
     observe('movies', rows => {
       moviesList.value = deduplicateMoviesList(rows.sort(byNewest))
+      receivedLists.add('movies')
       saveToStorage('duonest_movies', moviesList.value)
     })
     observe('meals', rows => {
       mealsList.value = rows.sort((a, b) => String(a.date).localeCompare(String(b.date)))
+      receivedLists.add('meals')
       saveToStorage('duonest_meals', mealsList.value)
     })
 
@@ -451,6 +454,7 @@ export function useRealtimeSync(options?: {
         wishParts.set(index, rows)
         if (wishParts.size !== wishQueries.length) return
         wishlistItems.value = combineWishlist([...wishParts.values()])
+        receivedLists.add('wishlist')
         saveToStorage('duonest_wishlist', wishlistItems.value)
       }))
     })
@@ -460,10 +464,12 @@ export function useRealtimeSync(options?: {
     function applyContributions() {
       if (!goalIds || !contributions) return
       savingsContributions.value = contributions.filter(item => goalIds!.has(item.goal_id)).sort(byNewest)
+      receivedLists.add('savings_contributions')
       saveToStorage('duonest_savings_contributions', savingsContributions.value)
     }
     observe('savings_goals', rows => {
       savingsGoals.value = rows.filter(row => !row.deleted_at).sort(byNewest)
+      receivedLists.add('savings_goals')
       goalIds = new Set(savingsGoals.value.map(row => row.id))
       saveToStorage('duonest_savings_goals', savingsGoals.value)
       applyContributions()
@@ -530,50 +536,54 @@ export function useRealtimeSync(options?: {
     }
   }
 
-  const loadPartnershipData = async (partnershipId: string, serverOnly = false): Promise<boolean> => {
+  const loadPartnershipData = async (pid: string, profileId: string, uid: string, section: RefreshSection) => {
     const bridge = getDb()
-    if (!bridge || !partnershipId || needsPairingOnboarding.value) return false
-    const profileId = currentUser.value.id
-    const uid = bridge.auth.currentUser?.uid
-    try {
-      const [shops, tasks, evts, ndgs, wishes, movs, mls, mlsList, svgGoals, svgContribs] = await Promise.all([
-        bridge.from('shopping_items', serverOnly).eq('partnership_id', partnershipId).order('created_at', { ascending: false }),
-        bridge.from('tasks', serverOnly).eq('partnership_id', partnershipId).order('created_at', { ascending: false }),
-        bridge.from('events', serverOnly).eq('partnership_id', partnershipId).order('start_time', { ascending: true }),
-        bridge.from('nudges', serverOnly).eq('partnership_id', partnershipId).order('created_at', { ascending: false }).limit(40),
-        readWishlist(partnershipId, profileId, uid, serverOnly).catch(error => {
-          if (serverOnly) throw error
-          return null
-        }),
-        bridge.from('movies', serverOnly).eq('partnership_id', partnershipId).order('created_at', { ascending: false }),
-        bridge.from('milestones', serverOnly).eq('partnership_id', partnershipId).order('created_at', { ascending: false }),
-        bridge.from('meals', serverOnly).eq('partnership_id', partnershipId).order('date', { ascending: true }),
-        bridge.from('savings_goals', serverOnly).eq('partnership_id', partnershipId).order('created_at', { ascending: false }),
-        bridge.from('savings_contributions', serverOnly).eq('partnership_id', partnershipId).order('created_at', { ascending: false })
-      ])
+    const account = bridge.auth.currentUser
+    const isCurrent = () => !isLoggingOut.value && !needsPairingOnboarding.value &&
+      account?.uid === uid && bridge.auth.currentUser === account && currentUser.value.id === profileId &&
+      currentUser.value.partnership_id === pid && partnership.value?.id === pid
 
-      if (serverOnly && [shops, tasks, evts, ndgs, movs, mls, mlsList, svgGoals, svgContribs].some(result => result.error)) return false
-      if (isLoggingOut.value || needsPairingOnboarding.value || bridge.auth.currentUser?.uid !== uid || currentUser.value.id !== profileId ||
-          (partnership.value?.id || currentUser.value.partnership_id) !== partnershipId) return false
-      if (shops.data) shoppingItems.value = shops.data
-      if (tasks.data) tasksList.value = tasks.data.filter((row: { deleted_at?: string }) => !row.deleted_at)
-      if (evts.data) eventsList.value = evts.data.map(normalizeEventRecord).sort((a: any, b: any) => String(a.start_time).localeCompare(String(b.start_time)))
-      if (ndgs.data) nudgesList.value = [...ndgs.data].sort(byNewest)
-      if (wishes) wishlistItems.value = wishes
-      if (movs?.data) moviesList.value = deduplicateMoviesList(movs.data)
-      if (mls?.data) milestonesList.value = mls.data
-      if (mlsList?.data) mealsList.value = mlsList.data
-      if (svgGoals?.data) savingsGoals.value = svgGoals.data.filter((goal: SavingsGoal & { deleted_at?: string }) => !goal.deleted_at)
-      if (svgContribs?.data) {
-        const activeGoals = new Set(savingsGoals.value.map(goal => goal.id))
-        savingsContributions.value = svgContribs.data.filter((entry: SavingsContribution) => activeGoals.has(entry.goal_id))
+    async function read(table: string, field = 'created_at', ascending = false) {
+      const query = bridge.from(table, true).eq('partnership_id', pid).order(field, { ascending })
+      if (table === 'nudges') query.limit(40)
+      const { data, error } = await query
+      if (error) throw error
+      return data as any[]
+    }
+
+    function load<T>(list: { value: T[] }, key: string, fetch: () => Promise<T[]>) {
+      if (section !== 'all' && section !== key && !(section === 'savings' && key.startsWith('savings_'))) {
+        return Promise.resolve()
       }
+      return refreshList(list, fetch, isCurrent, () => {
+        receivedLists.add(key)
+        saveToStorage('duonest_' + key, list.value)
+      })
+    }
 
-      syncAllToStorage()
-      return true
-    } catch (e) {
-      if (import.meta.dev) console.warn('Błąd ładowania danych partnerstwa:', e)
-      return false
+    // Only contributions depend on another list. All other views can render
+    // and persist their own response without waiting for the slowest query.
+    const goals = load(savingsGoals, 'savings_goals', async () =>
+      (await read('savings_goals')).filter(goal => !goal.deleted_at))
+    const results = await Promise.allSettled([
+      goals,
+      load(savingsContributions, 'savings_contributions', async () => {
+        const [entries] = await Promise.all([read('savings_contributions'), goals])
+        const ids = new Set(savingsGoals.value.map(goal => goal.id))
+        return entries.filter(entry => ids.has(entry.goal_id))
+      }),
+      load(shoppingItems, 'shopping', () => read('shopping_items')),
+      load(tasksList, 'tasks', async () => (await read('tasks')).filter(task => !task.deleted_at)),
+      load(eventsList, 'events', async () => (await read('events', 'start_time', true))
+        .map(normalizeEventRecord).sort((a, b) => String(a.start_time).localeCompare(String(b.start_time)))),
+      load(nudgesList, 'nudges', () => read('nudges')),
+      load(wishlistItems, 'wishlist', () => readWishlist(pid, profileId, uid, true)),
+      load(moviesList, 'movies', async () => deduplicateMoviesList(await read('movies'))),
+      load(milestonesList, 'milestones', () => read('milestones')),
+      load(mealsList, 'meals', () => read('meals', 'date', true))
+    ])
+    if (isCurrent() && section !== 'all' && results.some(result => result.status === 'rejected')) {
+      triggerToast('Nie udało się odświeżyć listy. Spróbuj ponownie.', { type: 'warning' })
     }
   }
 
@@ -611,38 +621,31 @@ export function useRealtimeSync(options?: {
     })
   }
 
-  const initFirebaseSync = async (force: boolean = false): Promise<void> => {
-    if (activeInitSyncPromise && !force) {
-      return activeInitSyncPromise
-    }
+  const initFirebaseSync = async (section: RefreshSection = 'all'): Promise<void> => {
+    const uid = authUser.value?.id
+    const pid = currentUser.value.partnership_id
+    const profileId = currentUser.value.id
+    if (isAuthLoading.value || isLoggingOut.value || !uid || !pid || !profileId || needsPairingOnboarding.value) return
+    const scope = JSON.stringify([uid, pid, profileId, section])
+    const existing = activeRefresh.get(scope)
+    if (existing) return existing
 
-    activeInitSyncPromise = (async () => {
-      const bridge = getDb()
-      if (!bridge || isAuthLoading.value || isLoggingOut.value || !authUser.value?.id) return
-
-      try {
-        const pid = currentUser.value.partnership_id
-        const profileId = currentUser.value.id
-        if (pid && profileId && !needsPairingOnboarding.value) {
-          await options?.loadPartnershipAndPartner?.(pid, profileId)
-          await loadPartnershipData(pid)
-          if (currentUser.value.id === profileId && currentUser.value.partnership_id === pid) {
-            subscribeToPartnershipRealtime(pid)
-          }
-        }
-
-        setupHeartbeat()
-        sendHeartbeat(false)
-      } catch (err) {
-        console.warn('Błąd podczas synchronizacji inicjalnej:', err)
-      }
-    })().finally(() => {
-      setTimeout(() => {
-        activeInitSyncPromise = null
-      }, 500)
+    subscribeToPartnershipRealtime(pid)
+    const done = (async () => {
+      const pair = section === 'all' || partnership.value?.id !== pid
+        ? options?.loadPartnershipAndPartner?.(pid, profileId) : undefined
+      if (partnership.value?.id !== pid && !(await pair)) return
+      if (authUser.value?.id !== uid || currentUser.value.id !== profileId || currentUser.value.partnership_id !== pid) return
+      await Promise.all([pair, loadPartnershipData(pid, profileId, uid, section)])
+    })().catch(error => {
+      if (import.meta.dev) console.warn('Partnership refresh failed', error)
     })
-
-    return activeInitSyncPromise
+    activeRefresh.set(scope, done)
+    try {
+      await done
+    } finally {
+      if (activeRefresh.get(scope) === done) activeRefresh.delete(scope)
+    }
   }
 
   return {
@@ -654,6 +657,7 @@ export function useRealtimeSync(options?: {
     readOwnDoodleForDay,
     subscribeToPartnershipRealtime,
     setNativeRealtimeActive,
+    listReady,
     initFirebaseSync
   }
 }

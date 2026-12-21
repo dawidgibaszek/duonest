@@ -84,6 +84,8 @@
                 <button
                   type="button"
                   class="wl-check"
+                  :disabled="savingWish(item.id)"
+                  :aria-busy="savingWish(item.id)"
                   :class="{ done: item.is_completed }"
                   :aria-label="item.is_completed ? 'Oznacz jako niekupione' : 'Oznacz jako kupione'"
                   @click="handleToggleCompleted(item.id)"
@@ -99,6 +101,7 @@
         </section>
 
         <!-- 2. EMPTY STATE VIEW (WHEN NO ITEMS) -->
+        <DuoListLoading v-else-if="!listReady('wishlist')" section="wishlist" />
         <div v-else key="wishlist-empty-state" class="wishlist-empty-state dn-card">
           <div class="empty-icon-wrap">
             <ion-icon :icon="ioniconsGiftOutline" />
@@ -454,7 +457,7 @@
 
 <script setup lang="ts">
 import { getFirebaseBridge } from '~/composables/useFirebaseBridge'
-import { ref, computed, onMounted, nextTick, reactive } from 'vue'
+import { ref, computed, nextTick, reactive } from 'vue'
 import {
   openOutline as ioniconsOpenOutline,
   pencilOutline as ioniconsPencilOutline,
@@ -495,6 +498,7 @@ const contentRef = ref<any>(null)
 
 const {
   wishlistItems,
+  savingWish,
   currentUser,
   partnerUser,
   partnership,
@@ -505,7 +509,7 @@ const {
   updateWishlistItem,
   deleteWishlistItem,
   toggleWishlistCompleted,
-  refreshWishlist,
+  initFirebaseSync, listReady,
   triggerToast
 } = useDuoState()
 
@@ -554,10 +558,6 @@ const resolveDefaultTarget = (): 'me' | 'partner' | 'together' => {
   if (activeFilter.value === 'together') return 'together'
   return 'me'
 }
-
-onMounted(async () => {
-  await refreshWishlist()
-})
 
 const formData = ref({
   title: '',
@@ -979,20 +979,18 @@ const handleDeleteItem = async (id: string, title?: string) => {
     navigator.vibrate([10, 30, 10])
   }
   deletingWishlistIds.value.add(id)
-  setTimeout(async () => {
-    try {
-      await deleteWishlistItem(id)
-      if (isModalOpen.value && editingItemId.value === id) {
-        closeModal()
-      }
-      await nextTick()
-      if (typeof window !== 'undefined') {
-        window.dispatchEvent(new Event('resize'))
-      }
-    } finally {
-      deletingWishlistIds.value.delete(id)
+  try {
+    if (!(await deleteWishlistItem(id))) return
+    if (isModalOpen.value && editingItemId.value === id) {
+      closeModal()
     }
-  }, 240)
+    await nextTick()
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new Event('resize'))
+    }
+  } finally {
+    deletingWishlistIds.value.delete(id)
+  }
 }
 
 // Open external URL in browser
@@ -1016,7 +1014,7 @@ const onImageError = (e: Event) => {
 }
 
 // Pull to refresh handler
-const handleRefresh = ionRefresh(refreshWishlist)
+const handleRefresh = ionRefresh(() => initFirebaseSync('wishlist'))
 
 // Target badge helpers
 const getTargetLabel = (item: WishlistItem): string => {

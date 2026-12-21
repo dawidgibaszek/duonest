@@ -21,7 +21,7 @@ export function useTasks(options: DuoActions) {
         ...details, action: 'tasks/create', id: newDocumentId('task_'), partnership_id: pid
       })
       if (partnership.value?.id !== pid) return null
-      if (!tasksList.value.some(task => task.id === newTask.id)) tasksList.value.unshift(newTask)
+      if (!tasksList.value.some(task => task.id === newTask.id)) tasksList.value = [newTask, ...tasksList.value]
       syncTasksToStorage()
       options.broadcastToPartner('TASK_ADD', newTask)
       options.triggerToast('Dodano zadanie')
@@ -47,8 +47,7 @@ export function useTasks(options: DuoActions) {
       })
       if (currentUser.value.id !== profileId || partnership.value?.id !== partnershipId) return false
 
-      const updated = tasksList.value.find(item => item.id === id)
-      if (updated) Object.assign(updated, result.task)
+      tasksList.value = tasksList.value.map(item => item.id === id ? { ...item, ...result.task } : item)
       currentUser.value.points = result.points
       syncTasksToStorage()
       saveToStorage('duonest_current_user', currentUser.value)
@@ -75,8 +74,7 @@ export function useTasks(options: DuoActions) {
       const { changes } = await getDb().callApi<{ changes: TaskEdit }>('/api/duo/mutate', { action: 'tasks/edit', id, ...details })
       if (partnership.value?.id !== pid) return false
 
-      const task = tasksList.value.find(item => item.id === id)
-      if (task) Object.assign(task, changes)
+      tasksList.value = tasksList.value.map(item => item.id === id ? { ...item, ...changes } : item)
       syncTasksToStorage()
       options.triggerToast('Zapisano zadanie')
       return true

@@ -256,14 +256,15 @@
           <p v-else>Jedna runda zużywa <strong>{{ MEMORY_ENTRY_ENERGY }}% energii</strong> zwierzaka.</p>
           <button v-for="game in arcadeGames" :key="game.id" type="button" class="briar-game-card dn-button-preview"
             :data-game="game.id" :class="{ 'has-invitation': showsGameInvitation(game.id) }"
+            :aria-label="savedGameRoom(game.id) ? `Pokaż wynik – ${game.label}` : undefined"
             :disabled="openingGame || !canOpenGame(game.id)" @click="openGame(game.id)">
             <span class="briar-game-copy">
               <strong>{{ game.label }}</strong>
               <span v-if="showsGameInvitation(game.id)">{{ waitingPlayerName }} czeka</span>
               <span v-else-if="!savedGameRoom(game.id)">{{ gameCardAction(game.id) }}</span>
               <span v-if="canOpenGame(game.id)" class="briar-game-play">
-                <ion-icon :icon="play" aria-hidden="true" />
-                {{ showsGameInvitation(game.id) ? 'Dołącz do Duo' : savedGameRoom(game.id) ? 'Sprawdź wynik' : 'Graj' }}
+                <ion-icon :icon="savedGameRoom(game.id) ? trophyOutline : play" aria-hidden="true" />
+                {{ showsGameInvitation(game.id) ? 'Dołącz' : savedGameRoom(game.id) ? 'Wynik' : 'Graj' }}
               </span>
             </span>
             <span v-if="game.id === 'petting' && pettingScores" class="briar-petting-records">
@@ -535,6 +536,7 @@ const pettingScores = shallowRef<Record<string, number> | null>()
 const activeGame = ref<ArcadeGame>()
 const openingGame = ref(false)
 const gameFinished = ref(false)
+watch(gameFinished, finished => { if (finished) void refresh() })
 const gameInProgress = ref(false)
 const memoryGame = ref<InstanceType<typeof DuoPetMemory>>()
 const sudokuGame = ref<InstanceType<typeof DuoPetSudoku>>()
@@ -1757,16 +1759,18 @@ ion-modal.briar-arcade-modal {
 }
 .briar-game-play {
   display: inline-flex;
-  gap: 6px;
+  white-space: nowrap;
+  gap: 5px;
   align-items: center;
-  margin-top: 8px;
-  padding: 9px 16px;
+  margin-top: 4px;
+  padding: 7px 12px;
+  font-size: .8125rem;
   border-radius: 999px;
   color: var(--dn-bg);
   background: var(--dn-ink);
   font-weight: 800;
 }
-.briar-game-play ion-icon { font-size: .8rem; }
+.briar-game-play ion-icon { flex: none; font-size: .875rem; }
 .briar-game-card.has-invitation { outline: 2px solid var(--dn-ink); }
 @media (min-width: 500px) {
   ion-modal.briar-arcade-modal { --width: 470px; }

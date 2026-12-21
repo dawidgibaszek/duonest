@@ -2,7 +2,7 @@ import type { DuoActions } from './useRealtimeSync'
 import { translateAppError } from '~/utils/errorTranslator'
 import { trackDuoEvent } from '~/composables/useDuoAnalytics'
 import { getFirebaseBridge as getDb } from '../useFirebaseBridge'
-import { mealsList, shoppingItems, currentUser, partnership } from './state'
+import { mealsList, mealPreview, shoppingItems, currentUser, partnership } from './state'
 import { newDocumentId, saveToStorage } from './utils'
 import type { MealItem, MealIngredient, ShoppingItem } from '~/types/duo'
 
@@ -28,8 +28,6 @@ const matchesRecipe = (meal: MealItem, recipe: SavedRecipeKey) => {
   const titles = [recipe.rawTitle, recipe.title, recipe.titlePl].map(lower).filter(Boolean)
   return titles.includes(lower(meal.title)) || titles.includes(lower(meal.titlePl))
 }
-
-let refreshMealsInFlight = false
 
 export function useMeals(options: DuoActions) {
   const syncMeals = () => saveToStorage('duonest_meals', mealsList.value)
@@ -80,11 +78,7 @@ export function useMeals(options: DuoActions) {
   const persistMealUpdate = async (meal: MealItem, updates: Pick<MealItem, 'is_completed' | 'completed_at'>) => {
     try {
       const patch = { ...updates, updated_at: new Date().toISOString() }
-      await getDb().updateById('meals', meal.id, patch)
-      if (partnership.value?.id !== meal.partnership_id) return false
-      mealsList.value = mealsList.value.map(item => item.id === meal.id ? { ...item, ...patch } : item)
-      syncMeals()
-      return true
+      return await mealPreview.save(meal, patch, () => getDb().updateById('meals', meal.id, patch), syncMeals)
     } catch {
       notifyFailure()
       return false
@@ -168,21 +162,5 @@ export function useMeals(options: DuoActions) {
     }
   }
 
-  const refreshMeals = async () => {
-    if (refreshMealsInFlight) return
-    const pid = partnership.value?.id
-    if (!pid) return
-    refreshMealsInFlight = true
-    try {
-      const { data, error } = await getDb().from('meals').eq('partnership_id', pid).order('date', { ascending: true })
-      if (!error && data && partnership.value?.id === pid) {
-        mealsList.value = data
-        syncMeals()
-      }
-    } finally {
-      refreshMealsInFlight = false
-    }
-  }
-
-  return { addMeal, toggleMealCompleted, deleteMeal, deleteSavedRecipe, addIngredientsToShopping, refreshMeals }
+  return { addMeal, toggleMealCompleted, deleteMeal, deleteSavedRecipe, addIngredientsToShopping }
 }

@@ -2,6 +2,7 @@ import { stopDuoLocation } from '~/composables/useDuoLocation'
 import { isNativeHistory, nativeHistoryStatus, stopLocationHistory } from '~/composables/useDuoLocationHistory'
 import { trackDuoEmailVerified, trackDuoSignup } from '~/composables/useDuoAnalytics'
 import { withDeadline } from '~/utils/asyncDeadline'
+import type { Partnership, Profile } from '~/types/duo'
 import { purgeShoppingOutboxes } from '~/utils/shoppingOutboxStorage'
 import { closeLocalAccountSession, connectAccountSession, disconnectAccountSession } from '~/composables/useAccountSessions'
 import { ACCOUNT_DELETION_RECEIPT_KEY, type AccountDeletionResult } from '~/utils/accountDeletion'
@@ -55,7 +56,9 @@ const leaveProtectedRoute = () => {
 }
 
 export function useAuthSession(options: {
-  loadPartnership: (pid: string, profileId: string, serverOnly: boolean) => Promise<boolean>
+  readPartnership: (pid: string, profileId: string, serverOnly: boolean) => Promise<{ nest: Partnership; partner: Profile } | undefined>
+  storePartnership: (nest: Partnership, partner: Profile, uid: string) => void
+  startRealtime: (pid: string, verified: { profile_id: string; partnership_id: string }) => void
   triggerToast: (message: string, opts?: { type: 'warning' }) => void
 }) {
   const clearAllDuoState = () => {
@@ -211,11 +214,17 @@ export function useAuthSession(options: {
       const member = await bridge.syncAccount(true)
       if (!stillSignedIn()) return false
       if (!member?.profile_id) throw new Error('Missing account profile')
-      const { data: profile, error } = await withDeadline(12000, () =>
-        bridge.from('profiles', true).eq('id', member.profile_id).maybeSingle().executeFetch())
+      // Membership supplies both IDs. Read in parallel but expose neither
+      // response until the session, profile and pair agree.
+      const { profile_id, partnership_id } = member
+      const [{ data: profile, error }, pair] = await Promise.all([
+        withDeadline(12000, () => bridge.from('profiles', true).eq('id', profile_id).maybeSingle().executeFetch()),
+        partnership_id ? withDeadline(12000, () => options.readPartnership(partnership_id, profile_id, true)) : undefined
+      ])
       if (!stillSignedIn()) return false
       if (error || profile?.auth_user_id !== user.id || !profile.pairing_code ||
           (profile.partnership_id || null) !== member.partnership_id) throw new Error('Profile membership is not ready')
+      if (partnership_id && !pair) throw new Error('Partnership data is not ready')
 
       purgeShoppingOutboxes(user.id, member.partnership_id
         ? { keepPartnershipId: member.partnership_id, keepProfileId: profile.id }
@@ -224,16 +233,15 @@ export function useAuthSession(options: {
         clearAllDuoState()
       }
       hydrateCurrentUserFromProfile(profile, user)
-      if (member.partnership_id) {
-        const loaded = await options.loadPartnership(member.partnership_id, profile.id, true)
-        if (!loaded) throw new Error('Partnership data is not ready')
-      }
+      if (pair) options.storePartnership(pair.nest, pair.partner, firebaseUser.uid)
       if (!stillSignedIn()) return false
       if (currentUser.value.partnership_id !== member.partnership_id) throw new Error('Membership changed during loading')
       retryDelay = 1500
       authRestoreFailed.value = false
-      // app.vue starts the collection listeners once identity and membership are confirmed.
       isAuthLoading.value = false
+      if (partnership_id && (import.meta.dev || isNativeApp())) {
+        options.startRealtime(partnership_id, { profile_id, partnership_id })
+      }
       return true
     } catch {
       return false
