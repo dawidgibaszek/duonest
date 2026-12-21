@@ -444,7 +444,7 @@ onUnmounted(() => {
 }
 .calendar-page > ion-header ion-toolbar { --background: var(--paper); --border-width: 0; --padding-start: 0; --padding-end: 0; }
 .calendar-page.section-page--calendar > ion-content.planner-bg {
-  --background: var(--paper);
+  --background: linear-gradient(to top, var(--ion-background-color) var(--padding-bottom), var(--paper) var(--padding-bottom));
   --padding-bottom: calc(78px + max(0px, env(safe-area-inset-bottom, 0px) - 12px));
 }
 .topbar, .planner { max-width: var(--limit); margin-inline: auto; color: var(--dn-ink); }
@@ -477,7 +477,8 @@ onUnmounted(() => {
 .marks i.done { background: var(--dn-muted); }
 .desktop-tools { display: none; }
 .dock {
-  background: var(--dn-bg); padding: 8px 15px 8px 20px; gap: 8px; border-top: 1px solid var(--hairline);
+  --dn-accent-ink: var(--dn-ink);
+  background: var(--ion-background-color); padding: 8px 15px 8px 20px; gap: 8px; border-top: 1px solid var(--dn-line);
   box-shadow: 0 -4px 16px rgba(var(--dn-ink-rgb), .035); border-radius: 20px 20px 0 0; position: relative;
 }
 .dock .next { flex: 1; min-width: 0; text-align: left; justify-content: flex-start; font-size: 12px; font-weight: 700; }

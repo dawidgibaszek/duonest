@@ -210,7 +210,13 @@
       </div>
 
       <!-- Message Text -->
-      <span :key="toast.id" ref="messageRef" class="toast-message">{{ toast.message }}</span>
+      <span
+        :key="toast.id"
+        ref="messageRef"
+        class="toast-message"
+        :title="toast.message"
+        @scroll="updateMessageEdges"
+      >{{ toast.message }}</span>
 
       <!-- Mini Dismiss Button -->
       <button
@@ -277,12 +283,19 @@ const cardTransformStyle = computed(() => {
   }
 })
 
+const updateMessageEdges = () => {
+  const message = messageRef.value
+  if (!message) return
+  message.classList.toggle('has-start', message.scrollLeft > 1)
+  message.classList.toggle('has-end', message.scrollLeft + message.clientWidth < message.scrollWidth - 1)
+}
+
 const startAutoDismissTimer = (duration: number) => {
   clearTimeout(timerId)
-  // Use the rendered lines so narrow screens and enlarged text get more reading time.
+  updateMessageEdges()
   const message = messageRef.value
-  const lines = message ? Math.round(message.scrollHeight / parseFloat(getComputedStyle(message).lineHeight)) : 1
-  const time = lines > 2 ? Math.max(duration, Math.min(lines * 1100, 10000)) : duration
+  const screens = message?.clientWidth ? Math.ceil(message.scrollWidth / message.clientWidth) : 1
+  const time = screens > 1 ? Math.max(duration, Math.min(screens * 2200, 10000)) : duration
   timerId = setTimeout(() => {
     triggerDismiss('up')
   }, time)
@@ -338,7 +351,7 @@ const triggerDismiss = (direction: 'up' | 'left' | 'right') => {
 const onTouchStart = (e: TouchEvent) => {
   if (exitClass.value || e.touches.length !== 1) return
   const message = messageRef.value
-  scrollableMessage = !!message && e.target === message && message.scrollHeight > message.clientHeight
+  scrollableMessage = !!message && e.target === message && message.scrollWidth > message.clientWidth
   startX = e.touches[0].clientX
   startY = e.touches[0].clientY
   isDragging.value = true
@@ -349,10 +362,10 @@ const onTouchMove = (e: TouchEvent) => {
   if (!isDragging.value || exitClass.value || e.touches.length !== 1) return
   const currentX = e.touches[0].clientX
   const currentY = e.touches[0].clientY
-  const deltaX = currentX - startX
-  // Leave vertical movement to the text scroller, but keep swipe-to-dismiss sideways.
-  const deltaY = scrollableMessage ? 0 : currentY - startY
-  if (scrollableMessage && Math.abs(currentY - startY) > Math.abs(deltaX)) return
+  // Long messages scroll horizontally. Swiping up still dismisses the toast.
+  const deltaX = scrollableMessage ? 0 : currentX - startX
+  const deltaY = currentY - startY
+  if (scrollableMessage && Math.abs(currentX - startX) > Math.abs(deltaY)) return
 
   const offsetY = deltaY < 0 ? deltaY : deltaY * 0.25
   dragX.value = deltaX
@@ -433,12 +446,14 @@ const onKeyDown = (e: KeyboardEvent) => {
 onMounted(() => {
   if (typeof window !== 'undefined') {
     window.addEventListener('keydown', onKeyDown)
+    window.addEventListener('resize', updateMessageEdges)
   }
 })
 
 onUnmounted(() => {
   if (typeof window !== 'undefined') {
     window.removeEventListener('keydown', onKeyDown)
+    window.removeEventListener('resize', updateMessageEdges)
   }
   clearTimeout(timerId)
 })
@@ -510,22 +525,20 @@ onUnmounted(() => {
   flex: 1 1 auto;
   min-width: 0;
   margin-block: 4px;
-  max-height: 50vh;
-  max-height: 50dvh;
-  max-height: round(down, 50dvh, 1lh);
-  overflow-y: auto;
-  overscroll-behavior: contain;
+  white-space: nowrap;
+  overflow: auto hidden;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  mask-image: linear-gradient(to right, transparent, black var(--fade-start, 0px), black calc(100% - var(--fade-end, 0px)), transparent);
   color: var(--dn-ink);
   font-size: 0.875rem;
   font-weight: 700;
   line-height: 1.4;
   text-align: start;
-  white-space: normal;
-  text-wrap: balance;
-  word-break: normal;
-  hyphens: none;
-  overflow-wrap: break-word;
 }
+.toast-message.has-start { --fade-start: 18px; }
+.toast-message.has-end { --fade-end: 18px; }
+.toast-message::-webkit-scrollbar { display: none; }
 .toast-close-btn {
   --dn-button-surface: var(--dn-button-state, transparent);
   --dn-button-ink: var(--dn-muted);
