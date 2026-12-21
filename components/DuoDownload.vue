@@ -8,14 +8,14 @@
         <h1>DuoNest</h1>
         <p>Jedno gniazdko dla Was dwojga.</p>
         <div class="download-actions">
-          <button type="button" class="download-badge dn-button-preview" disabled>
+          <a class="download-badge dn-button-preview" href="https://testflight.apple.com/join/65eqqkxe">
             <ion-icon :icon="logoApple" aria-hidden="true" />
-            <span><small>Download on the</small><strong>App Store</strong></span>
-          </button>
-          <a class="download-badge dn-button-preview" href="https://play.google.com/apps/internaltest/4701717277142859380">
-            <ion-icon :icon="logoGooglePlaystore" aria-hidden="true" />
-            <span><small>Pobierz w</small><strong>Google Play</strong></span>
+            <span><small>Pobierz betę iOS przez</small><strong>TestFlight</strong></span>
           </a>
+          <button type="button" class="download-badge" disabled>
+            <ion-icon :icon="logoGooglePlaystore" aria-hidden="true" />
+            <span><small>Android · testy zamknięte</small><strong>Google Play</strong></span>
+          </button>
         </div>
         <DuoLegalLinks :local="localLegalLinks" />
       </div>
@@ -73,16 +73,17 @@ defineProps<{ localLegalLinks?: boolean }>()
   background: var(--dn-ink);
   color: var(--dn-bg);
   min-height: 52px;
-  min-width: 145px;
+  width: min(100%, 210px);
+  box-sizing: border-box;
   text-align: left;
   text-decoration: none;
 }
 
-.download-badge:disabled { opacity: .72; cursor: default; }
+.download-badge:disabled { background: var(--dn-cream); color: var(--dn-muted); opacity: 1; cursor: not-allowed; }
 .download-badge[href]:hover { opacity: .88; }
 .download-badge:focus-visible { outline: 2px solid var(--dn-ink); outline-offset: 3px; }
 .download-badge ion-icon { flex: 0 0 auto; font-size: 25px; }
 .download-badge small, .download-badge strong { display: block; line-height: 1.12; color: inherit; }
-.download-badge small { font-size: 10px; }
+.download-badge small { font-size: 11px; margin-bottom: 3px; }
 .download-badge strong { font-size: 17px; }
 </style>

@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>DuoNest – otwarta beta na iOS</title>
+  <meta name="description" content="Jedno gniazdko dla Was dwojga. Dołącz do otwartej bety DuoNest na iOS przez TestFlight.">
+  <meta name="theme-color" content="#fce1ee">
+  <meta property="og:image" content="https://duonestapp.pl/icon.png">
+  <link rel="icon" href="/logo.svg?v=4" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=4">
+  <style>
+    @font-face {
+      font-family: Nunito;
+      font-weight: 400 900;
+      font-display: swap;
+      src: url(/fonts/nunito-latin.woff2) format('woff2');
+    }
+    @font-face {
+      font-family: Nunito;
+      font-weight: 400 900;
+      font-display: swap;
+      src: url(/fonts/nunito-latin-ext.woff2) format('woff2');
+      unicode-range: U+0100-024F, U+1E00-1EFF;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      min-height: 100svh;
+      display: grid;
+      place-items: center;
+      padding: 24px 16px;
+      background: #fce1ee;
+      color: #24221f;
+      font: 500 1rem/1.45 Nunito, system-ui, sans-serif;
+    }
+    main {
+      width: min(100%, 620px);
+      padding: clamp(32px, 7vw, 64px) clamp(16px, 5vw, 48px);
+      border: 1px solid #e9d4df;
+      border-radius: 36px;
+      text-align: center;
+      background: #fff;
+    }
+    img { width: clamp(108px, 24vw, 144px); height: auto; padding: 12px; border-radius: 28%; background: #fce1ee; }
+    h1 { font-size: clamp(2.6rem, 8vw, 4rem); line-height: 1.1; font-weight: 800; letter-spacing: -.04em; margin: 16px 0 8px; }
+    p { margin: 0 0 30px; color: #6d5e67; font-size: clamp(.95rem, 3vw, 1.125rem); }
+    .downloads, nav { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; }
+    .downloads > * {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      width: min(100%, 232px);
+      padding: 12px;
+      background: #24221f;
+      color: white;
+      border: 1px solid transparent;
+      border-radius: 16px;
+      font: inherit;
+      text-decoration: none;
+      text-align: left;
+    }
+    .downloads a:hover { background: #49373f; }
+    .downloads button:disabled { background: #fff1f7; border-color: #e9d4df; color: #6d5e67; opacity: 1; cursor: not-allowed; }
+    svg { flex: none; width: 26px; height: 26px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+    small, strong { display: block; }
+    small { font-size: .8rem; font-weight: 600; }
+    strong { font-size: 1rem; font-weight: 800; }
+    nav { gap: 0 16px; margin-top: 20px; font-size: .875rem; }
+    nav a { display: flex; align-items: center; min-height: 44px; color: inherit; text-underline-offset: .2em; }
+    a:focus-visible { outline: 3px solid #8e3567; outline-offset: 4px; }
+  </style>
+</head>
+<body>
+  <main>
+    <img src="/logo.svg" alt="" width="144" height="144">
+    <h1>DuoNest</h1>
+    <p>Jedno gniazdko dla Was dwojga.</p>
+    <div class="downloads">
+      <a href="https://testflight.apple.com/join/65eqqkxe">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></svg>
+        <span><small>Otwarta beta na iOS</small><strong>Pobierz w TestFlight</strong></span>
+      </a>
+      <button type="button" disabled>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="3"/><path d="M7 10V7a5 5 0 0 1 10 0v3m-5 5v2"/></svg>
+        <span><small>Android · testy zamknięte</small><strong>Google Play</strong></span>
+      </button>
+    </div>
+    <nav aria-label="Informacje o DuoNest">
+      <a href="/polityka-prywatnosci">Polityka prywatności</a>
+      <a href="/regulamin">Regulamin</a>
+      <a href="/pomoc">Pomoc i kontakt</a>
+    </nav>
+  </main>
+</body>
+</html>
