@@ -37,6 +37,7 @@ test('a renewal awards points once across both partners, with no effect from leg
   const people = partnerIds.map(uid => db.doc(`profiles/${uid}`))
   const pair = db.doc(`partnerships/${id}`)
   const task = db.doc(`tasks/${id}`)
+  const scheduled = db.doc(`tasks/${randomUUID()}`)
   const fixtures = new Map([
     [pair, { partner1_id: partnerIds[0], partner2_id: partnerIds[1] }],
     [task, { partnership_id: id, is_completed: false, is_recurring: true, recurrence_interval: 'custom:1', points: 15 }],
@@ -73,6 +74,31 @@ test('a renewal awards points once across both partners, with no effect from leg
       assigned_to: partnerIds[1], is_recurring: false, recurrence_interval: 'none', points: 25
     }
     await assert.rejects(mutateDuoData(db, 'outsider', newDetails), { status: 403 })
+    const reminder_at = new Date(Date.now() + 3600000).toISOString()
+    const deadline_at = new Date(Date.now() + 7200000).toISOString()
+    const edit = changes => mutateDuoData(db, partnerIds[0], { ...newDetails, ...changes })
+    const create = changes => mutateDuoData(db, partnerIds[0], {
+      ...newDetails, action: 'tasks/create', id: scheduled.id, partnership_id: id, ...changes
+    })
+    await assert.rejects(create({ deadline_at: previous }), { status: 400 })
+    await assert.rejects(create({ reminder_at: previous }), { status: 400 })
+    await assert.rejects(create({ partnership_id: 'other' }), { status: 403 })
+    await assert.rejects(create({ reminder_at: deadline_at, deadline_at: reminder_at }), { status: 400 })
+    const created = (await create({ reminder_at, deadline_at, is_completed: true, points_awarded: 25 })).task
+    assert.equal(created.created_by, partnerIds[0])
+    assert.equal(created.is_completed, false)
+    assert.equal(created.points_awarded, 0)
+    assert.equal((await scheduled.get()).get('deadline_at'), deadline_at)
+    await assert.rejects(edit({ deadline_at: previous }), { status: 400 })
+    await assert.rejects(edit({ reminder_at: 'tomorrow' }), { status: 400 })
+    await assert.rejects(edit({ reminder_at: previous }), { status: 400 })
+    await assert.rejects(edit({ reminder_at: deadline_at, deadline_at: reminder_at }), { status: 400 })
+    assert.equal((await edit({ reminder_at, deadline_at })).changes.reminder_at, reminder_at)
+    await task.update({ reminder_sent_for: reminder_at })
+    await edit({})
+    assert.equal((await task.get()).get('reminder_sent_for'), reminder_at)
+    await edit({ reminder_at: null, deadline_at: null })
+    assert.equal((await task.get()).get('reminder_sent_for'), null)
     await assert.rejects(mutateDuoData(db, partnerIds[0], { ...newDetails, assigned_to: 'outsider' }), { status: 400 })
     await assert.rejects(mutateDuoData(db, partnerIds[0], { ...newDetails, points: 500 }), { status: 400 })
     await assert.rejects(mutateDuoData(db, partnerIds[0], { ...newDetails, is_recurring: true, recurrence_interval: 'custom:0' }), { status: 400 })
@@ -88,6 +114,7 @@ test('a renewal awards points once across both partners, with no effect from leg
     assert.equal((await complete(partnerIds[1], newCompletion)).task.completed_at, newCompletion)
     assert.equal(await points(), 30)
   } finally {
+    await scheduled.delete()
     await Promise.allSettled([...fixtures.keys()].map(ref => ref.delete()))
     await deleteApp(app)
   }

@@ -100,34 +100,76 @@ const resolvePublicAddress = async (hostname: string) => {
   return { normalizedHost, address: selectedAddress }
 }
 
+export async function readLimitedResponseText(
+  response: Pick<Awaited<ReturnType<typeof undiciFetch>>, 'headers' | 'body'>,
+  maxBytes: number
+) {
+  const contentLength = Number(response.headers.get('content-length'))
+  if (Number.isFinite(contentLength) && contentLength > maxBytes) {
+    await response.body?.cancel()
+    throw new Error('Odpowiedź strony przekracza dozwolony rozmiar.')
+  }
+
+  const reader = response.body?.getReader()
+  if (!reader) return ''
+
+  const decoder = new TextDecoder()
+  const chunks: string[] = []
+  let byteLength = 0
+  try {
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done) break
+      byteLength += value.byteLength
+      if (byteLength > maxBytes) {
+        await reader.cancel()
+        throw new Error('Odpowiedź strony przekracza dozwolony rozmiar.')
+      }
+      chunks.push(decoder.decode(value, { stream: true }))
+    }
+    return chunks.join('') + decoder.decode()
+  } finally {
+    reader.releaseLock()
+  }
+}
+
 export async function fetchPublicUrl(urlInput: string | URL, options: SafeFetchOptions = {}): Promise<SafeFetchResponse> {
   const url = new URL(urlInput)
   if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) {
     throw new Error('Dozwolone są wyłącznie publiczne adresy HTTP/HTTPS bez danych logowania.')
   }
 
-  const { normalizedHost, address } = await resolvePublicAddress(url.hostname)
-  const maxBytes = Math.max(1, options.maxBytes || 1_500_000)
+  const maxBytes = Math.max(1, options.maxBytes ?? 1_500_000)
   const controller = new AbortController()
-  const timeout = setTimeout(() => controller.abort(), Math.max(1000, options.timeoutMs || 8000))
-  const dispatcher = new Agent({
-    connect: {
-      lookup: (requestedHost: string, lookupOptions: any, callback: (...args: any[]) => void) => {
-        if (requestedHost.toLowerCase() !== normalizedHost) {
-          callback(new Error('Host połączenia różni się od zweryfikowanego hosta.'))
-          return
-        }
+  const timeout = setTimeout(() => {
+    controller.abort(new DOMException('Przekroczono czas pobierania strony.', 'TimeoutError'))
+  }, Math.max(1, options.timeoutMs ?? 8000))
 
-        if (lookupOptions?.all) {
-          callback(null, [address])
-        } else {
-          callback(null, address.address, address.family)
+  let dispatcher: Agent | undefined
+  try {
+    const { normalizedHost, address } = await Promise.race([
+      resolvePublicAddress(url.hostname),
+      new Promise<never>((_, reject) => {
+        controller.signal.addEventListener('abort', () => reject(controller.signal.reason), { once: true })
+      })
+    ])
+    controller.signal.throwIfAborted()
+    dispatcher = new Agent({
+      connect: {
+        lookup: (requestedHost: string, lookupOptions: any, callback: (...args: any[]) => void) => {
+          if (requestedHost.toLowerCase() !== normalizedHost) {
+            callback(new Error('Host połączenia różni się od zweryfikowanego hosta.'))
+            return
+          }
+
+          if (lookupOptions?.all) {
+            callback(null, [address])
+          } else {
+            callback(null, address.address, address.family)
+          }
         }
       }
-    }
-  } as any)
-
-  try {
+    } as any)
     const response = await undiciFetch(url, {
       method: 'GET',
       headers: options.headers,
@@ -136,36 +178,8 @@ export async function fetchPublicUrl(urlInput: string | URL, options: SafeFetchO
       dispatcher
     } as any)
 
-    const contentLength = Number(response.headers.get('content-length'))
-    if (Number.isFinite(contentLength) && contentLength > maxBytes) {
-      await response.body?.cancel()
-      throw new Error('Odpowiedź strony przekracza dozwolony rozmiar.')
-    }
-
-    const reader = response.body?.getReader()
-    const chunks: Uint8Array[] = []
-    let byteLength = 0
-
-    if (reader) {
-      while (true) {
-        const { done, value } = await reader.read()
-        if (done) break
-        byteLength += value.byteLength
-        if (byteLength > maxBytes) {
-          await reader.cancel()
-          throw new Error('Odpowiedź strony przekracza dozwolony rozmiar.')
-        }
-        chunks.push(value)
-      }
-    }
-
-    const body = new Uint8Array(byteLength)
-    let offset = 0
-    for (const chunk of chunks) {
-      body.set(chunk, offset)
-      offset += chunk.byteLength
-    }
-    const text = new TextDecoder().decode(body)
+    if (!response.ok) await response.body?.cancel()
+    const text = response.ok ? await readLimitedResponseText(response, maxBytes) : ''
 
     return {
       status: response.status,
@@ -175,6 +189,6 @@ export async function fetchPublicUrl(urlInput: string | URL, options: SafeFetchO
     }
   } finally {
     clearTimeout(timeout)
-    await dispatcher.close().catch(() => {})
+    await dispatcher?.close().catch(() => {})
   }
 }

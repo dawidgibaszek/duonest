@@ -45,14 +45,8 @@ export async function downloadCalendar(url: string, validators: Validators = {})
   if (previous.etag) headers['If-None-Match'] = previous.etag
   if (previous.lastModified) headers['If-Modified-Since'] = previous.lastModified
 
-  // fetchPublicUrl pins a verified public address and caps decoded bytes. Its
-  // transfer timeout starts after DNS, so also bound the caller's total wait.
-  let timer: ReturnType<typeof setTimeout>
   try {
-    const response = await Promise.race([
-      fetchPublicUrl(target, { headers, maxBytes: 2 * 1024 * 1024, timeoutMs: 8000 }),
-      new Promise<never>((_, reject) => { timer = setTimeout(() => reject(unavailable()), 10000) })
-    ])
+    const response = await fetchPublicUrl(target, { headers, maxBytes: 2 * 1024 * 1024, timeoutMs: 8000 })
     const current = safeValidators({
       etag: response.headers.get('etag'),
       lastModified: response.headers.get('last-modified')
@@ -68,7 +62,5 @@ export async function downloadCalendar(url: string, validators: Validators = {})
   } catch {
     // URL query strings can contain credentials. Do not propagate provider errors.
     throw unavailable()
-  } finally {
-    clearTimeout(timer)
   }
 }

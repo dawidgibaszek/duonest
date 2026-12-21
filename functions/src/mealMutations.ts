@@ -1,5 +1,6 @@
 import type { Firestore, Transaction } from 'firebase-admin/firestore'
 import { DuoDataError, type PartnershipAccess } from './partnershipAccess'
+import { httpUrl } from './httpUrl'
 
 export const MAX_MEAL_INGREDIENTS = 50
 
@@ -11,6 +12,14 @@ function recipeText(value: unknown, limit: number) {
   if (value == null) return ''
   if (typeof value !== 'string' || value.length > limit) invalidRecipe()
   return value
+}
+
+function recipeUrl(value: unknown) {
+  const text = recipeText(value, 2048).trim()
+  if (!text) return ''
+  const url = httpUrl(text)
+  if (!url) throw new DuoDataError(400, 'Podaj poprawny adres HTTP lub HTTPS w przepisie.')
+  return url
 }
 
 export async function saveMealRecipe(
@@ -47,11 +56,11 @@ export async function saveMealRecipe(
     category: recipeText(body.category, 100),
     area: recipeText(body.area, 100),
     cook_id: recipeText(body.cook_id, 160) || 'me',
-    image_url: recipeText(body.image_url, 2048),
+    image_url: recipeUrl(body.image_url),
     api_id: recipeText(body.api_id, 160),
     instructions: recipeText(body.instructions, 3000),
-    youtube_url: recipeText(body.youtube_url, 2048),
-    recipe_url: recipeText(body.recipe_url, 2048),
+    youtube_url: recipeUrl(body.youtube_url),
+    recipe_url: recipeUrl(body.recipe_url),
     is_completed: date ? false : old?.is_completed === true,
     completed_at: date ? null : old?.completed_at ?? null,
     is_saved_recipe: true,

@@ -12,9 +12,10 @@ import cors from 'cors'
 import { getCalendarFeed, updateCalendarSubscription } from './calendarCore'
 import { manageCalendarSources, syncDueCalendarSources } from './calendarSources'
 import { mutateDuoData } from './duoMutations'
-import { DuoDataError } from './partnershipAccess'
+import { sendDueTaskReminders } from './taskReminders'
+import { documentId, DuoDataError } from './partnershipAccess'
 import { processScrape } from './wishlistScraper'
-import { syncAccount, pairWithCode, disconnectPartnership, resolveCallerProfile, mirrorMembership, pairingRetryAfter } from './duoAccount'
+import { syncAccount, pairWithCode, disconnectPartnership, finishPartnershipRevocation, resolveCallerProfile, mirrorMembership, pairingRetryAfter } from './duoAccount'
 import { refreshPartnerProfile } from './partnerProfile'
 import { readProfileAvatar, writeProfileAvatar } from './profileAvatar'
 import { AVATAR_MIME_TYPES, MAX_AVATAR_BYTES, isAvatarMimeType } from './avatarFormats'
@@ -114,7 +115,7 @@ export const completeDuoDisconnection = region('europe-west1').runWith({ failure
     if (typeof uid !== 'string' || !uid) return
     const rtdb = getRtdb()
     if (!rtdb) throw new Error('Realtime Database is unavailable')
-    await disconnectPartnership(db, rtdb, { uid }, context.params.pid)
+    await finishPartnershipRevocation(db, rtdb, uid, context.params.pid)
   })
 
 export const clearShoppingCategoryMemory = region('europe-west1').runWith({ failurePolicy: true })
@@ -174,6 +175,12 @@ export const pollPartnerLocationWidgets = region('europe-west1')
   .runWith({ secrets: ['APNS_KEY_PRODUCTION', 'APNS_KEY_SANDBOX'], timeoutSeconds: 120, maxInstances: 1 })
   .pubsub.schedule('every 1 minutes').timeZone('Etc/UTC').onRun(async () => {
     if (process.env.FUNCTIONS_EMULATOR !== 'true') await scheduleWidgetLocationRequests(db, auth, getMessaging())
+  })
+
+export const deliverTaskReminders = region('europe-west1')
+  .runWith({ serviceAccount: apiServiceAccount, timeoutSeconds: 120, maxInstances: 1 })
+  .pubsub.schedule('every 1 minutes').timeZone('Etc/UTC').onRun(async () => {
+    if (process.env.FUNCTIONS_EMULATOR !== 'true') await sendDueTaskReminders(db, getMessaging())
   })
 
 export const refreshPartnerLocationWidgetFailures = region('europe-west1')
@@ -417,9 +424,9 @@ app.get('/api/avatar/:id', requireAuth, async (req: any, res) => {
   }
 })
 
-app.post('/api/avatar', requireAuth, express.raw({ type: AVATAR_MIME_TYPES, limit: MAX_AVATAR_BYTES }), async (req: any, res) => {
+const avatarLimit = limit('avatar', 10, 'avatar_rate_limited')
+app.post('/api/avatar', requireAuth, avatarLimit, express.raw({ type: AVATAR_MIME_TYPES, limit: MAX_AVATAR_BYTES }), async (req: any, res) => {
   res.set('Cache-Control', 'no-store')
-  if (!allowPush(`avatar:${req.user.uid}`, 10)) return res.status(429).json({ error: 'avatar_rate_limited' })
   try {
     await requireCommunityTerms(db, req.user.uid)
     const type = req.get('Content-Type')?.split(';', 1)[0].trim().toLowerCase()
@@ -435,9 +442,8 @@ app.post('/api/avatar', requireAuth, express.raw({ type: AVATAR_MIME_TYPES, limi
   }
 })
 
-app.delete('/api/avatar', requireAuth, async (req: any, res) => {
+app.delete('/api/avatar', requireAuth, avatarLimit, async (req: any, res) => {
   res.set('Cache-Control', 'no-store')
-  if (!allowPush(`avatar:${req.user.uid}`, 10)) return res.status(429).json({ error: 'avatar_rate_limited' })
   try {
     res.json(await writeProfileAvatar(db, req.user.uid, null))
   } catch (error) {
@@ -480,7 +486,7 @@ app.post('/api/calendar/subscription', requireAuth, async (req: any, res) => {
 
 app.post('/api/duo/mutate', requireAuth, async (req: any, res) => {
   try {
-    if (['tasks/edit', 'savings/create', 'savings/update', 'savings/deposit', 'meals/save'].includes(req.body?.action)) {
+    if (['tasks/create', 'tasks/edit', 'savings/create', 'savings/update', 'savings/deposit', 'meals/save'].includes(req.body?.action)) {
       await requireCommunityTerms(db, req.user.uid)
       checkCommunityText(req.body)
     }
@@ -499,27 +505,15 @@ app.post('/api/duo/mutate', requireAuth, async (req: any, res) => {
 // -----------------------------------------------------------------------------
 // 4. POWIADOMIENIA PUSH – Web Push (PWA) + FCM (aplikacja iOS), see pushCore.ts
 // -----------------------------------------------------------------------------
-const pushLimiter = new Map<string, number[]>()
-const allowPush = (key: string, max: number) => {
-  const now = Date.now()
-  const recent = (pushLimiter.get(key) || []).filter(t => now - t < 60_000)
-  if (recent.length >= max) return false
-  recent.push(now)
-  pushLimiter.set(key, recent)
-  return true
-}
 const PUSH_LIMITS: Record<PushAction, number> = { subscribe: 20, unsubscribe: 20, send: 30, test: 6 }
 
-app.post('/api/diagnostics/:platform', requireAuth, async (req: any, res) => {
+app.post('/api/diagnostics/:platform', requireAuth, limit('diagnostics', 5, 'too_many_diagnostics_batches'), async (req: any, res) => {
   const { platform } = req.params
   if (platform !== 'ios' && platform !== 'android') return res.sendStatus(404)
   if (res.locals.duoPlatform && res.locals.duoPlatform !== platform) return res.sendStatus(403)
   const reports = req.body?.reports
   if (!Array.isArray(reports) || reports.length === 0 || reports.length > 8) {
     return res.status(400).json({ error: 'invalid_diagnostics_batch' })
-  }
-  if (!allowPush(`diagnostics:${req.user.uid}`, 5)) {
-    return res.status(429).json({ error: 'too_many_diagnostics_batches' })
   }
   try {
     await storeNativeDiagnosticReports(db, platform, reports)
@@ -686,7 +680,8 @@ app.post('/api/pairing/pair', requireAuth, async (req: any, res) => {
 
 app.post('/api/pairing/disconnect', requireAuth, async (req: any, res) => {
   try {
-    res.json(await disconnectPartnership(db, getRtdb(), decodedUser(req)))
+    const expected = req.body?.partnershipId === undefined ? undefined : documentId(req.body.partnershipId)
+    res.json(await disconnectPartnership(db, getRtdb(), decodedUser(req), expected))
   } catch (err) {
     respondToDataError(res, err)
   }

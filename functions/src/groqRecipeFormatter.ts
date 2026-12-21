@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import type { ScrapedRecipeData } from './recipeScraper'
+import { readLimitedResponseText } from './safeExternalFetch'
 
 const ALLOWED_CATEGORIES = [
   'Śniadania',
@@ -168,22 +169,17 @@ Zasady formatowania:
               }
             ]
           }),
-          signal: AbortSignal.timeout(attemptTimeout)
+          signal: AbortSignal.timeout(attemptTimeout),
+          redirect: 'error'
         })
 
-        if (response.status === 404) {
-          // Model not found or not available in current Groq account, fallback to next model
-          console.warn(`[Groq AI] Model ${model} not available (404), trying fallback model...`)
-          continue
-        }
-
         if (!response.ok) {
-          const errDetail = await response.text().catch(() => '')
-          console.warn(`[Groq AI] Request returned status ${response.status} for model ${model}: ${errDetail}`)
+          await response.body?.cancel()
+          console.warn(`[Groq AI] Request returned status ${response.status}`)
           continue
         }
 
-        const data = await response.json()
+        const data = JSON.parse(await readLimitedResponseText(response, 256_000))
         const content = data?.choices?.[0]?.message?.content
         if (!content) {
           continue
@@ -201,8 +197,8 @@ Zasady formatowania:
         if (parsed && typeof parsed === 'object') {
           break
         }
-      } catch (err: any) {
-        console.warn(`[Groq AI] Attempt failed with model ${model}:`, err?.message || err)
+      } catch (err) {
+        console.warn('[Groq AI] Attempt failed:', err instanceof Error ? err.name : typeof err)
         continue
       }
     }
@@ -287,9 +283,9 @@ Zasady formatowania:
       instructions: formattedInstructions,
       aiFormatted: true
     }
-  } catch (err: any) {
+  } catch (err) {
     // Fail-safe: if Groq is slow, unavailable, or errors out, continue with scraped recipe
-    console.warn('[Groq AI] Recipe formatting bypassed:', err?.message || err)
+    console.warn('[Groq AI] Recipe formatting bypassed:', err instanceof Error ? err.name : typeof err)
     return scraped
   }
 }

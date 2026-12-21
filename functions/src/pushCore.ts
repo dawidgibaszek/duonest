@@ -44,7 +44,7 @@ const fail = (status: number, error: string): PushResult => ({ status, body: { s
 const COLLECTION = 'push_subscriptions'
 const WIDGET_COLLECTION = 'widget_push_tokens'
 const TTL_SECONDS = 60 * 60 * 24
-const SETTING_KEYS = ['nudges', 'mood', 'calendar', 'shopping', 'tasks', 'meals', 'partnerOnline', 'wishlist', 'savings', 'minigames', 'sound', 'vibrate']
+const SETTING_KEYS = ['nudges', 'mood', 'calendar', 'shopping', 'tasks', 'taskReminders', 'meals', 'partnerOnline', 'wishlist', 'savings', 'minigames', 'sound', 'vibrate']
 
 const webDocId = (endpoint: string) => sha256Hex(endpoint)
 const fcmDocId = (token: string) => sha256Hex('fcm:' + token)
@@ -170,6 +170,8 @@ async function subscribe(db: Db, caller: PushCaller, body: any): Promise<PushRes
   }
   const ref = db.collection(COLLECTION).doc(webDocId(endpoint))
   const settings = cleanSettings(body.settings)
+  const webSettings = Object.fromEntries(['minigames', 'tasks', 'taskReminders'].flatMap(key =>
+    typeof settings?.[key] === 'boolean' ? [[key, settings[key]]] : []))
   await ref.set({
     ...base,
     id: ref.id,
@@ -177,7 +179,7 @@ async function subscribe(db: Db, caller: PushCaller, body: any): Promise<PushRes
     endpoint,
     p256dh: sub.keys.p256dh.slice(0, 256),
     auth: sub.keys.auth.slice(0, 256),
-    ...(typeof settings?.minigames === 'boolean' ? { settings: { minigames: settings.minigames } } : {})
+    ...(Object.keys(webSettings).length ? { settings: webSettings } : {})
   }, { merge: true })
   return ok({ success: true, id: ref.id })
 }
@@ -240,8 +242,9 @@ function fcmFailureMessage(code: string, platform?: string) {
 async function deliverToDevice(messaging: Messaging, doc: any, n: OutgoingNotification, respectSettings: boolean): Promise<{ success: boolean; error?: string }> {
   const sub = doc.data() || {}
   const settings = sub.settings || {}
+  const enabled = n.category === 'taskReminders' ? settings.taskReminders ?? settings.tasks : settings[n.category]
 
-  if (sub.enabled === false || (respectSettings && settings[n.category] === false)) return { success: false }
+  if (sub.enabled === false || (respectSettings && enabled === false)) return { success: false }
   const ttlSeconds = n.ttlSeconds ?? TTL_SECONDS
 
   if (sub.type === 'fcm' || sub.fcm_token) {
@@ -322,6 +325,17 @@ async function deliverToProfile(db: Db, messaging: Messaging, profileId: string,
   const sentCount = results.filter(r => r.success).length
   const failed = results.find(r => !r.success && r.error)
   return { sentCount, totalDevices: subs.size, message: failed?.error }
+}
+
+export function notifyTaskReminder(db: Db, messaging: Messaging, profileId: string) {
+  return deliverToProfile(db, messaging, profileId, {
+    title: 'Przypomnienie o zadaniu',
+    body: 'Na liście zadań masz ustawione przypomnienie.',
+    url: '/tabs/tasks',
+    category: 'taskReminders',
+    action: 'TASK_REMINDER',
+    ttlSeconds: 60 * 60
+  }, true)
 }
 
 export async function notifyMinigameInvite(db: Db, messaging: Messaging, pid: string, game: MinigameName, roomId: unknown) {

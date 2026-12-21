@@ -68,8 +68,9 @@ export function stopHistoryForPair(db: Firestore, tx: Transaction, uid: string) 
 }
 
 function enabled() {
-  return locationHistoryEnabled.value() ||
-    (process.env.FUNCTIONS_EMULATOR === 'true' && process.env.GCLOUD_PROJECT === 'demo-duonest')
+  if (process.env.FUNCTIONS_EMULATOR === 'true' && process.env.GCLOUD_PROJECT === 'demo-duonest' &&
+      process.env.DUO_LOCATION_HISTORY_ENABLED === undefined) return true
+  return locationHistoryEnabled.value()
 }
 
 async function canStart(client?: NativeClient) {

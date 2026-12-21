@@ -1,6 +1,6 @@
 import type { Auth } from 'firebase-admin/auth'
 import { FieldValue, type Firestore } from 'firebase-admin/firestore'
-import { accountDeletionRef, disconnectPartnership } from './duoAccount'
+import { accountDeletionRef, blockPartnership, disconnectPartnership } from './duoAccount'
 import { COMMUNITY_TERMS_VERSION, communityTermsRef, userBlockRef } from './communityTerms'
 import { documentId, DuoDataError, requirePartnership } from './partnershipAccess'
 import { sha256Hex } from './sha256'
@@ -74,7 +74,7 @@ export async function manageCommunity(db: Firestore, rtdb: Rtdb, uid: string, in
       })
     }
     case 'block': {
-      return disconnectPartnership(db, rtdb, { uid }, documentId(input.partnershipId), true)
+      return blockPartnership(db, rtdb, uid, documentId(input.partnershipId))
     }
     case 'blocks': {
       const blocks = await db.collection('user_blocks').doc(uid).collection('blocked_users').orderBy('createdAt', 'desc').get()
@@ -101,22 +101,55 @@ export async function listCommunityReports(db: Firestore) {
 export async function reviewCommunityReport(
   db: Firestore, rtdb: Rtdb, auth: Auth, adminUid: string, rawId: unknown, action: unknown
 ) {
-  const ref = reportRef(db, documentId(rawId))
-  const report = (await ref.get()).data()
-  if (!report || report.status !== 'pending') throw new DuoDataError(404, 'Zgłoszenie jest już zamknięte.')
   if (action !== 'dismiss' && action !== 'disable') throw new DuoDataError(400, 'Nieznana decyzja.')
+  const ref = reportRef(db, documentId(rawId))
+  const finalStatus = action === 'disable' ? 'disabled' : 'dismissed'
+  let target: string | undefined
+  let account: Awaited<ReturnType<typeof findAuthUser>> = null
   if (action === 'disable') {
-    const target = documentId(report.targetUid)
-    const account = await findAuthUser(auth, target)
+    const report = (await ref.get()).data()
+    if (report?.status === finalStatus) return { success: true }
+    if (report?.status !== 'pending') throw new DuoDataError(404, 'Zgłoszenie jest już zamknięte.')
+    target = documentId(report.targetUid)
+    account = await findAuthUser(auth, target)
     if (account) {
       if (target === adminUid || account.customClaims?.duoAdmin || account.customClaims?.duoAdminViewer) {
         throw new DuoDataError(409, 'Tego konta nie można wstrzymać z panelu zgłoszeń.')
       }
       if (!rtdb) throw new DuoDataError(503, 'Nie można teraz wstrzymać konta.')
-      await auth.updateUser(target, { disabled: true })
-      await disconnectPartnership(db, rtdb, { uid: target })
     }
   }
-  await ref.update({ status: action === 'disable' ? 'disabled' : 'dismissed', reviewedAt: FieldValue.serverTimestamp(), reviewedBy: adminUid })
+  const complete = await db.runTransaction(async tx => {
+    const report = (await tx.get(ref)).data()
+    if (report?.status === finalStatus) return true
+    if (report?.status !== 'pending') throw new DuoDataError(404, 'Zgłoszenie jest już zamknięte.')
+    if (action === 'dismiss') {
+      if (report.disableRequestedBy) throw new DuoDataError(409, 'Wstrzymanie zgłoszonego konta jest w toku.')
+      tx.update(ref, { status: finalStatus, reviewedAt: FieldValue.serverTimestamp(), reviewedBy: adminUid })
+      return true
+    }
+    if (report.targetUid !== target) throw new DuoDataError(409, 'Zgłoszenie zostało zmienione.')
+    if (!report.disableRequestedBy) tx.update(ref, { disableRequestedBy: adminUid })
+    return false
+  })
+
+  if (!complete && target) {
+    if (account && !account.disabled) {
+      try {
+        await auth.updateUser(target, { disabled: true })
+      } catch (error) {
+        if ((error as { code?: string })?.code !== 'auth/user-not-found') throw error
+      }
+    }
+    if (account) await disconnectPartnership(db, rtdb, { uid: target })
+    await db.runTransaction(async tx => {
+      const report = (await tx.get(ref)).data()
+      if (report?.status !== 'pending' || !report.disableRequestedBy || report.targetUid !== target) return
+      tx.update(ref, {
+        status: finalStatus, reviewedAt: FieldValue.serverTimestamp(), reviewedBy: report.disableRequestedBy,
+        disableRequestedBy: FieldValue.delete()
+      })
+    })
+  }
   return { success: true }
 }

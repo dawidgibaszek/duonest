@@ -8,7 +8,7 @@ const { connectFirestoreEmulator, doc, getFirestore: clientFirestore, setDoc, up
 const { mutateDuoData } = require('../lib/duoMutations')
 
 const emulator = /^(127\.0\.0\.1|localhost):(\d+)$/.exec(process.env.FIRESTORE_EMULATOR_HOST || '')
-const projectId = 'demo-duonest-text-limits'
+const projectId = process.env.GCLOUD_PROJECT?.startsWith('demo-') ? process.env.GCLOUD_PROJECT : 'demo-duonest-text-limits'
 
 test('Firestore enforces text and task reward limits and preserves legacy awards', {
   skip: !emulator && 'Requires a local Firestore emulator with DuoNest rules'
@@ -32,6 +32,8 @@ test('Firestore enforces text and task reward limits and preserves legacy awards
     ['milestones', { title: text(100), created_by: uid, target_points: 10, is_completed: false }, { title: text(101) }],
     ['wishlist_items', { title: text(120), created_by: uid, is_visible_to_partner: true }, { title: text(121) }],
     ['events', { title: 'Plan', start_time: at, location: text(100) }, { location: text(101) }],
+    ['mood_logs', { mood: 'happy', note: text(120) }, { note: text(121) }],
+    ['partnership_doodles', { strokes: [], author_name: text(60) }, { author_name: text(61) }],
     ['nudges', { nudge_type: 'hug', sender_id: uid, receiver_id: partner, message: text(200) }, { message: text(201) }],
     ['meals', { title: 'Zupa', instructions: text(3000), ingredients: [] }, { ingredients: [ingredient] }],
     ['movies', {
@@ -54,8 +56,15 @@ test('Firestore enforces text and task reward limits and preserves legacy awards
       const id = randomUUID()
       const ref = doc(firestore, collection, id)
       const record = { id, partnership_id: partnershipId, ...data }
+      const author = { shopping_items: 'added_by', events: 'created_by', meals: 'created_by',
+        mood_logs: 'user_id', partnership_doodles: 'author_id' }[collection]
+      if (author) {
+        await assert.rejects(setDoc(ref, { ...record, [author]: partner }), denied)
+        record[author] = uid
+      }
       await assert.rejects(setDoc(ref, { ...record, ...overLimit }), denied)
       await setDoc(ref, record)
+      if (author) await assert.rejects(updateDoc(ref, { [author]: partner }), denied)
       if (collection !== 'nudges') {
         await assert.rejects(updateDoc(ref, overLimit), denied)
         await assert.rejects(updateDoc(ref, { unexpected_text: text(200) }), denied)
@@ -78,10 +87,19 @@ test('Firestore enforces text and task reward limits and preserves legacy awards
     await assert.rejects(updateDoc(nest, { pet_food_stock: { food_test: 1 } }), denied)
 
     const taskId = randomUUID()
+    const savings = { action: 'savings/create', id: randomUUID(), title: 'Cel', target_amount: 100, initial_deposit: 10 }
+    await assert.rejects(mutateDuoData(db, uid, { ...savings, partnership_id: 'old-pair' }), { status: 403 })
+    assert.equal((await db.doc(`savings_goals/${savings.id}`).get()).exists, false)
+    const created = await mutateDuoData(db, uid, { ...savings, partnership_id: partnershipId })
+    assert.equal(created.goal.current_amount, 10)
+    assert.equal(created.contribution.partnership_id, partnershipId)
     const taskRef = doc(firestore, 'tasks', taskId)
     const task = { id: taskId, partnership_id: partnershipId, created_by: uid, title: 'Zadanie', is_completed: false }
     await assert.rejects(setDoc(taskRef, { ...task, points: 51 }), denied)
+    await assert.rejects(setDoc(taskRef, { ...task, points: 50, reminder_at: at }), denied)
+    await assert.rejects(setDoc(taskRef, { ...task, points: 50, deadline_at: at }), denied)
     await setDoc(taskRef, { ...task, points: 50 })
+    await assert.rejects(updateDoc(taskRef, { reminder_sent_for: at }), denied)
     await assert.rejects(updateDoc(taskRef, { points: 51 }), denied)
 
     const setCompleted = (id, completed) => mutateDuoData(db, uid, { action: 'tasks/complete', id, completed })

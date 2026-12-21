@@ -69,6 +69,33 @@ async function fixture(t, names, run) {
   await run({ db, users, pair, checkPair })
 }
 
+test('a late provisioning transaction preserves a newly linked profile with a different id', { skip }, async t => {
+  await fixture(t, ['first', 'second'], async ({ db, users: [first, second] }) => {
+    const profile = db.doc(`profiles/linked-${first.uid}`)
+    const pair = db.doc(`partnerships/${randomUUID()}`)
+    const member = db.doc(`members/${first.uid}`)
+    const linked = { profile_id: profile.id, partnership_id: pair.id }
+    // Install the membership after sync starts, immediately before Firestore opens its transaction.
+    const delayed = {
+      collection: name => db.collection(name),
+      runTransaction: async callback => {
+        await db.batch()
+          .set(pair, { partner1_id: profile.id, partner2_id: second.uid })
+          .set(profile, { auth_user_id: first.uid, partnership_id: pair.id })
+          .set(member, linked)
+          .commit()
+        return db.runTransaction(callback)
+      }
+    }
+    try {
+      assert.deepEqual(await syncAccount(delayed, null, first), linked)
+      assert.equal((await member.get()).get('profile_id'), profile.id)
+    } finally {
+      await Promise.all([profile.delete(), pair.delete(), db.doc(`partner_profiles/${profile.id}`).delete()])
+    }
+  })
+})
+
 test('a repeated pairing request with a consumed code leaves the first result available to both accounts', { skip }, async t => {
   await fixture(t, ['first', 'second'], async ({ db, users: [first, second], pair, checkPair }) => {
     // Drop the first response as if the connection closed after the commit.

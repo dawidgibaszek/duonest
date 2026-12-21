@@ -31,7 +31,16 @@ async function deleteTask(tx: Transaction, db: Firestore, access: PartnershipAcc
   return { success: true }
 }
 
-async function editTask(
+function taskDate(value: unknown): string | null {
+  if (value == null) return null
+  if (typeof value !== 'string' || value.length !== 24 || !Number.isFinite(Date.parse(value)) ||
+      new Date(value).toISOString() !== value) {
+    throw new DuoDataError(400, 'Sprawdź datę i godzinę zadania.')
+  }
+  return value
+}
+
+async function saveTask(
   tx: Transaction, db: Firestore, access: PartnershipAccess, id: string,
   input: Record<string, unknown>, now: string
 ) {
@@ -52,12 +61,34 @@ async function editTask(
     throw new DuoDataError(400, 'Nieprawidłowa liczba punktów za zadanie.')
   }
   const ref = db.collection('tasks').doc(id)
-  ownedDocument(await tx.get(ref), access)
+  const task = input.action === 'tasks/create' ? null : ownedDocument(await tx.get(ref), access)
+  const reminder_at = taskDate('reminder_at' in input ? input.reminder_at : task?.reminder_at)
+  const deadline_at = taskDate('deadline_at' in input ? input.deadline_at : task?.deadline_at)
+  if (deadline_at && deadline_at <= now) {
+    throw new DuoDataError(400, 'Termin wykonania musi być w przyszłości.')
+  }
+  if (reminder_at && reminder_at <= now) {
+    throw new DuoDataError(400, 'Wybierz przyszłą godzinę przypomnienia.')
+  }
+  if (reminder_at && deadline_at && reminder_at > deadline_at) {
+    throw new DuoDataError(400, 'Przypomnienie nie może wypadać po terminie zadania.')
+  }
   const changes = {
+    reminder_at, deadline_at,
     title: title.trim(), description: typeof description === 'string' ? description.trim() || null : null, assigned_to, points,
     is_recurring, recurrence_interval: is_recurring ? recurrence_interval : 'none', updated_at: now
   }
-  tx.update(ref, changes)
+  if (!task) {
+    if (input.partnership_id !== access.partnershipId) throw new DuoDataError(403, 'Brak dostępu do Gniazdka.')
+    const created = {
+      ...changes, id, partnership_id: access.partnershipId, created_by: access.profileId, created_at: now,
+      is_completed: false, completed_at: null, completed_by: null, points_awarded: 0
+    }
+    tx.create(ref, created)
+    return { task: created }
+  }
+  const rescheduled = reminder_at !== (task.reminder_at ?? null)
+  tx.update(ref, rescheduled ? { ...changes, reminder_sent_for: null } : changes)
   return { changes }
 }
 
@@ -200,6 +231,9 @@ function contribution(access: PartnershipAccess, id: string, goalId: string, amo
 }
 
 async function createSavingsGoal(tx: Transaction, db: Firestore, access: PartnershipAccess, id: string, body: Record<string, any>, now: string) {
+  if ('partnership_id' in body && body.partnership_id !== access.partnershipId) {
+    throw new DuoDataError(403, 'Brak dostępu do Gniazdka.')
+  }
   const ref = db.collection('savings_goals').doc(id)
   const snapshot = await tx.get(ref)
   if (snapshot.exists) {
@@ -281,7 +315,8 @@ export function mutateDuoData(db: Firestore, uid: string, body: Record<string, a
       case 'pet/buy-accessory':
       case 'pet/equip': return managePetWardrobe(tx, db, access, id, body)
       case 'tasks/complete': return setTaskCompleted(tx, db, access, id, desiredState(body.completed), now, body.previousCompletion)
-      case 'tasks/edit': return editTask(tx, db, access, id, body, now)
+      case 'tasks/create':
+      case 'tasks/edit': return saveTask(tx, db, access, id, body, now)
       case 'tasks/delete': return deleteTask(tx, db, access, id, now)
       case 'milestones/complete': return setMilestoneCompleted(tx, db, access, id, desiredState(body.completed), now)
       case 'savings/create': return createSavingsGoal(tx, db, access, id, body, now)

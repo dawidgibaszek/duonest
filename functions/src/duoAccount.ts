@@ -8,14 +8,14 @@
  */
 
 import { randomInt, randomUUID } from 'node:crypto'
-import type { Firestore } from 'firebase-admin/firestore'
+import type { Firestore, Transaction } from 'firebase-admin/firestore'
 import { createPetCareState } from './petCare'
 import { readPetWallet } from './petWallet'
 import { PET_WARDROBE_OWNED_FIELD } from './petWardrobe'
 import { removeDuoLocationForPair } from './duoLocation'
 import { stopHistoryForPair } from './locationHistory'
 import { isCurrentPairingCode, normalizePairingCode, PAIRING_CODE_ALPHABET, PAIRING_CODE_LENGTH } from './pairingCode'
-import { DuoDataError } from './partnershipAccess'
+import { documentId, DuoDataError, requirePartnership } from './partnershipAccess'
 import { projectPartnerProfile } from './partnerProfile'
 import { checkCommunityText, userBlockRef } from './communityTerms'
 import { sha256Hex } from './sha256'
@@ -55,13 +55,15 @@ const fallbackProfileName = (email?: string | null) =>
 
 const profileIdOf = (p: any): string => String(p?.docId || '')
 
-async function findProfilesForUid(db: Db, uid: string): Promise<any[]> {
+async function findProfilesForUid(db: Db, uid: string, tx?: Transaction): Promise<any[]> {
   const found = new Map<string, any>()
-  const own = await db.collection('profiles').doc(uid).get()
+  const ref = db.collection('profiles').doc(uid)
+  const linked = db.collection('profiles').where('auth_user_id', '==', uid).limit(10)
+  const own = await (tx ? tx.get(ref) : ref.get())
   if (own.exists && (own.data()?.auth_user_id === uid || !own.data()?.auth_user_id)) {
     found.set(own.id, { ...own.data(), docId: own.id })
   }
-  const snap = await db.collection('profiles').where('auth_user_id', '==', uid).limit(10).get()
+  const snap = await (tx ? tx.get(linked) : linked.get())
   for (const d of snap.docs) found.set(d.id, { ...d.data(), docId: d.id })
   return [...found.values()]
 }
@@ -71,10 +73,10 @@ async function findProfilesForUid(db: Db, uid: string): Promise<any[]> {
  * older app versions under profiles/{uid}). Pick the real one:
  * valid nest ≫ complete profile (code, name, own `id`) ≫ newest.
  */
-async function pickCanonicalProfile(db: Db, list: any[]): Promise<any | null> {
+async function pickCanonicalProfile(db: Db, list: any[], tx?: Transaction): Promise<any | null> {
   if (list.length === 0) return null
   const scored = await Promise.all(list.map(async (p) => {
-    const hasValidNest = p.partnership_id ? Boolean(await validPartnershipFor(db, p)) : false
+    const hasValidNest = p.partnership_id ? Boolean(await validPartnershipFor(db, p, tx)) : false
     const score =
       (hasValidNest ? 32 : 0) +
       (p.pairing_code ? 8 : 0) +
@@ -97,10 +99,11 @@ async function profileDocRefs(db: Db, profile: any): Promise<any[]> {
   return [...refs.values()]
 }
 
-async function validPartnershipFor(db: Db, profile: any): Promise<string | null> {
+async function validPartnershipFor(db: Db, profile: any, tx?: Transaction): Promise<string | null> {
   const partnershipId = profile?.partnership_id
   if (typeof partnershipId !== 'string' || !partnershipId || partnershipId.includes('/')) return null
-  const snap = await db.collection('partnerships').doc(String(partnershipId)).get()
+  const ref = db.collection('partnerships').doc(partnershipId)
+  const snap = await (tx ? tx.get(ref) : ref.get())
   if (!snap.exists) return null
   const data = snap.data() || {}
   const me = profileIdOf(profile)
@@ -155,14 +158,16 @@ async function loadMyProfile(db: Db, user: DecodedUser) {
 
 export async function syncAccount(db: Db, rtdb: Rtdb | null, user: DecodedUser): Promise<AccountSyncResult> {
   const name = user.name?.trim().slice(0, 60)
-  const candidate = await loadMyProfile(db, user)
-  const profileRef = db.collection('profiles').doc(candidate?.docId || user.uid)
   const memberRef = db.collection('members').doc(user.uid)
 
   const result = await db.runTransaction(async (tx: any) => {
     if ((await tx.get(accountDeletionRef(db, user.uid))).exists) {
       throw new DuoDataError(409, 'account_deletion_pending')
     }
+    // Provisioning and app startup may race. Re-select the profile on every transaction retry.
+    await tx.get(memberRef)
+    const candidate = await pickCanonicalProfile(db, await findProfilesForUid(db, user.uid, tx), tx)
+    const profileRef = db.collection('profiles').doc(candidate?.docId || user.uid)
     const stored = (await tx.get(profileRef)).data()
     if (stored?.auth_user_id && stored.auth_user_id !== user.uid) {
       return { profile_id: null, partnership_id: null }
@@ -395,16 +400,13 @@ export async function pairWithCode(
 }
 
 export async function disconnectPartnership(
-  db: Db, rtdb: Rtdb | null, user: DecodedUser, expectedPartnershipId?: string, blockPartner = false
+  db: Db, rtdb: Rtdb | null, user: DecodedUser, expectedPartnershipId?: string
 ): Promise<{ success: boolean }> {
   const me = expectedPartnershipId
     ? await pickCanonicalProfile(db, (await findProfilesForUid(db, user.uid)).filter(profile =>
       profile.partnership_id === expectedPartnershipId))
     : await loadMyProfile(db, user)
-  if (!me) {
-    if (blockPartner) throw new DuoDataError(409, 'Gniazdko nie jest już aktywne.')
-    return { success: true }
-  }
+  if (!me) return { success: true }
   const profileRef = db.collection('profiles').doc(me.docId)
   const result = await db.runTransaction(async (tx: any) => {
     const current = (await tx.get(profileRef)).data()
@@ -416,12 +418,6 @@ export async function disconnectPartnership(
     const nestRef = db.collection('partnerships').doc(pid)
     const nest = (await tx.get(nestRef)).data()
     if (!nest || ![nest.partner1_id, nest.partner2_id].includes(profileRef.id)) return null
-    const partnerId = nest.partner1_id === profileRef.id ? nest.partner2_id : nest.partner1_id
-    const peer = blockPartner ? (await tx.get(db.collection('profiles').doc(partnerId))).data() : null
-    if (blockPartner && (!peer?.auth_user_id || peer.auth_user_id === user.uid || peer.partnership_id !== pid)) {
-      throw new DuoDataError(409, 'Nie udało się potwierdzić drugiego konta w Gniazdku.')
-    }
-
     const profiles = await tx.get(db.collection('profiles').where('partnership_id', '==', pid))
     const ids = new Map<string, string>([[user.uid, profileRef.id]])
     for (const doc of profiles.docs) {
@@ -437,10 +433,9 @@ export async function disconnectPartnership(
     }
     // Block the old RTDB channel before Firestore commits, even if membership mirroring fails.
     if (!rtdb) throw new DuoDataError(503, 'Nie można teraz rozłączyć Gniazdka.')
-    await rtdb.ref(`revoked_partnerships/${pid}`).set({ requested_by: user.uid })
-    if (peer) tx.set(userBlockRef(db, user.uid, peer.auth_user_id), {
-      uid: peer.auth_user_id, name: String(peer.name ?? '').trim().slice(0, 60), createdAt: nowIso()
-    })
+    await rtdb.ref(`revoked_partnerships/${pid}`).transaction((current: unknown) => current == null
+      ? { requested_by: user.uid }
+      : undefined)
     for (const [uid, next] of freshCodes) tx.create(next.ref, { uid })
     for (const doc of profiles.docs) {
       const next = freshCodes.get(doc.id === profileRef.id ? user.uid : doc.data()?.auth_user_id)
@@ -459,11 +454,63 @@ export async function disconnectPartnership(
       removeDuoLocationForPair(db, tx, uid, pid, profileId)
       stopHistoryForPair(db, tx, uid)
     }
-    return [...ids.keys()]
+    return { pid, uids: [...ids.keys()] }
   })
-  if (!result && blockPartner) throw new DuoDataError(409, 'Gniazdko nie jest już aktywne.')
-  await Promise.all((result || [user.uid]).map((uid: string) => syncMembershipNow(db, rtdb, uid)))
+  await Promise.all((result?.uids ?? [user.uid]).map((uid: string) => syncMembershipNow(db, rtdb, uid)))
+  if (result && rtdb) {
+    // The RTDB revocation trigger also runs cleanup and retries after a failure.
+    await clearRevokedPartnershipData(rtdb, result.pid).catch((error: { code?: string }) => {
+      console.warn('[duoAccount] RTDB cleanup failed', error?.code)
+    })
+  }
   return { success: true }
+}
+
+export async function blockPartnership(db: Firestore, rtdb: Rtdb | null, uid: string, pid: string) {
+  await db.runTransaction(async tx => {
+    const blocks = db.collection('user_blocks').doc(uid).collection('blocked_users')
+    const [deletion, existing] = await Promise.all([
+      tx.get(accountDeletionRef(db, uid)),
+      tx.get(blocks.where('partnershipId', '==', pid).limit(1))
+    ])
+    if (deletion.exists) throw new DuoDataError(403, 'Konto jest w trakcie usuwania.')
+    if (!existing.empty) return
+
+    const { partnership, partnershipId, profileId } = await requirePartnership(tx, db, uid)
+    if (partnershipId !== pid) throw new DuoDataError(409, 'Gniazdko nie jest już aktywne.')
+    const peerId = documentId(partnership.partner1_id === profileId ? partnership.partner2_id : partnership.partner1_id)
+    const peer = (await tx.get(db.collection('profiles').doc(peerId))).data()
+    if (typeof peer?.auth_user_id !== 'string' || !peer.auth_user_id || peer.auth_user_id === uid || peer.partnership_id !== pid) {
+      throw new DuoDataError(409, 'Nie udało się potwierdzić drugiego konta w Gniazdku.')
+    }
+    const targetUid = documentId(peer.auth_user_id)
+    const targetMember = (await tx.get(db.collection('members').doc(targetUid))).data()
+    if (targetMember?.profile_id !== peerId || targetMember.partnership_id !== pid) {
+      throw new DuoDataError(409, 'Nie udało się potwierdzić drugiego konta w Gniazdku.')
+    }
+    tx.set(userBlockRef(db, uid, targetUid), {
+      uid: targetUid, partnershipId: pid, name: String(peer.name ?? '').trim().slice(0, 60), createdAt: nowIso()
+    })
+  })
+  return disconnectPartnership(db, rtdb, { uid }, pid)
+}
+
+function clearRevokedPartnershipData(rtdb: Rtdb, pid: string) {
+  const channel = `duonest_channel_${pid}`
+  return rtdb.ref().update({
+    [`live/pet/${pid}`]: null,
+    [`live/music/${pid}`]: null,
+    [`live/presence_v2/${channel}`]: null,
+    [`live/transient/${channel}`]: null,
+    [`revoked_partnerships/${pid}`]: { revoked: true }
+  })
+}
+
+export async function finishPartnershipRevocation(db: Firestore, rtdb: Rtdb, uid: string, pid: string) {
+  await disconnectPartnership(db, rtdb, { uid }, pid)
+  if (!(await db.collection('partnerships').doc(pid).get()).exists) {
+    await clearRevokedPartnershipData(rtdb, pid)
+  }
 }
 
 /** Resolves the caller's profile (used by push endpoints). */

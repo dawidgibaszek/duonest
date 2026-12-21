@@ -79,3 +79,20 @@ test('test push with caller-provided content still sends a fixed message and rou
     url: '/tabs/nest', category: 'nudges', action: 'TEST', recipientProfileId: 'profile'
   })
 })
+
+test('native and web registrations store the separate task reminder preference', async () => {
+  const registrations = []
+  const db = {
+    collection: () => ({ doc: id => ({ id, set: data => registrations.push(data) }) }),
+    runTransaction: callback => callback({ set: (_, data) => registrations.push(data) })
+  }
+  const caller = { uid: 'uid', profileId: 'profile', partnershipId: 'pair' }
+  const settings = { taskReminders: false, tasks: true }
+  assert.equal((await handlePushAction(db, {}, caller, 'subscribe', {
+    fcmToken: 'test-token-for-registration', settings
+  })).status, 200)
+  assert.equal((await handlePushAction(db, {}, caller, 'subscribe', {
+    subscription: { endpoint: 'https://fcm.googleapis.com/test', keys: { p256dh: 'public', auth: 'test' } }, settings
+  })).status, 200)
+  assert.deepEqual(registrations.map(registration => registration.settings), [settings, settings])
+})

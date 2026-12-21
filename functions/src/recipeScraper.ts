@@ -226,67 +226,89 @@ async function scrapeTikTok(targetUrl: string): Promise<ScrapedRecipeData> {
 // -------------------------------------------------------------
 // YOUTUBE & YOUTUBE SHORTS SCRAPER
 // -------------------------------------------------------------
+const RECIPE_PAGE_HEADERS = {
+  'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+  'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+  'Accept-Language': 'pl-PL,pl;q=0.9,en-US;q=0.8,en;q=0.7'
+}
+
+function isYouTubeHost(host: string) {
+  return host === 'youtube.com' || host.endsWith('.youtube.com') || host === 'youtu.be'
+}
+
+async function fetchYouTubeText(
+  input: string | URL, timeoutMs: number, maxBytes: number, headers: HeadersInit
+) {
+  let url = new URL(input)
+  const deadline = Date.now() + timeoutMs
+  for (let redirects = 0; redirects <= 3; redirects++) {
+    const remaining = deadline - Date.now()
+    if (remaining <= 0 || !isYouTubeHost(url.hostname) || url.protocol !== 'https:' ||
+        url.username || url.password || url.port) break
+
+    try {
+      const response = await fetchPublicUrl(url, { timeoutMs: remaining, maxBytes, headers })
+      if (response.ok) return await response.text()
+      if (![301, 302, 303, 307, 308].includes(response.status)) break
+      const location = response.headers.get('location')
+      if (!location) break
+      url = new URL(location, url)
+    } catch {
+      break
+    }
+  }
+  return ''
+}
+
 async function scrapeYouTube(targetUrl: string): Promise<ScrapedRecipeData> {
-  const isShorts = targetUrl.includes('/shorts/') || targetUrl.includes('shorts/')
+  const pageUrl = new URL(targetUrl)
+  pageUrl.protocol = 'https:'
+  if (pageUrl.port) throw new RecipeImportError('invalid_link')
+  const isShorts = pageUrl.pathname.startsWith('/shorts/')
+  const oembedUrl = new URL('https://www.youtube.com/oembed')
+  oembedUrl.searchParams.set('url', pageUrl.href)
+  oembedUrl.searchParams.set('format', 'json')
+  const [oembed, html] = await Promise.all([
+    fetchYouTubeText(oembedUrl, 5000, 128_000, { Accept: 'application/json' }),
+    fetchYouTubeText(pageUrl, 6000, 2_000_000, RECIPE_PAGE_HEADERS)
+  ])
   let title = ''
   let authorName = ''
   let imageUrl = ''
   let description = ''
 
-  // 1. Try YouTube oEmbed (fast, official endpoint)
-  try {
-    const oembedUrl = `https://www.youtube.com/oembed?url=${encodeURIComponent(targetUrl)}&format=json`
-    const res = await fetch(oembedUrl, { signal: AbortSignal.timeout(5000) })
-    if (res.ok) {
-      const data = await res.json()
-      title = cleanRecipeTitle(data.title || '').slice(0, 100)
-      if (data.author_name) authorName = data.author_name
-      if (data.thumbnail_url) imageUrl = data.thumbnail_url
+  if (oembed) {
+    try {
+      const data = JSON.parse(oembed)
+      if (typeof data?.title === 'string') title = cleanRecipeTitle(data.title).slice(0, 100)
+      if (typeof data?.author_name === 'string') authorName = data.author_name
+      if (typeof data?.thumbnail_url === 'string') imageUrl = data.thumbnail_url
+    } catch {
+      // The video page may still have the metadata.
     }
-  } catch (_) {}
+  }
 
-  // 2. Fetch the YouTube/Shorts HTML page for rich description (where recipes and ingredients are written)
-  try {
-    const pageRes = await fetch(targetUrl, {
-      headers: {
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
-        'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-        'Accept-Language': 'pl-PL,pl;q=0.9,en-US;q=0.8,en;q=0.7'
-      },
-      signal: AbortSignal.timeout(6000)
-    })
+  if (html) {
+    if (!title) title = cleanRecipeTitle(extractMetaTag(html, 'og:title') || '').slice(0, 100)
+    if (!imageUrl) imageUrl = extractMetaTag(html, 'og:image') || ''
+    description = (extractMetaTag(html, 'og:description') || extractMetaTag(html, 'description') || '').trim()
 
-    if (pageRes.ok) {
-      const html = await pageRes.text()
-      if (!title) {
-        const ogTitle = extractMetaTag(html, 'og:title')
-        if (ogTitle) title = cleanRecipeTitle(ogTitle).slice(0, 100)
-      }
-      if (!imageUrl) {
-        imageUrl = extractMetaTag(html, 'og:image') || ''
-      }
-      const ogDesc = extractMetaTag(html, 'og:description') || extractMetaTag(html, 'description')
-      if (ogDesc) {
-        description = ogDesc.trim()
-      }
+    // The full description often includes the recipe and ingredient list.
+    const initialData = html.match(/ytInitialData\s*=\s*({[\s\S]+?});<\/script>/)?.[1]
+    if (initialData) {
+      try {
+        const ytData = JSON.parse(initialData)
+        const videoDesc = ytData?.engagementPanels?.find((p: any) => p?.engagementPanelSectionListRenderer?.panelIdentifier === 'engagement-panel-structured-description')
+          ?.engagementPanelSectionListRenderer?.content?.structuredDescriptionContentRenderer?.items
+          ?.find((it: any) => it?.expandableVideoDescriptionBodyRenderer)?.expandableVideoDescriptionBodyRenderer?.descriptionBodyText?.runs
+          ?.map((r: any) => r?.text).join('') || ''
 
-      // Extract full description from ytInitialData if present (often contains full ingredients list)
-      const initialDataMatch = html.match(/ytInitialData\s*=\s*({[\s\S]+?});<\/script>/)
-      if (initialDataMatch && initialDataMatch[1]) {
-        try {
-          const ytData = JSON.parse(initialDataMatch[1])
-          const videoDesc = ytData?.engagementPanels?.find((p: any) => p?.engagementPanelSectionListRenderer?.panelIdentifier === 'engagement-panel-structured-description')
-            ?.engagementPanelSectionListRenderer?.content?.structuredDescriptionContentRenderer?.items
-            ?.find((it: any) => it?.expandableVideoDescriptionBodyRenderer)?.expandableVideoDescriptionBodyRenderer?.descriptionBodyText?.runs
-            ?.map((r: any) => r?.text).join('') || ''
-
-          if (videoDesc && videoDesc.length > description.length) {
-            description = videoDesc.trim()
-          }
-        } catch (_) {}
+        if (videoDesc.length > description.length) description = videoDesc.trim()
+      } catch {
+        // Keep the description from the page metadata.
       }
     }
-  } catch (_) {}
+  }
 
   if (!title) {
     title = isShorts ? 'Przepis z YouTube Shorts' : 'Przepis z YouTube'
@@ -315,7 +337,7 @@ async function scrapeYouTube(targetUrl: string): Promise<ScrapedRecipeData> {
     ingredients,
     instructions,
     instructionsSteps,
-    recipeUrl: targetUrl,
+    recipeUrl: pageUrl.href,
     source: 'import',
     sourceName,
     authorName: authorName || undefined
@@ -328,18 +350,15 @@ async function scrapeYouTube(targetUrl: string): Promise<ScrapedRecipeData> {
 async function scrapeRecipeWebsite(targetUrl: string): Promise<ScrapedRecipeData> {
   let currentUrl = targetUrl
   let redirectCount = 0
-  let response: any = null
+  let response: Awaited<ReturnType<typeof fetchPublicUrl>> | null = null
+  const deadline = Date.now() + 8000
 
-  // Safe redirect-following loop with per-hop SSRF validation
   while (redirectCount <= 4) {
+    const remaining = deadline - Date.now()
+    if (remaining <= 0) throw new RecipeImportError('timeout')
     const res = await fetchPublicUrl(currentUrl, {
-      headers: {
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
-        'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-        'Accept-Language': 'pl-PL,pl;q=0.9,en-US;q=0.8,en;q=0.7',
-        'Upgrade-Insecure-Requests': '1'
-      },
-      timeoutMs: 8000,
+      headers: { ...RECIPE_PAGE_HEADERS, 'Upgrade-Insecure-Requests': '1' },
+      timeoutMs: remaining,
       maxBytes: 1_500_000
     })
 
@@ -347,7 +366,8 @@ async function scrapeRecipeWebsite(targetUrl: string): Promise<ScrapedRecipeData
       const location = res.headers.get('location')
       if (!location) break
       const nextUrl = new URL(location, currentUrl)
-      if (!['http:', 'https:'].includes(nextUrl.protocol) || isBlockedRecipeHost(nextUrl.hostname)) {
+      if (!['http:', 'https:'].includes(nextUrl.protocol) || nextUrl.username || nextUrl.password ||
+          isBlockedRecipeHost(nextUrl.hostname)) {
         throw new RecipeImportError('invalid_link', 'Redirect destination is unavailable for import')
       }
       currentUrl = nextUrl.href
@@ -371,9 +391,7 @@ async function scrapeRecipeWebsite(targetUrl: string): Promise<ScrapedRecipeData
     throw new RecipeImportError('invalid_link', 'Source content is not a web page')
   }
 
-  // Limit read size to 1.5MB to prevent memory exhaustion while retaining full markup
-  const rawText = await response.text()
-  const html = rawText.slice(0, 1_500_000)
+  const html = await response.text()
 
   const parsedUrl = new URL(currentUrl)
   const siteDomain = parsedUrl.hostname.replace(/^www\./i, '')
@@ -664,16 +682,22 @@ export async function processRecipeImport(rawUrl: string, allowGroq = false): Pr
     // 1. TikTok
     if (isTikTok) {
       recipe = await scrapeTikTok(parsedUrl.href)
-    } else if (
-      hostname === 'youtube.com' ||
-      hostname.endsWith('.youtube.com') ||
-      hostname === 'youtu.be'
-    ) {
+    } else if (isYouTubeHost(hostname)) {
       // 2. YouTube & YouTube Shorts
       recipe = await scrapeYouTube(parsedUrl.href)
     } else {
       // 3. Regular recipe site
       recipe = await scrapeRecipeWebsite(parsedUrl.href)
+    }
+
+    if (recipe.imageUrl) {
+      try {
+        const image = new URL(recipe.imageUrl, recipe.recipeUrl)
+        recipe.imageUrl = ['http:', 'https:'].includes(image.protocol) && !image.username && !image.password &&
+          !isBlockedRecipeHost(image.hostname) && image.href.length <= 2048 ? image.href : undefined
+      } catch {
+        recipe.imageUrl = undefined
+      }
     }
 
     // 4. AI formatting via Groq (graceful fallback if Groq is unconfigured or unavailable)

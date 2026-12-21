@@ -27,7 +27,7 @@ test('both partners can remember a category atomically and access ends when the 
   const pair = database.doc(`partnerships/${pid}`)
   const path = `${pair.path}/shopping_categories`
   const categoryId = 'p_bWxla28'
-  const product = { id: randomUUID(), partnership_id: pid, title: 'mleko', category: 'Nabiał i jajka', is_completed: false, sort_position: -5.25 }
+  const product = { id: randomUUID(), partnership_id: pid, added_by: first, title: 'mleko', category: 'Nabiał i jajka', is_completed: false, sort_position: -5.25 }
   const ref = firestore => doc(firestore, path, categoryId)
   const denied = { code: 'permission-denied' }
   try {
@@ -66,6 +66,17 @@ test('both partners can remember a category atomically and access ends when the 
     await assert.rejects(setDoc(categoryRef(ownerDb), { display_name: 'x'.repeat(61) }, { merge: true }), denied)
     await assert.rejects(setDoc(ref(ownerDb), { display_name: 'Warzywniak' }, { merge: true }), denied)
     await assert.rejects(setDoc(categoryRef(otherDb), { display_name: 'Warzywniak' }, { merge: true }), denied)
+    await assert.rejects(setDoc(categoryRef(otherDb), { deleted: true }, { merge: true }), denied)
+    await assert.rejects(setDoc(categoryRef(ownerDb), { deleted: 'yes' }, { merge: true }), denied)
+    await assert.rejects(setDoc(doc(ownerDb, path, 'c_default'), { category: 'Bez kategorii', deleted: true }), denied)
+    await setDoc(doc(ownerDb, 'shopping_items', product.id), { ...product, category: 'Targ' })
+    const remove = writeBatch(partnerDb)
+    remove.set(categoryRef(partnerDb), { category: 'Targ', deleted: true }, { merge: true })
+    remove.update(doc(partnerDb, 'shopping_items', product.id), { category: 'Bez kategorii', sort_position: null })
+    await remove.commit()
+    assert.equal((await database.doc(`shopping_items/${product.id}`).get()).get('category'), 'Bez kategorii')
+    assert.equal((await readCategories(ownerDb)).docs.find(row => row.id === 'c_dGFyZw').get('deleted'), true)
+    await setDoc(categoryRef(ownerDb), { deleted: false }, { merge: true })
 
     await pair.delete()
     await assert.rejects(readCategories(partnerDb), denied)

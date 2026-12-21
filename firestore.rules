@@ -187,7 +187,9 @@ service cloud.firestore {
             && request.resource.data.keys().hasOnly(['category'])
             && validCategoryName(request.resource.data.category))
           || (productKey.matches('c_[A-Za-z0-9_-]{1,600}')
-            && request.resource.data.keys().hasOnly(['category', 'display_name'])
+            && request.resource.data.keys().hasOnly(['category', 'display_name', 'deleted'])
+            && request.resource.data.get('deleted', false) is bool
+            && (!request.resource.data.get('deleted', false) || request.resource.data.category != 'Bez kategorii')
             && validCategoryName(request.resource.data.category)
             && validCategoryName(request.resource.data.get('display_name', request.resource.data.category))
             && (resource == null || request.resource.data.category == resource.data.category))
@@ -668,13 +670,22 @@ service cloud.firestore {
       return collection in ['shopping_items', 'events', 'mood_logs', 'partnership_doodles', 'meals'];
     }
 
+    function sharedAuthorField(collection) {
+      return collection == 'shopping_items' ? 'added_by'
+        : collection == 'mood_logs' ? 'user_id'
+        : collection == 'partnership_doodles' ? 'author_id' : 'created_by';
+    }
+
     match /{collection}/{id} {
       allow read: if isSharedCollection(collection) && inPartnership(resource.data.partnership_id);
       // Older clients clear the board by deleting every saved drawing.
       allow delete: if collection != 'partnership_doodles'
         && isSharedCollection(collection) && inPartnership(resource.data.partnership_id);
-      allow create: if isSharedCollection(collection) && newShared(id) && validSharedFields(collection);
+      allow create: if isSharedCollection(collection) && newShared(id)
+        && request.resource.data[sharedAuthorField(collection)] == get(memberPath()).data.profile_id
+        && validSharedFields(collection);
       allow update: if isSharedCollection(collection) && samePartnership() && validSharedFields(collection)
+        && !writtenFields().hasAny([sharedAuthorField(collection)])
         && request.resource.data.get('id', null) == resource.data.get('id', null);
     }
   }

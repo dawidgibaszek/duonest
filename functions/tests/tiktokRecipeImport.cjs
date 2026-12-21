@@ -61,5 +61,6 @@ test('reports missing captions when TikWM is throttled and oEmbed only returns a
   const result = await processRecipeImport(video)
   assert.equal(result.success, false)
   assert.equal(result.errorCode, 'video_unavailable')
+  assert.equal(result.error, 'Sprawdź, czy film jest publiczny i zawiera opis przepisu.')
   assert.equal(format.mock.callCount(), 0)
 })

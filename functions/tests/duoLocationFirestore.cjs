@@ -39,10 +39,10 @@ test('Firestore map and widget share the same expiry and reject access from outs
       const membership = db.doc('members/' + user.uid)
       const profile = db.doc('profiles/' + profileId)
       refs.push(membership, profile)
-      await Promise.all([
-        membership.set({ profile_id: profileId, partnership_id: pairId }),
-        profile.set({ auth_user_id: user.uid, partnership_id: pairId, name })
-      ])
+      await db.batch()
+        .set(membership, { profile_id: profileId, partnership_id: pairId })
+        .set(profile, { auth_user_id: user.uid, partnership_id: pairId, name })
+        .commit()
     }
     const client = initializeClient({ projectId, apiKey: 'demo-location' }, suffix + '-' + name)
     clients.push(client)
