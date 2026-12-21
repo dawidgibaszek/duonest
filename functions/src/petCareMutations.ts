@@ -2,7 +2,7 @@ import type { Firestore, Transaction } from 'firebase-admin/firestore'
 import { documentId, DuoDataError, type PartnershipAccess } from './partnershipAccess'
 import { applyPetCare, calculatePetCare, createPetCareState, markPetInteraction, PET_ACTIONS, PET_LIMITS, PET_TICKLE, type PetActionType, type PetBathProgress, type PetCareState } from './petCare'
 import { PET_DIRT_SPOT_COUNT, petDirtiness, petDirtSpots, visibleDirtCount } from './petDirt'
-import { PET_FOOD_MAX_PURCHASE, PET_FOOD_STAT_KEYS, petFoodPrice, petFoodQuantity, petFoodStatValue, type PetFoodItem, type PetFoodStock } from './petFood'
+import { PET_FOOD_MAX_PURCHASE, PET_FOOD_STAT_KEYS, petFoodPrice, petFoodQuantity, petFoodStatValue, readPetInventory, type PetFoodItem } from './petFood'
 import { readPetFridge } from './petFoodCatalog'
 import { isPetSpecies, resolvePetSpecies } from './petSpecies'
 import { readPetWallet } from './petWallet'
@@ -28,7 +28,8 @@ export async function managePetCare(
   const ref = db.collection('partnerships').doc(id)
   const stored = access.partnership.pet_care as PetCareState | null | undefined
   const species = resolvePetSpecies(stored?.species)
-  if (body.action === 'pet/fridge') return readPetFridge(db, tx, species)
+  const inventory = readPetInventory(access.partnership)
+  if (body.action === 'pet/fridge') return { ...await readPetFridge(db, tx, species), inventory }
 
   if (body.action === 'pet/update') {
     const { name, species: selection } = body
@@ -46,15 +47,17 @@ export async function managePetCare(
       const nextName = typeof name === 'string' ? name.trim() : null
       if (nextName !== (access.partnership.pet_name ?? null)) updates.pet_name = nextName
     }
-    if (isPetSpecies(selection) && state.species !== selection) {
-      state.species = selection
+    const speciesChanged = isPetSpecies(selection) && state.species !== selection
+    if (speciesChanged) state.species = selection
+    if (speciesChanged || 'pet_name' in updates) {
       state.revision = (state.revision ?? 0) + 1
       updates.pet_care = state
     } else if (!stored) {
       updates.pet_care = state
     }
     if (Object.keys(updates).length) tx.update(ref, updates)
-    return { state: calculatePetCare(state, now), serverNow: now }
+    return { state: calculatePetCare(state, now), serverNow: now,
+      pet_name: 'pet_name' in updates ? updates.pet_name : access.partnership.pet_name ?? null }
   }
 
   if (body.action === 'pet/read') {
@@ -64,7 +67,7 @@ export async function managePetCare(
     if (!stored) updates.pet_care = state
     if (!access.partnership.pet_wallet) updates.pet_wallet = readPetWallet()
     if (Object.keys(updates).length) tx.update(ref, updates)
-    return { state, serverNow: now }
+    return { state, serverNow: now, inventory }
   }
 
   const { action, requestId } = body
@@ -94,7 +97,7 @@ export async function managePetCare(
   const receipt = (await tx.get(receiptRef)).data()
   const now = Date.now()
   const initial = stored ?? createPetCareState(now)
-  const stock = access.partnership.pet_food_stock as PetFoodStock | undefined
+  const stock = inventory.pet_food_stock
   const quantity = foodId ? petFoodQuantity(stock, foodId) : 0
   if (receipt) {
     if (receipt.kind !== kind || (receipt.foodId ?? null) !== foodId || (receipt.bathKey ?? null) !== bathKey ||
@@ -105,8 +108,10 @@ export async function managePetCare(
     if (takingFood && !quantity) {
       throw new DuoDataError(409, 'Ta porcja została już wykorzystana. Wybierz jedzenie ponownie.')
     }
-    if (fridgeAction) return {}
-    return { state: calculatePetCare(initial, now), serverNow: now, gained: receipt.gained as number }
+    // A replay reports the current balance, never the original purchase delta.
+    if (fridgeAction) return { inventory }
+    return { state: calculatePetCare(initial, now), serverNow: now, gained: receipt.gained as number,
+      ...(foodId && { inventory }) }
   }
 
   if (foodId) {
@@ -122,22 +127,22 @@ export async function managePetCare(
       if (body.priceCoins !== price) throw new DuoDataError(409, 'Cena się zmieniła. Otwórz lodówkę ponownie.')
       const totalPrice = price * purchaseQuantity
       const nextQuantity = quantity + purchaseQuantity
-      const wallet = readPetWallet(access.partnership.pet_wallet)
+      const wallet = inventory.pet_wallet
       if (!Number.isSafeInteger(totalPrice) || wallet.coins < totalPrice) {
         throw new DuoDataError(409, 'Za mało monet na ten produkt.')
       }
       if (!Number.isSafeInteger(nextQuantity)) throw new DuoDataError(409, 'Zapasy tego produktu są pełne.')
-      tx.update(ref, {
-        pet_wallet: { ...wallet, coins: wallet.coins - totalPrice },
-        pet_food_stock: { ...stock, [foodId]: nextQuantity }
-      })
+      inventory.pet_inventory_revision++
+      inventory.pet_wallet.coins -= totalPrice
+      inventory.pet_food_stock = { ...stock, [foodId]: nextQuantity }
+      tx.update(ref, { ...inventory })
       tx.create(receiptRef, { kind, foodId, priceCoins: price, quantity: purchaseQuantity, expires_at })
-      return {}
+      return { inventory }
     }
     if (!quantity) throw new DuoDataError(409, 'Brakuje tej porcji. Wybierz jedzenie z lodówki.')
     if (takingFood) {
       tx.create(receiptRef, { kind, foodId, expires_at })
-      return {}
+      return { inventory }
     }
     const remaining = { ...stock }
     if (quantity > 1) remaining[foodId] = quantity - 1
@@ -147,9 +152,11 @@ export async function managePetCare(
       state.stats[stat] = petFoodStatValue(stat, state.stats[stat], effects[stat] ?? 0)
     }
     markPetInteraction(state, 'food', access.profileId)
-    tx.update(ref, { pet_care: state, pet_food_stock: remaining })
+    inventory.pet_food_stock = remaining
+    inventory.pet_inventory_revision++
+    tx.update(ref, { pet_care: state, pet_food_stock: remaining, pet_inventory_revision: inventory.pet_inventory_revision })
     tx.create(receiptRef, { kind, foodId, gained: 0, expires_at })
-    return { state, serverNow: now, gained: 0 }
+    return { state, serverNow: now, gained: 0, inventory }
   }
   let state = initial
   let progress: { points: number; spots: number[] } | undefined

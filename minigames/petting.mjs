@@ -1,7 +1,7 @@
 import { randomInt } from 'node:crypto'
 import { CloseCode, ErrorCode, ServerError } from '@colyseus/core'
 import { schema, t } from '@colyseus/schema'
-import { getFirestore } from 'firebase-admin/firestore'
+import { FieldValue, getFirestore } from 'firebase-admin/firestore'
 import { DuoDataError, requirePartnership } from '../functions/src/partnershipAccess.ts'
 import { readPetWallet } from '../functions/src/petWallet.ts'
 import { rewardPetHappiness, rollHappinessReward } from './gameResults.mjs'
@@ -328,7 +328,10 @@ export class PettingRoom extends MinigameRoom {
           const coins = Math.min(coinsEarned, Number.MAX_SAFE_INTEGER - wallet.coins)
           const diamonds = Math.min(diamondsEarned, Number.MAX_SAFE_INTEGER - wallet.diamonds)
           const updates = {}
-          if (coins || diamonds) updates.pet_wallet = { coins: wallet.coins + coins, diamonds: wallet.diamonds + diamonds }
+          if (coins || diamonds) {
+            updates.pet_wallet = { coins: wallet.coins + coins, diamonds: wallet.diamonds + diamonds }
+            updates.pet_inventory_revision = FieldValue.increment(1)
+          }
           if (happiness) updates.pet_care = rewardPetHappiness(access.partnership.pet_care, happiness, profileId)
           if (Object.keys(updates).length) tx.update(pair, updates)
           const result = { personalBest, coins, diamonds }

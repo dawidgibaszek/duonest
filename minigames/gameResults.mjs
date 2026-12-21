@@ -1,5 +1,5 @@
 import { randomInt } from 'node:crypto'
-import { getFirestore } from 'firebase-admin/firestore'
+import { FieldValue, getFirestore } from 'firebase-admin/firestore'
 import { markPetInteraction, PET_LIMITS } from '../functions/src/petCare.ts'
 import { readPetWallet } from '../functions/src/petWallet.ts'
 import { currentPetCare, gameLeaseMs, pendingGamesCollection, refundEntryEnergy } from './gameEntry.mjs'
@@ -46,7 +46,9 @@ export function saveGameProgress(entry, progress) {
     const wallet = readPetWallet(pair.get('pet_wallet'))
     const coins = additionalCoins(receipt, wallet, progress)
     const coinsEarned = (receipt.coinsEarned ?? 0) + coins
-    if (coins) tx.update(pairRef, { pet_wallet: { ...wallet, coins: wallet.coins + coins } })
+    if (coins) tx.update(pairRef, {
+      pet_wallet: { ...wallet, coins: wallet.coins + coins }, pet_inventory_revision: FieldValue.increment(1)
+    })
     tx.update(receiptRef, { coinsEarned, progress })
     return coinsEarned
   })
@@ -100,7 +102,10 @@ export function settleGameResult(entry, viewerUid) {
     const coins = requestedCoins ? additionalCoins(receipt, wallet, { coins: requestedCoins, coinsPerUnit }) : 0
     const diamonds = Math.min(requestedDiamonds, Number.MAX_SAFE_INTEGER - wallet.diamonds)
     const updates = {}
-    if (coins || diamonds) updates.pet_wallet = { coins: wallet.coins + coins, diamonds: wallet.diamonds + diamonds }
+    if (coins || diamonds) {
+      updates.pet_wallet = { coins: wallet.coins + coins, diamonds: wallet.diamonds + diamonds }
+      updates.pet_inventory_revision = FieldValue.increment(1)
+    }
     const energyRefunded = recovery && !receipt.progress
     if (energyRefunded) {
       const care = currentPetCare(pair.get('pet_care'), Date.now())

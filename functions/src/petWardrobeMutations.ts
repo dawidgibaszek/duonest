@@ -4,7 +4,7 @@ import { documentId, DuoDataError, requirePartnership, type PartnershipAccess } 
 import { petWardrobeBucket, removePetFurPalette, removePetWardrobeArt, storePetFurPalette, storePetWardrobeArt, type PetWardrobeBucket } from './petWardrobeAssets'
 import { isLegacyPetFurTone } from './petFurLegacy'
 import { readPetWardrobePairBatch, wardrobeAccountFilter } from './petWardrobeAccounts'
-import { readPetWallet } from './petWallet'
+import { readPetInventory, type PetInventory } from './petFood'
 import { isPetSpecies } from './petSpecies'
 import { inspectPetWardrobeGif } from './petWardrobeGif'
 import {
@@ -153,7 +153,7 @@ function pairWardrobeIds(tx: Transaction, db: Firestore, access: WardrobePair, s
 
 export async function managePetWardrobe(
   tx: Transaction, db: Firestore, access: PartnershipAccess, id: string, body: Record<string, unknown>
-): Promise<PetWardrobeSnapshot | { outfit: PetWardrobeOutfit } | Pick<PetWardrobeSnapshot, 'ownedIds'>> {
+): Promise<PetWardrobeSnapshot | { outfit: PetWardrobeOutfit } | { ownedIds: string[]; inventory: PetInventory }> {
   if (access.partnershipId !== id) throw new DuoDataError(403, 'Brak dostępu do zwierzaka.')
 
   if (body.action === 'pet/buy-accessory') {
@@ -181,16 +181,20 @@ export async function managePetWardrobe(
       total += price
       purchased.push(snapshot.id)
     }
-    if (purchased.length === ownedIds.length) return { ownedIds }
-    const wallet = readPetWallet(access.partnership.pet_wallet)
+    const inventory = readPetInventory(access.partnership)
+    if (purchased.length === ownedIds.length) return { ownedIds, inventory }
+    const wallet = inventory.pet_wallet
     if (wallet.diamonds < total) throw new DuoDataError(409, lines.length === 1
       ? 'Za mało diamentów na ten dodatek.' : 'Za mało diamentów na cały koszyk.')
+    inventory.pet_inventory_revision++
+    wallet.diamonds -= total
     tx.update(db.collection('partnerships').doc(id), {
       [ownedField]: purchased,
-      pet_wallet: { ...wallet, diamonds: wallet.diamonds - total },
+      pet_wallet: wallet,
+      pet_inventory_revision: inventory.pet_inventory_revision,
       pet_wardrobe_revision: FieldValue.increment(1)
     })
-    return { ownedIds: purchased }
+    return { ownedIds: purchased, inventory }
   }
 
   const [catalog, meta] = await Promise.all([tx.get(db.collection(catalogCollection)), tx.get(db.doc(catalogMetaPath))])

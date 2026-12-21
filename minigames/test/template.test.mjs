@@ -770,6 +770,7 @@ test('Firebase-authenticated template, sudoku, memory and petting rooms', { time
     assert.equal(diamonds, sudokuDiamondReward(host.state.elapsedSeconds))
     assert.equal(diamonds, 10)
     assert.deepEqual((await pairRef.get()).get('pet_wallet'), { coins: 43, diamonds: 7 + diamonds })
+    assert.ok((await pairRef.get()).get('pet_inventory_revision') > 0)
     const rewarded = (await pairRef.get()).get('pet_care')
     assertHappinessReward(charged, rewarded)
     assert.deepEqual(await sudokuLobby(first), { state: 'idle' })

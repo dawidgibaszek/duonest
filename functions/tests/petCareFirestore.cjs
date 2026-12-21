@@ -143,7 +143,16 @@ test('Firestore pet care authorizes both partners and serializes and deduplicate
     const [bought, duplicate, peerPurchase] = await Promise.all([
       buy(first, 4, purchase, 3), buy(first, 4, purchase, 3), buy(second, 4, legacyPurchase)
     ])
-    assert.deepEqual([bought, duplicate, peerPurchase], [{}, {}, {}])
+    const confirmed = {
+      pet_inventory_revision: 2, pet_wallet: { coins: 109, diamonds: 8 }, pet_food_stock: { [foodId]: 4 }
+    }
+    for (const { inventory } of [bought, duplicate, peerPurchase]) {
+      const count = inventory.pet_food_stock[foodId]
+      assert.equal(inventory.pet_wallet.coins, 125 - count * 4)
+      assert.equal(inventory.pet_inventory_revision, count === 4 ? 2 : 1)
+    }
+    assert.deepEqual((await fridge(first)).inventory, confirmed)
+    assert.deepEqual((await read(second)).inventory, confirmed)
     assert.deepEqual((await pairRef.get()).get('pet_wallet'), { coins: 109, diamonds: 8 })
     assert.deepEqual((await pairRef.get()).get('pet_food_stock'), { [foodId]: 4 })
     assert.equal((await read(second)).state.revision, 5)
@@ -156,11 +165,11 @@ test('Firestore pet care authorizes both partners and serializes and deduplicate
     const { quantity, ...legacyFields } = (await legacyReceipt.get()).data()
     assert.equal(quantity, 1)
     await legacyReceipt.set(legacyFields)
-    assert.deepEqual(await buy(second, 4, legacyPurchase, 1), {})
+    assert.deepEqual((await buy(second, 4, legacyPurchase, 1)).inventory, confirmed)
     await assert.rejects(buy(second, 4, legacyPurchase, 2), { status: 409 })
     await savePetFood(db, foodId, { ...food, priceCoins: 200 })
     const withdrawal = newRequest()
-    await take(second, withdrawal)
+    assert.deepEqual((await take(second, withdrawal)).inventory, confirmed)
     await take(second, withdrawal)
     assert.deepEqual((await pairRef.get()).get('pet_wallet'), { coins: 109, diamonds: 8 })
     assert.deepEqual((await pairRef.get()).get('pet_food_stock'), { [foodId]: 4 })
@@ -169,13 +178,16 @@ test('Firestore pet care authorizes both partners and serializes and deduplicate
     const [ate, retried] = await Promise.all([serve(first, portion), serve(first, portion)])
     assert.equal(ate.state.revision, 6)
     assert.equal(retried.state.revision, 6)
+    assert.deepEqual(ate.inventory, { ...confirmed, pet_inventory_revision: 3, pet_food_stock: { [foodId]: 3 } })
+    assert.deepEqual(retried.inventory, ate.inventory)
     const afterPortion = (await pairRef.get()).get('pet_care')
     assert.equal(afterPortion.stats.health, calculatePetCare(beforePortion, afterPortion.lastCalculatedAt).stats.health - 10)
     assert.equal(afterPortion.stats.hunger, calculatePetCare(beforePortion, afterPortion.lastCalculatedAt).stats.hunger - 8)
     assert.equal((await read(second)).state.revision, 6)
     assert.deepEqual((await pairRef.get()).get('pet_food_stock'), { [foodId]: 3 })
     for (let i = 0; i < 3; i++) await serve(second, newRequest())
-    assert.deepEqual(await buy(first, 4, purchase, 3), {})
+    assert.deepEqual((await buy(first, 4, purchase, 3)).inventory,
+      { ...confirmed, pet_inventory_revision: 6, pet_food_stock: {} })
     assert.deepEqual((await pairRef.get()).get('pet_food_stock'), {})
     await assert.rejects(take(second, withdrawal), { status: 409 })
     await assert.rejects(buy(second, 200), { status: 409, message: 'Za mało monet na ten produkt.' })
@@ -203,13 +215,16 @@ test('Firestore pet care authorizes both partners and serializes and deduplicate
     await assert.rejects(updatePet(first, { name: 'Inne imię', species: 'fox' }), error => error.status === 400)
     await assert.rejects(updatePet(`outsider-${unique}`, { species: 'rabbit' }), error => error.status === 403)
     assert.equal((await pairRef.get()).get('pet_name'), 'Puszek')
-    await Promise.all([
+    const edits = await Promise.all([
       updatePet(first, { species: 'rabbit' }),
       updatePet(second, { name: '  Tuptuś  ' })
     ])
     const edited = await pairRef.get()
     assert.equal(edited.get('pet_name'), 'Tuptuś')
-    assert.deepEqual(edited.get('pet_care'), { ...beforeEdit, species: 'rabbit', revision: beforeEdit.revision + 1 })
+    // Both changes must be ordered even if the name response arrives last.
+    assert.equal(edits[1].pet_name, 'Tuptuś')
+    assert.deepEqual(edited.get('pet_care'), { ...beforeEdit, species: 'rabbit', revision: beforeEdit.revision + 2 })
+    assert.equal((await updatePet(second, { name: 'Tuptuś' })).state.revision, beforeEdit.revision + 2)
     assert.equal((await read(second)).state.species, 'rabbit')
     const speciesEffects = { ...effects, cat: { hunger: 18 }, dog: { health: -8 } }
     await savePetFood(db, foodId, { ...food, effects: speciesEffects })

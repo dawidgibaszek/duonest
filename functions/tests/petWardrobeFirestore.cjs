@@ -142,7 +142,10 @@ test('shop checks the entire cart before charging the pair once', {
     assert.deepEqual(unchanged.get('pet_wardrobe_owned_ids'), [])
     assert.equal(unchanged.get('pet_wallet.diamonds'), 10)
     await catalog[2].update({ shopPurchasable: true })
-    await Promise.all(users.map(uid => checkout(lines, uid)))
+    const orders = await Promise.all(users.map(uid => checkout(lines, uid)))
+    for (const order of orders) assert.deepEqual(order.inventory, {
+      pet_wallet: { coins: 7, diamonds: 2 }, pet_food_stock: {}, pet_inventory_revision: 1
+    })
     const result = await pairRef.get()
     assert.deepEqual(result.get('pet_wallet'), { coins: 7, diamonds: 2 })
     assert.deepEqual(result.get('pet_wardrobe_owned_ids'), lines.map(line => line.itemId))

@@ -137,14 +137,14 @@ async function setTaskCompleted(
 async function setMilestoneCompleted(tx: Transaction, db: Firestore, access: PartnershipAccess, id: string, completed: boolean, now: string) {
   const ref = db.collection('milestones').doc(id)
   const milestone = ownedDocument(await tx.get(ref), access)
-  if (Boolean(milestone.is_completed) === completed) return { milestone }
+  const spent = { ...access.partnership.reward_points_spent }
+  if (Boolean(milestone.is_completed) === completed) return { milestone, spent }
 
   if (completed) {
-    const { partner1_id, partner2_id, reward_points_spent } = access.partnership
+    const { partner1_id, partner2_id } = access.partnership
     const partnerId = partner1_id === access.profileId ? partner2_id : partner1_id
     const members = [access.profileId, partnerId]
     const eligible = milestone.assigned_to ? members.filter(id => id === milestone.assigned_to) : members
-    const spent = { ...reward_points_spent }
     let remaining = milestonePointCost(milestone.target_points)
     if (!remaining) throw new DuoDataError(409, 'Nieprawidłowy koszt nagrody. Edytuj cel i spróbuj ponownie.')
 
@@ -169,7 +169,7 @@ async function setMilestoneCompleted(tx: Transaction, db: Firestore, access: Par
 
   const updates = { is_completed: completed, completed_at: completed ? now : null }
   tx.update(ref, updates)
-  return { milestone: { ...milestone, ...updates } }
+  return { milestone: { ...milestone, ...updates }, spent }
 }
 
 const MAX_CENTS = 99_999_999_900

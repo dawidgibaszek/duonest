@@ -1,5 +1,6 @@
 import { PET_LIMITS, type PetStats } from './petCare'
 import type { PetSpecies, PetSpeciesOption } from './petSpecies'
+import { readPetWallet, type PetWallet } from './petWallet'
 
 export const PET_FOOD_STATS = {
   hunger: 'Najedzenie', hydration: 'Nawodnienie', health: 'Zdrowie',
@@ -14,6 +15,20 @@ export const PET_FOOD_DEFAULT_PRICE = 1
 
 export type PetFoodEffects = Partial<PetStats>
 export type PetFoodStock = Record<string, number>
+export interface PetInventory {
+  pet_inventory_revision: number
+  pet_wallet: PetWallet
+  pet_food_stock: PetFoodStock
+}
+
+export function readPetInventory(pair: Partial<PetInventory>): PetInventory {
+  return {
+    pet_inventory_revision: pair.pet_inventory_revision ?? 0,
+    pet_wallet: readPetWallet(pair.pet_wallet),
+    pet_food_stock: pair.pet_food_stock ?? {}
+  }
+}
+
 export interface PetFoodItem {
   id: string
   label: string
@@ -22,6 +37,7 @@ export interface PetFoodItem {
   effects: Partial<Record<PetSpecies, PetFoodEffects>>
 }
 export interface PetFridge {
+  inventory?: PetInventory
   items: (Omit<PetFoodItem, 'effects'> & { effects: PetFoodEffects })[]
   species: PetSpecies
 }

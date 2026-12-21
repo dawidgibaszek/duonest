@@ -47,7 +47,8 @@ test('claiming rewards consumes each member’s balance without reducing earned 
     assert.equal(await spent(), undefined)
     await goals[1].update({ target_points: 40 })
 
-    await Promise.all([claim(goals[0]), claim(goals[0])])
+    const claims = await Promise.all([claim(goals[0]), claim(goals[0])])
+    for (const result of claims) assert.deepEqual(result.spent, { [people[0]]: 65, [people[1]]: 15 })
     assert.deepEqual(await spent(), { [people[0]]: 65, [people[1]]: 15 })
     assert.equal((await goals[0].get()).get('is_completed'), true)
     const earned = (await db.getAll(...profiles)).map(profile => profile.get('points'))
