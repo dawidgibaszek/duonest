@@ -39,6 +39,8 @@ Repozytorium ma trzy oddzielne manifesty npm i lockfile zamiast wspólnego works
 
 ## Budowanie i środowiska
 
+- [Konfiguracja Nuxta](../../nuxt.config.ts) wyklucza z projektu TypeScript katalogi platform natywnych oraz wyniki kompilacji Hostingu i Functions. Kopie pakietów JavaScript mogą przekroczyć limit serwera TypeScript i wyłączyć rozpoznawanie autoimportów Vue. Po zmianie wykluczeń odśwież deklaracje poleceniem `node node_modules/nuxt/bin/nuxt.mjs prepare`.
+
 - Nuxt generuje pakiet SPA, a Capacitor pobiera go z `dist`. `npm run build` tworzy również lokalny wynik Nitro. Publiczny Hosting bierze `dist-hosting` i buduje przez `generate:hosting`. `functions/lib` powstaje przez TypeScript i kopiowanie szablonów e-mail. [Skrypty SPA](../../package.json), [Capacitor](../../capacitor.config.ts), [Hosting](../../firebase.json), [Functions](../../functions/package.json).
 - Tryb deweloperski z `FIREBASE_USE_EMULATORS=1` uruchamia lokalny projekt demonstracyjny i przekierowuje API do emulatora. Osobny serwer gier jest częścią lokalnego workflow, gdy jego zależności są zainstalowane. [Bootstrap](../../scripts/dev.ts), [konfiguracja](../../nuxt.config.ts), [instrukcja minigier](../../minigames/README.md).
 - W trybie deweloperskim Nuxt współdzieli z Vite obserwację plików (`experimental.watcher: 'builder'`). Zmiany w szablonach Vue i CSS trafiają do otwartej strony przez HMR. Wykluczenia katalogów natywnych i wyników kompilacji są w [konfiguracji Nuxt](../../nuxt.config.ts).

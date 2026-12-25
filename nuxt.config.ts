@@ -15,6 +15,13 @@ export default defineNuxtConfig({
   spaLoadingTemplate: 'spa-loading-template.html',
   devtools: { enabled: false },
 
+  typescript: {
+    tsConfig: {
+      // Bundled copies of the app can exceed the TypeScript server's JS size limit.
+      exclude: ['../android', '../ios', '../dist-hosting', '../functions/lib']
+    }
+  },
+
   experimental: {
     appManifest: false,
     // Share Vite's recursive watcher so edits and new components both reach HMR.
