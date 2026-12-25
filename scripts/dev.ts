@@ -48,7 +48,7 @@ if (args[0] === '--emulator-child') {
 } else if (process.env.FIREBASE_USE_EMULATORS === '1') {
   await run(process.execPath, [process.env.npm_execpath!, '--prefix', 'functions', 'run', 'build'])
   // Local placeholders keep the Functions emulator from looking up cloud secrets.
-  await writeFile('functions/.secret.local', 'APNS_KEY_PRODUCTION=local\nAPNS_KEY_SANDBOX=local\nRESEND_API_KEY=local\nLASTFM_API_KEY=local\nLASTFM_SHARED_SECRET=local\n', { flag: 'wx' })
+  await writeFile('functions/.secret.local', 'APNS_KEY_PRODUCTION=local\nAPNS_KEY_SANDBOX=local\nRESEND_API_KEY=local\nLASTFM_API_KEY=local\nLASTFM_SHARED_SECRET=local\nTMDB_API_KEY=local\n', { flag: 'wx' })
     .catch((error: NodeJS.ErrnoException) => { if (error.code !== 'EEXIST') throw error })
 
   const env: NodeJS.ProcessEnv = { ...process.env, DUONEST_DEV_NUXT_ARGS: JSON.stringify(args) }

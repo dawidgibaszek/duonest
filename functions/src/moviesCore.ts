@@ -17,10 +17,15 @@ const GENRE_MAP: Record<string, { movie?: number; tv?: number }> = {
   thriller: { movie: 53, tv: 9648 }
 }
 
+function getTmdbApiKey() {
+  const key = process.env.TMDB_API_KEY?.trim()
+  return key === 'local' ? undefined : key
+}
+
 export async function handleMoviesTrending(query: any) {
   const rawType = String(query.type || 'all').toLowerCase().trim()
   const categoryType = ['all', 'movie', 'tv', 'anime'].includes(rawType) ? rawType : 'all'
-  const apiKey = process.env.TMDB_API_KEY?.trim()
+  const apiKey = getTmdbApiKey()
 
   if (!apiKey) {
     return {
@@ -93,7 +98,7 @@ export async function handleMoviesTrending(query: any) {
 export async function handleMoviesSearch(query: any) {
   const searchQuery = String(query.q || query.query || '').trim().slice(0, 80)
   const filterType = String(query.type || 'all').toLowerCase().slice(0, 10)
-  const apiKey = process.env.TMDB_API_KEY?.trim()
+  const apiKey = getTmdbApiKey()
 
   if (!searchQuery) {
     return { success: true, results: [] }
@@ -191,7 +196,7 @@ export async function handleMoviesRandom(query: any) {
   const requestedGenre = String(query.genre || 'all').toLowerCase().slice(0, 20)
   const minRatingRaw = parseFloat(String(query.minRating || 0))
   const minRating = isNaN(minRatingRaw) ? 0 : Math.max(0, Math.min(10, minRatingRaw))
-  const apiKey = process.env.TMDB_API_KEY?.trim()
+  const apiKey = getTmdbApiKey()
 
   if (!apiKey) {
     return {

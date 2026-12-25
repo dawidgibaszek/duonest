@@ -41,6 +41,6 @@ Invoke-Gcloud @('iam','roles',$verb,$roleName,'--title=DuoNest API runtime',"--p
 Invoke-Gcloud @('projects','add-iam-policy-binding',$project,"--member=$member","--role=$role",'--condition=None','--format=none')
 Invoke-Gcloud @('projects','add-iam-policy-binding',$project,"--member=$member",'--role=roles/datastore.user','--condition=None','--format=none')
 Invoke-Gcloud @('storage','buckets','add-iam-policy-binding',"gs://$project.firebasestorage.app","--member=$member",'--role=roles/storage.objectUser','--format=none')
-foreach ($secret in @('APNS_KEY_PRODUCTION','APNS_KEY_SANDBOX','RESEND_API_KEY','LASTFM_API_KEY','LASTFM_SHARED_SECRET')) {
+foreach ($secret in @('APNS_KEY_PRODUCTION','APNS_KEY_SANDBOX','RESEND_API_KEY','LASTFM_API_KEY','LASTFM_SHARED_SECRET','TMDB_API_KEY')) {
   Invoke-Gcloud @('secrets','add-iam-policy-binding',$secret,"--member=$member",'--role=roles/secretmanager.secretAccessor','--condition=None','--format=none')
 }

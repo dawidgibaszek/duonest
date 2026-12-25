@@ -11,6 +11,8 @@ tags:
 
 ## Tożsamość i uwierzytelnianie
 
+- [Trasy filmowe](../../functions/src/moviesCore.ts) funkcji [api](../../functions/src/index.ts) korzystają z sekretu `TMDB_API_KEY` w Secret Managerze. [Konto wykonawcze API](../../scripts/provision-firebase-api-identity.ps1) wymaga dostępu do odczytu tego sekretu. Po zmianie wersji ponownie wdróż `api`. Usuń wpis o tej samej nazwie z `functions/.env` i `functions/.env.<project-id>`. W emulatorze ustaw `TMDB_API_KEY` w `functions/.secret.local`. Wartość `local` wyłącza zapytania do TMDB.
+
 - Funkcja [api](../../functions/src/index.ts) pobiera `LASTFM_API_KEY` i `LASTFM_SHARED_SECRET` z Secret Managera. Przed pierwszym wdrożeniem utwórz oba sekrety i [nadaj dostęp kontu wykonawczemu API](../../scripts/provision-firebase-api-identity.ps1). Usuń wpisy o tych samych nazwach z plików `functions/.env` i `functions/.env.<project-id>`. Po zmianie wersji sekretu ponownie wdróż funkcję `api`. [Logowanie](../../functions/src/musicCore.ts) wymaga obu wartości. Ręczne podanie loginu wymaga tylko klucza API. W emulatorze użyj wartości `local` w `functions/.secret.local`, aby wyłączyć połączenie z Last.fm.
 
 - `FirebaseBridge` obsługuje e-mail i OAuth, a na platformach natywnych integruje logowanie z Capacitor. `requireAuth` sprawdza Firebase ID token z kontrolą odwołania tokenu dla tras używających tego middleware. Wylogowanie koordynuje wyrejestrowanie części zasobów urządzenia i czyszczenie stanu. [Bridge](../../composables/useFirebaseBridge.ts), [sesja klienta](../../composables/duo/useAuthSession.ts), [Functions](../../functions/src/index.ts).

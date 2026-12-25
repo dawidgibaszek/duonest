@@ -725,7 +725,7 @@ export const api = onRequest(
     serviceAccount: apiServiceAccount,
     secrets: [
       defineSecret('APNS_KEY_PRODUCTION'), defineSecret('APNS_KEY_SANDBOX'), defineSecret('RESEND_API_KEY'),
-      defineSecret('LASTFM_API_KEY'), defineSecret('LASTFM_SHARED_SECRET')
+      defineSecret('LASTFM_API_KEY'), defineSecret('LASTFM_SHARED_SECRET'), defineSecret('TMDB_API_KEY')
     ]
   },
   app
