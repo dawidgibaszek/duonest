@@ -5,7 +5,7 @@
       "MODULES",
       "DATA_FLOWS"
     ],
-    "sha256": "f7ef03b349789fee04f6a84e6eb234471f89d7619f5f8667f77ff7499b96ed21"
+    "sha256": "763933997176d180a8542fc3609335a1069f0b0190c335d55a9e5068eeb2afe9"
   },
   "firebase.json": {
     "notes": [
@@ -21,7 +21,7 @@
       "MODULES",
       "SECURITY"
     ],
-    "sha256": "cf1249657d5f8c1124646cb8051588df46a18d3332f91c022c7206a8bcc91f04"
+    "sha256": "3d2072989f0002c5ea4d1944302b59db566775a3067dcada3d27348089fcffce"
   },
   "firestore.rules": {
     "notes": [
@@ -62,13 +62,13 @@
     "notes": [
       "DESIGN"
     ],
-    "sha256": "ab492837476bd7b3bcf7fad5a11182b78b81a22435984cc5698b497244f5e25f"
+    "sha256": "c866d8f89b3e19ab1c87283b9aec60091eca607221198c155d5293714607a663"
   },
   "assets/css/auth.css": {
     "notes": [
       "DESIGN"
     ],
-    "sha256": "c6d6ce8db1cbbbe383faea21db47ec29c55d659af141cd394e98494a8d1ef64c"
+    "sha256": "f40ba9d027948288be6e24e6a9249df667d523f2229f70133a2a2ae84ed092c3"
   },
   "minigames/server.mjs": {
     "notes": [

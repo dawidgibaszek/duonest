@@ -1,6 +1,13 @@
 <template>
   <div class="account-deletion">
-    <button v-if="!open" ref="trigger" type="button" class="dn-button-link account-deletion-link" @click="showConfirmation">
+    <button
+      v-if="!open"
+      ref="trigger"
+      type="button"
+      :class="outlined ? 'dn-button-secondary is-destructive account-deletion-button' : 'dn-button-link account-deletion-link'"
+      @click="showConfirmation"
+    >
+      <ion-icon v-if="outlined" :icon="ioniconsTrashOutline" aria-hidden="true" />
       Usuń konto
     </button>
     <form v-else class="account-deletion-form" :aria-labelledby="titleId" @submit.prevent="submit">
@@ -27,6 +34,8 @@
 <script setup lang="ts">
 import { getFirebaseBridge, type AccountDeletionProvider } from '~/composables/useFirebaseBridge'
 import { translateAppError } from '~/utils/errorTranslator'
+
+defineProps<{ outlined?: boolean }>()
 
 const { deleteUserAccount } = useDuoState()
 const titleId = useId()
@@ -72,6 +81,20 @@ async function submit() {
 <style scoped>
 .account-deletion {
   text-align: start;
+}
+
+.account-deletion-button {
+  --dn-button-surface: var(--dn-bg);
+  width: 100%;
+  border: 1px solid color-mix(in srgb, var(--dn-danger) 35%, var(--dn-bg));
+}
+
+.account-deletion-button:active {
+  --dn-button-surface: color-mix(in srgb, var(--dn-danger) 8%, var(--dn-bg));
+}
+
+.account-deletion-button ion-icon {
+  font-size: 18px;
 }
 
 .account-deletion-link {

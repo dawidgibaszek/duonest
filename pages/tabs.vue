@@ -82,7 +82,7 @@
           @click="goToTab(1)"
         >
           <div class="tab-icon-wrap">
-            <ion-icon class="dn-pastel-icon" data-tone="mint" :icon="ioniconsReader" aria-hidden="true" />
+            <ion-icon class="dn-pastel-icon" data-tone="mint" :icon="ioniconsCheckbox" aria-hidden="true" />
             <span v-if="dailyBadge > 0" class="tab-badge">
               {{ dailyBadge }}
             </span>
@@ -99,7 +99,7 @@
           @click="goToTab(3)"
         >
           <div class="tab-icon-wrap">
-            <ion-icon class="dn-pastel-icon" data-tone="lilac" :icon="ioniconsSparkles" aria-hidden="true" />
+            <ion-icon class="dn-pastel-icon" data-tone="lilac" :icon="ioniconsDice" aria-hidden="true" />
             <span v-if="leisureBadge > 0" class="tab-badge">
               {{ leisureBadge }}
             </span>

@@ -212,6 +212,32 @@
   --dn-sheet-chrome: var(--dn-canvas);
 }
 
+/* Settings, profile and tab selection share the app accent across Ionic overlays. */
+ion-modal.dn-settings {
+  --dn-canvas: color-mix(in srgb, var(--dn-bg) 96%, var(--dn-ink));
+  --dn-soft: color-mix(in srgb, var(--dn-accent) 52%, var(--dn-bg));
+  --dn-soft-press: var(--dn-accent-deep);
+  --dn-line: color-mix(in srgb, var(--dn-ink) 12%, var(--dn-bg));
+  --dn-field-line: color-mix(in srgb, var(--dn-ink) 18%, var(--dn-bg));
+  --dn-muted: color-mix(in srgb, var(--dn-ink) 74%, var(--dn-bg));
+  --dn-icon-glyph: var(--dn-accent-ink);
+}
+
+.dn-settings .dn-pastel-icon[data-tone] {
+  --dn-icon-glyph: var(--dn-accent-ink);
+  --wash: var(--dn-accent);
+  box-shadow: none;
+}
+
+.dn-settings :is(.dn-button-primary, .dn-button-secondary) {
+  min-height: 48px;
+  padding: 9px 14px;
+  border-radius: 12px;
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.35;
+}
+
 /* Global resets & typography */
 * {
   box-sizing: border-box;

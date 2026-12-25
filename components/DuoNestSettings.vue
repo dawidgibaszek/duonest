@@ -3,7 +3,7 @@
     <ion-modal
       :is-open="isOpen"
       mode="ios"
-      class="nest-settings-modal"
+      class="nest-settings-modal dn-settings"
       aria-labelledby="nest-settings-title"
       @willPresent="handleSettingsWillPresent"
       @didPresent="handleSettingsPresent"
@@ -56,7 +56,7 @@
                 :clear-input="true"
               />
             </div>
-            <div class="rl-chips rl-chips--wrap">
+            <div class="rl-chips">
               <button
                 v-for="sugg in nestNameSuggestions"
                 :key="sugg"
@@ -88,13 +88,11 @@
               <h3 class="rl-section-title"><DuoNestIcon name="location" tile />Lokalizacja</h3>
               <span class="rl-status" :class="{ 'is-on': isLocationStatusOn }">{{ locationStatusLabel }}</span>
             </div>
-            <p class="rl-desc">Zezwól na pobieranie swojej pozycji w parze.</p>
+            <p class="rl-desc">Twoją pozycję może zobaczyć tylko druga osoba w Gniazdku.</p>
             <p v-if="locationSharingError" class="rl-banner rl-banner--error" role="status">{{ locationSharingError }}</p>
 
-            <div class="rl-row rl-row--card rl-loc-card" :class="{ 'rl-loc-card--cream': isLocationAttentionNeeded }">
-              <span class="rl-row-icon">
-                <ion-icon :icon="isLocationAttentionNeeded ? ioniconsAlertCircleOutline : ioniconsCheckmarkCircleOutline" aria-hidden="true" />
-              </span>
+            <div class="rl-row rl-loc-card">
+              <ion-icon :icon="isLocationAttentionNeeded ? ioniconsAlertCircleOutline : isLocationStatusOn ? ioniconsCheckmarkCircleOutline : informationCircleOutline" aria-hidden="true" />
               <span class="rl-loc-copy">
                 <span class="rl-loc-title">{{ locationModeInfo.title }}</span>
                 <span class="rl-loc-sub">{{ locationModeInfo.sub }}</span>
@@ -369,13 +367,13 @@
             </button>
           </section>
 
-          <section class="rl-section" :aria-labelledby="sessionsTitleId">
-            <div class="rl-section-head">
-              <h3 :id="sessionsTitleId" ref="sessionsTitle" class="rl-section-title" tabindex="-1">
+          <DuoNestDisclosure v-model:expanded="isSessionsOpen" class="rl-section rl-sessions">
+            <template #summary>
+              <span ref="sessionsTitle" class="rl-section-title">
                 <span class="rl-row-icon rl-row-icon--sm" aria-hidden="true"><ion-icon :icon="ioniconsDesktopOutline" /></span>
                 Sesje
-              </h3>
-            </div>
+              </span>
+            </template>
             <p v-if="sessionsLoading" class="rl-desc" role="status">Wczytywanie sesji…</p>
             <div v-else-if="sessionsLoadError">
               <p class="rl-banner rl-banner--error" role="alert">Nie udało się wczytać sesji.</p>
@@ -408,7 +406,7 @@
                 </li>
               </ul>
             </template>
-          </section>
+          </DuoNestDisclosure>
           <DuoLegalLinks />
         </div>
       </ion-content>
@@ -417,7 +415,7 @@
     <ion-modal
       :is-open="isEditProfileModalOpen"
       @didDismiss="closeEditProfileModal"
-      class="dn-form-sheet-modal nest-profile-modal"
+      class="dn-form-sheet-modal nest-profile-modal dn-settings"
       aria-labelledby="nest-profile-title"
       :expand-to-scroll="false"
       :breakpoints="[0, 0.92, 1]"
@@ -653,7 +651,7 @@
                   :rows="2"
                   :auto-grow="true"
                 />
-                <div class="rl-chips" data-no-swipe>
+                <div class="rl-chips">
                   <button
                     v-for="note in quickLoveNoteSuggestions"
                     :key="note"
@@ -734,7 +732,7 @@
                 </div>
 
                 <p class="rl-label">Główna platforma</p>
-                <div class="rl-chips" data-no-swipe>
+                <div class="rl-chips">
                   <button
                     v-for="platform in availablePlatforms"
                     :key="platform.id"
@@ -776,9 +774,7 @@
                 </button>
               </template>
             </section>
-            <section v-if="isEditProfileModalOpen" class="rl-section" aria-label="Usuwanie konta">
-              <DuoAccountDeletion />
-            </section>
+            <DuoAccountDeletion v-if="isEditProfileModalOpen" outlined />
           </div>
         </div>
         <footer class="rl-profile-footer">
@@ -803,6 +799,7 @@
 </template>
 
 <script setup lang="ts">
+import { informationCircleOutline } from 'ionicons/icons'
 import { useDuoAvatars } from '~/composables/useDuoAvatars'
 import { ref, computed, watch, nextTick } from 'vue'
 import { useDuoState } from '~/composables/useDuoState'
@@ -910,8 +907,8 @@ const canStopLocationSharing = computed(() => isLocationSharing.value || hasShar
 async function openSystemLocationSettings() {
   try {
     await openLocationSettings()
-  } catch (err) {
-    triggerToast(translateAppError(err), { type: 'warning' })
+  } catch {
+    triggerToast('Nie otwarto ustawień', { type: 'warning' })
   }
 }
 
@@ -919,9 +916,9 @@ async function stopLocationFromSettings() {
   locationSharingStopping.value = true
   try {
     await stopSharing()
-    triggerToast('Udostępnianie lokalizacji zatrzymane.', { type: 'success' })
+    triggerToast('Udostępnianie wyłączone', { type: 'success' })
   } catch {
-    triggerToast(locationSharingError.value, { type: 'warning' })
+    triggerToast('Sprawdź udostępnianie', { type: 'warning' })
   } finally {
     locationSharingStopping.value = false
   }
@@ -1002,8 +999,8 @@ const { confirm } = useConfirm()
 const { loadAccountSessions, endAccountSession, currentAccountSessionId } = useAccountSessions()
 type AccountSession = Awaited<ReturnType<typeof loadAccountSessions>>[number]
 const accountSessions = ref<AccountSession[]>([])
-const sessionsTitleId = useId()
-const sessionsTitle = ref<HTMLHeadingElement | null>(null)
+const isSessionsOpen = ref(false)
+const sessionsTitle = ref<HTMLSpanElement | null>(null)
 const sessionsLoading = ref(false)
 const sessionsLoadError = ref(false)
 const sessionEndError = ref('')
@@ -1032,10 +1029,10 @@ async function refreshAccountSessions() {
   }
 }
 
-watch(() => props.isOpen, open => {
+watch(isSessionsOpen, open => {
   if (open) void refreshAccountSessions()
   else sessionLoadSequence++
-}, { immediate: true })
+})
 
 async function handleEndAccountSession(session: AccountSession) {
   if (endingSessionId.value !== null) return
@@ -1057,9 +1054,9 @@ async function handleEndAccountSession(session: AccountSession) {
     sessionLoadSequence++
     sessionsLoading.value = false
     accountSessions.value = accountSessions.value.filter(item => item.id !== session.id)
-    if (!current && props.isOpen) {
+    if (!current && props.isOpen && isSessionsOpen.value) {
       await nextTick()
-      sessionsTitle.value?.focus({ preventScroll: true })
+      sessionsTitle.value?.closest('button')?.focus({ preventScroll: true })
     }
   } catch {
     sessionEndError.value = 'Nie udało się zakończyć sesji. Spróbuj ponownie.'
@@ -1142,9 +1139,9 @@ const handleSaveNestSettings = async () => {
     })
     if (!saved) return
     nestNameInput.value = nestName
-    triggerToast('Zapisano ustawienia gniazdka')
+    triggerToast('Zapisano ustawienia')
   } catch (_) {
-    triggerToast('Nie udało się zapisać ustawień gniazdka', { type: 'warning' })
+    triggerToast('Nie zapisano ustawień', { type: 'warning' })
   }
 }
 
@@ -1276,6 +1273,7 @@ watch(() => props.isOpen, (isOpen) => {
   if (isOpen) return
   isEditProfileModalOpen.value = false
   isFeatureSettingsOpen.value = false
+  isSessionsOpen.value = false
 })
 
 const isSavingProfile = ref(false)
@@ -1573,7 +1571,7 @@ const handleSignOut = async () => {
   font-family: var(--ion-font-family);
   font-size: clamp(26px, 6vw, 34px);
   font-weight: 750;
-  letter-spacing: -.045em;
+  letter-spacing: -.035em;
 }
 
 :is(.nest-settings-modal, .nest-profile-modal) .dn-form-sheet-close {
@@ -1590,7 +1588,8 @@ const handleSignOut = async () => {
 
 .nest-settings-stack {
   display: grid;
-  gap: 12px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
   width: min(var(--settings-width), calc(100% - 2 * var(--settings-gutter)));
   margin-inline: auto;
 }
@@ -1600,9 +1599,9 @@ const handleSignOut = async () => {
   align-items: center;
   gap: 12px;
   min-width: 0;
-  padding: 12px;
+  padding: 14px 16px;
   border: 1px solid var(--dn-line);
-  border-radius: 24px;
+  border-radius: 18px;
   font: inherit;
   text-align: start;
   cursor: pointer;
@@ -1610,8 +1609,7 @@ const handleSignOut = async () => {
 
 .settings-profile {
   --dn-button-surface: var(--dn-accent);
-  padding: 16px;
-  border-radius: 28px;
+  border-color: var(--dn-accent-deep);
 }
 
 .settings-avatar {
@@ -1642,14 +1640,15 @@ const handleSignOut = async () => {
   flex: none;
   font-size: 15px;
 }
-.settings-tabs .settings-entry-arrow { background: var(--dn-soft); }
+.settings-tabs .settings-entry-arrow { background: transparent; }
 
-.nest-settings-stack > .rl-section {
+.nest-settings-stack > .rl-section,
+.nest-settings-stack > .account-deletion :deep(.account-deletion-form) {
   min-width: 0;
   margin: 0;
   padding: clamp(12px, 4vw, 18px);
   border: 1px solid var(--dn-line);
-  border-radius: 28px;
+  border-radius: 18px;
   background: var(--dn-bg);
 }
 
@@ -1657,33 +1656,31 @@ const handleSignOut = async () => {
 .nest-settings-stack .rl-section-title {
   display: flex;
   align-items: center;
-  gap: 8px;
-  font: 700 17px/1.2 var(--ion-font-family);
+  gap: 10px;
+  font: 750 18px/1.25 var(--ion-font-family);
   letter-spacing: -.02em;
 }
-.nest-settings-stack .rl-section-title .nest-icon { font-size: 17px; }
-.nest-settings-stack .rl-status { font-size: 11px; }
+.nest-settings-stack .rl-section-title .nest-icon { font-size: 18px; }
 .nest-settings-stack .rl-desc { overflow-wrap: anywhere; }
 .nest-settings-stack .rl-row-title, .nest-settings-stack .rl-row-sub { white-space: normal; overflow-wrap: anywhere; }
 .nest-settings-stack .rl-toggle-row { gap: 9px; }
 .nest-settings-stack .rl-toggle-row ion-toggle {
   flex: none;
-  --track-background: var(--dn-line);
+  --track-background: var(--dn-field-line);
   --track-background-checked: var(--dn-accent-press);
-  --handle-background-checked: var(--dn-bg);
+  --handle-background-checked: var(--dn-accent-ink);
 }
 .nest-settings-stack .rl-toggle-row .nest-icon { font-size: 16px; }
-.nest-settings-stack .rl-toggle-row--main { border-radius: 18px; }
 .nest-settings-stack .rl-nav-row {
   --dn-button-surface: var(--dn-button-state, var(--dn-bg));
   min-height: 50px;
   padding-inline: 10px;
   border: 1px solid var(--dn-line);
-  border-radius: 16px;
+  border-radius: 12px;
 }
 .settings-inline-disclosure { margin-top: 10px; border-top: 1px solid var(--dn-line); }
 .settings-inline-disclosure :deep(.nest-disclosure-trigger) { min-height: 44px; border: 0; color: var(--dn-ink); font-size: 13px; font-weight: 650; }
-:is(.settings-inline-disclosure, .rl-language) :deep(.nest-disclosure-trigger:focus-visible) { outline: 2px solid var(--dn-accent-ink); outline-offset: -2px; }
+:is(.settings-inline-disclosure, .rl-language, .rl-sessions) :deep(.nest-disclosure-trigger:focus-visible) { outline: 2px solid var(--dn-accent-ink); outline-offset: -2px; }
 .rl-danger-link.settings-pair-disconnect {
   display: flex;
   align-items: center;
@@ -1706,7 +1703,7 @@ const handleSignOut = async () => {
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 2px 8px;
   padding: 10px 12px;
-  border-radius: 18px;
+  border-radius: 12px;
 }
 .nest-settings-stack .rl-code-label { grid-column: 1; }
 .nest-settings-stack .rl-code-text { grid-area: 2 / 1; font: 700 17px/1.2 var(--ion-font-family); overflow-wrap: anywhere; }
@@ -1728,7 +1725,14 @@ const handleSignOut = async () => {
   border: 1px solid var(--dn-line);
 }
 
-.dn-button-secondary:disabled,
+.dn-settings :is(.dn-button-primary, .dn-button-secondary):disabled {
+  --dn-button-ink: var(--dn-muted);
+  --dn-button-surface: var(--dn-canvas);
+  border-color: var(--dn-line);
+  opacity: 1;
+  cursor: not-allowed;
+}
+
 .rl-icon-btn:disabled,
 .rl-danger-link:disabled { opacity: .45; }
 
@@ -1783,9 +1787,9 @@ const handleSignOut = async () => {
   display: block;
   margin: 18px 0 8px;
   padding-left: 2px;
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--dn-muted);
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--dn-ink);
 }
 
 .rl-section-head + .rl-label {
@@ -1842,17 +1846,16 @@ const handleSignOut = async () => {
 }
 
 .rl-status {
-  padding: 4px 10px;
+  padding: 5px 10px;
   border-radius: 999px;
   background: var(--dn-soft);
   font-size: 12px;
-  font-weight: 500;
-  color: var(--dn-muted);
+  font-weight: 700;
+  color: var(--dn-accent-ink);
 }
 
 .rl-status.is-on {
-  background: var(--dn-cream);
-  color: var(--dn-cream-ink);
+  background: var(--dn-accent);
 }
 
 .rl-banner {
@@ -1869,6 +1872,8 @@ const handleSignOut = async () => {
   background: color-mix(in srgb, var(--dn-danger) 9%, var(--dn-bg));
   color: var(--dn-danger);
 }
+
+.rl-list + .rl-banner { margin-top: 12px; }
 
 /* ---------- Rows ---------- */
 .rl-row {
@@ -1906,11 +1911,11 @@ const handleSignOut = async () => {
 }
 
 .rl-row-icon--sm {
-  width: 36px;
-  height: 36px;
-  border-radius: 12px;
-  background: var(--dn-soft);
-  font-size: 17px;
+  width: 34px;
+  height: 34px;
+  border-radius: 11px;
+  background: var(--dn-accent);
+  font-size: 18px;
 }
 
 .rl-row-body {
@@ -1923,8 +1928,8 @@ const handleSignOut = async () => {
 }
 
 .rl-row-title {
-  font-size: 15.5px;
-  font-weight: 500;
+  font-size: 15px;
+  font-weight: 650;
   color: var(--dn-ink);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1933,6 +1938,7 @@ const handleSignOut = async () => {
 
 .rl-row-sub {
   font-size: 13px;
+  line-height: 1.45;
   color: var(--dn-muted);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1957,9 +1963,12 @@ const handleSignOut = async () => {
   flex-direction: column;
 }
 
+.rl-sessions :deep(.nest-disclosure-body) { padding-inline: clamp(12px, 4vw, 18px); }
+.rl-sessions :deep(.nest-disclosure-body) > :last-child { margin-bottom: 12px; }
 .rl-session-list {
   margin: 0;
   padding: 0;
+  border-top: 1px solid var(--dn-line);
   list-style: none;
 }
 
@@ -1987,13 +1996,13 @@ const handleSignOut = async () => {
   color: var(--dn-ink);
 }
 
-.rl-toggle-row:last-child {
+.rl-toggle-row:last-child:not(.rl-nav-row) {
   border-bottom: none;
 }
 
 .rl-toggle-row--main {
-  padding: 10px 14px;
-  border-radius: 20px;
+  padding: 12px;
+  border-radius: 12px;
   background: var(--dn-soft);
   border-bottom: none;
 }
@@ -2096,25 +2105,17 @@ const handleSignOut = async () => {
 /* ---------- Chips ---------- */
 .rl-chips {
   display: flex;
-  gap: 8px;
-  margin: 0 -20px;
-  padding: 0 20px 2px;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-
-.rl-chips::-webkit-scrollbar {
-  display: none;
-}
-
-.rl-chips--wrap {
   flex-wrap: wrap;
+  gap: 8px;
   margin: 10px 0 0;
-  padding: 0;
 }
 
-.rl-section .rl-field + .rl-chips {
-  margin-top: 10px;
+.rl-chips .dn-filter-chip {
+  max-width: 100%;
+  padding: 7px 12px;
+  line-height: 1.35;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .rl-chips + .rl-field {
@@ -2174,19 +2175,17 @@ const handleSignOut = async () => {
 .rl-color-save { padding-inline: 18px; }
 
 .rl-swatches {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  justify-items: center;
+  gap: 10px 6px;
   margin: 12px 0 0;
-  padding: 9px;
-  border-radius: 18px;
-  background: var(--dn-canvas);
+  padding: 4px;
 }
 
 .rl-swatch-dot {
-  flex: 0 0 auto;
-  width: 36px;
-  height: 36px;
+  width: min(100%, 38px);
+  aspect-ratio: 1;
   border: 3px solid var(--dn-bg);
   border-radius: 50%;
   box-shadow: 0 0 0 1px var(--dn-line);
@@ -2435,7 +2434,6 @@ const handleSignOut = async () => {
   color: var(--dn-muted);
 }
 
-.rl-profile-scroll .rl-chips { margin: 10px 0 0; padding: 2px 0; }
 .rl-profile-scroll .rl-inline-form { margin-top: 10px; }
 .rl-profile-footer {
   flex: none;
@@ -2488,8 +2486,8 @@ const handleSignOut = async () => {
   cursor: pointer;
 }
 
-.nest-settings-stack > .rl-language { padding: 0; }
-.rl-language :deep(.nest-disclosure-trigger) {
+.nest-settings-stack > :is(.rl-language, .rl-sessions) { padding: 0; }
+:is(.rl-language, .rl-sessions) :deep(.nest-disclosure-trigger) {
   min-height: 64px;
   padding: 12px clamp(12px, 4vw, 18px);
   border: 0;
@@ -2575,19 +2573,21 @@ const handleSignOut = async () => {
   font-size: 13px;
 }
 
-.rl-note-panel { padding: 10px; border-radius: 18px; background: var(--dn-accent); }
-.rl-note-panel .rl-chips { margin-top: 8px; }
 .rl-color-details .rl-slider:first-child { margin-top: 4px; }
 .rl-color-details .rl-slider:last-child { padding-bottom: 4px; }
 
 .rl-loc-card {
   align-items: flex-start;
-  margin-top: 2px;
+  gap: 10px;
+  padding: 13px;
+  border-radius: 12px;
   background: var(--dn-soft);
 }
 
-.rl-loc-card--cream {
-  background: var(--dn-cream);
+.rl-loc-card > ion-icon {
+  flex: none;
+  font-size: 20px;
+  color: var(--dn-accent-ink);
 }
 
 .rl-loc-copy {
@@ -2599,8 +2599,8 @@ const handleSignOut = async () => {
 }
 
 .rl-loc-title {
-  font-size: 14.5px;
-  font-weight: 600;
+  font-size: 15px;
+  font-weight: 700;
   color: var(--dn-ink);
   line-height: 1.3;
 }
@@ -2609,10 +2609,6 @@ const handleSignOut = async () => {
   font-size: 13px;
   line-height: 1.45;
   color: var(--dn-muted);
-}
-
-.rl-loc-card--cream .rl-loc-sub {
-  color: var(--dn-cream-ink);
 }
 
 .rl-loc-actions {

@@ -1,14 +1,11 @@
 <template>
-  <ion-modal :is-open="isOpen" class="dn-form-sheet-modal dn-pastel-sheet feature-settings-modal" :breakpoints="[0, 1]"
+  <ion-modal :is-open="isOpen" class="dn-form-sheet-modal dn-pastel-sheet dn-settings feature-settings-modal" :breakpoints="[0, 1]"
     :initial-breakpoint="1" :can-dismiss="canDismiss" aria-labelledby="feature-settings-title" @didDismiss="emit('close')">
     <ion-header class="dn-form-sheet-header ion-no-border">
       <div class="dn-form-sheet-handle-spacer" aria-hidden="true"></div>
       <ion-toolbar>
         <div class="dn-form-sheet-heading">
-          <div class="dn-form-sheet-title-row">
-            <DuoNestIcon name="shortcuts" tile />
-            <h2 id="feature-settings-title" class="dn-form-sheet-title">Twoje zakładki</h2>
-          </div>
+          <h2 id="feature-settings-title" class="dn-form-sheet-title">Twoje zakładki</h2>
           <button type="button" class="dn-form-sheet-close" aria-label="Zamknij" :disabled="saving" @click="emit('close')">
             <ion-icon :icon="ioniconsCloseOutline" />
           </button>
@@ -66,7 +63,17 @@ async function save() {
 </script>
 
 <style scoped>
-.feature-settings-modal { --height: min(720px, 90dvh); }
+.feature-settings-modal {
+  --height: min(720px, 90dvh);
+  --dn-sheet-chrome: var(--dn-canvas);
+}
+.feature-settings-modal .dn-form-sheet-heading {
+  background: transparent;
+  border: none;
+  padding: 4px 0;
+}
+.feature-settings-modal .dn-form-sheet-title { font-weight: 750; letter-spacing: -.035em; }
+.feature-settings-modal .dn-form-sheet-close { border: 1px solid var(--dn-line); }
 .feature-help { margin: 0 0 16px; color: var(--dn-muted); font-size: 14px; }
 .feature-footer {
   padding: 10px 16px max(10px, env(safe-area-inset-bottom));
