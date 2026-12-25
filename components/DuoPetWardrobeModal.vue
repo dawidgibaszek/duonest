@@ -238,14 +238,15 @@ function retryPreview() {
   font-weight: 850;
 }
 .wardrobe-scene {
+  --room-art: url('/pet-rooms/wardrobe.webp');
   display: grid;
   place-items: center;
   height: 100%;
-  background: url('/pet-rooms/wardrobe.webp') center 84% / cover no-repeat;
+  background: var(--pet-room-overlay), var(--room-art) center 84% / cover no-repeat;
 }
 @container (aspect-ratio < 1 / 1) {
   .wardrobe-scene {
-    background-image: url('/pet-rooms/wardrobe-portrait.webp');
+    --room-art: url('/pet-rooms/wardrobe-portrait.webp');
     align-items: end;
     padding-bottom: 6cqh;
   }

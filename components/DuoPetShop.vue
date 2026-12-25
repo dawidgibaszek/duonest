@@ -272,15 +272,16 @@ watch(() => props.species, () => {
   container-type: size;
 }
 .shop-preview-scene {
+  --room-art: url('/pet-rooms/shop.webp');
   display: grid;
   place-items: center;
   height: 100%;
-  background: var(--dn-canvas) url('/pet-rooms/shop.webp') center 83% / cover no-repeat;
+  background: var(--pet-room-overlay), var(--dn-canvas) var(--room-art) center 83% / cover no-repeat;
 }
 .shop-preview-scene > div { width: min(100%, 98cqh, 360px); }
 @container (aspect-ratio < 1 / 1) {
   .shop-preview-scene {
-    background-image: url('/pet-rooms/shop-portrait.webp');
+    --room-art: url('/pet-rooms/shop-portrait.webp');
     background-position: center 87%;
     align-items: end;
     padding-bottom: 4cqh;

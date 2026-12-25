@@ -1061,7 +1061,7 @@ async function useFridge(event: MouseEvent) {
   returningFood.value = true
   try {
     if (!await petLive.putFoodBack() && sharedFood.value?.phase === 'ready') {
-      triggerToast('Nie udało się odłożyć porcji. Spróbuj ponownie.', { type: 'warning' })
+      triggerToast('Nie odłożono porcji', { type: 'warning' })
     }
   } finally {
     returningFood.value = false
@@ -1118,7 +1118,7 @@ watch([() => router.currentRoute.value.fullPath, () => props.active, () => partn
 
 function showGameEnergyWarning() {
   requestGameExit('handler')
-  triggerToast('Zwierzak jest zbyt zmęczony.', { type: 'warning' })
+  triggerToast('Zwierzak jest zmęczony', { type: 'warning' })
 }
 
 async function chooseFood(item: PetFridge['items'][number]) {
@@ -1126,7 +1126,7 @@ async function chooseFood(item: PetFridge['items'][number]) {
   fridgeOpen.value = false
   foodCatalog.value = [...foodCatalog.value.filter(food => food.id !== item.id), item]
   if (!petLive.available.value) portion.value = item
-  else if (!await petLive.offerFood(item.id)) triggerToast('Nie udało się położyć porcji obok zwierzaka.', { type: 'warning' })
+  else if (!await petLive.offerFood(item.id)) triggerToast('Nie podano porcji', { type: 'warning' })
 }
 
 function mealAction(item: PetFridge['items'][number]) {
@@ -1181,7 +1181,7 @@ async function savePet() {
   try {
     if (await savePetSettings(petChanges.value)) {
       editorOpen.value = false
-      triggerToast('Zapisano ustawienia zwierzaka', { type: 'love' })
+      triggerToast('Zapisano ustawienia', { type: 'love' })
     } else {
       petSaveFailed.value = true
     }
@@ -1513,6 +1513,7 @@ async function savePet() {
   width: 100%;
   height: 100%;
   object-fit: fill;
+  filter: brightness(calc(100% - var(--pet-room-dim)));
   pointer-events: none;
   animation: briar-room-appear 220ms ease-out both;
 }
@@ -1800,7 +1801,7 @@ ion-modal.briar-game-screen {
   --max-width: 100%;
   --max-height: 100%;
   --border-radius: 0;
-  --background: linear-gradient(#fff7ec75, #fff4ea57), url('/pet-rooms/game-room-portrait.webp') center 62% / cover no-repeat #ecd6cb;
+  --background: var(--pet-room-overlay), linear-gradient(#fff7ec75, #fff4ea57), url('/pet-rooms/game-room-portrait.webp') center 62% / cover no-repeat #ecd6cb;
 }
 .briar-game-screen ion-content { --background: transparent; }
 .briar-game-screen[data-result] {

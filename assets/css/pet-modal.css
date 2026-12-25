@@ -1,3 +1,11 @@
+/* Keep the same daylight level behind the pet in rooms and modal previews. */
+.section-page--pet,
+ion-modal.pet-modal {
+  --pet-room-dim: 14%;
+  --pet-room-shade: rgb(0 0 0 / var(--pet-room-dim));
+  --pet-room-overlay: linear-gradient(var(--pet-room-shade), var(--pet-room-shade));
+}
+
 /* Keep preview art in its original colours while isolating the sheets from the app palette. */
 ion-modal.pet-modal,
 .duo-confirm-overlay.section-page--pet {
