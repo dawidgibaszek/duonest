@@ -1,45 +1,37 @@
 <template>
   <ion-page>
     <ion-content :fullscreen="true" class="dn-auth-content">
-      <div class="dn-auth-page">
+      <DuoAuthHero
+        :title="status === 'checking' ? 'Sprawdzamy link' : status === 'success' ? 'E-mail potwierdzony!' : 'Link wygasł'"
+        :description="status === 'checking' ? undefined : description"
+      >
+        <div v-if="status === 'checking'" class="dn-auth-status" role="status" aria-label="Sprawdzamy link">
+          <ion-spinner name="crescent" />
+        </div>
 
-        <div class="dn-auth-body">
-          <div v-if="status === 'checking'" class="dn-auth-status">
-            <ion-spinner name="crescent" />
+        <template v-else>
+          <div class="dn-auth-account" v-if="verifiedEmail">
+            <ion-icon :icon="ioniconsMailOutline" />
+            <div class="dn-auth-account-texts">
+              <span class="dn-auth-account-label">Zweryfikowany adres</span>
+              <span class="dn-auth-account-value">{{ verifiedEmail }}</span>
+            </div>
           </div>
 
-          <template v-else>
-            <span class="dn-auth-eyebrow">{{ status === 'success' ? 'Konto aktywne' : 'Weryfikacja nieudana' }}</span>
+          <button type="button" class="dn-auth-btn" @click="continueNow">
+            <span>{{ primaryActionLabel }}</span>
+            <ion-icon :icon="ioniconsArrowForwardOutline" />
+          </button>
 
-            <header class="dn-auth-heading">
-              <h1 class="dn-auth-title">{{ status === 'success' ? 'Adres e-mail potwierdzony!' : 'Link wygasł' }}</h1>
-              <DuoAuthHero :tiles="heroTiles" bare />
-              <p class="dn-auth-subtitle">{{ description }}</p>
-            </header>
+          <p class="redirect-hint" v-if="status === 'success' && !browserOnly">
+            Automatyczne przekierowanie za <strong>{{ countdown }}</strong> s…
+          </p>
+        </template>
 
-            <div class="dn-auth-account" v-if="verifiedEmail">
-              <ion-icon :icon="ioniconsMailOutline" />
-              <div class="dn-auth-account-texts">
-                <span class="dn-auth-account-label">Zweryfikowany adres</span>
-                <span class="dn-auth-account-value">{{ verifiedEmail }}</span>
-              </div>
-            </div>
-
-            <button type="button" class="dn-auth-btn" @click="continueNow">
-              <span>{{ primaryActionLabel }}</span>
-              <ion-icon :icon="ioniconsArrowForwardOutline" />
-            </button>
-
-            <p class="redirect-hint" v-if="status === 'success' && !browserOnly">
-              Automatyczne przekierowanie za <strong>{{ countdown }}</strong> s…
-            </p>
-          </template>
-
-          <footer class="dn-auth-footer">
-            <p class="dn-auth-fineprint">DuoNest · Aplikacja dla par do wspólnego domu i budowania relacji</p>
-          </footer>
-        </div>
-      </div>
+        <footer class="dn-auth-footer">
+          <p class="dn-auth-fineprint">DuoNest · Aplikacja dla par do wspólnego domu i budowania relacji</p>
+        </footer>
+      </DuoAuthHero>
     </ion-content>
   </ion-page>
 </template>
@@ -48,16 +40,7 @@
 import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
 import { Capacitor } from '@capacitor/core'
 import { IonPage, IonContent, IonIcon, IonSpinner } from '@ionic/vue'
-import {
-  checkmarkCircle as ioniconsCheckmarkCircle,
-  arrowForwardOutline as ioniconsArrowForwardOutline,
-  mailOutline as ioniconsMailOutline,
-  mail as ioniconsMail,
-  heart as ioniconsHeart,
-  alertCircle as ioniconsAlertCircle,
-  refreshCircle as ioniconsRefreshCircle
-} from 'ionicons/icons'
-import type { DuoAuthHeroTile } from '~/components/DuoAuthHero.vue'
+import { arrowForwardOutline as ioniconsArrowForwardOutline, mailOutline as ioniconsMailOutline } from 'ionicons/icons'
 import { useDuoState } from '~/composables/useDuoState'
 
 const {
@@ -75,18 +58,6 @@ const browserOnly = !import.meta.dev && !Capacitor.isNativePlatform()
 const verifiedEmail = ref('')
 const countdown = ref(4)
 let timer: ReturnType<typeof setInterval> | null = null
-
-const heroTiles = computed<DuoAuthHeroTile[]>(() => status.value === 'error'
-  ? [
-      { icon: ioniconsAlertCircle, color: 'var(--dn-icon-rose)' },
-      { icon: ioniconsMail, color: 'var(--dn-icon-sky)' },
-      { icon: ioniconsRefreshCircle, color: 'var(--dn-icon-lilac)' }
-    ]
-  : [
-      { icon: ioniconsCheckmarkCircle, color: 'var(--dn-icon-mint)' },
-      { icon: ioniconsMail, color: 'var(--dn-icon-sky)' },
-      { icon: ioniconsHeart, color: 'var(--dn-icon-rose)' }
-    ])
 
 const description = computed(() => {
   if (browserOnly) {

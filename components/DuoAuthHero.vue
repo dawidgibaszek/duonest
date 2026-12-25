@@ -1,248 +1,93 @@
 <template>
-  <div class="dn-hero" :class="bare ? 'dn-hero--bare' : 'dn-hero--panel'">
-    <!-- SCATTER: "artistic mess" – tiles of different sizes, tilted and loosely overlapping -->
-    <div v-if="layout === 'scatter'" class="dn-hero-scatter" aria-hidden="true">
-      <div
-        v-for="(tile, i) in visibleTiles"
-        :key="i"
-        class="dn-hero-tile dn-hero-tile--scatter"
-        :style="scatterStyle(tile, i)"
-      >
-        <img v-if="tile.image" :src="tile.image" alt="" class="dn-hero-tile-img" />
-        <ion-icon v-else-if="tile.icon" class="dn-pastel-icon" :icon="tile.icon" />
-      </div>
-    </div>
-
-    <!-- STACK: tidy pyramid (1 on top, 2 below) -->
-    <div v-else class="dn-hero-tiles" :class="`dn-hero-tiles--${Math.min(tiles.length, 3)}`" aria-hidden="true">
-      <div
-        v-for="(tile, i) in tiles"
-        :key="i"
-        class="dn-hero-tile"
-        :style="{ '--dn-icon-fill': tile.color || 'var(--dn-icon-rose)', '--tile-delay': `${i * -1.7}s` }"
-      >
-        <img v-if="tile.image" :src="tile.image" alt="" class="dn-hero-tile-img" />
-        <ion-icon v-else-if="tile.icon" class="dn-pastel-icon" :icon="tile.icon" />
-      </div>
-    </div>
+  <div class="dn-auth-page dn-auth-page--entry auth-splash">
+    <main class="auth-sheet">
+      <slot name="back" />
+      <header class="auth-heading">
+        <img src="/logo.svg" alt="DuoNest" width="72" height="72" />
+        <h1>{{ title }}</h1>
+        <p v-if="description">{{ description }}</p>
+      </header>
+      <slot />
+    </main>
+    <slot name="footer" />
   </div>
 </template>
 
-<script lang="ts">
-export interface DuoAuthHeroTile {
-  icon?: string
-  image?: string
-  color?: string
-}
-</script>
-
 <script setup lang="ts">
-import { computed } from 'vue'
-
-const props = withDefaults(defineProps<{
-  tiles: DuoAuthHeroTile[]
-  layout?: 'stack' | 'scatter'
-  /** Bare = small inline illustration on white (forms). Panel = big cream hero (welcome screen). */
-  bare?: boolean
-}>(), {
-  layout: 'scatter',
-  bare: false
-})
-
-type Slot = { x: number; y: number; s: number; r: number; z: number }
-
-/**
- * Hand-placed slots for the scatter layout, per tile count.
- * x / y = tile centre in % of the stage, s = size relative to --tile, r = tilt in degrees.
- * The first tile is always the large "hero" one.
- */
-const SCATTER_SLOTS: Record<number, Slot[]> = {
-  1: [{ x: 50, y: 50, s: 1.25, r: -7, z: 1 }],
-  2: [
-    { x: 40, y: 56, s: 1.15, r: -8, z: 2 },
-    { x: 72, y: 34, s: 0.85, r: 10, z: 1 }
-  ],
-  3: [
-    { x: 50, y: 60, s: 1.15, r: -7, z: 2 },
-    { x: 81, y: 30, s: 0.78, r: 12, z: 1 },
-    { x: 18, y: 38, s: 0.7, r: -13, z: 3 }
-  ],
-  4: [
-    { x: 43, y: 52, s: 1.18, r: -8, z: 3 },
-    { x: 72, y: 25, s: 0.84, r: 11, z: 2 },
-    { x: 77, y: 72, s: 1.0, r: 5, z: 4 },
-    { x: 15, y: 30, s: 0.68, r: -15, z: 1 }
-  ],
-  5: [
-    { x: 43, y: 52, s: 1.18, r: -8, z: 3 },
-    { x: 72, y: 25, s: 0.84, r: 11, z: 2 },
-    { x: 77, y: 72, s: 1.0, r: 5, z: 4 },
-    { x: 15, y: 24, s: 0.64, r: -15, z: 1 },
-    { x: 14, y: 76, s: 0.74, r: 13, z: 2 }
-  ]
-}
-
-const visibleTiles = computed(() => props.tiles.slice(0, 5))
-
-const scatterStyle = (tile: DuoAuthHeroTile, i: number) => {
-  const slots = SCATTER_SLOTS[Math.max(1, visibleTiles.value.length)]
-  const slot = slots[i]
-  return {
-    '--dn-icon-fill': tile.color || 'var(--dn-icon-rose)',
-    '--tile-delay': `${i * -1.3}s`,
-    '--s': slot.s,
-    '--r': `${slot.r}deg`,
-    left: `${slot.x}%`,
-    top: `${slot.y}%`,
-    zIndex: slot.z
-  }
-}
+defineProps<{ title: string; description?: string }>()
 </script>
 
 <style scoped>
-.dn-hero {
-  --tile: 84px;
-  position: relative;
-  flex-shrink: 0;
-  display: flex;
+.auth-splash {
   align-items: center;
   justify-content: center;
+  padding: calc(env(safe-area-inset-top) + 24px) max(env(safe-area-inset-right), 14px)
+    calc(env(safe-area-inset-bottom) + 16px) max(env(safe-area-inset-left), 14px);
+  background: color-mix(in srgb, var(--dn-bg) 96%, var(--dn-ink));
+  --auth-stroke: color-mix(in srgb, var(--dn-ink) 15%, var(--dn-bg));
+  --dn-auth-muted: color-mix(in srgb, var(--dn-ink) 77%, var(--dn-bg));
+  --dn-auth-faint: var(--dn-auth-muted);
 }
 
-/* Big cream panel – welcome screen only */
-.dn-hero--panel {
-  --tile: 90px;
-  height: calc(clamp(300px, 50vh, 440px) + env(safe-area-inset-top));
-  padding-top: env(safe-area-inset-top);
-  background: var(--dn-auth-cream);
-  border-radius: 0 0 44px 44px;
-  overflow: hidden;
-}
-
-/* Small inline illustration on white – login, register, pairing, reset, verified */
-.dn-hero--bare {
-  --tile: 54px;
-  padding: 18px 0 8px;
-}
-
-/* ---------- Stack layout ---------- */
-.dn-hero-tiles {
+.auth-sheet {
   position: relative;
-  isolation: isolate;
-  display: grid;
-  grid-template-columns: repeat(2, var(--tile));
-  gap: calc(var(--tile) * 0.2) calc(var(--tile) * 0.24);
-  justify-items: center;
-  margin-bottom: calc(var(--tile) * 0.35);
+  width: min(100%, 456px);
+  padding: 22px clamp(22px, 7vw, 38px) 30px;
+  background: var(--dn-bg);
+  border: 1px solid color-mix(in srgb, var(--dn-ink) 10%, var(--dn-bg));
+  border-radius: 26px;
+  box-shadow: 0 10px 32px -24px rgba(var(--dn-ink-rgb), .18);
 }
 
-.dn-hero-tiles--1 {
-  grid-template-columns: var(--tile);
-}
-
-.dn-hero-tiles--3 .dn-hero-tile:first-child {
-  grid-column: 1 / -1;
-}
-
-/* ---------- Scatter layout ---------- */
-.dn-hero-scatter {
-  position: relative;
-  isolation: isolate;
-  width: calc(var(--tile) * 3.8);
-  height: calc(var(--tile) * 2.7);
-}
-
-.dn-hero--panel .dn-hero-scatter {
-  margin-bottom: calc(var(--tile) * 0.15);
-}
-
-/* Beige "plate" the tiles rest on (panel only) */
-.dn-hero--panel .dn-hero-tiles::before,
-.dn-hero--panel .dn-hero-scatter::before {
-  content: '';
+.auth-sheet :deep(.dn-auth-back) {
   position: absolute;
-  z-index: -1;
-  left: 50%;
-  bottom: calc(var(--tile) * -0.5);
-  width: calc(var(--tile) * 3.3);
-  height: calc(var(--tile) * 1.15);
-  transform: translateX(-50%);
-  border-radius: 50%;
-  background: var(--dn-auth-plate);
+  top: 16px;
+  left: 12px;
+  border: none;
+  --dn-button-surface: transparent;
 }
 
-.dn-hero--panel .dn-hero-scatter::before {
-  bottom: calc(var(--tile) * -0.25);
-  width: calc(var(--tile) * 3.9);
-  height: calc(var(--tile) * 1.25);
+.auth-sheet :deep(.dn-auth-back:active) {
+  --dn-button-surface: var(--auth-stroke);
 }
 
-/* ---------- Tiles ---------- */
-.dn-hero-tile {
-  width: var(--tile);
-  height: var(--tile);
-  border-radius: calc(var(--tile) * 0.26);
-  background: #ffffff;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  box-shadow:
-    0 1px 0 rgba(28, 27, 25, 0.03),
-    0 12px 24px -14px rgba(28, 27, 25, 0.22);
-  animation: dnTileFloat 5.2s ease-in-out infinite;
-  animation-delay: var(--tile-delay);
+.auth-heading {
+  text-align: center;
+  margin-bottom: 24px;
 }
 
-.dn-hero-tile ion-icon {
-  font-size: calc(var(--tile) * 0.46);
+.auth-heading img {
+  display: block;
+  margin: 0 auto 8px;
 }
 
-.dn-hero-tile--scatter {
-  position: absolute;
-  width: calc(var(--tile) * var(--s));
-  height: calc(var(--tile) * var(--s));
-  margin: calc(var(--tile) * var(--s) / -2) 0 0 calc(var(--tile) * var(--s) / -2);
-  border-radius: calc(var(--tile) * var(--s) * 0.27);
-  transform: rotate(var(--r));
-  box-shadow:
-    0 1px 0 rgba(28, 27, 25, 0.03),
-    0 14px 26px -14px rgba(28, 27, 25, 0.28);
-  animation-name: dnTileDrift;
-  animation-duration: 6s;
+.auth-heading h1 {
+  margin: 0;
+  font: 800 clamp(26px, 7vw, 30px)/1.16 var(--ion-font-family);
+  letter-spacing: -.035em;
+  text-wrap: balance;
 }
 
-.dn-hero-tile--scatter ion-icon {
-  font-size: calc(var(--tile) * var(--s) * 0.46);
+.auth-heading p {
+  margin: 6px auto 0;
+  max-width: 36ch;
+  font-size: 15px;
+  line-height: 1.45;
+  color: var(--dn-auth-muted);
+  text-wrap: balance;
 }
 
-/* On white, tiles get a soft tint of their own colour – like the coloured bubbles in the inspiration */
-.dn-hero--bare .dn-hero-tile {
-  background: var(--dn-auth-soft);
-  background: color-mix(in srgb, var(--dn-icon-fill) var(--dn-tint-share), var(--dn-bg));
-  box-shadow: none;
+@media (max-width: 360px), (max-height: 760px) {
+  .auth-splash { padding-inline: max(8px, env(safe-area-inset-left)) max(8px, env(safe-area-inset-right)); }
+  .auth-sheet { padding: 14px 20px 20px; border-radius: 22px; }
+  .auth-heading { margin-bottom: 18px; }
+  .auth-heading img { width: 58px; height: 58px; margin-bottom: 4px; }
+  .auth-heading p { font-size: 14px; }
 }
 
-.dn-hero-tile-img {
-  width: 62%;
-  height: 62%;
-  object-fit: contain;
-  border-radius: 22%;
-}
-
-@keyframes dnTileFloat {
-  0%, 100% { transform: translateY(0); }
-  50% { transform: translateY(-4px); }
-}
-
-/* Keeps each tile's own tilt while it drifts */
-@keyframes dnTileDrift {
-  0%, 100% { transform: translateY(0) rotate(var(--r)); }
-  50% { transform: translateY(-5px) rotate(calc(var(--r) * 0.7)); }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .dn-hero-tile {
-    animation: none;
-  }
-}
+[data-dn-keyboard] .auth-splash { justify-content: flex-start; padding-top: calc(env(safe-area-inset-top) + 8px); }
+[data-dn-keyboard] .auth-heading img { display: none; }
+[data-dn-keyboard] .auth-heading h1 { font-size: 22px; padding-inline: 26px; }
+[data-dn-keyboard] .auth-heading { margin: 6px 0 16px; }
+[data-dn-keyboard] .auth-sheet :deep(.dn-auth-back) { top: 10px; left: 6px; }
 </style>

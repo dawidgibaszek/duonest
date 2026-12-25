@@ -1,14 +1,20 @@
 <template>
-  <label class="duo-profile-color-picker" :class="{ selected }" :style="{ '--profile-swatch': color }">
-    <span class="profile-swatch" aria-hidden="true"></span>
-    <span>Własny kolor</span>
-    <DuoNestIcon name="profile-color" />
-    <input v-model="color" type="color" :disabled="disabled" />
+  <label class="duo-profile-color-picker" :class="{ selected, compact }" :style="{ '--profile-swatch': color }">
+    <span class="profile-swatch" aria-hidden="true">
+      <ion-icon v-if="compact" :icon="colorPaletteOutline" />
+    </span>
+    <template v-if="!compact">
+      <span>Własny kolor</span>
+      <DuoNestIcon name="profile-color" />
+    </template>
+    <input v-model="color" type="color" aria-label="Własny kolor" :disabled="disabled" />
   </label>
 </template>
 
 <script setup lang="ts">
-defineProps<{ selected?: boolean; disabled?: boolean }>()
+import { colorPaletteOutline } from 'ionicons/icons'
+
+defineProps<{ selected?: boolean; disabled?: boolean; compact?: boolean }>()
 const color = defineModel<string>({ required: true })
 </script>
 
@@ -39,6 +45,25 @@ const color = defineModel<string>({ required: true })
   border-radius: 50%;
   background: var(--profile-swatch);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--dn-ink) 12%, transparent);
+}
+.duo-profile-color-picker.compact {
+  grid-template-columns: 1fr;
+  justify-items: center;
+  border: none;
+  background: transparent;
+  padding: 0 3px;
+}
+.compact .profile-swatch {
+  display: grid;
+  place-items: center;
+  max-width: 32px;
+  background: var(--dn-bg);
+  font-size: 19px;
+}
+.compact.selected .profile-swatch {
+  box-shadow: inset 0 0 0 4px var(--profile-swatch);
+  outline: 1px solid var(--dn-ink);
+  outline-offset: 2px;
 }
 .duo-profile-color-picker input {
   position: absolute;

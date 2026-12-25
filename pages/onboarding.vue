@@ -1,195 +1,187 @@
 <template>
-  <ion-page class="dn-auth-page--entry">
+  <ion-page>
     <ion-content ref="content" class="dn-auth-content">
-      <div class="dn-auth-page">
-        <main class="dn-auth-body setup-body">
-          <div class="setup-top">
-            <DuoAuthBrand />
-            <span class="setup-count">Krok {{ stepIndex + 1 }} z {{ steps.length }}</span>
+      <DuoAuthHero class="setup" :title="activeStep.title" :description="activeStep.description">
+        <div :key="step" ref="stepPanel" class="setup-step" tabindex="-1" role="group"
+          :aria-label="`Krok ${stepIndex + 1} z ${steps.length}. ${activeStep.title}`">
+          <div class="setup-progress">
+            <span>Krok {{ stepIndex + 1 }} z {{ steps.length }}</span>
+            <ol aria-label="Kroki konfiguracji">
+              <li v-for="(item, index) in steps" :key="item.id" :aria-label="item.label"
+                :aria-current="item.id === step ? 'step' : undefined" :class="{ reached: index <= stepIndex }" />
+            </ol>
           </div>
 
-          <ol class="setup-progress" :style="{ '--setup-columns': steps.length }" aria-label="Kroki konfiguracji">
-            <li v-for="(item, index) in steps" :key="item.id"
-              :aria-current="item.id === step ? 'step' : undefined" :class="{ reached: index <= stepIndex }">
-              <DuoNestIcon :name="item.icon" tile />
-              <span class="setup-progress-label">{{ item.label }}</span>
-            </li>
-          </ol>
-
-          <div ref="stepPanel" tabindex="-1" class="setup-step" :key="step">
-            <DuoAuthIntro :title="activeStep.title" :icon="activeStep.icon" :description="activeStep.description" />
-
-            <div v-if="step === 'profile'" class="dn-auth-card setup-card">
-              <div class="setup-avatar-row">
-                <span class="setup-avatar" :style="{ '--profile-color': color }" aria-hidden="true">
-                  <img v-if="ownAvatarImage" :src="ownAvatarImage" alt="" />
-                  <span v-else>{{ name.trim().charAt(0).toUpperCase() || '?' }}</span>
-                </span>
-                <div class="setup-avatar-actions">
-                  <strong>Zdjęcie profilowe <small>(opcjonalnie)</small></strong>
-                  <input ref="avatarInput" type="file" :accept="AVATAR_ACCEPT" hidden @change="pickAvatar" />
-                  <button type="button" class="dn-auth-btn dn-auth-btn--outline setup-small-button"
-                    :disabled="busy" @click="avatarInput?.click()">
-                    {{ avatarBusy ? 'Zapisywanie…' : currentUser.avatar_url ? 'Zmień zdjęcie' : 'Dodaj zdjęcie' }}
-                  </button>
-                  <button v-if="currentUser.avatar_url" type="button" class="dn-auth-link setup-remove"
-                    :disabled="busy" @click="changeAvatar()">Usuń zdjęcie</button>
-                  <small>Popularne formaty zdjęć · do {{ AVATAR_MAX_FILE_MB }} MB</small>
-                </div>
-              </div>
-
-              <DuoAuthField v-model="name" label="Imię lub pseudonim" autocomplete="nickname" maxlength="60"
-                :disabled="busy" @keydown.enter.prevent="goNext()" />
-
-              <fieldset class="setup-group">
-                <legend>Kolor akcentu profilu</legend>
-                <div class="setup-colors">
-                  <button v-for="swatch in profileColors" :key="swatch.hex" type="button" class="setup-color dn-button-preview"
-                    :style="{ '--swatch': swatch.hex }" :aria-label="swatch.label"
-                    :aria-pressed="color.toLowerCase() === swatch.hex" :disabled="busy" @click="color = swatch.hex">
-                    <span class="setup-color-swatch" aria-hidden="true">
-                      <ion-icon v-if="color.toLowerCase() === swatch.hex" :icon="checkmark" />
-                    </span>
-                  </button>
-                </div>
-                <DuoProfileColorPicker v-model="color" class="setup-custom-color" :selected="customColorSelected" :disabled="busy" />
-              </fieldset>
-
-              <fieldset class="setup-group">
-                <legend>Płeć <small>(opcjonalnie)</small></legend>
-                <div class="setup-options">
-                  <button v-for="option in GENDER_OPTIONS" :key="option.value" type="button"
-                    class="setup-option" :aria-pressed="gender === option.value" :disabled="busy"
-                    @click="gender = gender === option.value ? null : option.value">
-                    <ion-icon class="dn-pastel-icon" :icon="option.icon" aria-hidden="true" />
-                    {{ option.label }}
-                  </button>
-                </div>
-              </fieldset>
-
-              <div class="setup-group">
-                <label for="setup-grammar">Forma językowa</label>
-                <select id="setup-grammar" v-model="grammar" class="setup-select" :disabled="busy">
-                  <option :value="null">Automatyczna</option>
-                  <option v-for="option in GRAMMAR_OPTIONS" :key="option.value" :value="option.value">{{ option.label }}</option>
-                </select>
+          <div v-if="step === 'profile'" class="setup-fields">
+            <div class="setup-avatar-row">
+              <span class="setup-avatar" :style="{ '--profile-color': color }" aria-hidden="true">
+                <img v-if="ownAvatarImage" :src="ownAvatarImage" alt="" />
+                <span v-else>{{ name.trim().charAt(0).toUpperCase() || '?' }}</span>
+              </span>
+              <div class="setup-avatar-actions">
+                <input ref="avatarInput" type="file" :accept="AVATAR_ACCEPT" hidden @change="pickAvatar" />
+                <button type="button" class="dn-auth-btn dn-auth-btn--outline setup-small-button"
+                  :disabled="busy" @click="avatarInput?.click()">
+                  <ion-icon :icon="cameraOutline" aria-hidden="true" />
+                  {{ avatarBusy ? 'Zapisywanie…' : currentUser.avatar_url ? 'Zmień zdjęcie' : 'Dodaj zdjęcie' }}
+                </button>
+                <button v-if="currentUser.avatar_url" type="button" class="dn-auth-link setup-remove"
+                  :disabled="busy" @click="changeAvatar()">Usuń zdjęcie</button>
+                <small>Opcjonalnie · do {{ AVATAR_MAX_FILE_MB }} MB</small>
               </div>
             </div>
 
-            <DuoFeaturePicker v-else-if="step === 'tabs'" v-model="featureDraft" :disabled="busy" show-descriptions />
+            <DuoAuthField v-model="name" :icon="personOutline" label="Imię lub pseudonim" autocomplete="nickname" maxlength="60"
+              :disabled="busy" @keydown.enter.prevent="goNext()" />
 
-            <div v-else-if="step === 'music'" class="dn-auth-card setup-card">
-              <p v-if="musicAccount" class="setup-status" role="status">
-                <ion-icon :icon="checkmarkCircle" aria-hidden="true" /> Połączono z Last.fm jako {{ musicAccount.display_name }}.
-              </p>
+            <fieldset class="setup-group">
+              <legend>Kolor profilu</legend>
+              <div class="setup-colors">
+                <button v-for="swatch in profileColors" :key="swatch.hex" type="button" class="setup-color dn-button-preview"
+                  :style="{ '--swatch': swatch.hex }" :aria-label="swatch.label"
+                  :aria-pressed="color.toLowerCase() === swatch.hex" :disabled="busy" @click="color = swatch.hex">
+                  <span class="setup-color-swatch" aria-hidden="true">
+                    <ion-icon v-if="color.toLowerCase() === swatch.hex" :icon="checkmark" />
+                  </span>
+                </button>
+                <DuoProfileColorPicker v-model="color" compact :selected="customColorSelected" :disabled="busy" title="Własny kolor" />
+              </div>
+            </fieldset>
 
-              <fieldset class="setup-group">
-                <legend>Usługa muzyczna</legend>
-                <div class="setup-platforms">
-                  <button v-for="service in musicServices" :key="service.id" type="button" class="setup-platform"
-                    :aria-pressed="musicService === service.id" :disabled="musicFormBusy" @click="musicService = service.id">
-                    <DuoMusicLogo :service="service.id" size="xs" aria-hidden="true" />
-                    {{ service.name }}
-                  </button>
-                </div>
-              </fieldset>
-              <template v-if="!musicAccount">
-                <p v-if="musicService === 'spotify'" class="setup-hint">Spotify połączysz w <a href="https://www.last.fm/settings/applications" target="_blank" rel="noopener noreferrer">ustawieniach Last.fm</a>.</p>
-                <p v-else class="setup-hint">Włącz przesyłanie odsłuchów do Last.fm.</p>
-                <button type="button" class="dn-auth-btn" :disabled="musicFormBusy" @click="logInToLastFm">
-                  {{ musicBusy ? 'Łączenie…' : 'Zaloguj przez Last.fm' }}
+            <fieldset class="setup-group">
+              <legend>Płeć <small>(opcjonalnie)</small></legend>
+              <div class="setup-options">
+                <button v-for="option in GENDER_OPTIONS" :key="option.value" type="button"
+                  class="setup-option" :aria-pressed="gender === option.value" :disabled="busy"
+                  @click="gender = gender === option.value ? null : option.value">
+                  <ion-icon :icon="option.icon" aria-hidden="true" />
+                  {{ option.label }}
                 </button>
-                <button type="button" class="dn-auth-link setup-music-alternative" :aria-expanded="showMusicLogin"
-                  :disabled="musicFormBusy" @click="showMusicLogin = !showMusicLogin">
-                  {{ showMusicLogin ? 'Ukryj pole loginu' : 'Wpisz login ręcznie' }}
+              </div>
+            </fieldset>
+
+            <div class="setup-group">
+              <label for="setup-grammar">Forma językowa</label>
+              <select id="setup-grammar" v-model="grammar" class="setup-select" :disabled="busy">
+                <option :value="null">Automatyczna</option>
+                <option v-for="option in GRAMMAR_OPTIONS" :key="option.value" :value="option.value">{{ option.label }}</option>
+              </select>
+            </div>
+          </div>
+
+          <DuoFeaturePicker v-else-if="step === 'tabs'" v-model="featureDraft" :disabled="busy" show-descriptions />
+
+          <div v-else-if="step === 'music'" class="setup-fields">
+            <p v-if="checkingMusic" class="setup-hint" role="status">Sprawdzanie połączenia z Last.fm…</p>
+            <button v-else-if="musicCheckFailed" type="button" class="dn-auth-btn dn-auth-btn--outline"
+              :disabled="busy" @click="checkMusic">Sprawdź połączenie ponownie</button>
+            <p v-if="musicAccount" class="setup-status" role="status">
+              <ion-icon :icon="checkmarkCircle" aria-hidden="true" /> Połączono z Last.fm jako {{ musicAccount.display_name }}.
+            </p>
+
+            <fieldset class="setup-group">
+              <legend>Usługa muzyczna</legend>
+              <div class="setup-platforms">
+                <button v-for="service in musicServices" :key="service.id" type="button" class="setup-platform"
+                  :aria-pressed="musicService === service.id" :disabled="musicFormBusy" @click="musicService = service.id">
+                  <DuoMusicLogo :service="service.id" size="xs" aria-hidden="true" />
+                  {{ service.name }}
                 </button>
-                <template v-if="showMusicLogin">
-                  <DuoAuthField v-model="musicLogin" label="Login Last.fm" maxlength="64"
-                    autocomplete="off" autocapitalize="none" :spellcheck="false" :disabled="musicFormBusy"
-                    @keydown.enter.prevent="connectAccount" />
-                  <button type="button" class="dn-auth-btn dn-auth-btn--outline" :disabled="musicFormBusy || !musicLogin.trim()"
-                    @click="connectAccount">Połącz Last.fm</button>
-                </template>
+              </div>
+            </fieldset>
+            <template v-if="!musicAccount && !checkingMusic && !(returnedFromLastFm && musicCheckFailed)">
+              <p v-if="musicService === 'spotify'" class="setup-hint">Spotify połączysz w <a href="https://www.last.fm/settings/applications" target="_blank" rel="noopener noreferrer">ustawieniach Last.fm</a>.</p>
+              <p v-else class="setup-hint">Włącz przesyłanie odsłuchów do Last.fm.</p>
+              <button type="button" class="dn-auth-btn" :disabled="musicFormBusy" @click="logInToLastFm">
+                {{ musicBusy ? 'Łączenie…' : 'Zaloguj przez Last.fm' }}
+              </button>
+              <button type="button" class="dn-auth-link setup-music-alternative" :aria-expanded="showMusicLogin"
+                :disabled="musicFormBusy" @click="showMusicLogin = !showMusicLogin">
+                {{ showMusicLogin ? 'Ukryj pole loginu' : 'Wpisz login ręcznie' }}
+              </button>
+              <template v-if="showMusicLogin">
+                <DuoAuthField v-model="musicLogin" :icon="personOutline" label="Login Last.fm" maxlength="64"
+                  autocomplete="off" autocapitalize="none" :spellcheck="false" :disabled="musicFormBusy"
+                  @keydown.enter.prevent="connectAccount" />
+                <button type="button" class="dn-auth-btn dn-auth-btn--outline" :disabled="musicFormBusy || !musicLogin.trim()"
+                  @click="connectAccount">Połącz Last.fm</button>
               </template>
-              <button v-else-if="musicAccount.music_service !== musicService" type="button" class="dn-auth-btn dn-auth-btn--outline"
-                :disabled="musicFormBusy" @click="connectAccount">{{ musicBusy ? 'Zapisywanie…' : 'Zapisz usługę' }}</button>
-            </div>
-
-            <div v-else-if="step === 'location'" class="dn-auth-card setup-card">
-              <p v-if="canStartLocation || isMobileUiPreview">Osoba z Twojej pary może odświeżać Twoją pozycję, również w tle po udzieleniu zgody w ustawieniach telefonu. Mapa i widżet mogą prosić o odczyt automatycznie. Udostępnianie pozostaje włączone, dopóki go nie zatrzymasz.</p>
-              <p v-else>Gdy obie osoby udostępniają świeżą pozycję, mapa pokazuje odległość między odczytami.</p>
-              <p v-if="locationAllowed" class="setup-status" role="status">
-                <ion-icon :icon="checkmarkCircle" aria-hidden="true" /> Udostępnianie pozycji jest włączone na tym urządzeniu.
-              </p>
-              <p v-if="needsAndroidLocationSettings" class="setup-hint">Aby odświeżać pozycję w tle, wybierz „Zezwalaj cały czas” w uprawnieniach DuoNest.</p>
-              <p v-else-if="!canStartLocation" class="setup-hint">{{ locationModeInfo.sub }}</p>
-              <button v-if="needsAndroidLocationSettings || isMobileUiPreview" type="button" class="dn-auth-btn dn-auth-btn--outline"
-                :disabled="busy || !needsAndroidLocationSettings" @click="manageAndroidLocationPermission">
-                Otwórz ustawienia lokalizacji
-              </button>
-              <button v-if="(isMobileUiPreview || (canStartLocation && !needsAndroidLocationSettings)) && !locationAllowed" type="button" class="dn-auth-btn dn-auth-btn--outline" :disabled="busy || !canStartLocation" @click="enableLocation">
-                {{ locationBusy ? 'Włączanie…' : 'Włącz udostępnianie' }}
-              </button>
-            </div>
-
-            <div v-else-if="step === 'push'" class="dn-auth-card setup-card">
-              <p>DuoNest używa powiadomień, żeby informować o gestach, zmianach we wspólnych planach i innych aktualizacjach, gdy aplikacja jest zamknięta.</p>
-              <p>W ustawieniach możesz wybrać rodzaje powiadomień lub wyłączyć je na tym urządzeniu.</p>
-              <p v-if="pushAllowed" class="setup-status" role="status">
-                <ion-icon :icon="checkmarkCircle" aria-hidden="true" /> Zgoda zapisana. Powiadomienia włączą się po zakończeniu konfiguracji.
-              </p>
-              <p v-else-if="!isPushNativeApp" class="setup-hint">Powiadomienia możesz włączyć w aplikacji na iOS lub Androidzie.</p>
-              <p v-else-if="pushPermission === 'denied'" class="setup-hint">Powiadomienia są zablokowane. Zgodę możesz zmienić w ustawieniach telefonu.</p>
-              <button v-if="!pushAllowed && (isMobileUiPreview || (isPushNativeApp && pushPermission !== 'denied'))" type="button" class="dn-auth-btn dn-auth-btn--outline" :disabled="busy || !isPushNativeApp" @click="enablePush">
-                {{ pushBusy ? 'Sprawdzanie…' : 'Zezwól na powiadomienia' }}
-              </button>
-            </div>
-
-            <section v-else-if="telemetryChoice" class="dn-auth-card setup-card setup-telemetry" aria-label="Dobrowolne ustawienia prywatności">
-              <label v-if="usageAnalytics.available || isMobileUiPreview" class="setup-telemetry-choice">
-                <ion-icon :icon="barChartOutline" aria-hidden="true" />
-                <span>
-                  <strong>Analityka użytkowania</strong>
-                  <span>Zbiorcze statystyki pomagają sprawdzić, które ekrany i funkcje są najczęściej używane. Nie zawierają imion ani adresów e-mail.</span>
-                </span>
-                <input v-model="telemetryChoice.analytics" type="checkbox" :disabled="busy || !usageAnalytics.available" />
-              </label>
-              <label v-if="diagnostics.available || isMobileUiPreview" class="setup-telemetry-choice">
-                <ion-icon :icon="pulseOutline" aria-hidden="true" />
-                <span>
-                  <strong>Raporty diagnostyczne</strong>
-                  <span>Pomagają wykrywać awarie i problemy z wydajnością. Zapisujemy je anonimowo, bez danych konta i treści z aplikacji.</span>
-                </span>
-                <input v-model="telemetryChoice.diagnostics" type="checkbox" :disabled="busy || !diagnostics.available" />
-              </label>
-              <p v-if="isMobileUiPreview" class="setup-hint">Te zgody możesz zmienić w aplikacji mobilnej.</p>
-              <p v-else class="setup-hint">Możesz zakończyć bez zgody i w dowolnym momencie zmienić wybór w ustawieniach prywatności.</p>
-              <button v-if="isMobileUiPreview || canEnableBothTelemetryOptions" type="button" class="dn-auth-btn dn-auth-btn--outline setup-telemetry-enable"
-                :disabled="busy || !canEnableBothTelemetryOptions" @click="goNext({ analytics: true, diagnostics: true })">
-                Włącz obie i zakończ
-              </button>
-            </section>
+            </template>
+            <button v-else-if="musicAccount && musicAccount.music_service !== musicService" type="button" class="dn-auth-btn dn-auth-btn--outline"
+              :disabled="musicFormBusy" @click="connectAccount">{{ musicBusy ? 'Zapisywanie…' : 'Zapisz usługę' }}</button>
           </div>
-          <DuoAccountDeletion v-if="step === 'profile'" />
-        </main>
-      </div>
-    </ion-content>
 
-    <ion-footer class="setup-footer ion-no-border">
-      <div class="setup-footer-inner">
-        <p v-if="error" class="dn-auth-alert dn-auth-alert--error" role="alert">{{ error }}</p>
-        <p v-else-if="step === 'push' && !pushAllowed" class="setup-hint">Zgoda na powiadomienia jest opcjonalna.</p>
-        <div class="setup-navigation">
-          <button v-if="stepIndex > 0" type="button" class="dn-auth-btn dn-auth-btn--outline" :disabled="busy" @click="goBack">
-            <ion-icon :icon="chevronBack" aria-hidden="true" /> Cofnij
-          </button>
-          <button type="button" class="dn-auth-btn" :disabled="busy" @click="goNext()">
-            {{ nextLabel }}
-            <ion-icon :icon="lastStep ? checkmark : chevronForward" aria-hidden="true" />
-          </button>
+          <div v-else-if="step === 'location'" class="setup-fields">
+            <p v-if="canStartLocation || isMobileUiPreview">Osoba z Twojej pary może odświeżać Twoją pozycję, również w tle po udzieleniu zgody w ustawieniach telefonu. Mapa i widżet mogą prosić o odczyt automatycznie. Udostępnianie pozostaje włączone, dopóki go nie zatrzymasz.</p>
+            <p v-else>Gdy obie osoby udostępniają świeżą pozycję, mapa pokazuje odległość między odczytami.</p>
+            <p v-if="locationAllowed" class="setup-status" role="status">
+              <ion-icon :icon="checkmarkCircle" aria-hidden="true" /> Udostępnianie pozycji jest włączone na tym urządzeniu.
+            </p>
+            <p v-if="needsLocationSettings && locationPermission === 'denied'" class="setup-hint">Dostęp do lokalizacji jest zablokowany. Możesz go włączyć w ustawieniach telefonu.</p>
+            <p v-else-if="needsLocationSettings" class="setup-hint">Aby odświeżać pozycję w tle, wybierz „Zezwalaj cały czas” w uprawnieniach DuoNest.</p>
+            <p v-else-if="!canStartLocation" class="setup-hint">{{ locationModeInfo.sub }}</p>
+            <button v-if="needsLocationSettings || isMobileUiPreview" type="button" class="dn-auth-btn dn-auth-btn--outline"
+              :disabled="busy || !needsLocationSettings" @click="manageLocationPermission">
+              Otwórz ustawienia lokalizacji
+            </button>
+            <button v-if="(isMobileUiPreview || (canStartLocation && !needsLocationSettings)) && !locationAllowed" type="button" class="dn-auth-btn dn-auth-btn--outline" :disabled="busy || !canStartLocation" @click="enableLocation">
+              {{ locationBusy ? 'Włączanie…' : 'Włącz udostępnianie' }}
+            </button>
+          </div>
+
+          <div v-else-if="step === 'push'" class="setup-fields">
+            <p>Gdy aplikacja jest zamknięta, damy Ci znać o gestach, zmianach we wspólnych planach i innych aktualizacjach.</p>
+            <p>W ustawieniach możesz wybrać rodzaje powiadomień lub wyłączyć je na tym urządzeniu.</p>
+            <p v-if="pushAllowed" class="setup-status" role="status">
+              <ion-icon :icon="checkmarkCircle" aria-hidden="true" /> Zgoda zapisana. Powiadomienia włączą się po zakończeniu konfiguracji.
+            </p>
+            <p v-else-if="!isPushNativeApp" class="setup-hint">Powiadomienia możesz włączyć w aplikacji na iOS lub Androidzie.</p>
+            <p v-else-if="pushPermission === 'denied'" class="setup-hint">Powiadomienia są zablokowane. Zgodę możesz zmienić w ustawieniach telefonu.</p>
+            <button v-if="!pushAllowed && (isMobileUiPreview || (isPushNativeApp && pushPermission !== 'denied'))" type="button" class="dn-auth-btn dn-auth-btn--outline" :disabled="busy || !isPushNativeApp" @click="enablePush">
+              {{ pushBusy ? 'Sprawdzanie…' : 'Zezwól na powiadomienia' }}
+            </button>
+          </div>
+
+          <section v-else-if="telemetryChoice" class="setup-fields setup-telemetry" aria-label="Dobrowolne ustawienia prywatności">
+            <label v-if="usageAnalytics.available || isMobileUiPreview" class="setup-telemetry-choice">
+              <span>
+                <strong>Analityka użytkowania</strong>
+                <span>Zbiorcze statystyki pomagają sprawdzić, które ekrany i funkcje są najczęściej używane. Nie zawierają imion ani adresów e-mail.</span>
+              </span>
+              <input v-model="telemetryChoice.analytics" type="checkbox" :disabled="busy || !usageAnalytics.available" />
+            </label>
+            <label v-if="diagnostics.available || isMobileUiPreview" class="setup-telemetry-choice">
+              <span>
+                <strong>Raporty diagnostyczne</strong>
+                <span>Pomagają wykrywać awarie i problemy z wydajnością. Zapisujemy je anonimowo, bez danych konta i treści z aplikacji.</span>
+              </span>
+              <input v-model="telemetryChoice.diagnostics" type="checkbox" :disabled="busy || !diagnostics.available" />
+            </label>
+            <p v-if="isMobileUiPreview" class="setup-hint">Te zgody możesz zmienić w aplikacji mobilnej.</p>
+            <p v-else class="setup-hint">Możesz zakończyć bez zgody i w dowolnym momencie zmienić wybór w ustawieniach prywatności.</p>
+            <button v-if="isMobileUiPreview || canEnableBothTelemetryOptions" type="button" class="dn-auth-btn dn-auth-btn--outline setup-telemetry-enable"
+              :disabled="busy || !canEnableBothTelemetryOptions" @click="goNext({ analytics: true, diagnostics: true })">
+              Włącz obie i zakończ
+            </button>
+          </section>
         </div>
-      </div>
-    </ion-footer>
+
+        <footer class="setup-footer" :class="{ 'setup-footer--sticky': step === 'tabs' || error }">
+          <p v-if="error" class="dn-auth-alert dn-auth-alert--error" role="alert">{{ error }}</p>
+          <p v-else-if="step === 'push' && !pushAllowed" class="setup-hint">Zgoda na powiadomienia jest opcjonalna.</p>
+          <div class="setup-navigation">
+            <button v-if="stepIndex > 0" type="button" class="dn-auth-btn dn-auth-btn--outline" :disabled="busy" @click="goBack">
+              <ion-icon :icon="chevronBack" aria-hidden="true" /> Cofnij
+            </button>
+            <button type="button" class="dn-auth-btn" :disabled="busy" @click="goNext()">
+              {{ nextLabel }}
+              <ion-icon :icon="lastStep ? checkmark : chevronForward" aria-hidden="true" />
+            </button>
+          </div>
+        </footer>
+        <DuoAccountDeletion v-if="step === 'profile'" class="setup-delete" />
+      </DuoAuthHero>
+    </ion-content>
   </ion-page>
 </template>
 
@@ -197,7 +189,7 @@
 import { App } from '@capacitor/app'
 import { Capacitor } from '@capacitor/core'
 import { useBackButton } from '@ionic/vue'
-import { barChartOutline, checkmark, checkmarkCircle, chevronBack, chevronForward, pulseOutline } from 'ionicons/icons'
+import { cameraOutline, checkmark, checkmarkCircle, chevronBack, chevronForward, personOutline } from 'ionicons/icons'
 import { computed, nextTick, ref, watch } from 'vue'
 import { normalizeGenderIdentity, type GenderIdentity, type GrammaticalGender } from '~/functions/src/duoGrammar'
 import { GENDER_OPTIONS, GRAMMAR_OPTIONS } from '~/composables/duo/useGrammar'
@@ -211,12 +203,12 @@ import { connectMusic, MUSIC_SERVICES, type MusicConnection } from '~/composable
 const usageAnalytics = useDuoAnalytics()
 const diagnostics = useDuoDiagnostics()
 const allSteps = [
-  { id: 'profile', label: 'Profil', icon: 'settings-profile', title: 'Twój profil', description: 'Ustaw, jak DuoNest ma się do Ciebie zwracać i jak widzi Cię druga osoba.' },
-  { id: 'tabs', label: 'Zakładki', icon: 'shortcuts', title: 'Twoje zakładki', description: 'Wybierz funkcje do swojego menu. W każdej chwili możesz zmienić ten wybór w ustawieniach.' },
-  { id: 'music', label: 'Muzyka', icon: 'music', title: 'Połącz muzykę', description: 'Pokaż drugiej osobie, czego słuchasz.' },
-  { id: 'location', label: 'Lokalizacja', icon: 'location', title: 'Udostępniać lokalizację?', description: 'Możesz pokazywać swoją pozycję wyłącznie drugiej osobie w Waszym Gniazdku.' },
-  { id: 'push', label: 'Powiadomienia', icon: 'settings-notifications', title: 'Włączyć powiadomienia?', description: 'Otrzymuj powiadomienia z Waszego Gniazdka na telefonie.' },
-  { id: 'privacy', label: 'Prywatność', icon: 'settings-privacy', title: 'Pomóc ulepszać DuoNest?', description: 'Wybierz, czy chcesz pomagać w rozwijaniu aplikacji i naprawianiu usterek.' }
+  { id: 'profile', label: 'Profil', title: 'Twój profil', description: 'Jak mamy się do Ciebie zwracać?' },
+  { id: 'tabs', label: 'Zakładki', title: 'Twoje zakładki', description: 'Wybierz zakładki do menu. Później możesz je zmienić w ustawieniach.' },
+  { id: 'music', label: 'Muzyka', title: 'Połącz muzykę', description: 'Pokaż drugiej osobie, czego słuchasz.' },
+  { id: 'location', label: 'Lokalizacja', title: 'Lokalizacja', description: 'Twoją pozycję zobaczy tylko druga osoba w Waszym Gniazdku.' },
+  { id: 'push', label: 'Powiadomienia', title: 'Powiadomienia', description: 'Bądź na bieżąco z tym, co dzieje się w Waszym Gniazdku.' },
+  { id: 'privacy', label: 'Prywatność', title: 'Prywatność', description: 'Wybierz, czy chcesz pomagać w rozwijaniu aplikacji i naprawianiu usterek.' }
 ] as const
 type Step = typeof allSteps[number]['id']
 const steps = allSteps.filter(item => item.id !== 'privacy' || isMobileUiPreview || usageAnalytics.available || diagnostics.available)
@@ -270,12 +262,12 @@ const musicService = ref<string>('spotify')
 const musicAccount = ref<MusicConnection | null>(null)
 const musicBusy = ref(false)
 const checkingMusic = ref(false)
+const musicCheckFailed = ref(false)
 const locationBusy = ref(false)
 const locationAllowed = computed(() => canStartLocation.value && locationPermission.value !== 'denied' &&
   (localContinuousSharing.value || hasRememberedSharing('continuous')))
-const needsAndroidLocationSettings = computed(() => Capacitor.getPlatform() === 'android' &&
-  canStartLocation.value && (locationPermission.value === 'denied' ||
-    (locationAllowed.value && locationPermission.value === 'whenInUse')))
+const needsLocationSettings = computed(() => canStartLocation.value && (locationPermission.value === 'denied' ||
+  (Capacitor.getPlatform() === 'android' && locationAllowed.value && locationPermission.value === 'whenInUse')))
 const pushBusy = ref(false)
 const pushChoice = ref(loadFromStorage(pushChoiceKey, false))
 const pushAllowed = computed(() => isPushNativeApp.value && pushChoice.value && pushPermission.value !== 'denied')
@@ -285,10 +277,11 @@ const hasSelectedTelemetry = computed(() => Boolean(telemetryChoice.value?.analy
 const canEnableBothTelemetryOptions = computed(() => usageAnalytics.available && diagnostics.available && !hasSelectedTelemetry.value)
 const saving = ref(false)
 const error = ref('')
+const returnedFromLastFm = computed(() => router.currentRoute.value.path === '/onboarding' && router.currentRoute.value.query.music === 'connected')
 const busy = computed(() => saving.value || avatarBusy.value || musicBusy.value || locationBusy.value || pushBusy.value ||
+  (step.value === 'music' && returnedFromLastFm.value && checkingMusic.value) ||
   (step.value === 'privacy' && usageAnalytics.saving.value))
 const musicFormBusy = computed(() => busy.value || checkingMusic.value)
-const returnedFromLastFm = computed(() => router.currentRoute.value.path === '/onboarding' && router.currentRoute.value.query.music === 'connected')
 const nextLabel = computed(() => {
   if (saving.value) return 'Zapisywanie…'
   if (step.value === 'privacy') return hasSelectedTelemetry.value ? 'Zapisz wybór' : 'Zakończ bez zgody'
@@ -305,22 +298,37 @@ watch(step, current => {
   }
 }, { immediate: true })
 
-watch([step, returnedFromLastFm], async ([current, connected]) => {
-  if (current !== 'music' || (musicAccount.value && !connected) || checkingMusic.value) return
+watch([step, returnedFromLastFm], ([current, connected]) => {
+  if (current === 'music' && (!musicAccount.value || connected)) void checkMusic()
+}, { immediate: true })
+
+async function checkMusic() {
+  if (checkingMusic.value) return
   checkingMusic.value = true
+  musicCheckFailed.value = false
+  error.value = ''
   try {
     const status = await refreshMusicStatus()
-    if (status?.connected) {
+    if (step.value !== 'music') return
+    if (!status || (returnedFromLastFm.value && !status.connected)) {
+      musicCheckFailed.value = true
+      error.value = 'Nie udało się potwierdzić połączenia z Last.fm.'
+      return
+    }
+    if (status.connected) {
       musicAccount.value = status
       musicService.value = status.music_service || 'spotify'
-      if (connected) await addNestCard('music')
+      if (returnedFromLastFm.value) await addNestCard('music')
     }
   } catch (err) {
-    error.value = translateAppError(err)
+    if (step.value === 'music') {
+      musicCheckFailed.value = true
+      error.value = translateAppError(err)
+    }
   } finally {
     checkingMusic.value = false
   }
-}, { immediate: true })
+}
 
 async function openStep(next: Step) {
   error.value = ''
@@ -407,7 +415,9 @@ async function logInToLastFm() {
 
 async function addNestCard(card: NestCard) {
   const cards = currentUser.value.nest_cards ?? starterNestCards(enabledFeatures.value)
-  if (!cards.includes(card)) await updateMyProfile({ nest_cards: [...cards, card] })
+  if (!cards.includes(card) && !await updateMyProfile({ nest_cards: [...cards, card] })) {
+    throw new Error('Nie udało się zapisać ustawień Gniazdka.')
+  }
 }
 
 async function enableLocation() {
@@ -428,7 +438,7 @@ async function enableLocation() {
   }
 }
 
-async function manageAndroidLocationPermission() {
+async function manageLocationPermission() {
   if (busy.value) return
   error.value = ''
   locationBusy.value = true
@@ -521,81 +531,53 @@ async function goNext(telemetryOverride?: TelemetryChoice) {
 </script>
 
 <style scoped>
-.setup-body { container-type: inline-size; }
-.setup-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.setup-count { color: var(--dn-accent-ink); font-size: 13px; font-weight: 750; }
-.setup-progress {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 6.5rem), 1fr));
-  gap: 8px;
-  min-width: 0;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.setup-progress li {
-  display: grid;
-  justify-items: center;
-  gap: 6px;
-  padding: 8px 6px 9px;
-  border-bottom: 3px solid var(--dn-line);
-  border-radius: 15px 15px 6px 6px;
-  color: var(--dn-muted);
-  font-size: .75rem;
-  font-weight: 650;
-}
-.setup-progress li.reached { border-color: var(--dn-accent-press); }
-.setup-progress li[aria-current="step"] {
-  color: var(--dn-accent-ink);
-  border-color: var(--dn-accent-ink);
-  background: var(--dn-accent);
-}
-.setup-progress .nest-icon { font-size: 16px; }
-.setup-progress-label {
-  text-align: center;
-  white-space: nowrap;
-}
-@container (min-width: 18rem) {
-  .setup-progress { grid-template-columns: repeat(3, minmax(max-content, 1fr)); }
-}
-@container (min-width: 28rem) {
-  .setup-progress { grid-template-columns: repeat(var(--setup-columns), minmax(max-content, 1fr)); }
-}
-.setup-step, .setup-card { display: grid; gap: 12px; }
+.setup :deep(.auth-heading) { margin-bottom: 16px; }
 .setup-step:focus { outline: none; }
-@media (prefers-reduced-motion: no-preference) {
-  .setup-step { animation: setup-enter 180ms ease-out; }
+.setup-progress {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 20px;
+  font-size: 13px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--dn-auth-muted);
 }
-@keyframes setup-enter {
-  from { opacity: 0; transform: translateY(5px); }
-  to { opacity: 1; transform: translateY(0); }
+.setup-progress ol { flex: 1; display: flex; gap: 5px; list-style: none; margin: 0; padding: 0; }
+.setup-progress li { flex: 1; height: 5px; border-radius: 3px; background: var(--auth-stroke); }
+.setup-progress .reached { background: var(--dn-accent-deep); }
+.setup-progress [aria-current] { background: var(--dn-accent-ink); }
+
+.setup-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  font-size: 15px;
 }
-.setup-card > p { margin: 0; color: var(--dn-ink-soft); line-height: 1.5; }
-.setup-card a { color: var(--dn-accent-ink); text-decoration: underline; }
-.setup-card > .dn-auth-btn { width: 100%; }
+.setup-fields > p { margin: 0; line-height: 1.5; overflow-wrap: anywhere; }
+.setup-fields a { color: var(--dn-accent-ink); text-decoration: underline; }
 .setup-telemetry { gap: 0; }
 .setup-telemetry-choice {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) auto;
   gap: 12px;
   align-items: start;
   padding: 14px 0;
-  border-bottom: 1px solid var(--dn-line);
+  border-bottom: 1px solid var(--auth-stroke);
   color: var(--dn-ink);
   cursor: pointer;
 }
 .setup-telemetry-choice:first-child { padding-top: 0; }
-.setup-telemetry-choice ion-icon { margin-top: 2px; font-size: 20px; }
 .setup-telemetry-choice strong { display: block; margin-bottom: 4px; }
-.setup-telemetry-choice span span { display: block; color: var(--dn-ink-soft); font-size: 14px; line-height: 1.45; }
+.setup-telemetry-choice span span { display: block; color: var(--dn-auth-muted); font-size: 14px; line-height: 1.45; }
 .setup-telemetry-choice input { width: 20px; height: 20px; margin: 0; accent-color: var(--dn-ink); }
-.setup-telemetry .setup-hint { margin-top: 12px; }
 .setup-telemetry .setup-telemetry-enable { margin: 14px 0 0; }
-.setup-avatar-row { display: flex; align-items: center; gap: 12px; }
+
+.setup-avatar-row { display: flex; align-items: center; gap: 18px; }
 .setup-avatar {
   display: grid;
   place-items: center;
-  width: 64px;
+  width: 68px;
   aspect-ratio: 1;
   flex: none;
   overflow: hidden;
@@ -606,15 +588,16 @@ async function goNext(telemetryOverride?: TelemetryChoice) {
   font-weight: 750;
 }
 .setup-avatar img { width: 100%; height: 100%; object-fit: cover; }
-.setup-avatar-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
-.setup-avatar-actions strong, .setup-avatar-actions > small { flex-basis: 100%; }
-.setup-avatar-actions small, .setup-group small { color: var(--dn-muted); font-weight: 500; }
-.setup-avatar-actions .setup-small-button, .setup-avatar-actions .setup-remove { min-height: 44px; margin: 0; }
-.setup-avatar-actions .setup-remove { padding-inline: 4px; }
+.setup-avatar-actions { flex: 1; text-align: center; }
+.setup-avatar-actions small, .setup-group small { color: var(--dn-auth-muted); font-weight: 500; font-size: 13px; }
+.setup-avatar-actions small { display: block; margin-top: 5px; }
+.setup-avatar-actions .setup-small-button { min-height: 44px; margin: 0; padding-inline: 8px; font-size: 15px; }
+.setup-avatar-actions .setup-remove { min-height: 44px; }
 .setup-group { padding: 0; margin: 0; border: 0; min-width: 0; }
-.setup-group legend, .setup-group > label[for] { display: block; margin-bottom: 6px; font-weight: 700; }
-.setup-options, .setup-platforms { display: flex; flex-wrap: wrap; gap: 6px; }
-.setup-colors { display: grid; grid-template-columns: repeat(6, minmax(0, 44px)); gap: 4px; }
+.setup-group legend, .setup-group > label[for] { display: block; padding: 0; margin-bottom: 7px; font-weight: 700; }
+.setup-options, .setup-platforms { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.setup-options > :last-child, .setup-platforms > :last-child:nth-child(odd) { grid-column: 1 / -1; }
+.setup-colors { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
 .setup-color {
   display: grid;
   place-items: center;
@@ -637,55 +620,89 @@ async function goNext(telemetryOverride?: TelemetryChoice) {
   outline: 1px solid var(--dn-accent-ink);
   outline-offset: 2px;
 }
-.setup-custom-color { margin-top: 6px; }
 .setup-color:focus-visible {
   outline: 2px solid var(--dn-accent-ink);
   outline-offset: 1px;
 }
-.setup-option, .setup-select {
-  min-height: 44px;
-  border: 1px solid var(--dn-line);
-  border-radius: 14px;
-  background: var(--dn-field);
+
+.setup-option, .setup-platform, .setup-select {
+  --dn-button-surface: var(--dn-bg);
+  min-height: 46px;
+  border: 1px solid var(--auth-stroke);
+  border-radius: 10px;
+  background: var(--dn-bg);
   color: var(--dn-ink);
   font: inherit;
 }
-.setup-option { --dn-button-surface: var(--dn-button-state, var(--dn-bg)); display: flex; align-items: center; gap: 5px; padding: 5px 9px; font-size: 13px; }
-.setup-select { width: 100%; padding: 6px 10px; }
-.setup-select:focus-visible { outline: 2px solid var(--dn-accent-ink); }
-.setup-platform {
-  --dn-button-surface: var(--dn-button-state, var(--dn-soft));
+.setup-option, .setup-platform {
   display: flex;
+  justify-content: center;
   align-items: center;
-  gap: 5px;
-  min-height: 36px;
-  padding: 5px 10px;
-  border-radius: 999px;
-  font-size: 12px;
+  gap: 6px;
+  padding: 7px 5px;
+  font-size: 14px;
+  line-height: 1.35;
   font-weight: 650;
+  cursor: pointer;
 }
-.setup-music-alternative { justify-self: center; min-height: 36px; }
-.setup-card .setup-status {
+.setup-option ion-icon { flex: none; font-size: 17px; }
+.setup-option[aria-pressed="true"], .setup-platform[aria-pressed="true"] {
+  --dn-button-surface: var(--dn-accent);
+  border-color: var(--dn-accent-deep);
+  outline-offset: -1px;
+}
+.setup-select { width: 100%; padding: 6px 10px; min-height: 48px; font-size: 16px; }
+.setup-select:focus-visible { outline: 2px solid var(--dn-accent-ink); }
+.setup-music-alternative {
+  justify-self: center;
+  min-height: 44px;
+  margin-top: -10px;
+  padding: 0 10px;
+  border-radius: 8px;
+}
+.setup-music-alternative[aria-expanded="true"]:not(:focus-visible) { outline: none; }
+.setup-fields .setup-status {
   display: flex;
   align-items: center;
   gap: 7px;
   padding: 10px;
-  border-radius: 14px;
+  border-radius: 10px;
   background: var(--dn-accent);
   color: var(--dn-accent-ink);
 }
 .setup-status ion-icon { flex: none; }
-.setup-card .setup-hint, .setup-hint { margin: 0; color: var(--dn-muted); font-size: 13px; }
-.setup-footer { background: var(--dn-bg); border-top: 1px solid var(--dn-line); }
-.setup-footer-inner {
+.setup-telemetry .setup-hint { margin-top: 14px; }
+.setup-fields .setup-hint, .setup-hint { color: var(--dn-auth-muted); font-size: 14px; line-height: 1.45; }
+.setup-footer {
   display: grid;
-  gap: 7px;
-  width: min(100%, 480px);
-  margin-inline: auto;
-  padding: 9px 16px max(9px, env(safe-area-inset-bottom));
+  gap: 12px;
+  margin: 8px 0 -12px;
+  padding: 14px 0 12px;
+  background: var(--dn-bg);
 }
-.setup-footer-inner .dn-auth-alert { margin: 0; }
-.setup-navigation { display: flex; gap: 8px; }
-.setup-navigation .dn-auth-btn { gap: 5px; margin: 0; width: auto; }
+.setup-footer--sticky {
+  position: sticky;
+  bottom: 0;
+  padding-bottom: max(12px, env(safe-area-inset-bottom));
+}
+.setup-footer .dn-auth-alert, .setup-footer .setup-hint { margin: 0; }
+.setup-footer .setup-hint { text-align: center; }
+.setup-navigation { display: flex; gap: 10px; }
+.setup-navigation .dn-auth-btn { gap: 6px; margin: 0; width: auto; }
 .setup-navigation .dn-auth-btn:last-child { flex: 1; }
+.setup-delete { margin-top: 10px; margin-bottom: -12px; }
+.setup-delete:not(:has(form)) { text-align: center; font-size: 14px; }
+
+@media (max-width: 389px) {
+  .setup-navigation .dn-auth-btn { padding-inline: 9px; font-size: 15px; }
+  .setup-navigation .dn-auth-btn ion-icon { display: none; }
+  .setup-option, .setup-platform { font-size: 13px; gap: 4px; }
+}
+@media (max-height: 875px) {
+  .setup :deep(.auth-sheet) { padding-block: 14px 20px; }
+  .setup :deep(.auth-heading img) { width: 58px; height: 58px; margin-bottom: 4px; }
+  .setup-fields:not(.setup-telemetry) { gap: 12px; }
+  .setup-progress { margin-bottom: 14px; }
+}
+[data-dn-keyboard] .setup-footer:not(:has([role="alert"])) { position: static; }
 </style>

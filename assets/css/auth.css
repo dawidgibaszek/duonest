@@ -1,11 +1,6 @@
-/*
- * DuoNest Auth – cream onboarding style
- * Shared by: splash (index), login / register, pairing, reset-password, verified.
- * Hero panel lives in components/DuoAuthHero.vue.
- */
+/* Shared account controls. DuoAuthHero wraps the sign-in and email flows. */
 :root {
   --dn-auth-cream: var(--dn-accent);
-  --dn-auth-plate: var(--dn-accent-deep);
   --dn-auth-paper: var(--dn-canvas);
   --dn-auth-ink: var(--dn-ink);
   --dn-auth-ink-soft: var(--dn-ink-soft);
@@ -15,16 +10,10 @@
   --dn-auth-field: var(--dn-field);
   --dn-auth-field-line: var(--dn-field-line);
   --dn-auth-soft: var(--dn-soft);
-  --dn-auth-serif: var(--dn-serif);
 }
 
 ion-content.dn-auth-content {
   --background: var(--dn-auth-paper);
-}
-
-/* Welcome screen: cream above / white below so iOS rubber-band overscroll matches the hero */
-ion-content.dn-auth-content--hero {
-  --background: linear-gradient(to bottom, var(--dn-auth-cream) 0 50%, var(--dn-auth-paper) 50% 100%);
 }
 
 .dn-auth-page {
@@ -43,55 +32,6 @@ ion-content.dn-auth-content--hero {
   display: flex;
   flex-direction: column;
   flex: 1;
-}
-
-/* Body placed under the cream hero panel (welcome screen) */
-.dn-auth-body--after-hero {
-  padding-top: 32px;
-}
-
-/* Top bar with a round back arrow (login / register / forgot) */
-.dn-auth-topbar {
-  display: flex;
-  align-items: center;
-  height: 44px;
-  margin: -14px 0 2px -10px;
-}
-
-/* ---------- Typography ---------- */
-.dn-auth-heading {
-  text-align: center;
-  margin-bottom: 26px;
-}
-
-.dn-auth-title {
-  font-family: var(--dn-auth-serif);
-  font-size: 34px;
-  font-weight: 600;
-  letter-spacing: -0.02em;
-  line-height: 1.12;
-  color: var(--dn-auth-ink);
-  margin: 0;
-}
-
-.dn-auth-subtitle {
-  margin: 10px auto 0;
-  max-width: 330px;
-  font-size: 15px;
-  font-weight: 500;
-  line-height: 1.5;
-  color: var(--dn-auth-ink-soft);
-}
-
-.dn-auth-eyebrow {
-  display: block;
-  text-align: center;
-  font-size: 11.5px;
-  font-weight: 700;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: var(--dn-auth-faint);
-  margin-bottom: 10px;
 }
 
 /* ---------- Form ---------- */
@@ -426,13 +366,6 @@ ion-content.dn-auth-content--hero {
   gap: 12px;
 }
 
-.dn-auth-page--entry .dn-auth-topbar {
-  height: auto;
-  margin: 0;
-  justify-content: space-between;
-  gap: 12px;
-}
-
 .dn-auth-brand {
   display: inline-flex;
   align-items: center;
@@ -444,7 +377,6 @@ ion-content.dn-auth-content--hero {
   letter-spacing: -.035em;
 }
 
-.dn-auth-topbar .dn-auth-brand { align-self: center; }
 .dn-auth-brand-mark {
   display: grid;
   place-items: center;
@@ -520,6 +452,58 @@ ion-content.dn-auth-content--hero {
 .dn-auth-page--entry .dn-auth-account { background: var(--dn-soft); margin-bottom: 12px; }
 .dn-auth-page--entry .dn-auth-account-value { white-space: normal; overflow-wrap: anywhere; }
 .dn-auth-page--entry .dn-auth-status p { margin: 0; text-align: center; }
+
+/* Sign-in, account creation and email actions share one continuous surface. */
+.auth-splash .dn-auth-form { gap: 18px; }
+.auth-splash .dn-auth-stack { gap: 12px; }
+.auth-splash .dn-auth-btn {
+  font-size: 16px;
+  font-weight: 750;
+  min-height: 50px;
+  border-color: var(--auth-stroke);
+  border-radius: 10px;
+}
+.auth-splash .dn-auth-btn:not(.dn-auth-btn--outline) {
+  --dn-button-surface: var(--dn-button-state, var(--dn-accent));
+  --dn-button-ink: var(--dn-accent-ink);
+  border-color: var(--dn-accent-deep);
+}
+.auth-splash .dn-auth-btn:not(.dn-auth-btn--outline):disabled {
+  --dn-button-ink: color-mix(in srgb, var(--dn-accent-ink) 70%, var(--dn-accent));
+  opacity: 1;
+  cursor: not-allowed;
+}
+.auth-splash .dn-auth-btn:not(.dn-auth-btn--outline):focus-visible {
+  outline: 2px solid var(--dn-ink);
+  outline-offset: 3px;
+}
+.auth-splash .dn-auth-field-aux { margin-block: -14px -10px; }
+.auth-splash .dn-auth-link {
+  font-weight: 750;
+  text-decoration: none;
+}
+.auth-splash .dn-auth-link:hover { text-decoration: underline; }
+.auth-splash .dn-auth-field-aux .dn-auth-link {
+  --dn-button-ink: var(--dn-ink);
+  min-height: 44px;
+}
+.auth-splash .dn-auth-divider {
+  margin: 23px 0;
+  color: var(--dn-auth-muted);
+  font-size: 14px;
+}
+.auth-splash .dn-auth-divider::before,
+.auth-splash .dn-auth-divider::after { background: var(--auth-stroke); }
+.auth-splash .dn-auth-footer {
+  padding-top: 16px;
+  font-size: 14px;
+}
+.auth-splash .dn-auth-footer .dn-auth-link { font-weight: 800; }
+.auth-splash .dn-auth-alert { overflow-wrap: anywhere; }
+@media (max-height: 760px) {
+  .auth-splash .dn-auth-form { gap: 14px; }
+  .auth-splash .dn-auth-divider { margin: 16px 0; }
+}
 
 @media (prefers-reduced-motion: reduce) {
   .dn-auth-page--entry .dn-auth-btn, .dn-auth-page--entry .dn-auth-back { transition: none; }

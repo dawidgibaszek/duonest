@@ -1,8 +1,13 @@
 <template>
-  <div class="dn-field" :class="{ 'dn-field--disabled': disabled }">
+  <div class="dn-field" :class="{ 'dn-field--disabled': disabled, 'dn-field--icon': icon }">
+    <label v-if="icon" class="dn-field-label-row" :for="inputId">
+      <span class="dn-field-label">{{ label }}</span>
+      <span v-if="hint" class="dn-field-hint">{{ hint }}</span>
+    </label>
     <div class="dn-field-box" @click.self="inputEl?.focus()">
+      <ion-icon v-if="icon" :icon="icon" class="dn-field-icon" aria-hidden="true" />
       <span class="dn-field-main">
-        <label class="dn-field-label-row" :for="inputId">
+        <label v-if="!icon" class="dn-field-label-row" :for="inputId">
           <span class="dn-field-label">{{ label }}</span>
           <span v-if="hint" class="dn-field-hint">{{ hint }}</span>
         </label>
@@ -24,7 +29,7 @@
         :aria-label="revealed ? 'Ukryj hasło' : 'Pokaż hasło'"
         @click="revealed = !revealed"
       >
-        <ion-icon class="dn-pastel-icon" data-tone="lilac" :icon="revealed ? eyeOffOutline : eyeOutline" />
+        <ion-icon :class="{ 'dn-pastel-icon': !icon }" data-tone="lilac" :icon="revealed ? eyeOffOutline : eyeOutline" />
       </button>
       <button
         v-else-if="clearable && model && !disabled"
@@ -33,7 +38,7 @@
         aria-label="Wyczyść"
         @click="clear"
       >
-        <ion-icon class="dn-pastel-icon" :icon="closeCircleOutline" />
+        <ion-icon :class="{ 'dn-pastel-icon': !icon }" :icon="closeCircleOutline" />
       </button>
 
       <slot name="trailing" />
@@ -49,6 +54,7 @@ defineOptions({ inheritAttrs: false })
 
 const props = withDefaults(defineProps<{
   label: string
+  icon?: string
   hint?: string
   type?: string
   clearable?: boolean
@@ -181,5 +187,36 @@ const clear = () => {
 
 .dn-field-action:not(.dn-input-clear):active {
   --dn-button-surface: var(--dn-accent);
+}
+
+.dn-field--icon .dn-field-label-row { margin-bottom: 7px; }
+.dn-field--icon .dn-field-label {
+  color: var(--dn-auth-ink);
+  font-size: 15px;
+  font-weight: 700;
+}
+.dn-field--icon .dn-field-box {
+  min-height: 48px;
+  padding: 1px 3px 1px 12px;
+  gap: 10px;
+  border-color: var(--auth-stroke);
+  border-radius: 10px;
+  box-shadow: 0 2px 3px rgba(var(--dn-ink-rgb), .035);
+}
+.dn-field--icon .dn-field-box:focus-within {
+  border-color: var(--dn-auth-ink);
+  box-shadow: 0 0 0 3px var(--auth-stroke);
+}
+.dn-field-icon {
+  flex: none;
+  font-size: 19px;
+  color: var(--dn-auth-muted);
+  pointer-events: none;
+}
+.dn-field--icon .dn-field-input { height: 44px; }
+.dn-field--icon .dn-field-action {
+  --dn-button-ink: var(--dn-auth-muted);
+  width: 44px;
+  height: 44px;
 }
 </style>

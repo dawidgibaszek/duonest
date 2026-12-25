@@ -1,13 +1,11 @@
 <template>
   <ion-page>
     <ion-content :fullscreen="true" class="dn-auth-content">
-      <div class="dn-auth-page">
-        <div class="dn-auth-body">
-          <div class="dn-auth-status">
-            <ion-spinner name="crescent" />
-          </div>
+      <DuoAuthHero title="Sprawdzamy link">
+        <div class="dn-auth-status" role="status" aria-label="Sprawdzamy link">
+          <ion-spinner name="crescent" />
         </div>
-      </div>
+      </DuoAuthHero>
     </ion-content>
   </ion-page>
 </template>

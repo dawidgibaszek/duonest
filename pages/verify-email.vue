@@ -1,71 +1,62 @@
 <template>
   <ion-page>
     <ion-content :fullscreen="true" class="dn-auth-content">
-      <div class="dn-auth-page">
-        <div class="dn-auth-body">
-          <span class="dn-auth-eyebrow">Ostatni krok</span>
-
-          <header class="dn-auth-heading">
-            <h1 class="dn-auth-title">Potwierdź swój e-mail</h1>
-            <DuoAuthHero :tiles="heroTiles" bare />
-            <p class="dn-auth-subtitle">
-              Kliknij link aktywacyjny w e-mailu i wróć tutaj. Konto odblokuje się automatycznie.
-            </p>
-          </header>
-
-          <div class="dn-auth-account" v-if="email">
-            <ion-icon :icon="ioniconsMailOutline" />
-            <div class="dn-auth-account-texts">
-              <span class="dn-auth-account-label">Link wysłany na</span>
-              <span class="dn-auth-account-value">{{ email }}</span>
-            </div>
+      <DuoAuthHero
+        title="Potwierdź swój e-mail"
+        description="Otwórz link w wiadomości i wróć tutaj. Konto odblokuje się automatycznie."
+      >
+        <div class="dn-auth-account" v-if="email">
+          <ion-icon :icon="ioniconsMailOutline" />
+          <div class="dn-auth-account-texts">
+            <span class="dn-auth-account-label">Link wysłany na</span>
+            <span class="dn-auth-account-value">{{ email }}</span>
           </div>
-
-          <div class="dn-auth-alert dn-auth-alert--error" v-if="errorMessage" role="alert">
-            <ion-icon :icon="ioniconsAlertCircleOutline" />
-            <span>{{ errorMessage }}</span>
-          </div>
-
-          <div class="dn-auth-alert dn-auth-alert--success" v-if="successMessage" role="status">
-            <ion-icon :icon="ioniconsCheckmarkCircle" />
-            <span>{{ successMessage }}</span>
-          </div>
-
-          <div class="dn-auth-stack">
-            <button type="button" class="dn-auth-btn" :disabled="isChecking" @click="handleCheck">
-              <ion-spinner v-if="isChecking" name="crescent" />
-              <template v-else>
-                <span>Sprawdź i kontynuuj</span>
-                <ion-icon :icon="ioniconsArrowForwardOutline" />
-              </template>
-            </button>
-
-            <button
-              type="button"
-              class="dn-auth-btn dn-auth-btn--outline"
-              :disabled="isResending || resendCooldown > 0"
-              @click="handleResend"
-            >
-              <ion-spinner v-if="isResending" name="crescent" />
-              <template v-else>
-                <ion-icon :icon="ioniconsSendOutline" />
-                <span>{{ resendCooldown > 0 ? `Wyślij ponownie (${resendCooldown} s)` : 'Wyślij link ponownie' }}</span>
-              </template>
-            </button>
-          </div>
-
-          <footer class="dn-auth-footer">
-            <p class="dn-auth-fineprint">
-              Nie widzisz wiadomości? Sprawdź folder SPAM i Oferty.
-              <br>
-              <button type="button" class="dn-auth-link dn-auth-link--muted" @click="signOutUser">
-                Wyloguj się i użyj innego konta
-              </button>
-            </p>
-            <DuoAccountDeletion />
-          </footer>
         </div>
-      </div>
+
+        <div class="dn-auth-alert dn-auth-alert--error" v-if="errorMessage" role="alert">
+          <ion-icon :icon="ioniconsAlertCircleOutline" />
+          <span>{{ errorMessage }}</span>
+        </div>
+
+        <div class="dn-auth-alert dn-auth-alert--success" v-if="successMessage" role="status">
+          <ion-icon :icon="ioniconsCheckmarkCircle" />
+          <span>{{ successMessage }}</span>
+        </div>
+
+        <div class="dn-auth-stack">
+          <button type="button" class="dn-auth-btn" :disabled="isChecking" @click="handleCheck">
+            <ion-spinner v-if="isChecking" name="crescent" />
+            <template v-else>
+              <span>Sprawdź i kontynuuj</span>
+              <ion-icon :icon="ioniconsArrowForwardOutline" />
+            </template>
+          </button>
+
+          <button
+            type="button"
+            class="dn-auth-btn dn-auth-btn--outline"
+            :disabled="isResending || resendCooldown > 0"
+            @click="handleResend"
+          >
+            <ion-spinner v-if="isResending" name="crescent" />
+            <template v-else>
+              <ion-icon :icon="ioniconsSendOutline" />
+              <span>{{ resendCooldown > 0 ? `Wyślij ponownie (${resendCooldown} s)` : 'Wyślij link ponownie' }}</span>
+            </template>
+          </button>
+        </div>
+
+        <footer class="dn-auth-footer">
+          <p class="dn-auth-fineprint">
+            Nie widzisz wiadomości? Sprawdź folder SPAM i Oferty.
+            <br>
+            <button type="button" class="dn-auth-link dn-auth-link--muted" @click="signOutUser">
+              Wyloguj się i użyj innego konta
+            </button>
+          </p>
+          <DuoAccountDeletion />
+        </footer>
+      </DuoAuthHero>
     </ion-content>
   </ion-page>
 </template>
@@ -78,12 +69,8 @@ import {
   alertCircleOutline as ioniconsAlertCircleOutline,
   checkmarkCircle as ioniconsCheckmarkCircle,
   arrowForwardOutline as ioniconsArrowForwardOutline,
-  sendOutline as ioniconsSendOutline,
-  mail as ioniconsMail,
-  shieldCheckmark as ioniconsShieldCheckmark,
-  heart as ioniconsHeart
+  sendOutline as ioniconsSendOutline
 } from 'ionicons/icons'
-import type { DuoAuthHeroTile } from '~/components/DuoAuthHero.vue'
 import { useDuoState } from '~/composables/useDuoState'
 import { translateAppError } from '~/utils/errorTranslator'
 
@@ -96,12 +83,6 @@ const {
 
 const RESEND_COOLDOWN_S = 60
 const POLL_INTERVAL_MS = 5000
-
-const heroTiles: DuoAuthHeroTile[] = [
-  { icon: ioniconsMail, color: 'var(--dn-icon-sky)' },
-  { icon: ioniconsShieldCheckmark, color: 'var(--dn-icon-mint)' },
-  { icon: ioniconsHeart, color: 'var(--dn-icon-rose)' }
-]
 
 const email = computed(() => String(authUser.value?.email || ''))
 const isChecking = ref(false)
