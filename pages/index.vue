@@ -3,13 +3,13 @@
     <DuoDownload v-if="showDownload" />
     <DuoBoot v-else :class="{ 'dn-boot-recovering': showRetry }">
       <div v-if="showRetry" class="dn-boot-retry">
-        <p role="status">{{ message }}</p>
-        <div class="dn-boot-retry-actions dn-local-button-colors">
-          <button type="button" :disabled="isLoggingOut || (retrying && !slow)" @click="retry">
-            {{ slow ? 'Wczytaj ponownie' : retrying ? 'Ponawiamy…' : 'Spróbuj ponownie' }}
+        <p role="status">{{ navigationFailed ? 'Nie udało się otworzyć aplikacji.' : 'Nie udało się przywrócić sesji.' }}</p>
+        <div class="dn-boot-retry-actions">
+          <button type="button" @click="retry">
+            {{ navigationFailed ? 'Wczytaj ponownie' : 'Spróbuj ponownie' }}
           </button>
-          <button v-if="authRestoreFailed" type="button" :disabled="isLoggingOut" @click="signOutUser">
-            {{ isLoggingOut ? 'Wylogowywanie…' : 'Zaloguj się ponownie' }}
+          <button v-if="authRestoreFailed" class="dn-local-button-colors" type="button" @click="signOutUser">
+            Wyloguj się
           </button>
         </div>
       </div>
@@ -26,6 +26,7 @@ import { resolvePetSpecies } from '~/functions/src/petSpecies'
 import { isMinigameInviteUrl } from '~/functions/src/minigameInvite'
 import { usePetRive } from '~/utils/petRive'
 import { isMobileUiPreview } from '~/utils/mobileUiPreview'
+import { withDeadline } from '~/utils/asyncDeadline'
 
 const showDownload = !import.meta.dev && !Capacitor.isNativePlatform()
 const petRive = showDownload ? undefined : usePetRive()
@@ -34,17 +35,9 @@ const { isAuthenticated, needsEmailVerification, isPaired, partnership, isAuthLo
 const { isFeatureEnabled } = useDuoPersonalization()
 const router = useRouter()
 const started = ref(false)
-const attempt = ref(0)
 const navigationFailed = ref(false)
-const slow = ref(false)
-const retrying = ref(false)
-const showRetry = computed(() => authRestoreFailed.value || navigationFailed.value || slow.value)
+const showRetry = computed(() => !isLoggingOut.value && (authRestoreFailed.value || navigationFailed.value))
 const active = computed(() => started.value && router.currentRoute.value.path === '/')
-const message = computed(() => {
-  if (navigationFailed.value) return 'Nie udało się otworzyć aplikacji.'
-  if (authRestoreFailed.value) return 'Nie udało się wczytać danych. Ponawiamy połączenie.'
-  return 'Wczytywanie trwa dłużej niż zwykle.'
-})
 
 onMounted(() => {
   if (showDownload) return
@@ -52,28 +45,9 @@ onMounted(() => {
   initializeClientState()
 })
 
-watch(active, (visible, _, onCleanup) => {
-  slow.value = false
-  if (!visible) return
-  const timer = setTimeout(() => { slow.value = true }, 18000)
-  onCleanup(() => clearTimeout(timer))
-})
-
-async function retry() {
-  if (slow.value) {
-    window.location.reload()
-    return
-  }
-  if (!isAuthLoading.value) {
-    attempt.value++
-    return
-  }
-  retrying.value = true
-  try {
-    await retrySessionRestore()
-  } finally {
-    retrying.value = false
-  }
+function retry() {
+  if (navigationFailed.value) window.location.reload()
+  else void retrySessionRestore()
 }
 
 watchEffect(() => {
@@ -83,11 +57,15 @@ watchEffect(() => {
   void petRive?.preloadPetRig(species)
 })
 
-watch([active, isAuthLoading, isLoggingOut, attempt], async ([visible, loading, loggingOut], _, onCleanup) => {
+watch([active, isAuthLoading, isLoggingOut], ([visible, loading, loggingOut], _, onCleanup) => {
   navigationFailed.value = false
   if (!visible || loading || loggingOut) return
   let current = true
-  onCleanup(() => { current = false })
+  let retryTimer: ReturnType<typeof setTimeout> | undefined
+  onCleanup(() => {
+    current = false
+    clearTimeout(retryTimer)
+  })
   const next = !isAuthenticated.value ? '/welcome'
     : needsEmailVerification.value ? '/verify-email'
       : !isPaired.value ? '/pairing'
@@ -98,11 +76,18 @@ watch([active, isAuthLoading, isLoggingOut, attempt], async ([visible, loading, 
     if (isMobileUiPreview && mobilePreview === 'onboarding') destination = '/onboarding'
     else if (typeof gameInvite === 'string' && isMinigameInviteUrl(gameInvite)) destination = gameInvite
   }
-  try {
-    await router.replace(destination)
-  } catch {
-    // A failed route import leaves the splash screen mounted.
+  // Only time navigation once the session has settled. A slow restore is still recoverable.
+  async function openDestination(attempt: number) {
+    if (!current || !active.value) return
+    try {
+      await withDeadline(20000, () => router.replace(destination))
+    } catch {
+      // A failed route import leaves the splash screen mounted.
+    }
+    if (!current || !active.value) return
+    if (attempt < 2) retryTimer = setTimeout(() => void openDestination(attempt + 1), 1000 * (attempt + 1))
+    else navigationFailed.value = true
   }
-  if (current && active.value) navigationFailed.value = true
+  void openDestination(0)
 }, { flush: 'post' })
 </script>

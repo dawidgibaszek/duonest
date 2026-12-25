@@ -157,9 +157,7 @@ export class FirebaseBridge {
 
     this.auth.getSession = async () => {
       if (typeof self.auth.authStateReady === 'function') {
-        try {
-          await self.auth.authStateReady()
-        } catch (_) {}
+        await self.auth.authStateReady()
       }
       const user = self.auth.currentUser
       if (!user) {
@@ -179,7 +177,7 @@ export class FirebaseBridge {
 
     // onIdTokenChanged also fires on hourly token refresh, so the cached
     // access_token (used for /api/* calls) never goes stale.
-    this.auth.onAuthStateChange = (callback: (event: string, session: any) => void) => {
+    this.auth.onAuthStateChange = (callback: (event: string, session: any, error?: unknown) => void) => {
       let lastUid: string | null = null
       let sequence = 0
       return onIdTokenChanged(self.auth, async (user) => {
@@ -188,8 +186,8 @@ export class FirebaseBridge {
           let token: string
           try {
             token = await user.getIdToken()
-          } catch {
-            if (request === sequence && self.auth.currentUser === user) callback('SESSION_ERROR', null)
+          } catch (error) {
+            if (request === sequence && self.auth.currentUser === user) callback('SESSION_ERROR', null, error)
             return
           }
           if (request !== sequence || self.auth.currentUser !== user) return
@@ -471,21 +469,18 @@ export class FirebaseBridge {
     if (!uid) return null
     const cached = this.accountSyncCache
     if (!force && cached && cached.uid === uid && Date.now() - cached.at < 30000) return cached.result
-    if (this.accountSyncInFlight?.uid === uid) return this.accountSyncInFlight.promise
+    const pending = this.accountSyncInFlight
+    if (pending && pending.uid === uid) return pending.promise
 
-    const promise = (async () => {
-      try {
-        const result = await withDeadline(12000, signal => this.callApi('/api/account/sync', {}, signal))
+    // Keep the HTTP error so restoration can distinguish rejected credentials from a timeout.
+    const promise = withDeadline(12000, signal => this.callApi('/api/account/sync', {}, signal))
+      .then(result => {
         if (this.auth.currentUser?.uid !== uid) return null
         this.accountSyncCache = { uid, at: Date.now(), result }
         return result
-      } catch (err) {
-        if (process.dev) console.warn('[Bridge] account sync failed:', (err as any)?.message || err)
-        return null
-      } finally {
+      }).finally(() => {
         if (this.accountSyncInFlight?.promise === promise) this.accountSyncInFlight = null
-      }
-    })()
+      })
     this.accountSyncInFlight = { uid, promise }
     return promise
   }

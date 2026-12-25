@@ -7,8 +7,9 @@
           <span class="offline-icon"><ion-icon :icon="cloudOfflineOutline" /></span>
         </div>
         <h1 id="offline-heading" ref="heading" tabindex="-1">Brak połączenia</h1>
-        <p>Sprawdź połączenie z internetem. Wrócisz do tego miejsca, gdy połączenie się przywróci.</p>
-        <button class="dn-button-primary offline-retry" type="button" :disabled="checking" @click="$emit('retry')">
+        <p v-if="restoring" role="status">Gdy wróci internet, aplikacja uruchomi się automatycznie.</p>
+        <p v-else>Sprawdź połączenie z internetem. Wrócisz do tego miejsca, gdy połączenie się przywróci.</p>
+        <button v-if="!restoring" class="dn-button-primary offline-retry" type="button" :disabled="checking" @click="$emit('retry')">
           <ion-spinner v-if="checking" name="crescent" aria-hidden="true" />
           {{ checking ? 'Sprawdzam połączenie…' : 'Spróbuj ponownie' }}
         </button>
@@ -24,7 +25,7 @@
 import { cloudOfflineOutline } from 'ionicons/icons'
 import { onMounted, ref } from 'vue'
 
-defineProps<{ checking: boolean; canOpenShopping?: boolean }>()
+defineProps<{ checking: boolean; canOpenShopping?: boolean; restoring?: boolean }>()
 defineEmits<{ retry: []; shopping: [] }>()
 
 const heading = ref<HTMLElement>()

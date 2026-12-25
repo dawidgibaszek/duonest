@@ -26,6 +26,7 @@ import {
 } from './state'
 import {
   saveToStorage,
+  loadFromStorage,
   sanitizeEmail,
   getCleanAccentColor,
   createInitialProfile
@@ -40,6 +41,15 @@ let retryDelay = 1500
 let restoreTimer: ReturnType<typeof setTimeout> | undefined
 let restorableSessionConfirmed = false
 let deletionInFlight = false
+
+export const SESSION_EXPIRED_NOTICE = 'duonest_session_expired'
+
+function sessionRejected(error: unknown) {
+  const { code, message } = (error ?? {}) as { code?: string; message?: string }
+  return message === 'account_session_ended' || message === 'account_deletion_pending' ||
+    ['auth/user-disabled', 'auth/user-not-found', 'auth/user-token-expired', 'auth/invalid-user-token',
+      'auth/id-token-revoked', 'auth/invalid-refresh-token'].includes(code ?? '')
+}
 
 export const requiresVerifiedEmail = (user: any) => Boolean(user && !user.email_confirmed_at &&
   (!user.providers || user.providers.includes('password')))
@@ -82,14 +92,30 @@ export function useAuthSession(options: {
       // The first token notification may itself be waiting for a network refresh.
       restoreTimer = setTimeout(() => {
         if (isAuthLoading.value && !restorableSessionConfirmed) {
-          authRestoreFailed.value = true
           void retrySessionRestore()
         }
       }, 12000)
-      bridge.auth.onAuthStateChange((event: string, session: any) => {
+      bridge.auth.onAuthStateChange((event: string, session: any, error?: unknown) => {
         if (isLoggingOut.value) return
+        if (event === 'SIGNED_OUT') {
+          if (bridge.auth.currentUser) return
+          if (authUser.value) {
+            void expireSession()
+            return
+          }
+          // Firebase can discard an invalidated account before the first notification.
+          // The cached profile is only a hint for the notice, never proof of authentication.
+          const lostSession = !restorableSessionConfirmed && loadFromStorage<Profile | null>('duonest_current_user', null)?.auth_user_id
+          acceptSession(null, false)
+          if (lostSession) options.triggerToast('Sesja wygasła', { type: 'warning' })
+          return
+        }
         if (event === 'SESSION_ERROR') {
-          if (authUser.value?.id && bridge.auth.currentUser?.uid !== authUser.value.id) {
+          if (sessionRejected(error)) {
+            void expireSession()
+            return
+          }
+          if (bridge.auth.currentUser && bridge.auth.currentUser.uid !== authUser.value?.id) {
             disconnectAccountSession()
             authUser.value = null
             authSession.value = null
@@ -98,7 +124,7 @@ export function useAuthSession(options: {
             profileSyncInFlight = null
             clearAllDuoState()
           }
-          if (isAuthLoading.value) scheduleRestoreRetry(retrySessionRestore)
+          if (isAuthLoading.value) scheduleRestoreRetry()
           return
         }
         acceptSession(session, event === 'SIGNED_IN')
@@ -120,6 +146,8 @@ export function useAuthSession(options: {
     if (!user) {
       disconnectAccountSession()
       clearTimeout(restoreTimer)
+      profileSyncInFlight = null
+      retryDelay = 1500
       authUser.value = null
       authSession.value = null
       clearAllDuoState()
@@ -131,6 +159,7 @@ export function useAuthSession(options: {
     }
     if (oldUid !== user.id) {
       if (oldUid) clearAllDuoState()
+      retryDelay = 1500
       authRestoreFailed.value = false
     }
     restorableSessionConfirmed = true
@@ -147,30 +176,38 @@ export function useAuthSession(options: {
       void syncUserProfileWithAuth(user)
     } else {
       const firebaseUser = getDb().auth.currentUser
-      if (firebaseUser) void connectAccountSession(firebaseUser, () => { void signOutUser() }).catch(() => {})
+      if (firebaseUser) void connectAccountSession(firebaseUser, expireSession).catch(() => {})
     }
   }
 
-  const scheduleRestoreRetry = (retry: () => void | Promise<void>) => {
-    if (typeof window === 'undefined' || isLoggingOut.value) return
-    authRestoreFailed.value = true
+  const scheduleRestoreRetry = () => {
+    if (typeof window === 'undefined' || isLoggingOut.value || authRestoreFailed.value) return
     clearTimeout(restoreTimer)
-    restoreTimer = setTimeout(() => { void retry() }, retryDelay)
+    restoreTimer = setTimeout(() => { void retrySessionRestore() }, retryDelay)
     retryDelay = Math.min(retryDelay * 2, 30000)
   }
 
   const retrySessionRestore = async () => {
-    if (isLoggingOut.value) return
+    if (isLoggingOut.value || !isAuthLoading.value) return
     clearTimeout(restoreTimer)
+    authRestoreFailed.value = false
     if (restorableSessionConfirmed && authUser.value && getDb().auth.currentUser?.uid === authUser.value.id) {
       await syncUserProfileWithAuth(authUser.value)
       return
     }
+    const account = getDb().auth.currentUser
     try {
       const { data } = await withDeadline(12000, async () => await getDb().auth.getSession())
-      if (isAuthLoading.value && !isLoggingOut.value && !profileSyncInFlight) acceptSession(data?.session, true)
-    } catch {
-      if (isAuthLoading.value) scheduleRestoreRetry(retrySessionRestore)
+      if (!isAuthLoading.value || isLoggingOut.value || profileSyncInFlight) return
+      if ((data?.session?.user?.id ?? null) !== (getDb().auth.currentUser?.uid ?? null)) {
+        scheduleRestoreRetry()
+        return
+      }
+      acceptSession(data?.session, true)
+    } catch (error) {
+      if (!isAuthLoading.value || isLoggingOut.value || profileSyncInFlight) return
+      if (account && getDb().auth.currentUser === account && sessionRejected(error)) await expireSession()
+      else scheduleRestoreRetry()
     }
   }
 
@@ -189,27 +226,28 @@ export function useAuthSession(options: {
 
   const syncUserProfileWithAuth = (user: any): Promise<boolean> => {
     if (!user?.id || requiresVerifiedEmail(user) || isLoggingOut.value) return Promise.resolve(false)
-    if (profileSyncInFlight?.uid === user.id) return profileSyncInFlight.promise
+    const pending = profileSyncInFlight
+    if (pending && pending.uid === user.id) return pending.promise
     clearTimeout(restoreTimer)
     isAuthLoading.value = true
     const promise = runProfileSync(user).finally(() => {
       if (profileSyncInFlight?.promise !== promise) return
       profileSyncInFlight = null
       // An account change during an await can also end a sync without a result.
-      if (isAuthLoading.value && !isLoggingOut.value) scheduleRestoreRetry(retrySessionRestore)
+      if (isAuthLoading.value && !isLoggingOut.value) scheduleRestoreRetry()
     })
     profileSyncInFlight = { uid: user.id, promise }
     return promise
   }
 
-  const runProfileSync = async (user: any): Promise<boolean> => {
+  const runProfileSync = async (user: any, refreshed = false): Promise<boolean> => {
     const bridge = getDb()
     const firebaseUser = bridge.auth.currentUser
     const stillSignedIn = () => !isLoggingOut.value && authUser.value?.id === user.id &&
       firebaseUser?.uid === user.id && bridge.auth.currentUser === firebaseUser
     try {
       if (!firebaseUser) return false
-      await connectAccountSession(firebaseUser, () => { void signOutUser() })
+      await connectAccountSession(firebaseUser, expireSession)
       if (!stillSignedIn()) return false
       const member = await bridge.syncAccount(true)
       if (!stillSignedIn()) return false
@@ -222,7 +260,8 @@ export function useAuthSession(options: {
         partnership_id ? withDeadline(12000, () => options.readPartnership(partnership_id, profile_id, true)) : undefined
       ])
       if (!stillSignedIn()) return false
-      if (error || profile?.auth_user_id !== user.id || !profile.pairing_code ||
+      if (error) throw error
+      if (profile?.auth_user_id !== user.id || !profile.pairing_code ||
           (profile.partnership_id || null) !== member.partnership_id) throw new Error('Profile membership is not ready')
       if (partnership_id && !pair) throw new Error('Partnership data is not ready')
 
@@ -243,7 +282,24 @@ export function useAuthSession(options: {
         options.startRealtime(partnership_id, { profile_id, partnership_id })
       }
       return true
-    } catch {
+    } catch (error) {
+      if (!stillSignedIn()) return false
+      const { status, message } = (error ?? {}) as { status?: number; message?: string }
+      if (sessionRejected(error) || (status === 401 && refreshed)) {
+        await expireSession()
+      } else if (status === 401) {
+        // A cached ID token may have expired. Recheck both the device and membership with a fresh one.
+        try {
+          await withDeadline(12000, () => firebaseUser.getIdToken(true))
+        } catch (refreshError) {
+          if (stillSignedIn() && sessionRejected(refreshError)) await expireSession()
+          return false
+        }
+        if (stillSignedIn()) return runProfileSync(user, true)
+      } else if (status === 400 || message === 'unauthorized_app') {
+        // Repeating an invalid request or using an unrecognised client cannot repair the session.
+        authRestoreFailed.value = true
+      }
       return false
     }
   }
@@ -359,36 +415,53 @@ export function useAuthSession(options: {
     } catch (_) {}
   }
 
-  const endSession = async (deletionStatus?: AccountDeletionResult) => {
+  const expireSession = async () => {
+    if (!deletionInFlight) await endSession(undefined, true)
+  }
+
+  const endSession = async (deletionStatus?: AccountDeletionResult, expired = false) => {
     if (isLoggingOut.value) return
     isLoggingOut.value = true
     clearTimeout(restoreTimer)
     let pushTimeout: ReturnType<typeof setTimeout> | undefined
     try {
+      const bridge = getDb()
+      const account = bridge.auth.currentUser
       // Network cleanup must not prevent the local Firebase session from signing out.
       await Promise.race([
         Promise.allSettled([closeLocalAccountSession(), unsubscribeDevicePush(), revokeWidgetAccess(), stopDuoLocation(true), stopLocationHistory()]),
         new Promise<void>(resolve => { pushTimeout = setTimeout(resolve, 2500) })
       ])
-      const bridge = getDb()
-      const result = await bridge.auth.signOut()
+      if (bridge.auth.currentUser && bridge.auth.currentUser !== account) {
+        isAuthLoading.value = true
+        return
+      }
+      const result = await withDeadline(12000, async () => await bridge.auth.signOut())
       if (result?.error && bridge.auth.currentUser) throw result.error
 
       disconnectAccountSession(true)
       profileSyncInFlight = null
       acceptSession(null, false)
       if (typeof window !== 'undefined' && window.location.pathname !== '/welcome') {
+        if (expired) {
+          try { sessionStorage.setItem(SESSION_EXPIRED_NOTICE, '1') } catch { /* Storage may be disabled. */ }
+        }
         if (deletionStatus) {
           try { localStorage.setItem(ACCOUNT_DELETION_RECEIPT_KEY, JSON.stringify(deletionStatus)) } catch (_) {}
         }
         window.location.replace('/welcome')
+      } else if (expired) {
+        options.triggerToast('Sesja wygasła', { type: 'warning' })
       }
     } catch {
-      options.triggerToast('Wylogowanie nie powiodło się.', { type: 'warning' })
+      if (expired) {
+        isAuthLoading.value = true
+        authRestoreFailed.value = true
+      } else options.triggerToast('Błąd wylogowania', { type: 'warning' })
     } finally {
       clearTimeout(pushTimeout)
       isLoggingOut.value = false
-      if (isAuthLoading.value) scheduleRestoreRetry(retrySessionRestore)
+      if (isAuthLoading.value) scheduleRestoreRetry()
     }
   }
 

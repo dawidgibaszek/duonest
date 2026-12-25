@@ -17,6 +17,7 @@
     </template>
   </ion-app>
   <DuoOfflineScreen v-if="blockOffline" :checking="checkingConnection" :can-open-shopping="shoppingAvailable"
+    :restoring="isAuthLoading && router.currentRoute.value.path === '/'"
     @retry="checkConnection" @shopping="router.push('/tabs/shopping')" />
 </template>
 
@@ -43,7 +44,7 @@ import DuoOfflineScreen from '~/components/DuoOfflineScreen.vue'
 
 const {
   authUser, currentUser, partnership, isAuthLoading, isLoggingOut, initFirebaseSync, subscribeToPartnershipRealtime,
-  setNativeRealtimeActive, syncUserProfileWithAuth, setShoppingConnection
+  setNativeRealtimeActive, authRestoreFailed, retrySessionRestore, setShoppingConnection
 } = useDuoState()
 watchDuoAvatars()
 watch([() => authUser.value?.id, () => currentUser.value.partnership_id, isLoggingOut], resetWriteFeedback, { flush: 'sync' })
@@ -111,14 +112,18 @@ watch(
 
 const isIosNative = Capacitor.getPlatform() === 'ios'
 
+watch(authRestoreFailed, failed => {
+  if (!appRuntime || !failed) return
+  const path = router.currentRoute.value.path
+  if (!['/', '/verified', '/reset-password', '/auth/action', '/admin'].includes(path)) void router.replace('/')
+})
+
 watch([offline, foreground], ([disconnected, active], [wasDisconnected]) => {
   if (!appRuntime) return
   setNativeRealtimeActive(isIosNative ? (active && !disconnected) : !disconnected, active)
   if (wasDisconnected && !disconnected) {
     checkForUpdate()
-    if (authUser.value && isAuthLoading.value) {
-      void syncUserProfileWithAuth(authUser.value)
-    }
+    if (isAuthLoading.value && !authRestoreFailed.value) void retrySessionRestore()
     void initFirebaseSync()
   }
 })
