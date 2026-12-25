@@ -2755,14 +2755,14 @@ const handleCreateCustomMeal = async () => {
   const cleanTitle = customTitle.value.trim().slice(0, 100)
   if (!cleanTitle) {
     if (typeof navigator !== 'undefined' && 'vibrate' in navigator) navigator.vibrate(40)
-    triggerToast('Wpisz nazwę obiadu lub dania przed zapisaniem', { type: 'warning' })
+    triggerToast('Wpisz nazwę dania', { type: 'warning' })
     return
   }
 
   const imageInput = customImageUrl.value.trim()
   const imageUrl = httpUrl(imageInput)
   if (imageInput && !imageUrl) {
-    triggerToast('Podaj poprawny adres HTTP lub HTTPS zdjęcia.', { type: 'warning' })
+    triggerToast('Popraw link do zdjęcia', { type: 'warning' })
     return
   }
 
@@ -2836,7 +2836,7 @@ const handleFetchRecipeFromUrl = async () => {
   const cleanUrl = importUrlInput.value.trim()
   if (!cleanUrl) {
     if (typeof navigator !== 'undefined' && 'vibrate' in navigator) navigator.vibrate(40)
-    triggerToast('Wklej link do przepisu lub TikToka', { type: 'warning' })
+    triggerToast('Wklej link do przepisu', { type: 'warning' })
     importErrorMessage.value = 'Wklej link do przepisu lub TikToka.'
     return
   }

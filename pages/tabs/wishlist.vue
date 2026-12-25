@@ -697,12 +697,12 @@ const handleScrapeUrl = async () => {
   scrapeError.value = null
 
   let resData: any = null
-  let resNotice = ''
+  let needsReview = false
 
   try {
     const preview = await getFirebaseBridge().callApi('/api/wishlist/preview', { url })
     resData = preview.success ? preview.data : preview.fallback
-    resNotice = preview.notice || ''
+    needsReview = Boolean(preview.notice)
   } catch {
     // Fall back to details inferred from the URL when the store cannot be fetched.
   }
@@ -723,7 +723,7 @@ const handleScrapeUrl = async () => {
           url: url,
           image_url: resData?.image_url || ''
         }
-        resNotice = `Rozpoznano przedmiot z ${siteName || 'linku'}! Uzupełnij cenę i sprawdź szczegóły.`
+        needsReview = true
       }
     } catch (_) {}
   }
@@ -747,7 +747,7 @@ const handleScrapeUrl = async () => {
     }
     isAddSheetOpen.value = false
     urlInput.value = ''
-    triggerToast(resNotice || 'Pobrano dane')
+    triggerToast(needsReview ? 'Sprawdź pobrane dane' : 'Pobrano dane')
   } else {
     // Pure manual fallback
     let fallbackSite = ''

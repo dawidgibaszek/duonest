@@ -108,7 +108,7 @@ export function useRealtimeSync(options?: {
 
   const triggerToast = (
     msgOrPayload: string | { message: string; title?: string; type?: ToastType; duration?: number },
-    toastOptions?: { title?: string; type?: ToastType; duration?: number }
+    toastOptions?: { title?: string; type?: ToastType; duration?: number; shortMessage?: string }
   ) => {
     const rawMsg = typeof msgOrPayload === 'string' ? msgOrPayload : msgOrPayload.message
     if (!rawMsg) {
@@ -123,7 +123,8 @@ export function useRealtimeSync(options?: {
 
     activeToastItem.value = {
       id: 'toast_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
-      message: rawMsg,
+      message: rawMsg.replace(/\s+/g, ' ').trim(),
+      shortMessage: toastOptions?.shortMessage,
       title,
       type,
       duration
@@ -257,7 +258,7 @@ export function useRealtimeSync(options?: {
       bridge.auth.currentUser?.uid === uid && currentUser.value.id === profileId
     let retryDelay = 1000
     const connect = async () => {
-      const member = await bridge.syncAccount(true)
+      const member = await bridge.syncAccount(true).catch(() => null)
       if (!isCurrent()) return
       if (!member) {
         retry = setTimeout(() => void connect(), retryDelay)
@@ -301,7 +302,7 @@ export function useRealtimeSync(options?: {
         if (!roomId || typeof invite.createdAt !== 'number' || Date.now() - invite.createdAt > MINIGAME_INVITE_MAX_AGE_MS ||
             document.visibilityState !== 'visible' || shownMinigameInvites.get(game) === roomId) return
         shownMinigameInvites.set(game, roomId)
-        triggerToast('Druga osoba czeka na Ciebie w poczekalni.', { title: MINIGAME_LABELS[game], type: 'minigames', duration: 5000 })
+        triggerToast('Zaproszenie do gry', { type: 'minigames', duration: 5000 })
         const id = activeToastItem.value?.id
         if (id) invitationToast = { game, roomId, id }
       }))
@@ -393,8 +394,9 @@ export function useRealtimeSync(options?: {
             (typeof document === 'undefined' || document.visibilityState === 'visible')) {
           const partnerGrammar = resolveGrammaticalGender(profile)
           const verb = conjugateVerbPast3rd('zmienił', partnerGrammar)
-          const subject = profile.name || getPartnerNoun('mianownik', partnerGrammar)
-          triggerToast(partnerGrammar === 'impersonal' || !profile.name && partnerGrammar === 'neutral' ? 'Zmieniono nastrój' : `${subject} ${verb} nastrój`, { type: 'mood' })
+          const name = profile.name?.trim()
+          const message = name && partnerGrammar !== 'impersonal' ? `${name} ${verb} nastrój` : 'Zmieniono nastrój'
+          triggerToast(message, { type: 'mood', shortMessage: 'Zmieniono nastrój' })
         }
       })
     }))
@@ -501,7 +503,9 @@ export function useRealtimeSync(options?: {
       if (announce && presenceBaseline && online && !wasOnline &&
           !isLoggingOut.value && nativeAppForeground.value && document.visibilityState === 'visible') {
         const profile = partnerUser.value
-        triggerToast(`${profile?.name || getPartnerNoun('mianownik', resolveGrammaticalGender(profile))} jest online`)
+        const name = profile?.name?.trim()
+        const shortMessage = `${getPartnerNoun('mianownik', resolveGrammaticalGender(profile))} online`
+        triggerToast(name ? `${name} jest online` : shortMessage, { shortMessage })
       }
       presenceBaseline = Boolean(state && observedPartnerId && receivedPartnerProfile)
     }
@@ -583,7 +587,7 @@ export function useRealtimeSync(options?: {
       load(mealsList, 'meals', () => read('meals', 'date', true))
     ])
     if (isCurrent() && section !== 'all' && results.some(result => result.status === 'rejected')) {
-      triggerToast('Nie udało się odświeżyć listy. Spróbuj ponownie.', { type: 'warning' })
+      triggerToast('Nie odświeżono listy', { type: 'warning' })
     }
   }
 

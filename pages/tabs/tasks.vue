@@ -487,7 +487,7 @@ const enableTaskPush = async () => {
     const registered = pushPermission.value === 'granted' && isPushEnabled.value && taskPushRegistered.value
     if (registered || await requestPushPermission()) togglePushCategory('taskReminders', true)
   } catch {
-    triggerToast('Nie udało się włączyć powiadomień.', { type: 'warning' })
+    triggerToast('Włącz powiadomienia', { type: 'warning' })
   } finally {
     isEnablingTaskPush.value = false
   }
@@ -717,13 +717,13 @@ const handleSaveTask = async () => {
   const cleanTitle = taskForm.title.trim().slice(0, 100)
   if (!cleanTitle) {
     if ('vibrate' in navigator) navigator.vibrate(40)
-    triggerToast('Wpisz nazwę zadania przed zapisaniem', { type: 'warning' })
+    triggerToast('Wpisz nazwę zadania', { type: 'warning' })
     return
   }
 
   if (taskForm.isRecurring && taskForm.interval === 'custom' && !isCustomIntervalValid.value) {
     if ('vibrate' in navigator) navigator.vibrate(40)
-    triggerToast('Podaj poprawny czas dla niestandardowego powtarzania', { type: 'warning' })
+    triggerToast('Popraw odstęp powtórzeń', { type: 'warning' })
     return
   }
 
@@ -731,25 +731,25 @@ const handleSaveTask = async () => {
   const previous = editingTask.value
   const deadline = taskDateIso(taskForm.deadlineDate, taskForm.deadlineTime, previous?.deadline_at, true)
   if ((taskForm.deadlineDate || taskForm.deadlineTime) && !deadline) {
-    triggerToast('Podaj poprawną datę i godzinę terminu', { type: 'warning' })
+    triggerToast('Popraw termin zadania', { type: 'warning' })
     return
   }
   const reminder = taskDateIso(taskForm.reminderDate, taskForm.reminderTime, previous?.reminder_at)
   if ((taskForm.reminderDate || taskForm.reminderTime) && !reminder) {
-    triggerToast('Podaj datę i godzinę przypomnienia', { type: 'warning' })
+    triggerToast('Uzupełnij przypomnienie', { type: 'warning' })
     return
   }
   const now = Date.now()
   if (deadline && Date.parse(deadline) <= now) {
-    triggerToast('Termin wykonania musi być w przyszłości', { type: 'warning' })
+    triggerToast('Wybierz późniejszy termin', { type: 'warning' })
     return
   }
   if (reminder && Date.parse(reminder) <= now) {
-    triggerToast('Ustaw przypomnienie na przyszłość', { type: 'warning' })
+    triggerToast('Przesuń przypomnienie', { type: 'warning' })
     return
   }
   if (reminder && deadline && Date.parse(reminder) > Date.parse(deadline)) {
-    triggerToast('Ustaw przypomnienie przed terminem wykonania lub na tę samą godzinę', { type: 'warning' })
+    triggerToast('Przypomnienie po terminie', { type: 'warning' })
     return
   }
   const recurrenceInterval = taskForm.interval === 'custom'
@@ -779,7 +779,7 @@ const handleSaveTask = async () => {
   }
   if (!saved) return
   if (needsTaskPush && !taskPushReady.value) {
-    triggerToast('Zapisano zadanie. To urządzenie nie odbierze przypomnienia bez włączonych powiadomień.', { type: 'warning' })
+    triggerToast('Włącz powiadomienia', { type: 'warning' })
   }
   if (id && !details.is_recurring && editingTask.value?.is_completed) showCompleted.value = true
   showTaskModal.value = false

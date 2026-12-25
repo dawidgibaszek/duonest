@@ -10,7 +10,7 @@ export function useEvents(options: DuoActions) {
     saveToStorage('duonest_events', eventsList.value)
   }
 
-  const fail = () => options.triggerToast('Nie zapisano zmian w terminarzu.', { type: 'warning' })
+  const fail = () => options.triggerToast('Nie zapisano zmian', { type: 'warning' })
   const toIso = (value: string) => {
     const date = new Date(value)
     return Number.isFinite(date.getTime()) ? date.toISOString() : null

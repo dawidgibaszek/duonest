@@ -230,7 +230,7 @@ export function usePairingSecurity(options: {
     const pid = blockPartnershipId ?? currentUser.value.partnership_id
     if (!account || !pid || isLoggingOut.value || currentUser.value.auth_user_id !== account.uid ||
         currentUser.value.partnership_id !== pid) {
-      options.triggerToast('Brak połączenia. Spróbuj ponownie.', { type: 'warning' })
+      options.triggerToast('Brak połączenia', { type: 'warning' })
       return false
     }
 
@@ -239,7 +239,7 @@ export function usePairingSecurity(options: {
     } catch (err) {
       // Do not pretend it worked – after a reload the nest would come back.
       console.warn('Błąd podczas rozłączania związku:', err)
-      options.triggerToast(blockPartnershipId ? 'Nie udało się zablokować kontaktu.' : 'Nie udało się rozłączyć kont.', { type: 'warning' })
+      options.triggerToast(blockPartnershipId ? 'Nie zablokowano kontaktu' : 'Nie rozłączono kont', { type: 'warning' })
       return false
     }
 
@@ -248,7 +248,7 @@ export function usePairingSecurity(options: {
         currentUser.value.partnership_id !== pid) return true
 
     clearPartnershipData()
-    options.triggerToast(blockPartnershipId ? 'Kontakt został zablokowany.' : 'Konta zostały rozłączone.', { type: 'warning' })
+    options.triggerToast(blockPartnershipId ? 'Zablokowano kontakt' : 'Rozłączono konta', { type: 'warning' })
 
     if (typeof window !== 'undefined') {
       navigateTo('/pairing', { replace: true })
@@ -362,7 +362,7 @@ export function usePairingSecurity(options: {
       if (valid) verification.verifiedAt = Date.now()
       else verification = undefined
     }
-    if (!valid && stillCurrent()) options.triggerToast('Nie udało się potwierdzić dostępu. Spróbuj ponownie.', { type: 'warning' })
+    if (!valid && stillCurrent()) options.triggerToast('Nie potwierdzono dostępu', { type: 'warning' })
     return valid
   }
 

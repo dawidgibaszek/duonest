@@ -309,6 +309,7 @@ export interface DuoToastItem {
   id: string
   title: string
   message: string
+  shortMessage?: string
   type: ToastType
   category?: string
   duration?: number

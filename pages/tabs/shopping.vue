@@ -550,7 +550,7 @@ const handleClearCompleted = async () => {
   })) return
   if (clearCompletedShopping(ids)) {
     if (undo.value && ids.includes(undo.value.id)) undo.value = undefined
-    triggerToast('Usunięto wybrane produkty', { type: 'shopping' })
+    triggerToast('Usunięto produkty', { type: 'shopping' })
   }
 }
 const handleRefresh = ionRefresh(async () => {

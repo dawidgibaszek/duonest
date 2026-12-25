@@ -214,9 +214,10 @@
         :key="toast.id"
         ref="messageRef"
         class="toast-message"
-        :title="toast.message"
-        @scroll="updateMessageEdges"
-      >{{ toast.message }}</span>
+      >
+        <span class="toast-full">{{ toast.message }}</span>
+        <span v-if="toast.shortMessage" class="toast-short">{{ toast.shortMessage }}</span>
+      </span>
 
       <!-- Mini Dismiss Button -->
       <button
@@ -255,7 +256,6 @@ const dragOpacity = ref(1)
 
 let startX = 0
 let startY = 0
-let scrollableMessage = false
 let activePointerId: number | null = null
 
 // Timer management
@@ -283,22 +283,28 @@ const cardTransformStyle = computed(() => {
   }
 })
 
-const updateMessageEdges = () => {
+const fitMessage = () => {
   const message = messageRef.value
   if (!message) return
-  message.classList.toggle('has-start', message.scrollLeft > 1)
-  message.classList.toggle('has-end', message.scrollLeft + message.clientWidth < message.scrollWidth - 1)
+  message.style.removeProperty('font-size')
+  message.classList.remove('is-short')
+  if (toast.value?.shortMessage && message.scrollWidth > message.clientWidth) {
+    message.classList.add('is-short')
+  }
+  // Allow for narrow split screens, fallback fonts and enlarged system text.
+  const available = message.clientWidth
+  const required = message.scrollWidth
+  if (available > 0 && required > available) {
+    const size = parseFloat(getComputedStyle(message).fontSize)
+    message.style.fontSize = `${size * (available - 2) / required}px`
+  }
 }
 
 const startAutoDismissTimer = (duration: number) => {
   clearTimeout(timerId)
-  updateMessageEdges()
-  const message = messageRef.value
-  const screens = message?.clientWidth ? Math.ceil(message.scrollWidth / message.clientWidth) : 1
-  const time = screens > 1 ? Math.max(duration, Math.min(screens * 2200, 10000)) : duration
   timerId = setTimeout(() => {
     triggerDismiss('up')
-  }, time)
+  }, duration)
 }
 
 // Watch toast item changes
@@ -320,6 +326,7 @@ watch(
 
       await nextTick()
       if (toast.value?.id === newId && messageRef.value && !isDragging.value && !exitClass.value) {
+        fitMessage()
         startAutoDismissTimer(toast.value.duration || 2400)
       }
     }
@@ -350,8 +357,6 @@ const triggerDismiss = (direction: 'up' | 'left' | 'right') => {
 // Touch Gestures
 const onTouchStart = (e: TouchEvent) => {
   if (exitClass.value || e.touches.length !== 1) return
-  const message = messageRef.value
-  scrollableMessage = !!message && e.target === message && message.scrollWidth > message.clientWidth
   startX = e.touches[0].clientX
   startY = e.touches[0].clientY
   isDragging.value = true
@@ -362,10 +367,8 @@ const onTouchMove = (e: TouchEvent) => {
   if (!isDragging.value || exitClass.value || e.touches.length !== 1) return
   const currentX = e.touches[0].clientX
   const currentY = e.touches[0].clientY
-  // Long messages scroll horizontally. Swiping up still dismisses the toast.
-  const deltaX = scrollableMessage ? 0 : currentX - startX
+  const deltaX = currentX - startX
   const deltaY = currentY - startY
-  if (scrollableMessage && Math.abs(currentX - startX) > Math.abs(deltaY)) return
 
   const offsetY = deltaY < 0 ? deltaY : deltaY * 0.25
   dragX.value = deltaX
@@ -446,14 +449,16 @@ const onKeyDown = (e: KeyboardEvent) => {
 onMounted(() => {
   if (typeof window !== 'undefined') {
     window.addEventListener('keydown', onKeyDown)
-    window.addEventListener('resize', updateMessageEdges)
+    window.addEventListener('resize', fitMessage)
+    document.fonts?.addEventListener('loadingdone', fitMessage)
   }
 })
 
 onUnmounted(() => {
   if (typeof window !== 'undefined') {
     window.removeEventListener('keydown', onKeyDown)
-    window.removeEventListener('resize', updateMessageEdges)
+    window.removeEventListener('resize', fitMessage)
+    document.fonts?.removeEventListener('loadingdone', fitMessage)
   }
   clearTimeout(timerId)
 })
@@ -507,7 +512,8 @@ onUnmounted(() => {
   --toast-glyph: var(--dn-glyph-mint);
   display: grid;
   place-items: center;
-  flex: 0 0 30px;
+  flex: none;
+  width: 30px;
   height: 30px;
   border-radius: 50%;
   background: color-mix(in srgb, var(--toast-tone) var(--dn-tint-share), var(--dn-bg));
@@ -526,25 +532,21 @@ onUnmounted(() => {
   min-width: 0;
   margin-block: 4px;
   white-space: nowrap;
-  overflow: auto hidden;
-  overscroll-behavior-x: contain;
-  scrollbar-width: none;
-  mask-image: linear-gradient(to right, transparent, black var(--fade-start, 0px), black calc(100% - var(--fade-end, 0px)), transparent);
   color: var(--dn-ink);
   font-size: 0.875rem;
   font-weight: 700;
   line-height: 1.4;
   text-align: start;
 }
-.toast-message.has-start { --fade-start: 18px; }
-.toast-message.has-end { --fade-end: 18px; }
-.toast-message::-webkit-scrollbar { display: none; }
+.toast-message.is-short .toast-full,
+.toast-message:not(.is-short) .toast-short { display: none; }
 .toast-close-btn {
   --dn-button-surface: var(--dn-button-state, transparent);
   --dn-button-ink: var(--dn-muted);
   display: grid;
   place-items: center;
-  flex: 0 0 36px;
+  flex: none;
+  width: 36px;
   height: 36px;
   padding: 0;
   border-radius: 50%;
@@ -552,6 +554,11 @@ onUnmounted(() => {
 }
 .toast-close-btn:hover { --dn-button-surface: var(--dn-accent); }
 .toast-close-btn svg { width: 13px; height: 13px; }
+
+@media (max-width: 359px) {
+  .duo-toast-pill { gap: 5px; padding-inline: 4px; }
+  .toast-icon-dot { width: 26px; height: 26px; }
+}
 
 .is-entering .duo-toast-pill {
   animation: duoToastPillEnter 0.22s cubic-bezier(0.16, 1, 0.3, 1) forwards;
@@ -584,6 +591,10 @@ onUnmounted(() => {
   transform: translate3d(100vw, var(--exit-y, 0), 0) !important;
   opacity: 0 !important;
   transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.18s ease !important;
+}
+
+@media (max-width: 299px) {
+  .toast-icon-dot { display: none; }
 }
 
 @media (prefers-reduced-motion: reduce) {

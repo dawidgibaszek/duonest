@@ -463,7 +463,7 @@ const copyFeedUrl = async () => {
     setTimeout(() => { isCopied.value = false }, 2500)
   } catch {
     feedInput.value?.select()
-    triggerToast('Skopiuj zaznaczony link ręcznie')
+    triggerToast('Skopiuj link ręcznie')
   }
 }
 
@@ -543,15 +543,15 @@ const processIcsFile = async (file: File) => {
     const events = parseIcsContent(text)
     const parsed = newCalendarEvents(events, eventsList.value)
     if (parsed.length === 0) {
-      triggerToast(events.length ? 'Te plany są już w terminarzu' : 'Brak wydarzeń w pliku')
+      triggerToast(events.length ? 'Plany już dodane' : 'Brak wydarzeń w pliku')
     } else {
       parsedEvents.value = parsed
-      if (events.length !== parsed.length) triggerToast(`Pominięto powtarzające się plany (${events.length - parsed.length}).`)
+      if (events.length !== parsed.length) triggerToast('Pominięto duplikaty')
     }
   } catch (err) {
     if (request !== fileRequest) return
     clearParsedEvents()
-    triggerToast('Sprawdź format pliku .ics, daty i liczbę terminów.', { type: 'warning' })
+    triggerToast('Sprawdź plik kalendarza', { type: 'warning' })
   }
 }
 
@@ -586,13 +586,13 @@ const handleImportParsedEvents = async () => {
       if (!saved) throw new Error()
       count++
     }
-    triggerToast(`Zaimportowano ${planCount(count)}`)
+    triggerToast('Zaimportowano plany')
     clearParsedEvents()
     emit('close')
   } catch (err) {
     if (request !== fileRequest) return
     parsedEvents.value = parsedEvents.value.slice(count)
-    triggerToast(`Zapisano ${count}. Spróbuj ponownie zaimportować pozostałe plany.`, { type: 'warning' })
+    triggerToast('Ponów import planów', { type: 'warning' })
   } finally {
     isImporting.value = false
   }

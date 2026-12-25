@@ -264,9 +264,7 @@ export function useNudges(options: DuoActions) {
     recentNudgeTimestamps.value = recent
 
     if (recent.length >= NUDGE_RATE_LIMIT_MAX) {
-      const oldest = recent[0] || now
-      const waitSec = Math.max(1, Math.ceil((oldest + NUDGE_RATE_LIMIT_WINDOW_MS - now) / 1000))
-      options.triggerToast(`Kolejny gest za ${waitSec} s.`, { type: 'warning' })
+      options.triggerToast('Poczekaj chwilę', { type: 'warning' })
       return false
     }
 

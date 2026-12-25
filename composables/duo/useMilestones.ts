@@ -1,5 +1,4 @@
 import type { VerifiedDuoActions } from './useRealtimeSync'
-import { translateAppError } from '~/utils/errorTranslator'
 import { getFirebaseBridge as getDb } from '../useFirebaseBridge'
 import { applyPartnershipChange, milestonesList, currentUser, partnership } from './state'
 import { newDocumentId, saveToStorage } from './utils'
@@ -42,7 +41,7 @@ export function useMilestones(options: VerifiedDuoActions) {
       options.triggerToast('Dodano cel')
       return newMilestone
     } catch {
-      options.triggerToast('Nie udało się dodać celu.', { type: 'warning' })
+      options.triggerToast('Nie dodano celu', { type: 'warning' })
       return null
     }
   }
@@ -60,7 +59,7 @@ export function useMilestones(options: VerifiedDuoActions) {
       options.triggerToast('Zaktualizowano cel')
       return true
     } catch {
-      options.triggerToast('Nie udało się zapisać celu.', { type: 'warning' })
+      options.triggerToast('Nie zapisano celu', { type: 'warning' })
       return false
     }
   }
@@ -77,7 +76,7 @@ export function useMilestones(options: VerifiedDuoActions) {
       options.triggerToast('Usunięto cel')
       return true
     } catch {
-      options.triggerToast('Nie udało się usunąć celu.', { type: 'warning' })
+      options.triggerToast('Nie usunięto celu', { type: 'warning' })
       return false
     }
   }
@@ -97,8 +96,8 @@ export function useMilestones(options: VerifiedDuoActions) {
       if (completed) options.broadcastToPartner('MILESTONE_CLAIM', milestone)
       options.triggerToast(completed ? 'Odebrano nagrodę' : 'Wznowiono cel')
       return true
-    } catch (error) {
-      options.triggerToast(translateAppError(error, 'Nie udało się zapisać celu. Spróbuj ponownie.'), { type: 'warning' })
+    } catch {
+      options.triggerToast('Nie zapisano celu', { type: 'warning' })
       return false
     }
   }

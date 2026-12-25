@@ -840,13 +840,13 @@ const handleSaveGoal = async () => {
   const cleanTitle = goalFormTitle.value.trim().slice(0, 100)
   if (!cleanTitle) {
     if (typeof navigator !== 'undefined' && 'vibrate' in navigator) navigator.vibrate(40)
-    triggerToast('Wpisz nazwę celu lub skarbonki', { type: 'warning' })
+    triggerToast('Wpisz nazwę skarbonki', { type: 'warning' })
     return
   }
   const targetNum = parseFloat(goalFormTargetAmount.value)
   if (isNaN(targetNum) || targetNum <= 0) {
     if (typeof navigator !== 'undefined' && 'vibrate' in navigator) navigator.vibrate(40)
-    triggerToast('Wpisz kwotę docelową większą niż 0 zł', { type: 'warning' })
+    triggerToast('Podaj dodatnią kwotę celu', { type: 'warning' })
     return
   }
 
@@ -918,12 +918,12 @@ const handleSaveDeposit = async () => {
   const amt = parseFloat(depositAmount.value)
   if (isNaN(amt) || amt <= 0) {
     if (typeof navigator !== 'undefined' && 'vibrate' in navigator) navigator.vibrate(40)
-    triggerToast('Wpisz kwotę większą niż 0 zł', { type: 'warning' })
+    triggerToast('Podaj dodatnią kwotę', { type: 'warning' })
     return
   }
   if (isWithdrawal.value && amt > (activeGoalForAction.value.current_amount || 0)) {
     if (typeof navigator !== 'undefined' && 'vibrate' in navigator) navigator.vibrate(40)
-    triggerToast('Kwota wypłaty przekracza aktualny stan skarbonki', { type: 'warning' })
+    triggerToast('Za mało środków', { type: 'warning' })
     return
   }
 

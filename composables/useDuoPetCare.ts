@@ -148,7 +148,7 @@ export function useDuoPetCare(active: Ref<boolean>) {
           : kind === 'food'
           ? translateAppError(error, 'Nie udało się podać jedzenia. Spróbuj ponownie.')
           : kind === 'tickle'
-          ? 'Nie udało się zapisać punktów szczęścia.'
+          ? 'Nie zapisano punktów'
           : 'Nie udało się zapisać mycia. Podnieś i odłóż słuchawkę prysznicową, aby spróbować ponownie.'
       }
     } finally {

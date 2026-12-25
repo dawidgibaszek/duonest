@@ -378,7 +378,7 @@ const saveMyName = async () => {
   try {
     if (await updateMyName(myNameInput.value)) triggerToast('Zapisano imię')
   } catch {
-    triggerToast('Nie udało się zapisać imienia.', { type: 'warning' })
+    triggerToast('Nie zapisano imienia', { type: 'warning' })
   } finally {
     isSavingName.value = false
   }
@@ -393,7 +393,7 @@ const copyCode = async () => {
       copied.value = false
     }, 2500)
   } catch {
-    triggerToast(currentUser.value?.pairing_code || '')
+    triggerToast('Skopiuj kod ręcznie', { type: 'warning' })
   }
 }
 
@@ -593,7 +593,7 @@ const handleFileUpload = async (e: Event) => {
   if (uid !== authUser.value?.id || !target.isConnected || isPairingLoading.value || isPaired.value) return
   const code = decoded ? extractPairingCode(decoded) : ''
   if (!isPairingCode(code)) {
-    triggerToast('Nie znaleziono kodu DuoNest na zdjęciu', { type: 'warning' })
+    triggerToast('Brak kodu DuoNest', { type: 'warning' })
     return
   }
   partnerCodeInput.value = code
@@ -625,7 +625,7 @@ const handleScannerFileUpload = async (e: Event) => {
   haptic([20, 60, 20])
   if (previous === 'blocked') {
     scanState.value = 'blocked'
-    triggerToast('Nie znaleziono kodu QR na zdjęciu', { type: 'warning' })
+    triggerToast('Brak kodu QR na zdjęciu', { type: 'warning' })
   } else {
     flashHint('Nie znaleziono kodu QR na tym zdjęciu. Spróbuj wyraźniejszego.')
     resumeCamera()

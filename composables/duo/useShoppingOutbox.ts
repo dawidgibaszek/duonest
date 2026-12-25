@@ -136,13 +136,13 @@ export function useShoppingOutbox(options: {
           nextRetry = 2000
           if (!stillCurrent()) break
           if (!accepted) {
-            options.warn('Nie udało się zsynchronizować jednej ze zmian. Sprawdź listę zakupów.')
+            options.warn('Sprawdź listę zakupów')
           } else if (operation.notice && !remaining.some(entry =>
             entry.changes.some(change => operation.changes.some(previous => previous.id === change.id)))) {
             options.notify(operation.notice.action, operation.notice.data)
           }
         } catch {
-          if (stillCurrent()) options.warn('Pamięć listy zakupów jest chwilowo niedostępna.')
+          if (stillCurrent()) options.warn('Brak dostępu do pamięci')
           break
         }
       }
@@ -169,7 +169,7 @@ export function useShoppingOutbox(options: {
     try {
       write(key, [...read(key), { id: newDocumentId('shop_change_'), changes, notice, categoryChange }])
     } catch {
-      options.warn('Nie zapisano zmiany. Sprawdź dostęp do pamięci urządzenia.')
+      options.warn('Nie zapisano zmian')
       return false
     }
     void flush()

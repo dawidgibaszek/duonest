@@ -404,7 +404,7 @@ const exportButtons = computed(() => {
       try {
         await downloadIcsFile(event.title.replace(/[^\p{L}\p{N}_-]/gu, '_') + '.ics', generateSingleEventIcs(event))
       } catch (error) {
-        if ((error as Error).name !== 'AbortError') triggerToast('Nie udało się wyeksportować planu.', { type: 'warning' })
+        if ((error as Error).name !== 'AbortError') triggerToast('Błąd eksportu planu', { type: 'warning' })
       }
     } },
     { text: 'Microsoft Outlook', icon: logoWindows, handler: () => { window.open(generateOutlookCalendarUrl(event), '_blank', 'noopener') } },
@@ -413,7 +413,7 @@ const exportButtons = computed(() => {
 })
 async function refresh() {
   try { await Promise.all([initFirebaseSync('events'), reload()]) }
-  catch { triggerToast('Nie udało się odświeżyć terminarza.', { type: 'warning' }) }
+  catch { triggerToast('Nie odświeżono planów', { type: 'warning' }) }
 }
 const handleRefresh = ionRefresh(refresh)
 function tick() {

@@ -1,5 +1,4 @@
 import type { DuoActions } from './useRealtimeSync'
-import { translateAppError } from '~/utils/errorTranslator'
 import { trackDuoEvent } from '~/composables/useDuoAnalytics'
 import { getFirebaseBridge as getDb } from '../useFirebaseBridge'
 import { mealsList, mealPreview, shoppingItems, currentUser, partnership } from './state'
@@ -69,8 +68,8 @@ export function useMeals(options: DuoActions) {
       options.triggerToast(date ? 'Zaplanowano obiad' : 'Zapisano przepis', { type: 'meals' })
       trackDuoEvent(date ? 'duo_meal_planned' : 'duo_recipe_saved')
       return meal
-    } catch (error) {
-      options.triggerToast(translateAppError(error, 'Nie zapisano przepisu. Spróbuj ponownie.'), { type: 'warning' })
+    } catch {
+      options.triggerToast('Nie zapisano przepisu', { type: 'warning' })
       return null
     }
   }
@@ -154,7 +153,7 @@ export function useMeals(options: DuoActions) {
       const known = new Set(shoppingItems.value.map(item => item.id))
       shoppingItems.value = [...items.filter(item => !known.has(item.id)), ...shoppingItems.value]
       saveToStorage('duonest_shopping', shoppingItems.value)
-      options.triggerToast(`Dodano do zakupów: ${items.length}`, { type: 'shopping' })
+      options.triggerToast('Dodano do zakupów', { type: 'shopping' })
       return true
     } catch {
       notifyFailure()

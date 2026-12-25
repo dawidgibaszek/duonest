@@ -175,8 +175,10 @@ watch(
     if (!latest.isOwn && Date.parse(latest.created_at || '') >= replay.value.since) {
       const meta = getDuoGestureMeta(latest.nudge_type)
       const name = partnerUser.value?.name?.trim()
-      const message = latest.message?.trim() || meta.title
-      triggerToast(name ? `${name} - ${message}` : message, { type: meta.id === 'anger' ? 'info' : 'love' })
+      triggerToast(name ? `${name} · ${meta.title}` : meta.title, {
+        shortMessage: meta.title,
+        type: meta.id === 'anger' ? 'info' : 'love'
+      })
     }
 
     if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {

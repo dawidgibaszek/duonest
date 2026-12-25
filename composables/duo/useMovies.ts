@@ -69,7 +69,7 @@ export function useMovies(options: DuoActions) {
 
     const { error } = await getDb().from('movies').insert(newMovie)
     if (error) {
-      options.triggerToast('Nie udało się zapisać filmu.', { type: 'warning' })
+      options.triggerToast('Nie zapisano filmu', { type: 'warning' })
       return null
     }
     if (partnership.value?.id !== newMovie.partnership_id) return null
@@ -78,9 +78,9 @@ export function useMovies(options: DuoActions) {
     options.broadcastToPartner('MOVIE_ADD', newMovie)
 
     if (statusVal === 'watched') {
-      options.triggerToast(`Dodano "${title}" jako obejrzane!`, { type: 'movies' })
+      options.triggerToast('Dodano do obejrzanych', { type: 'movies' })
     } else if (statusVal === 'watching') {
-      options.triggerToast(`Rozpoczęto seans "${title}"!`, { type: 'movies' })
+      options.triggerToast('Rozpoczęto seans', { type: 'movies' })
     } else {
       options.triggerToast('Dodano film', { type: 'movies' })
     }
@@ -93,7 +93,7 @@ export function useMovies(options: DuoActions) {
     try {
       return await moviePreview.save(movie, patch, () => getDb().updateById('movies', movie.id, patch), syncMoviesToStorage)
     } catch {
-      options.triggerToast('Nie udało się zapisać zmiany filmu.', { type: 'warning' })
+      options.triggerToast('Nie zapisano zmian', { type: 'warning' })
       return false
     }
   }
@@ -150,10 +150,10 @@ export function useMovies(options: DuoActions) {
       const current = moviesList.value.find(row => row.id === id)
       if (current) current.reviews = { ...current.reviews, [profileId]: review }
       syncMoviesToStorage()
-      options.triggerToast(`Zapisano recenzję`, { type: 'movies' })
+      options.triggerToast('Zapisano recenzję', { type: 'movies' })
       return true
     } catch {
-      options.triggerToast('Nie udało się zapisać recenzji.', { type: 'warning' })
+      options.triggerToast('Nie zapisano recenzji', { type: 'warning' })
       return false
     }
   }
@@ -168,7 +168,7 @@ export function useMovies(options: DuoActions) {
       options.triggerToast('Usunięto film z listy')
       return true
     } catch {
-      options.triggerToast('Nie udało się usunąć filmu.', { type: 'warning' })
+      options.triggerToast('Nie usunięto filmu', { type: 'warning' })
       return false
     }
   }

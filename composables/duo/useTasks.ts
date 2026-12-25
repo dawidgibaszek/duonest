@@ -1,5 +1,4 @@
 import type { DuoActions } from './useRealtimeSync'
-import { translateAppError } from '~/utils/errorTranslator'
 import { trackDuoEvent } from '~/composables/useDuoAnalytics'
 import { isTaskPending } from '~/functions/src/taskSchedule'
 import { getFirebaseBridge as getDb } from '../useFirebaseBridge'
@@ -27,8 +26,8 @@ export function useTasks(options: DuoActions) {
       options.triggerToast('Dodano zadanie')
       trackDuoEvent('duo_task_added')
       return newTask
-    } catch (error) {
-      options.triggerToast(translateAppError(error, 'Nie dodano zadania.'), { type: 'warning' })
+    } catch {
+      options.triggerToast('Nie dodano zadania', { type: 'warning' })
       return null
     }
   }
@@ -56,12 +55,12 @@ export function useTasks(options: DuoActions) {
         options.broadcastToPartner('TASK_TOGGLE', result.task)
         if (result.task.is_completed) {
           trackDuoEvent('duo_task_completed')
-          options.triggerToast(`Zadanie ukończone! +${result.task.points_awarded} pkt`, { type: 'points' })
+          options.triggerToast('Zadanie ukończone!', { type: 'points' })
         }
       }
       return true
-    } catch (error) {
-      options.triggerToast(translateAppError(error, 'Nie zapisano zadania. Spróbuj ponownie.'), { type: 'warning' })
+    } catch {
+      options.triggerToast('Nie zapisano zadania', { type: 'warning' })
       return false
     }
   }
@@ -78,8 +77,8 @@ export function useTasks(options: DuoActions) {
       syncTasksToStorage()
       options.triggerToast('Zapisano zadanie')
       return true
-    } catch (error) {
-      options.triggerToast(translateAppError(error, 'Nie udało się zapisać zadania. Spróbuj ponownie.'), { type: 'warning' })
+    } catch {
+      options.triggerToast('Nie zapisano zadania', { type: 'warning' })
       return false
     }
   }
@@ -96,7 +95,7 @@ export function useTasks(options: DuoActions) {
       options.triggerToast('Usunięto zadanie')
       return true
     } catch {
-      options.triggerToast('Nie udało się usunąć zadania.', { type: 'warning' })
+      options.triggerToast('Nie usunięto zadania', { type: 'warning' })
       return false
     }
   }

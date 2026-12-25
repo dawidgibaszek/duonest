@@ -330,7 +330,7 @@ export const usePushNotifications = () => {
   const requestPermission = async ({ deferRegistration = false } = {}): Promise<boolean> => {
     if (isNativeApp()) return requestNativePermission(deferRegistration)
     if (typeof window === 'undefined' || !('Notification' in window)) {
-      triggerToast('Powiadomienia nieobsługiwane', { type: 'warning' })
+      triggerToast('Brak obsługi powiadomień', { type: 'warning' })
       return false
     }
 
@@ -342,7 +342,7 @@ export const usePushNotifications = () => {
         isPushEnabled.value = true
         persistSettings()
         const registered = await registerServiceWorkerSubscription()
-        triggerToast(registered ? 'Włączono powiadomienia' : 'Nie zarejestrowano przeglądarki.',
+        triggerToast(registered ? 'Włączono powiadomienia' : 'Błąd rejestracji',
           { type: registered ? 'success' : 'warning' })
         return Boolean(registered)
       } else if (res === 'denied') {
@@ -509,7 +509,7 @@ export const usePushNotifications = () => {
     await saveNativeToken(nativeDevice.token, account)
   }).catch(() => {
     console.warn('[Push] Could not sync notification preferences')
-    triggerToast('Nie zapisano ustawień. Ponowimy próbę.', { type: 'warning' })
+    triggerToast('Ponowimy zapis ustawień', { type: 'warning' })
   })
 
   const requestNativePermission = async (deferRegistration = false): Promise<boolean> => {
@@ -518,15 +518,14 @@ export const usePushNotifications = () => {
       const { receive } = current.receive === 'granted' ? current : await FirebaseMessaging.requestPermissions()
       permission.value = mapNativePermission(receive)
     } catch {
-      triggerToast('Nie sprawdzono uprawnień.', { type: 'warning' })
+      triggerToast('Sprawdź uprawnienia', { type: 'warning' })
       return false
     }
 
     if (permission.value !== 'granted') {
       nativeRegistered.value = false
       if (permission.value === 'denied') {
-        const osLabel = Capacitor.getPlatform() === 'android' ? 'Androidzie' : 'iOS'
-        triggerToast(`Powiadomienia zablokowane w ${osLabel}`, { type: 'warning' })
+        triggerToast('Powiadomienia zablokowane', { type: 'warning' })
       }
       return false
     }
@@ -535,7 +534,7 @@ export const usePushNotifications = () => {
     saveNativePushPreference(true)
     const registered = await registerNativeDevice()
     triggerToast(
-      registered ? 'Włączono powiadomienia' : 'Nie zarejestrowano urządzenia.',
+      registered ? 'Włączono powiadomienia' : 'Błąd rejestracji urządzenia',
       { type: registered ? 'success' : 'warning' }
     )
     return registered
@@ -660,13 +659,13 @@ export const usePushNotifications = () => {
           await FirebaseMessaging.removeAllDeliveredNotifications().catch(() => {})
           const updated = await registerSilentDevice(true)
           triggerToast(
-            updated ? 'Wyłączono powiadomienia' : 'Nie zapisano ustawień. Ponowimy próbę.',
+            updated ? 'Wyłączono powiadomienia' : 'Ponowimy zapis ustawień',
             { type: updated ? 'info' : 'warning' }
           )
         } else {
           const detached = await queueNativeWork(forgetNativeDevice).catch(() => false)
           triggerToast(
-            detached ? 'Wyłączono powiadomienia' : 'Nie odpięto urządzenia. Ponowimy próbę.',
+            detached ? 'Wyłączono powiadomienia' : 'Nie odpięto urządzenia',
             { type: detached ? 'info' : 'warning' }
           )
         }
@@ -743,7 +742,7 @@ export const usePushNotifications = () => {
   const sendTestNotification = async () => {
     if (isTestingPush.value) return
     if (!isPushEnabled.value || permission.value !== 'granted') {
-      triggerToast('Włącz powiadomienia na urządzeniu.', { type: 'warning' })
+      triggerToast('Włącz powiadomienia', { type: 'warning' })
       return
     }
 
@@ -755,11 +754,11 @@ export const usePushNotifications = () => {
         : await registerServiceWorkerSubscription().then(subscription => subscription && { endpoint: subscription.endpoint })
       const headers = await getFreshAuthHeaders()
       if (!device || !headers) {
-        triggerToast('Nie zarejestrowano urządzenia.', { type: 'warning' })
+        triggerToast('Błąd rejestracji urządzenia', { type: 'warning' })
         return
       }
 
-      const result = await $fetch<{ success: boolean; sentCount?: number; message?: string }>('/api/push/test', {
+      const result = await $fetch<{ success: boolean; sentCount?: number; totalDevices?: number; message?: string }>('/api/push/test', {
         method: 'POST',
         headers,
         body: {
@@ -771,12 +770,12 @@ export const usePushNotifications = () => {
         timeout: 12000
       })
       if (!result?.success || !result.sentCount) {
-        triggerToast(result?.totalDevices === 0 ? 'Włącz powiadomienia na swoim urządzeniu.' : 'Nie wysłano powiadomienia testowego.', { type: 'warning' })
+        triggerToast(result?.totalDevices === 0 ? 'Włącz powiadomienia' : 'Nie wysłano testu', { type: 'warning' })
         return
       }
-      triggerToast('Wysłano powiadomienie testowe.', { type: 'success' })
+      triggerToast('Wysłano test', { type: 'success' })
     } catch {
-      triggerToast('Nie wysłano powiadomienia testowego.', { type: 'warning' })
+      triggerToast('Nie wysłano testu', { type: 'warning' })
     } finally {
       isTestingPush.value = false
     }

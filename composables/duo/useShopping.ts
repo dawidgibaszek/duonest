@@ -142,7 +142,7 @@ export function useShopping(options: DuoActions) {
     const existing = shoppingCategories.value.find(category => normalizeShoppingText(category) === normalized ||
       normalizeShoppingText(shoppingCategoryLabel(category)) === normalized)
     if (normalizeShoppingText(name) === 'wszystkie' || (existing && definedShoppingCategories.value.includes(existing))) {
-      options.triggerToast('Taka kategoria już istnieje.', { type: 'warning' })
+      options.triggerToast('Kategoria już istnieje', { type: 'warning' })
       return false
     }
     const previous = outbox.categoryRecords.value.get(id)
@@ -171,7 +171,7 @@ export function useShopping(options: DuoActions) {
     const taken = shoppingCategories.value.some(other => other !== category &&
       (normalizeShoppingText(other) === normalized || normalizeShoppingText(shoppingCategoryLabel(other)) === normalized))
     if (normalized === 'wszystkie' || taken) {
-      options.triggerToast('Taka kategoria już istnieje.', { type: 'warning' })
+      options.triggerToast('Kategoria już istnieje', { type: 'warning' })
       return false
     }
     return outbox.enqueue([], undefined, { id, record: { category, display_name } })

@@ -1,5 +1,4 @@
 import type { VerifiedDuoActions } from './useRealtimeSync'
-import { translateAppError } from '~/utils/errorTranslator'
 import { trackDuoEvent } from '~/composables/useDuoAnalytics'
 import { getFirebaseBridge } from '../useFirebaseBridge'
 import { savingsGoals, savingsContributions, currentUser, partnership } from './state'
@@ -39,8 +38,8 @@ export function useSavings(options: VerifiedDuoActions) {
       }
       syncSavingsToStorage()
       return result
-    } catch (error) {
-      options.triggerToast(translateAppError(error, 'Nie udało się zapisać skarbonki. Spróbuj ponownie.'), { type: 'warning' })
+    } catch {
+      options.triggerToast('Nie zapisano zmian', { type: 'warning' })
       return null
     }
   }
@@ -80,7 +79,7 @@ export function useSavings(options: VerifiedDuoActions) {
       newCurrentAmount: result.goal.current_amount, isCompleted: result.goal.is_completed
     })
     const entryAmount = result.contribution.amount
-    options.triggerToast(entryAmount > 0 ? `Wpłacono ${entryAmount} zł` : `Wypłacono ${Math.abs(entryAmount)} zł`)
+    options.triggerToast(entryAmount > 0 ? 'Zapisano wpłatę' : 'Zapisano wypłatę', { type: 'savings' })
     return true
   }
 
