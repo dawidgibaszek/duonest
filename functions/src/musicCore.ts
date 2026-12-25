@@ -8,6 +8,7 @@
  * Env: LASTFM_API_KEY, LASTFM_SHARED_SECRET (the latter only for the OAuth flow).
  */
 import { createHash } from 'crypto'
+import { FieldValue } from 'firebase-admin/firestore'
 import { findPartnerProfileId } from './partnershipAccess'
 
 type Db = any
@@ -62,11 +63,13 @@ async function exchangeLastFmToken(token: string) {
   if (!config || !config.sharedSecret) throw new Error(NOT_CONFIGURED)
 
   const params = { method: 'auth.getSession', api_key: config.apiKey, token }
-  const res = await fetch(lastFmUrl({ ...params, api_sig: createApiSig(params, config.sharedSecret) }))
+  const res = await fetch(lastFmUrl({ ...params, api_sig: createApiSig(params, config.sharedSecret) }), {
+    signal: AbortSignal.timeout(7000)
+  })
   if (!res.ok) throw new Error(`Błąd autoryzacji Last.fm (${res.status})`)
   const data: any = await res.json()
-  if (data?.error || !data?.session?.name) throw new Error(data?.message || 'Nie udało się pobrać sesji Last.fm')
-  return { username: String(data.session.name), sessionKey: String(data.session.key || '') }
+  if (data?.error || !data?.session?.name || !data.session.key) throw new Error('Nie udało się pobrać sesji Last.fm')
+  return { username: String(data.session.name), sessionKey: String(data.session.key) }
 }
 
 const trackLabel = (value: unknown) => typeof value === 'string' ? value.trim().toLowerCase() : ''
@@ -208,7 +211,7 @@ async function saveConnection(db: Db, me: MusicCaller, username: string, session
   const prev = (await connRef(db, me.id).get()).data()
   await connRef(db, me.id).set({
     service_username: username,
-    ...(sessionKey ? { session_key: sessionKey } : {}),
+    session_key: sessionKey || FieldValue.delete(),
     music_service: prev?.music_service || 'spotify',
     updated_at: nowIso()
   }, { merge: true })
@@ -380,16 +383,24 @@ async function connect(db: Db, me: MusicCaller, body: any): Promise<MusicResult>
   const username = typeof body?.username === 'string' ? body.username.trim() : ''
   if (!username || username.length > 64) return fail(400, 'Podaj poprawny login Last.fm')
 
+  const unavailable = () => fail(503, 'Nie udało się sprawdzić loginu Last.fm. Spróbuj ponownie.')
+  let confirmed: string
   try {
-    const res = await fetch(lastFmUrl({ method: 'user.getinfo', user: username, api_key: config.apiKey }))
-    if (res.status === 404) return fail(404, `Użytkownik "${username}" nie istnieje na Last.fm`)
+    const res = await fetch(lastFmUrl({ method: 'user.getinfo', user: username, api_key: config.apiKey }), {
+      signal: AbortSignal.timeout(7000)
+    })
+    const data = await res.json().catch(() => null)
+    if (res.status === 404 || data?.error === 6) return fail(404, 'Nie znaleziono takiego konta Last.fm.')
+    if (!res.ok || data?.error || typeof data?.user?.name !== 'string') return unavailable()
+    confirmed = data.user.name.trim()
+    if (confirmed.toLowerCase() !== username.toLowerCase()) return unavailable()
   } catch {
-    // network hiccup – accept the username anyway
+    return unavailable()
   }
 
-  await saveConnection(db, me, username)
+  await saveConnection(db, me, confirmed)
   const { playback } = await fetchUserMusic(db, me.id, me.partnership_id)
-  return ok({ success: true, username, playback })
+  return ok({ success: true, username: confirmed, playback })
 }
 
 async function callback(db: Db, me: MusicCaller, body: any): Promise<MusicResult> {

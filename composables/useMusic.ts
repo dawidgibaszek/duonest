@@ -46,7 +46,7 @@ const myPlayback = ref<MusicPlayback | null>(null)
 const partnerPlayback = ref<MusicPlayback | null>(null)
 const isLoading = ref(false)
 const errorMessage = ref('')
-let refreshInFlight = false
+let refreshInFlight: Promise<MusicConnection | undefined> | undefined
 let pollingTimer: ReturnType<typeof setTimeout> | null = null
 let pollingSubscribers = 0
 
@@ -105,7 +105,7 @@ const getAccessToken = async () => {
   return data.session?.access_token || ''
 }
 
-const callApi = async (path: string, options: RequestInit = {}) => {
+const callApi = async (path: string, options: { method?: 'POST'; body?: string } = {}) => {
   const accessToken = await getAccessToken()
   if (!accessToken) throw new Error('Brak aktywnej sesji')
 
@@ -113,16 +113,18 @@ const callApi = async (path: string, options: RequestInit = {}) => {
     ...options,
     timeout: 10000,
     headers: {
-      ...(options.headers || {}),
       Authorization: `Bearer ${accessToken}`,
       'Content-Type': 'application/json'
     }
   })
 }
 
-export const refreshMusicStatus = async (showLoading = false) => {
-  if (refreshInFlight) return
-  refreshInFlight = true
+export function refreshMusicStatus(showLoading = false) {
+  refreshInFlight ??= readMusicStatus(showLoading).finally(() => { refreshInFlight = undefined })
+  return refreshInFlight
+}
+
+async function readMusicStatus(showLoading: boolean) {
   if (showLoading) isLoading.value = true
   errorMessage.value = ''
 
@@ -144,7 +146,6 @@ export const refreshMusicStatus = async (showLoading = false) => {
       errorMessage.value = translateAppError(error, 'Nie udało się pobrać aktywności muzycznej. Spróbuj ponownie.')
     }
   } finally {
-    refreshInFlight = false
     isLoading.value = false
   }
 }
@@ -232,7 +233,7 @@ export const connectMusic = async ({ target = 'settings', service }: { target?: 
     )
     return true
   } catch (error: any) {
-    errorMessage.value = translateAppError(error, 'Nie udało się połączyć konta muzycznego. Spróbuj ponownie.')
+    errorMessage.value = translateAppError(error, 'Nie udało się otworzyć logowania Last.fm. Spróbuj ponownie.')
     return false
   } finally {
     isLoading.value = false
@@ -257,7 +258,9 @@ export const connectMusicUsername = async (username: string) => {
     await refreshMusicStatus(true)
     return true
   } catch (error: any) {
-    errorMessage.value = translateAppError(error, 'Nie udało się połączyć konta muzycznego. Spróbuj ponownie.')
+    errorMessage.value = error?.statusCode === 404
+      ? 'Nie znaleziono takiego konta Last.fm. Sprawdź login.'
+      : translateAppError(error, 'Nie udało się połączyć konta muzycznego. Spróbuj ponownie.')
     return false
   } finally {
     isLoading.value = false
@@ -307,7 +310,7 @@ export const setMusicVisibility = async (visible: boolean) => {
   }
 }
 
-export const setMusicService = async (service: string) => {
+export const setMusicService = async (service: string, { refresh = true } = {}) => {
   try {
     await callApi('/api/lastfm/service', {
       method: 'POST',
@@ -318,7 +321,7 @@ export const setMusicService = async (service: string) => {
     if (myPlayback.value) {
       myPlayback.value.music_service = service
     }
-    await refreshMusicStatus()
+    if (refresh) await refreshMusicStatus()
     return true
   } catch (err: any) {
     console.error('Błąd zapisu platformy muzycznej:', err)

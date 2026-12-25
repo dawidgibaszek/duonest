@@ -14,5 +14,7 @@ export default defineNuxtPlugin(() => {
   }
 
   void App.addListener('appUrlOpen', ({ url }) => { void openCallback(url).catch(() => {}) }).catch(() => {})
-  void App.getLaunchUrl().then(result => result?.url && openCallback(result.url)).catch(() => {})
+  void App.getLaunchUrl().then(result => {
+    if (result?.url) return openCallback(result.url)
+  }).catch(() => {})
 })

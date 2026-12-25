@@ -41,6 +41,9 @@ test('Last.fm API binds both secrets and supports native sign-in and manual conn
     const params = new URL(url).searchParams
     methods.push(params.get('method'))
     assert.equal(params.get('api_key'), 'demo-key')
+    if (params.get('user') === 'offline') throw new Error('offline')
+    if (params.get('user') === 'unknown') return Response.json({ error: 6 }, { status: 400 })
+    if (params.get('user') === 'busy') return Response.json({ error: 29 }, { status: 429 })
     if (params.get('method') === 'auth.getSession') {
       assert.match(params.get('api_sig'), /^[a-f0-9]{32}$/)
       return Response.json({ session: { name: 'demo-login', key: 'demo-session' } })
@@ -69,4 +72,8 @@ test('Last.fm API binds both secrets and supports native sign-in and manual conn
   assert.equal((await request('callback', { token: 'a'.repeat(32) })).status, 200)
   assert.equal(records.get('music_connections/demo-profile').service_username, 'demo-login')
   assert.deepEqual(methods, ['user.getinfo', 'user.getrecenttracks', 'auth.getSession'])
+  for (const [username, expected] of [['offline', 503], ['unknown', 404], ['busy', 503], ['another-account', 503]]) {
+    assert.equal((await request('connect', { username })).status, expected)
+    assert.equal(records.get('music_connections/demo-profile').service_username, 'demo-login')
+  }
 })

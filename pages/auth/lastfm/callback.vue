@@ -39,14 +39,14 @@
             <div class="icon-circle error">
               <ion-icon :icon="ioniconsAlertCircleOutline" />
             </div>
-            <h3 class="status-title">Nie udało się połączyć</h3>
+            <h3 class="status-title">{{ exchanged ? 'Nie udało się zapisać usługi' : 'Nie udało się połączyć' }}</h3>
             <p class="status-desc error-text">{{ errorMessage }}</p>
 
             <div class="actions-row">
-              <button type="button" class="retry-btn" @click="executeExchange">
+              <button v-if="result?.token && pending" type="button" class="retry-btn" @click="executeExchange">
                 Ponów próbę
               </button>
-              <button type="button" class="return-btn" @click="returnToFlow(false)">
+              <button type="button" class="return-btn" @click="returnToFlow(exchanged)">
                 Wróć do aplikacji
               </button>
             </div>
@@ -60,12 +60,13 @@
 <script setup lang="ts">
 import { appErrorWithMessage, translateAppError } from '~/utils/errorTranslator'
 import { Capacitor } from '@capacitor/core'
-import { ref, onMounted } from 'vue'
+import { ref, onMounted, watch } from 'vue'
 import DuoMusicLogo from '~/components/DuoMusicLogo.vue'
 import { useMusic } from '~/composables/useMusic'
 import { clearLastFmLogin, lastFmAppReturnUrl, pendingLastFmLogin, readLastFmReturn } from '~/utils/lastFmLogin'
 
-const { query } = useRouter().currentRoute.value
+const router = useRouter()
+const { query, fullPath } = router.currentRoute.value
 const result = readLastFmReturn(query.state, query.token)
 const appReturnUrl = !Capacitor.isNativePlatform() && query.native === '1' && result ? lastFmAppReturnUrl(result) : ''
 const pending = result && !appReturnUrl ? pendingLastFmLogin(result.state) : null
@@ -74,9 +75,11 @@ const { refreshMusicStatus, setMusicService } = useMusic()
 
 const status = ref<'loading' | 'success' | 'error'>('loading')
 const username = ref('')
+const exchanged = ref(false)
 const errorMessage = ref('')
 
 function returnToFlow(connected: boolean) {
+  if (router.currentRoute.value.fullPath !== fullPath) return
   if (pending) clearLastFmLogin(pending.state)
   const path = pending?.target === 'onboarding' ? '/onboarding' : '/tabs/nest'
   return navigateTo({ path, query: { music: connected ? 'connected' : 'profile' } }, { replace: true })
@@ -92,7 +95,6 @@ async function executeExchange() {
   }
 
   try {
-    auth.initializeClientState()
     const client = getFirebaseBridge()
     const { data } = await client.auth.getSession()
     const session = data?.session
@@ -100,24 +102,31 @@ async function executeExchange() {
       throw appErrorWithMessage('Zaloguj się na konto, z którego rozpoczęto łączenie z Last.fm.')
     }
 
-    const res = await $fetch<{ success: boolean; username?: string }>('/api/lastfm/callback', {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${session.access_token}` },
-      body: { token: result.token },
-      timeout: 10000
-    })
-    if (!res?.success) throw new Error('Nie udało się zweryfikować konta Last.fm.')
-
-    username.value = res.username || ''
-    if (pending.service) await setMusicService(pending.service)
-    else await refreshMusicStatus(true)
-    status.value = 'success'
-
-    // Wait for the initial profile restore so auth middleware keeps the return query.
-    for (let i = 0; auth.isAuthLoading.value && i < 30; i++) {
-      await new Promise(resolve => setTimeout(resolve, 250))
+    // The Last.fm token is single-use. A failed preference save can be retried on its own.
+    if (!exchanged.value) {
+      const res = await $fetch<{ success: boolean; username?: string }>('/api/lastfm/callback', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${session.access_token}` },
+        body: { token: result.token },
+        timeout: 10000
+      })
+      if (!res?.success) throw new Error('Nie udało się zweryfikować konta Last.fm.')
+      username.value = res.username || ''
+      exchanged.value = true
     }
-    if (status.value === 'success') await returnToFlow(true)
+    if (client.auth.currentUser?.uid !== pending.uid || !pendingLastFmLogin(pending.state)) {
+      throw appErrorWithMessage('Sesja logowania się zmieniła. Rozpocznij łączenie ponownie.')
+    }
+    if (pending.service) {
+      // Onboarding reads the final connection itself on return.
+      if (!await setMusicService(pending.service, { refresh: pending.target !== 'onboarding' })) {
+        throw appErrorWithMessage('Konto Last.fm jest połączone. Ponów zapis wybranej usługi muzycznej.')
+      }
+    } else {
+      await refreshMusicStatus(true)
+    }
+    status.value = 'success'
+    await returnToFlow(true)
   } catch (err: any) {
     status.value = 'error'
     errorMessage.value = translateAppError(err, 'Nie udało się połączyć z Last.fm. Spróbuj ponownie.')
@@ -125,7 +134,17 @@ async function executeExchange() {
 }
 
 onMounted(() => {
-  if (!appReturnUrl) void executeExchange()
+  if (!auth) return
+  auth.initializeClientState()
+  // A cold start can outlast the browser handoff. Keep the return route until the profile is ready.
+  if (!auth.isAuthLoading.value) void executeExchange()
+  else {
+    const stop = watch(auth.isAuthLoading, loading => {
+      if (loading) return
+      stop()
+      if (router.currentRoute.value.fullPath === fullPath) void executeExchange()
+    })
+  }
 })
 </script>
 
